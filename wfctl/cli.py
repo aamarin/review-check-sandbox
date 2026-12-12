@@ -1625,14 +1625,17 @@ def _collect_measurement(repo_root: Path, branch: str) -> None:
 def measure_cmd(
     branch: str = typer.Argument(None, help="The branch to measure. Defaults to the current one."),
     as_json: bool = typer.Option(False, "--json", help="Print the summary instead of the compact lines."),
+    recover: tuple[str, str] | None = typer.Option(
+        None, "--recover", metavar="START END",
+        help="Measure a range nobody enrolled, as two ISO 8601 times in UTC."),
 ) -> None:
     """Measure what a branch's delivery cost and how each review ran."""
     from wfctl import evidence
 
     _, repo_root, current, _ = _resolve_context()
     try:
-        collected = evidence.collect(repo_root, branch or current)
-    except (evidence.UnknownFormat, OSError) as e:
+        collected = evidence.collect(repo_root, branch or current, recover=recover)
+    except (evidence.UnknownFormat, OSError, ValueError) as e:
         console.print(f"✗ nothing written: {e}", markup=False, highlight=False)
         raise typer.Exit(1)
     for warning in collected.warnings:

@@ -76,8 +76,7 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         "extractor": latest.get("extractor"),
         "branch": latest.get("branch"),
         "head": latest.get("head"),
-        "intervals": [{"start": r.get("start"), "end": r.get("end"), "cutoff": latest.get("cutoff"),
-                       "source": r.get("source")} for r in by_kind["enrollment"]],
+        "intervals": _intervals(by_kind["enrollment"], delivery, latest.get("cutoff")),
         "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
         "identity": _identity(by_kind, calls, latest),
         "values": values,
@@ -208,6 +207,26 @@ def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
         _row(apart, "compaction", compaction)
     return {**{name: {k: dict(v) for k, v in rows.items()} for name, rows in tables.items()},
             **{name: dict(row) for name, row in apart.items()}}
+
+
+def _intervals(enrollments: list[dict], calls: list[dict], cutoff: str | None) -> list[dict]:
+    """Each interval with the calls credited to it.
+
+    Intervals can overlap, such as a recovered range over a label interval. A
+    call is credited once, to the first label interval holding it, and to the
+    first recovered one only when no label interval does, so a reader never
+    takes a prospective call for a recovered one.
+    """
+    ordered = sorted(enrollments, key=lambda r: r.get("source") != "label")
+    credited: Counter[int] = Counter()
+    for c in calls:
+        holder = next((i for i, r in enumerate(ordered)
+                       if in_intervals(c["ts"], [(r.get("start"), r.get("end"))])), None)
+        if holder is not None:
+            credited[holder] += 1
+    shown = [{"start": r.get("start"), "end": r.get("end"), "cutoff": cutoff,
+              "source": r.get("source"), "calls": credited[i]} for i, r in enumerate(ordered)]
+    return sorted(shown, key=lambda i: (i["start"] or "", i["source"] or ""))
 
 
 def _identity(by_kind: dict[str, list[dict]], calls: list[dict], latest: dict) -> dict:

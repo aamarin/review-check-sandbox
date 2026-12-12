@@ -7,6 +7,7 @@ measures with or without it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from wfctl import tracker
@@ -47,6 +48,26 @@ def label_history(repo_root: Path, branch: str) -> History:
     if code != "ok":
         return History(issue, None)
     return History(issue, _intervals(out or ""))
+
+
+def recovery_record(start: str, end: str) -> dict:
+    """The interval a user chose afterward, in UTC. Raises ValueError, naming
+    the value, when either bound isn't a time or the range is empty."""
+    first, last = _utc(start), _utc(end)
+    if last <= first:
+        raise ValueError(f"the end {end} is before the start {start}")
+    return {"kind": "enrollment", "id": f"recovery/{first}", "ts": first, "source": "recovery",
+            "start": first, "end": last}
+
+
+def _utc(text: str) -> str:
+    try:
+        at = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"'{text}' isn't an ISO 8601 time, such as 2026-12-10T01:31:55Z") from None
+    if at.tzinfo is None:
+        raise ValueError(f"'{text}' has no time zone; end it with Z for UTC")
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _intervals(lines: str) -> list[tuple[str, str | None]]:

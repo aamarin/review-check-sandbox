@@ -52,11 +52,15 @@ def collect_if_enrolled(repo_root: Path, branch: str) -> str | None:
     return None
 
 
-def collect(repo_root: Path, branch: str, history: _enrollment.History | None = None) -> Collected:
+def collect(repo_root: Path, branch: str, history: _enrollment.History | None = None,
+            recover: tuple[str, str] | None = None) -> Collected:
     """Read what's available now and rewrite the branch's three files.
 
-    `history` is the label history a caller has already read.
+    `history` is the label history a caller has already read. `recover` adds
+    the range a user chose, and raises ValueError before anything is written
+    when the range isn't one.
     """
+    recovered = _enrollment.recovery_record(*recover) if recover else None
     history = history or _enrollment.label_history(repo_root, branch)
     folder = _folder(repo_root, branch)
     path = folder / RECORDS_FILE
@@ -78,9 +82,12 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
                                    extractor=f"wfctl {version('wfctl')}", trunk_ref=trunk),
     ]
     found += history.records()
-    # A run by hand on a branch that was never labelled reads all of it.
+    # A run by hand on a branch that was never labelled reads all of it. A
+    # recovering run reads only its range, and the next plain run reads the rest.
     enrolled = [*(r for (kind, _), r in stored.by_id.items() if kind == "enrollment"), *history.records()]
-    if not any(r["source"] == "label" for r in enrolled):
+    if recovered:
+        found.append(recovered)
+    elif not any(r["source"] == "label" for r in enrolled):
         found.append({"kind": "enrollment", "id": "recovery/None", "ts": None, "source": "recovery",
                       "start": None, "end": None})
     records = _records.merge(stored, found, skipped)
