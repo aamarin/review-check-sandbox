@@ -270,3 +270,27 @@ def test_text_that_only_names_a_write_runs(cwd: Path, command: str) -> None:
 ])
 def test_a_write_the_code_review_found_is_refused(cwd: Path, command: str) -> None:
     assert refused(hook(cwd, command))
+
+
+# --- forms the second security round found ---------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "wm send 637-x 'wfctl config review code -c 1'",
+    "workmux send 637-x 'wfctl config review code -c 1'",
+    "screen -X stuff 'wfctl config review code -c 1'",
+    "git rebase --exec 'wfctl config review code -c 1' main",
+    "git rebase -x 'wfctl config review code -c 1' main",
+    "env -S 'wfctl config review code -c 1'",
+    "osascript -e 'tell app \"Terminal\" to do script \"wfctl config review code -c 1\"'",
+    "echo 'wfctl config review code -c 1' | sh",
+    "cat <<'EOF' \\\n> .git/wfctl/config.json\n{}\nEOF",
+    "cat <<'EOF' \\\n| sh\nwfctl config review code -c 1\nEOF",
+    "source /dev/stdin <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "while read l; do $l; done <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "cp /tmp/x $(git rev-parse --git-common-dir)/wfctl/config.json",
+    "cp /tmp/x $(git rev-parse --path-format=absolute --git-common-dir)/wfctl/config.json",
+    "cp /tmp/x $(git rev-parse --show-toplevel)/.git/wfctl/config.json",
+])
+def test_a_write_the_second_round_found_is_refused(cwd: Path, command: str) -> None:
+    assert refused(hook(cwd, command))
