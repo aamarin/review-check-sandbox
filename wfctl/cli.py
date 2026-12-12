@@ -9657,6 +9657,25 @@ def relay_cmd(
     _say(f"✓ {reviewer} relayed: {saved}")
 
 
+config_app = typer.Typer(no_args_is_help=True, help="Read and change local settings.")
+app.add_typer(config_app, name="config")
+
+
+@config_app.command("review")
+def config_review_cmd(
+    group: str = typer.Argument(None),
+    model: str = typer.Option(None, "--model", "-m"),
+    agent: str = typer.Option(None, "--agent", "-a"),
+    count: int = typer.Option(None, "--count", "-c"),
+    rounds: int = typer.Option(None, "--rounds", "-r"),
+    local: bool = typer.Option(False, "--local", "-l"),
+    branch_scope: bool = typer.Option(False, "--branch", "-b"),
+    unset: bool = typer.Option(False, "--unset", "-u"),
+    show_origin: bool = typer.Option(False, "--show-origin", "-o"),
+) -> None:
+    """Stub."""
+
+
 check_app = typer.Typer(
     no_args_is_help=True, help="Check a repository's configuration and its spec store.",
 )
