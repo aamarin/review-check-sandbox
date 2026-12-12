@@ -368,7 +368,7 @@ def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damag
     elif damage == "time without a zone":
         bad["timestamp"] = "2026-12-10T01:02:00"
     elif damage == "time as a number":
-        bad = b.prompt(T.format(2), branch="other")
+        bad = b.prompt(T.format(2))
         bad["timestamp"] = 12345
     elif damage == "compaction count as text":
         compaction["attachment"]["came"]["usage"]["input_tokens"] = "5"
@@ -412,7 +412,13 @@ def test_another_branchs_damaged_line_doesnt_count_against_this_one(tmp_path: Pa
     this branch's usage partial for good."""
     other = b.call(T.format(2), "m2", branch="other")
     other["message"]["usage"]["input_tokens"] = "12"
-    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"), other])
+    # Sorting the branch of each line in time raised on a number for a time.
+    numbered = b.prompt(T.format(3), branch="other")
+    numbered["timestamp"] = 12345
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"), other, numbered])
+    calls = tmp_path / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text("{}\n")
 
     assert read(tmp_path).skipped.get("unreadable lines", 0) == 0
 

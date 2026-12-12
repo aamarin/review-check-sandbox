@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from ._records import instant
+from ._records import instant, is_utc
 
 CC_TOKENS = {"input": "input_tokens", "cache_write": "cache_creation_input_tokens",
              "cache_read": "cache_read_input_tokens", "output": "output_tokens"}
@@ -143,15 +143,23 @@ class _Reader:
                     ts = entry.get("timestamp")
                     if not ts:
                         continue
-                    _check(entry)
                     on = entry.get("gitBranch")
-                    branches.append((ts, on or ""))
                     if on != self.branch:
+                        # Another branch's line only places this one's records in
+                        # time, so its damage isn't counted against this branch.
+                        try:
+                            _time(ts)
+                            _text(on)
+                            sent = subagent is None and entry.get("type") == "user" and _sender(entry) is not None
+                        except (AttributeError, TypeError, KeyError, ValueError):
+                            continue
+                        branches.append((ts, on or ""))
                         if on is None and entry.get("type") in ("assistant", "user"):
                             self.skipped["lines without a branch"] += 1
-                        if subagent is None and entry.get("type") == "user" and _sender(entry) is not None:
-                            turn += 1
+                        turn += sent
                         continue
+                    _check(entry)
+                    branches.append((ts, on))
                     if entry.get("version"):
                         self.hosts[entry["version"]] += 1
                     self._notices(line, session, ts)
@@ -308,7 +316,8 @@ class _Reader:
 
 
 def _check(entry: dict) -> None:
-    """Raise TypeError or ValueError for a line with a value of the wrong type.
+    """Raise AttributeError, TypeError or ValueError for a line of this branch
+    with a value of the wrong type.
 
     The line is checked before anything is taken from it, so a line counted as
     unreadable adds no record. Each value checked here is stored, and the
@@ -333,10 +342,8 @@ def _check(entry: dict) -> None:
 
 
 def _time(ts: object) -> None:
-    # Every time in the records is compared with every other, so a time
-    # without a zone can't be one of them.
-    if not isinstance(ts, str) or instant(ts).tzinfo is None:
-        raise TypeError("not a time with a zone")
+    if not is_utc(ts):
+        raise TypeError("not a UTC time")
 
 
 def _text(value: object) -> None:
@@ -347,7 +354,7 @@ def _text(value: object) -> None:
 def _counts(usage: dict) -> None:
     for field in CC_TOKENS.values():
         value = usage.get(field)
-        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
             raise TypeError("not a count")
 
 

@@ -154,6 +154,19 @@ def instant(ts: str) -> datetime:
     return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
+def is_utc(ts: object) -> bool:
+    """Whether a time can be stored: UTC, ending in Z, as every source wfctl
+    reads writes it. Times are compared as text, so any other offset would sort
+    out of place, and the records file keeps every record it is given."""
+    if not isinstance(ts, str) or not ts.endswith("Z"):
+        return False
+    try:
+        instant(ts)
+    except ValueError:
+        return False
+    return True
+
+
 def _object(line: str) -> dict | None:
     try:
         parsed = json.loads(line)

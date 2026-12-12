@@ -19,6 +19,8 @@ from wfctl._review import REASONS, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
+from ._records import is_utc
+
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
 
 
@@ -26,7 +28,7 @@ def event_records(events: list[dict]) -> list[dict]:
     records = []
     for event in events:
         ts, name = event.get("ts"), event.get("event")
-        if not isinstance(ts, str) or not isinstance(name, str):
+        if not is_utc(ts) or not isinstance(name, str):
             continue
         kept = {field: event[field] for field in _EVENT_FIELDS
                 if isinstance(event.get(field), (str, int, float, bool))}
@@ -90,7 +92,8 @@ def extraction_record(repo_root: Path, worktree: Path | None, *, branch: str, cu
     }
     config = _git(repo_root, "rev-parse", "--verify", "--quiet", f"{trunk_ref}:wfctl.json") if trunk_ref else None
     return {"kind": "extraction", "id": cutoff, "ts": cutoff, "source": "wfctl", "cutoff": cutoff,
-            "branch": branch, "head": _git(repo_root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"),
+            "branch": branch, "head": next(filter(None, (_git(repo_root, "rev-parse", "--verify", "--quiet", ref)
+                                       for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"))), None),
             "extractor": extractor, "layers": layers, "trunk_config": config}
 
 
@@ -147,7 +150,7 @@ def run_records(agent_dir: Path) -> list[dict]:
         if not isinstance(run, dict) or not isinstance(run.get("run"), int):
             continue
         group, number = str(run.get("group")), run["run"]
-        started = _text_of(run, "started_at")
+        started = _utc_of(run, "started_at")
         reviewers = [{"id": str(r.get("id")), "model": str(r.get("model"))}
                      for r in run.get("reviewers") or [] if isinstance(r, dict)]
         from_fixes = run.get("from_fixes")
@@ -155,7 +158,7 @@ def run_records(agent_dir: Path) -> list[dict]:
             "kind": "review-run", "id": f"{group}/{number}", "ts": started, "source": "review",
             "group": group, "run": number, "head": _text_of(run, "head"), "base": _text_of(run, "base"),
             "commits": [str(c) for c in run.get("commits") or []],
-            "started": started, "completed": _text_of(run, "completed_at"),
+            "started": started, "completed": _utc_of(run, "completed_at"),
             "reason": run.get("reason") if run.get("reason") in REASONS else None,
             "from_fixes": from_fixes if isinstance(from_fixes, int) and from_fixes >= 0 else None,
             "method": run.get("method") if isinstance(run.get("method"), dict) else None,
@@ -307,6 +310,11 @@ def _method_at(records: list[dict], ts: str, config_at: Callable[[str], str | No
 def _text_of(record: dict, name: str) -> str | None:
     found = record.get(name)
     return found if isinstance(found, str) else None
+
+
+def _utc_of(record: dict, name: str) -> str | None:
+    found = record.get(name)
+    return found if is_utc(found) else None
 
 
 def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | None:
