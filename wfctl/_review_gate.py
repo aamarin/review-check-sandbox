@@ -1277,17 +1277,18 @@ def _reads_prose(words: list[str]) -> bool:
 
     A reader stops being one when it's told to run something. An assignment
     in front can name a program it runs, as `GIT_EDITOR` and `LESSOPEN` do,
-    and grep's `--filter` (ugrep, which Claude Code's grep is) and rg's
-    `--pre` run a program on what they read.
+    and so can an option `_runs_a_program` names.
     """
     first, _ = _command_starts(words, True)
     if any(_ASSIGNMENT.match(w) for w in words[:first]):
         return False
     program = words[first].rsplit("/", 1)[-1] if first < len(words) else ""
     rest = words[first + 1:]
+    if program == "git" and rest[:1] == ["-C"]:
+        rest = rest[2:]
     sub = next((w for w in rest if not w.startswith("-")), "")
     if program in _TEXT_TOOLS:
-        return not any(w.startswith(("--filter", "--pre")) for w in rest)
+        return not any(_runs_a_program(w) for w in rest)
     return (
         (program == "git" and sub in {"commit", "tag"})
         or (program == "gh" and sub in {"issue", "pr"})
@@ -1295,21 +1296,25 @@ def _reads_prose(words: list[str]) -> bool:
     )
 
 
-# An output redirection, with or without its target joined to it, as in
-# `>s.sh`, `>> s.sh`, `1>s.sh`, `&>s.sh`, and `>|s.sh`.
-_OUTPUT_REDIRECT = re.compile(r"(?:\d*|&)>>?\|?")
-_NO_FILE = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
+# The long options of ugrep (which Claude Code's grep is) and rg that run a
+# program: `--filter`, `--pager`, `--view`, `--config`, and `--pre`.
+_PROGRAM_OPTIONS = ("filter", "pager", "view", "config", "pre")
+_NO_FILE = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty"})
+
+
+def _runs_a_program(word: str) -> bool:
+    """Whether `word` is one of `_PROGRAM_OPTIONS`, or a prefix of one, since
+    ugrep takes `--pag` for `--pager`, or one with more after it, such as rg's
+    `--pre-glob`."""
+    if not word.startswith("--"):
+        return False
+    name = word[2:].split("=", 1)[0]
+    return bool(name) and any(o.startswith(name) or name.startswith(o) for o in _PROGRAM_OPTIONS)
 
 
 def _written_files(words: list[str]) -> list[str]:
     """The base name of each file a command's output is redirected to."""
-    names = []
-    for i, word in enumerate(words):
-        if not (m := _OUTPUT_REDIRECT.match(word)):
-            continue
-        target = word[m.end():] or (words[i + 1] if i + 1 < len(words) else "")
-        if target and not target.startswith("&") and target not in _NO_FILE:
-            names.append(target.rsplit("/", 1)[-1])
+    names = (t.rsplit("/", 1)[-1] for t in _output_targets(words) if t not in _NO_FILE)
     return [name for name in names if name]
 
 
@@ -1318,10 +1323,15 @@ def _runs_what_it_writes(words: list[str], elsewhere: str) -> bool:
     the text, where a later command could run it as a script.
 
     Naming is all the guard can see, so `git add notes.txt` after writing
-    `notes.txt` counts too. That costs a prompt only when the file's text
-    names the write.
+    `notes.txt` counts too. The guard then refuses the command, but only when
+    the file's text names the write.
     """
     return any(name in elsewhere for name in _written_files(words))
+
+
+def _others(commands: list[list[str]], words: list[str]) -> str:
+    """Every command but `words`, as text `_runs_what_it_writes` can search."""
+    return "\n".join(" ".join(c) for c in commands if c is not words)
 
 
 def _pipes_into_non_reader(text: str) -> bool:
@@ -1355,7 +1365,35 @@ def _without_quoted_heredocs(text: str) -> str:
     no heredoc and runs the body's lines, and when the reader writes a file
     that the rest of the text names, as `cat > s.sh <<'EOF'` followed by
     `bash s.sh` does.
+
+    Every body stays when anything else in the text could run a reader's
+    output: a shell or an interpreter, or a pipe into a command that isn't a
+    reader, even on a later line, as in `{ cat <<'EOF' … EOF\\n} | sh`. That is
+    the check `_override_commands` makes, read here with every body taken out,
+    since a body is text and not commands.
     """
+    spans = _quoted_heredoc_bodies(text)
+    if spans is None:
+        return text
+    bare = _cut(text, [(start, end) for start, end, _ in spans])
+    try:
+        commands = _commands(bare)
+        runs = _pipes_into_non_reader(bare) or any(
+            w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS
+            for words in commands for w in words
+        ) or any(_runs_what_it_writes(words, _others(commands, words)) for words in commands)
+    except ValueError:
+        runs = True
+    if runs:
+        return text
+    return _cut(text, [(start, end) for start, end, prose in spans if prose])
+
+
+def _quoted_heredoc_bodies(text: str) -> list[tuple[int, int, bool]] | None:
+    """Where each quoted heredoc's body starts and ends, and whether the
+    command it feeds only reads it, by the rules `_without_quoted_heredocs`
+    gives. None when a heredoc has no end, so the text is left whole."""
+    spans = []
     at = 0
     while m := _QUOTED_HEREDOC.search(text, at):
         line_end = text.find("\n", m.end())
@@ -1363,7 +1401,7 @@ def _without_quoted_heredocs(text: str) -> str:
         tabs = "\t*" if m[1] else ""
         end = re.compile(rf"^{tabs}{re.escape(delimiter)}$", re.M).search(text, line_end + 1)
         if line_end == -1 or end is None:
-            return text
+            return None
         line_start = text.rfind("\n", 0, m.start()) + 1
         head = re.split(r"[;&|]", text[line_start:m.start()])[-1]
         try:
@@ -1376,12 +1414,21 @@ def _without_quoted_heredocs(text: str) -> str:
         except ValueError:
             prose = False
         continued = line_start > 1 and text[line_start - 2] == "\\"
-        if not prose or continued or text[m.end():line_end].strip():
-            at = end.end()
-            continue
-        text = text[:line_end + 1] + text[end.start():]
-        at = line_end + 1 + len(delimiter)
-    return text
+        spans.append((
+            line_end + 1, end.start(),
+            prose and not continued and not text[m.end():line_end].strip(),
+        ))
+        at = end.end()
+    return spans
+
+
+def _cut(text: str, spans: list[tuple[int, int]]) -> str:
+    """The text without each span, given in order."""
+    kept, at = [], 0
+    for start, end in spans:
+        kept.append(text[at:start])
+        at = end
+    return "".join(kept) + text[at:]
 
 
 def _override_commands(
@@ -1417,9 +1464,7 @@ def _override_commands(
         prose = (
             not runs_input
             and _reads_prose(words)
-            and not _runs_what_it_writes(
-                words, "\n".join(" ".join(c) for c in commands if c is not words),
-            )
+            and not _runs_what_it_writes(words, _others(commands, words))
         )
         for i, word in enumerate(words):
             if not any(c in word for c in " \t\n;&|"):

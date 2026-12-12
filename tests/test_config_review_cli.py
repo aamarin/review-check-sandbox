@@ -655,13 +655,22 @@ def test_a_clone_model_for_an_agent_the_trunks_group_lacks_is_refused(
     repo: Path, tmp_path: Path,
 ) -> None:
     """A model with no count for an agent the trunk's group doesn't run stops
-    `review start` there, the same as on a branch."""
-    _branch_code_mixed(tmp_path, repo)
+    `review start` there, the same as on a branch. Here the trunk's `code` is
+    Codex alone, and this branch's adds a Claude reviewer."""
+    declare(tmp_path, repo, {"review": {
+        "commands": {"codex": "codex exec"},
+        "groups": [{"group": "code", "reviewers": [{"name": "codex", "count": 1}]}],
+    }})
+    (repo / "wfctl.json").write_text(json.dumps({"review": {
+        "commands": {"codex": "codex exec"},
+        "groups": [{"group": "code", "reviewers": [
+            {"name": "claude", "count": 1}, {"name": "codex", "count": 1}]}],
+    }}))
 
-    result = config("code", "-a", "codex", "-m", "gpt-5")
+    result = config("code", "-a", "claude", "-m", "sonnet")
 
     assert result.exit_code == 1, result.output
-    assert "no codex reviewers" in result.output
+    assert "no claude reviewers" in result.output
     assert not stored(repo).exists()
 
 
@@ -689,7 +698,7 @@ def test_a_branch_override_doesnt_excuse_a_clone_write_from_naming_an_agent(
 
     assert result.exit_code == 1, result.output
     assert "-a" in result.output
-    assert "security" not in kept(repo)["clone"]
+    assert "security" not in kept(repo).get("clone", {})
 
 
 def test_a_read_and_a_write_work_on_the_trunk(repo: Path) -> None:

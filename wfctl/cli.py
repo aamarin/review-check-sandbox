@@ -8487,7 +8487,7 @@ def _say(line: str) -> None:
 
 
 def _required_groups_or_exit(
-    repo_root: Path, branch: str, head: str | None = None,
+    repo_root: Path, branch: str | None, head: str | None = None,
 ) -> tuple[list[_ReviewGroup], str]:
     """The groups this branch must review, and the trunk ref they were read at.
 
@@ -8552,7 +8552,7 @@ def _overrides_or_exit(repo_root: Path) -> dict:
         raise typer.Exit(1)
 
 
-def _declared_groups_or_exit(repo_root: Path, branch: str) -> _LocalGroups:
+def _declared_groups_or_exit(repo_root: Path, branch: str | None) -> _LocalGroups:
     """Every group the branch must review, plus any group only the working
     tree's `wfctl.json` lists (FR-010a).
 
@@ -9751,18 +9751,36 @@ def config_review_cmd(
 
     repo_root = _get_repo_root_or_exit()
     branch = resolve_branch(repo_root)
+    reviewed = _branch_under_review(repo_root, branch)
     # `is not None`, so an empty value is refused as a write instead of
     # reading as no option at all.
     writes = any((model is not None, agent is not None, count is not None,
                   rounds is not None, local, branch_scope, unset))
     if not writes:
-        _show_review_panel(repo_root, branch, group, show_origin)
+        _show_review_panel(repo_root, branch, reviewed, group, show_origin)
         return
     _refuse_unasked_write()
-    _write_review_override(repo_root, branch, Request(
+    _write_review_override(repo_root, branch, reviewed, Request(
         group=group, agent=agent, model=model, count=count, rounds=rounds,
         local=local, branch_scope=branch_scope, unset=unset,
     ))
+
+
+def _branch_under_review(repo_root: Path, branch: str) -> str | None:
+    """`branch`, or None when it's the trunk.
+
+    The trunk lookups refuse the trunk as the branch under review, which is
+    right for a review and wrong here: the main checkout is where a person
+    runs `config review` in their own terminal, and on the trunk the groups
+    to show are the trunk's own.
+    """
+    from wfctl import _review
+
+    try:
+        trunk = _review.review_trunk(repo_root).name.removeprefix("origin/")
+    except _review.ReviewError:
+        return branch
+    return None if trunk == branch else branch
 
 
 def _refuse_unasked_write() -> None:
@@ -9787,11 +9805,11 @@ def _refuse_unasked_write() -> None:
 
 
 def _show_review_panel(
-    repo_root: Path, branch: str, group: str | None, show_origin: bool,
+    repo_root: Path, branch: str, reviewed: str | None, group: str | None, show_origin: bool,
 ) -> None:
     from wfctl.evidence import apply_overrides
 
-    declared = _declared_groups_or_exit(repo_root, branch).groups
+    declared = _declared_groups_or_exit(repo_root, reviewed).groups
     data = _overrides_or_exit(repo_root)
     panel = apply_overrides(declared, data, None if is_detached(repo_root) else branch)
     shown = [g for g in panel.groups if group in (None, g.name)]
@@ -9821,7 +9839,9 @@ def _show_review_panel(
         raise typer.Exit(1)
 
 
-def _write_review_override(repo_root: Path, branch: str, request: _Request) -> None:
+def _write_review_override(
+    repo_root: Path, branch: str, reviewed: str | None, request: _Request,
+) -> None:
     from wfctl import _review, _review_config
     from wfctl.evidence import (
         OverrideError,
@@ -9832,17 +9852,17 @@ def _write_review_override(repo_root: Path, branch: str, request: _Request) -> N
         save_overrides,
     )
 
-    declared = _declared_groups_or_exit(repo_root, branch).groups
+    declared = _declared_groups_or_exit(repo_root, reviewed).groups
     try:
-        commands = _review.trunk_commands(repo_root, None, branch=branch).commands
-        trunk_ref = _review.trunk_refs(repo_root, branch=branch)[0]
+        commands = _review.trunk_commands(repo_root, None, branch=reviewed).commands
+        trunk_ref = _review.trunk_refs(repo_root, branch=reviewed)[0]
         # Read at the trunk alone, so a group only this branch adds isn't shared.
         trunk_groups, _ = _review_config.required_at(repo_root, trunk_ref, trunk_ref)
         with locking_overrides(repo_root):
             change = change_overrides(
                 load_overrides(repo_root), declared, request,
                 branch=None if is_detached(repo_root) else branch, commands=commands,
-                shared={g.name for g in trunk_groups},
+                shared=trunk_groups,
             )
             save_overrides(repo_root, change.data)
     except OverrideError as e:

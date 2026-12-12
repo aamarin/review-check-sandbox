@@ -330,14 +330,16 @@ def change_overrides(
     *,
     branch: str | None,
     commands: Collection[str],
-    shared: Collection[str],
+    shared: Sequence[Group],
 ) -> Change:
     """`data` with `request` made to it, or `Refused`.
 
     `groups` is the declared panel with no override applied, and `commands`
     names the agents the trunk has a command for, since a branch's own command
-    is never run. `shared` names the trunk's groups, the only ones a clone
-    write can name, since every worktree of the clone reads it.
+    is never run. `shared` is the trunk's groups, the only ones a clone write
+    can name, since every worktree of the clone reads it. A clone write is
+    checked against both copies of its group, since a worktree on another
+    branch runs the trunk's.
     """
     if request.local and request.branch_scope:
         raise Refused("-l and -b are two different scopes; give one")
@@ -360,7 +362,8 @@ def change_overrides(
     names = ", ".join(g.name for g in groups)
     if request.unset:
         lines = _unset(scope, groups, request, branch)
-        _check_sizes(new, groups, branch, request.branch_scope)
+        named = [g for g in groups if request.group in (None, g.name)]
+        _check_sizes(new, named, branch, request.branch_scope)
         return Change(new, lines)
     if request.group is None:
         raise Refused(f"name a review group: wfctl config review <group> …  ({names})")
@@ -372,19 +375,29 @@ def change_overrides(
     if request.count is not None and request.count < 0:
         raise Refused("--count must be 0 or more")
 
-    if not request.branch_scope and group.name not in shared:
+    trunk_group = next((g for g in shared if g.name == group.name), None)
+    if not request.branch_scope and trunk_group is None:
         raise Refused(
             f"'{group.name}' is only in this branch's wfctl.json, so a clone override "
             "would stop reviews on every branch that doesn't have it; "
             "add -b to write it for this branch"
         )
+    # The copies of the group the write reaches: this branch's, and for a
+    # clone write the trunk's too.
+    reached = [group] if request.branch_scope or trunk_group is None else [group, trunk_group]
     # The agents the group runs now, so one an override dropped isn't counted.
-    current = apply_overrides([group], data, branch).groups[0]
-    present = list(dict.fromkeys(r.model for r in current.reviewers or group.reviewers))
+    # A clone write reads them with no branch override, which other worktrees
+    # don't see.
+    on = branch if request.branch_scope else None
+    present = list(dict.fromkeys(
+        r.model
+        for g in reached
+        for r in apply_overrides([g], data, on).groups[0].reviewers or g.reviewers
+    ))
     agent = _agent_for(request, group.name, present, commands)
     entry = scope.setdefault(group.name, {}).setdefault(agent, {})
 
-    committed = any(r.model == agent for r in group.reviewers)
+    committed = all(any(r.model == agent for r in g.reviewers) for g in reached)
     inherited = new["clone"].get(group.name, {}).get(agent, {}) if request.branch_scope else {}
     if request.count is None and not committed and "count" not in {**inherited, **entry}:
         raise Refused(f"'{group.name}' has no {agent} reviewers; say how many with -c")
@@ -396,6 +409,8 @@ def change_overrides(
         entry["count"] = request.count
 
     _check_sizes(new, [group], branch, request.branch_scope)
+    if not request.branch_scope and trunk_group is not None:
+        _check_sizes(new, [trunk_group], None, True)
     return Change(new, _write_lines(new, request, group.name, agent, branch))
 
 
@@ -515,7 +530,8 @@ def _write_lines(
         undo += f" -a {agent}"
     written = {k for k, v in (("count", request.count), ("model", request.model)) if v is not None}
     others = sorted(set(held[agent]) - written)
-    if others:
-        undo += f" (this also removes its {' and '.join(others)})"
+    # On a line of its own, so the undo line can be copied whole and run.
     lines.append(f"  undo: {undo}")
+    if others:
+        lines.append(f"  that also removes its {' and '.join(others)}")
     return lines
