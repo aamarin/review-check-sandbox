@@ -169,7 +169,8 @@ A line with `model=`, such as `c1 claude model=sonnet`, names the model the
 user asked for with `wfctl config review`. Start that reviewer on it. If your
 host can't set a reviewer's model, tell the user before any reviewer starts,
 since the run record would name a model the reviewer didn't run on. Never
-change the model on your own.
+change the model on your own. Pass each `⚠` override line on to the user too,
+since an override can mean a smaller panel than the repository asked for.
 
 Launch one reviewer per id `review start` printed, and give each one only two
 values: its id and the reports folder. Don't give a reviewer a commit range or a

@@ -17,6 +17,7 @@ from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import cast
 
 from wfctl._review_config import CLAUDE, MAX_COUNT, Group, Reviewer
 from wfctl.core import write_atomic
@@ -52,12 +53,15 @@ class Panel:
     `lines` holds each group's warning lines, one per override in effect.
     `sizes` gives each group's reviewer count as the overrides ask for it,
     since `groups` stops adding reviewers once a group passes the limit.
+    `models` gives the model an override asks each agent to run, which an
+    agent whose count is 0 keeps though no reviewer is left to carry it.
     """
 
     groups: list[Group]
     sources: dict[tuple[str, str], dict[str, str | None]] = field(default_factory=dict)
     lines: dict[str, list[str]] = field(default_factory=dict)
     sizes: dict[str, int] = field(default_factory=dict)
+    models: dict[tuple[str, str], str] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
 
@@ -94,7 +98,8 @@ def load_overrides(repo_root: Path) -> dict:
 def _shape_problem(data: object) -> str | None:
     if not isinstance(data, dict) or set(data) != {"version", "review"}:
         return "expected the keys 'version' and 'review'"
-    if data["version"] != _VERSION:
+    # `type` rather than `==`, since `true` and `1.0` both equal 1.
+    if type(data["version"]) is not int or data["version"] != _VERSION:
         return f"unknown version {data['version']!r}"
     review = data["review"]
     if not isinstance(review, dict) or not set(review) <= {"clone", "branches"}:
@@ -227,11 +232,13 @@ def _apply_group(group: Group, scopes: list[tuple[str, dict]], panel: Panel) -> 
         had = len(committed.get(agent, ()))
         count, count_scope = _lookup(scopes, agent, "count")
         model, model_scope = _lookup(scopes, agent, "model")
-        total = had if count is None else int(str(count))
+        total = had if count is None else cast(int, count)
         panel.sources[(group.name, agent)] = {
             "count": count_scope or COMMITTED,
             "model": model_scope,
         }
+        if model_scope:
+            panel.models[(group.name, agent)] = str(model)
         if count_scope is None and not had:
             # Only a model, for an agent the group doesn't list. Skipping it
             # would run a panel the user didn't ask for.
@@ -323,12 +330,14 @@ def change_overrides(
     *,
     branch: str | None,
     commands: Collection[str],
+    shared: Collection[str],
 ) -> Change:
     """`data` with `request` made to it, or `Refused`.
 
     `groups` is the declared panel with no override applied, and `commands`
     names the agents the trunk has a command for, since a branch's own command
-    is never run.
+    is never run. `shared` names the trunk's groups, the only ones a clone
+    write can name, since every worktree of the clone reads it.
     """
     if request.local and request.branch_scope:
         raise Refused("-l and -b are two different scopes; give one")
@@ -347,10 +356,12 @@ def change_overrides(
         scope = new["branches"].setdefault(branch, {})
     else:
         scope = new["clone"]
-    if request.unset:
-        return Change(new, _unset(scope, groups, request, branch))
 
     names = ", ".join(g.name for g in groups)
+    if request.unset:
+        lines = _unset(scope, groups, request, branch)
+        _check_sizes(new, groups, branch, request.branch_scope)
+        return Change(new, lines)
     if request.group is None:
         raise Refused(f"name a review group: wfctl config review <group> …  ({names})")
     group = next((g for g in groups if g.name == request.group), None)
@@ -361,8 +372,15 @@ def change_overrides(
     if request.count is not None and request.count < 0:
         raise Refused("--count must be 0 or more")
 
+    if not request.branch_scope and group.name not in shared:
+        raise Refused(
+            f"'{group.name}' is only in this branch's wfctl.json, so a clone override "
+            "would stop reviews on every branch that doesn't have it; "
+            "add -b to write it for this branch"
+        )
+    # The agents the group runs now, so one an override dropped isn't counted.
     current = apply_overrides([group], data, branch).groups[0]
-    present = list(dict.fromkeys(r.model for r in (*group.reviewers, *current.reviewers)))
+    present = list(dict.fromkeys(r.model for r in current.reviewers or group.reviewers))
     agent = _agent_for(request, group.name, present, commands)
     entry = scope.setdefault(group.name, {}).setdefault(agent, {})
 
@@ -377,16 +395,26 @@ def change_overrides(
     if request.count is not None:
         entry["count"] = request.count
 
-    # Checked on this branch and, for a clone write, with no branch override
-    # over it, since a branch count would hide a total that breaks every other.
-    for on in (branch,) if request.branch_scope else (branch, None):
-        total = apply_overrides([group], _only(new, group.name), on).sizes[group.name]
-        if not 1 <= total <= MAX_COUNT:
-            raise Refused(
-                f"that leaves '{group.name}' with {total} reviewers; "
-                f"a group has 1 to {MAX_COUNT}"
-            )
+    _check_sizes(new, [group], branch, request.branch_scope)
     return Change(new, _write_lines(new, request, group.name, agent, branch))
+
+
+def _check_sizes(
+    data: dict, groups: Sequence[Group], branch: str | None, branch_scope: bool,
+) -> None:
+    """Refuse when `data` leaves a group outside 1 to 20 reviewers.
+
+    Checked on this branch and, for a clone write, with no branch override
+    over it, since a branch count would hide a total that breaks every other.
+    """
+    for group in groups:
+        for on in (branch,) if branch_scope else (branch, None):
+            total = apply_overrides([group], _only(data, group.name), on).sizes[group.name]
+            if not 1 <= total <= MAX_COUNT:
+                raise Refused(
+                    f"that leaves '{group.name}' with {total} reviewers; "
+                    f"a group has 1 to {MAX_COUNT}"
+                )
 
 
 def _only(data: dict, group: str) -> dict:
@@ -422,6 +450,12 @@ def _agent_for(
             raise Refused(
                 f"no model named '{request.model}'; claude takes {choices}, and other "
                 "agents take theirs from review.commands on the trunk"
+            )
+        if request.count is not None and request.agent is None and len(present) > 1:
+            # The model names an agent, but FR-006 asks for -a on every count
+            # change to a mixed group, so the count can't land on the wrong one.
+            raise Refused(
+                f"'{group}' has more than one agent ({', '.join(present)}); name one with -a"
             )
         return agent
     if agent is not None:
@@ -475,5 +509,13 @@ def _write_lines(
             if value is not None and key in hiding:
                 lines.append(f"  this branch keeps {hiding[key]} (branch override)")
     scope = BRANCH if request.branch_scope else CLONE
-    lines.append(f"  undo: {_removal(group, scope)}")
+    held = (data["branches"].get(branch, {}) if request.branch_scope else data["clone"])[group]
+    undo = _removal(group, scope)
+    if len(held) > 1:
+        undo += f" -a {agent}"
+    written = {k for k, v in (("count", request.count), ("model", request.model)) if v is not None}
+    others = sorted(set(held[agent]) - written)
+    if others:
+        undo += f" (this also removes its {' and '.join(others)})"
+    lines.append(f"  undo: {undo}")
     return lines

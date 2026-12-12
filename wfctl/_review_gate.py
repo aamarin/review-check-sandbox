@@ -1233,7 +1233,7 @@ def override_write(command: str) -> str | None:
     """
     if _writes_heredoc_only(command):
         return "file" if _STORE.search(command.split("\n", 1)[0]) else None
-    text = _ansi_c_unquoted(command.replace("\\\n", ""))
+    text = _ansi_c_unquoted(_without_quoted_heredocs(command).replace("\\\n", ""))
     if _reads_text_only(text):
         return None
     try:
@@ -1258,9 +1258,88 @@ def override_write(command: str) -> str | None:
 _JOINED_OPERATOR = re.compile(r"(?<=[<>])[&|]|&(?=[<>])")
 
 
+# Programs whose `-c` or `-e` value is code that can run a command or write a
+# file, so a word they're handed counts the way a shell's does.
+_INTERPRETERS = frozenset({"python", "python3", "node", "perl", "ruby", "deno", "bun"})
+# A heredoc whose delimiter is quoted, so the shell expands nothing in its body.
+_QUOTED_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'(\w+)'|\"(\w+)\"|\\(\w+))")
+
+
+def _without_quoted_heredocs(text: str) -> str:
+    """The text with the body of each quoted heredoc taken out, when the
+    program it feeds only reads it, as `git commit -F -` does.
+
+    The shell runs nothing in such a body, so a commit message that names the
+    command or the file runs nothing either. A body fed to a shell or an
+    interpreter, or to a line with a pipe after the heredoc, is a script and
+    stays. So does any body whose program the line doesn't show, such as one
+    inside a substitution.
+    """
+    at = 0
+    while m := _QUOTED_HEREDOC.search(text, at):
+        line_end = text.find("\n", m.end())
+        delimiter = m[2] or m[3] or m[4]
+        tabs = "\t*" if m[1] else ""
+        end = re.compile(rf"^{tabs}{re.escape(delimiter)}$", re.M).search(text, line_end + 1)
+        if line_end == -1 or end is None:
+            return text
+        head = re.split(r"[;&|]", text[text.rfind("\n", 0, m.start()) + 1:m.start()])[-1]
+        try:
+            program = _program(shlex.split(head))
+        except ValueError:
+            program = ""
+        if (
+            not program or program in _SHELLS or program in _INTERPRETERS
+            or "|" in text[m.end():line_end]
+        ):
+            at = end.end()
+            continue
+        text = text[:line_end + 1] + text[end.start():]
+        at = line_end + 1 + len(delimiter)
+    return text
+
+
+def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]:
+    """Each command with its depth, as `_commands_within` reads them, except
+    that a nested word is read as a script only where a shell or an
+    interpreter runs it: an argument to one, or the value of a `-c` option.
+
+    Any other word is prose, such as a multi-line commit message, and only
+    the substitutions in it run. The split has lost its quotes, so a `$(`
+    that was single-quoted counts too, and a backtick makes the whole word a
+    script.
+    """
+    found = [(0, words) for words in commands]
+    k = 0
+    while k < len(found):
+        depth, words = found[k]
+        k += 1
+        if depth == 3:
+            found.extend(
+                (_UNREADABLE_DEPTH, [word]) for word in words
+                if any(c in word for c in " \t\n;&|")
+            )
+        if depth >= 3:
+            continue
+        program = _program(words)
+        for i, word in enumerate(words):
+            if not any(c in word for c in " \t\n;&|"):
+                continue
+            script = (
+                program in _SHELLS or program in _INTERPRETERS or "`" in word
+                or (i > 0 and bool(_SCRIPT_OPTION.match(words[i - 1])))
+            )
+            for body in [word] if script else _substitution_bodies(word):
+                try:
+                    found.extend((depth + 1, inner) for inner in _commands(body))
+                except ValueError:
+                    found.append((_UNREADABLE_DEPTH, [body]))
+    return found
+
+
 def _writes_with_command(commands: list[list[str]]) -> bool:
     """Whether a command runs `wfctl config review` with anything but a read."""
-    for depth, words in _commands_within(commands):
+    for depth, words in _override_commands(commands):
         if depth == _UNREADABLE_DEPTH:
             if _CONFIG_REVIEW.literal.search(_QUOTING.sub("", words[0])):
                 return True
@@ -1325,7 +1404,8 @@ def _writes_store(commands: list[list[str]]) -> bool:
             # A quoted sentence that names the file isn't a path to it, but a
             # word that opens with an expansion is a path the shell builds.
             return bool(_STORE.search(word)) and (
-                program in _SHELLS or not any(c.isspace() for c in word)
+                program in _SHELLS or program in _INTERPRETERS
+                or not any(c.isspace() for c in word)
                 or word.startswith(("/", "~", ".", "$", "`"))
             )
 
@@ -1388,6 +1468,10 @@ def _cp_destination(words: list[str]) -> str | None:
             word.startswith("-") and not word.startswith("--") and "t" in word
         ):
             return next(rest, None)
+        if _REDIRECT.match(word):
+            # An operator on its own, whose target is the next word.
+            next(rest, None)
+            continue
         if _OUTPUT_OPERATOR.search(word) or "<" in word:
             continue
         if not word.startswith("-"):
