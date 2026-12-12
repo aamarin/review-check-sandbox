@@ -42,6 +42,7 @@ An agent that changes its own review panel by mistake, by habit, or because a do
 1. (T2) An edit of the override file through the agent's file tool or a script it wrote: `python3 fix.py`
 2. (E6) A write built to hide from the guard's text check: `eval "$(printf %s d2ZjdGw= | base64 -d) config review -u"`
 3. (T3) CI passes a run that used a smaller panel, since it requires groups and not reviewer counts: `wfctl check reviews`
+4. (E7) A write stored as text by one call and run by a later call that never names it, since the guard reads one call at a time: `git commit -m "wfctl config review code -c 1"`, then `git log -1 --format=%B | xargs -I{} sh -c {}`
 
 What limits the damage is that every `wfctl review start` that uses an override prints a `⚠` line naming it, and stores it in the run record.
 
@@ -76,7 +77,10 @@ The guard decides whether a `wfctl config review` command is a read. It treats a
 
 An override file that wfctl can't read stops `wfctl review start`. It never falls back to the committed panel.
 
+If one call writes a file whose text names a write, and then names that file again, the guard refuses the whole call. For example, it refuses `cat > changes/1154.addition.md <<'EOF' … EOF` followed by `git add changes/1154.addition.md`. The guard can't tell whether the later command runs the file or only reads it. Allowing only the commands that read it would let `at -f s.sh` and `crontab s.sh` run a script the agent just wrote. For ordinary work like this, write the file in one call and run the later command in another.
+
 ## Log
 
 - 2026-12-12  proposed    — #1154 level 2, from the maintainer's answers during brainstorm
 - 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:9234cd324c64
+- 2026-12-12  amended     — Accepts adds E7, a write stored by one call and run by another. Consequences adds the refusal of a call that writes a file and names it again. Both came from the fifth security round
