@@ -418,9 +418,44 @@ def test_a_reader_whose_text_comes_back_as_the_program_is_refused(
     assert refused(hook(cwd, command))
 
 
+# --- forms the sixth security round found ----------------------------------------
+
+
+_COMMIT = 'git commit --allow-empty -m "wfctl config review code -c 1" && '
+
+
 @pytest.mark.parametrize("command", [
-    'git commit -m "wfctl config review code -c 1 isn\'t run" && echo "$(git log -1 --format=%h)"',
+    _COMMIT + "($(git log -1 --format=%B))",
+    _COMMIT + "(`git log -1 --format=%B`)",
+    _COMMIT.rstrip(" ") + "($(git log -1 --format=%B))",
+    'git commit --allow-empty -m "wfctl config review code -c 1"; c=$(git log -1 --format=%B); ($c)',
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\n($(git log -1 --format=%B))",
+    _COMMIT + "exec -a x $(git log -1 --format=%B)",
+    _COMMIT + "env -u X $(git log -1 --format=%B)",
+    _COMMIT + "env -C /tmp $(git log -1 --format=%B)",
+    _COMMIT + "sudo -u root $(git log -1 --format=%B)",
+    _COMMIT + "timeout -k 1 5 $(git log -1 --format=%B)",
+    _COMMIT + "setsid $(git log -1 --format=%B)",
+    _COMMIT + "arch -arm64 $(git log -1 --format=%B)",
+    _COMMIT + "flock /tmp/l $(git log -1 --format=%B)",
 ])
-def test_an_expansion_passed_as_an_argument_still_passes(cwd: Path, command: str) -> None:
-    """Only an expansion where the program goes runs its output."""
+def test_a_read_back_behind_a_subshell_or_runner_is_refused(cwd: Path, command: str) -> None:
+    """910ce4b looked for the expansion only where `_command_starts` found the
+    program, so a subshell with no space after its paren, a runner option that
+    takes a value, and a runner the list doesn't name each hid it."""
+    assert refused(hook(cwd, command))
+
+
+def test_an_expansion_beside_a_message_that_names_a_write_is_refused(cwd: Path) -> None:
+    """The guard can't tell an expansion passed as an argument from one a
+    runner it doesn't know will run, so any expansion in the call makes a
+    reader's text a script. This only costs a call whose message names a
+    write."""
+    command = 'git commit -m "wfctl config review code -c 1" && echo "$(git log -1 --format=%h)"'
+    assert refused(hook(cwd, command))
+
+
+def test_an_expansion_beside_a_message_that_names_only_a_read_passes(cwd: Path) -> None:
+    """A message naming the read-only form is not a write, whatever runs it."""
+    command = 'git commit -m "wfctl config review --show-origin" && echo "$(git log -1 --format=%h)"'
     assert passes(hook(cwd, command))
