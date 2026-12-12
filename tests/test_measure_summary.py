@@ -1,0 +1,173 @@
+"""The summary. It's rebuilt from the records file alone, so a delivery's
+figures can be reproduced after its logs and state folder are gone."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from wfctl.evidence._measure import _records as rec
+from wfctl.evidence._measure import _sources, _summary
+
+T = "2026-12-10T01:{:02d}:00Z"
+
+
+def make(*records: dict) -> rec.Records:
+    return rec.merge(rec.Records(), records)
+
+
+def enrollment(start: str | None = None, end: str | None = None) -> dict:
+    return {"kind": "enrollment", "id": f"label/{start}", "ts": start, "source": "label",
+            "start": start, "end": end}
+
+
+def extraction(minute: int = 30, bundle: str = "aaa", trunk: str | None = "cfg1") -> dict:
+    return {"kind": "extraction", "id": T.format(minute), "ts": T.format(minute), "source": "wfctl",
+            "branch": "7-measured", "head": "f00", "cutoff": T.format(minute), "extractor": "wfctl 1.0",
+            "layers": {"base": {"wfctl_version": "1.0", "content_hash": bundle}}, "trunk_config": trunk}
+
+
+def call(message_id: str, minute: int, *, output: int = 10, role: str = "coordinator",
+         turn: int | None = 1, model: str = "claude-opus-5-5", session: str = "s1",
+         **more: object) -> dict:
+    record = {"kind": "call", "id": message_id, "ts": T.format(minute), "source": "agent",
+              "session": session, "role": role, "subagent": None if role == "coordinator" else "a1",
+              "turn": turn if role == "coordinator" else None, "model": model, "requested": None,
+              "review": False, "verify": False, "commit": False, "writes": False,
+              "measurement": False, "input": 1, "cache_write": 2, "cache_read": 3, "output": output}
+    return {**record, **more}
+
+
+def prompt(minute: int, turn: int, wait: float | None = None, session: str = "s1") -> dict:
+    return {"kind": "prompt", "id": f"{session}/{T.format(minute)}", "ts": T.format(minute),
+            "source": "agent", "session": session, "sender": "person", "origin": "recorded",
+            "wait_s": wait, "turn": turn}
+
+
+def event(minute: int, name: str, **fields: object) -> dict:
+    return {"ts": T.format(minute), "event": name, **fields}
+
+
+def test_the_summary_rebuilds_from_the_records_file_alone(tmp_path: Path) -> None:
+    """C3."""
+    records = make(enrollment(), extraction(), prompt(0, 1), call("m1", 1),
+                   *_sources.event_records([event(2, "verify", kind="full", exit=0)]))
+    path = tmp_path / "measurement-records.jsonl"
+    rec.write_records(path, records)
+
+    first = _summary.summarize(records)
+    again = _summary.summarize(rec.read_records(path))
+
+    assert first["values"]["tokens.output"]["value"] == 10
+    assert again["digest"] == first["digest"]
+    assert _summary.summarize(make(*records.by_id.values(), call("m2", 3)))["digest"] != first["digest"]
+
+
+def test_another_agents_records_are_summarized_the_same_way() -> None:
+    """C5. A second agent adds a reader and changes nothing downstream."""
+    claude = [enrollment(), extraction(), prompt(0, 1), call("m1", 1)]
+    other = [{**r, "source": "other-agent"} for r in claude]
+
+    assert (_summary.summarize(make(*other))["values"]
+            == _summary.summarize(make(*claude))["values"])
+
+
+def test_the_summary_names_the_method_and_marks_a_changed_bundle() -> None:
+    """C11. #1065 lost the earlier bundle hash to a reinstall."""
+    host = {"kind": "host", "id": "2.1.341", "ts": None, "source": "agent", "version": "2.1.341"}
+    one = _summary.summarize(make(enrollment(), extraction(), host, call("m1", 1)))["identity"]
+    two = _summary.summarize(make(enrollment(), extraction(10, "aaa"), extraction(20, "bbb"),
+                                  call("m1", 1)))["identity"]
+
+    assert one["extractor"] == "wfctl 1.0"
+    assert one["agents"] == ["2.1.341"]
+    assert (one["skills"]["value"], one["skills"]["availability"]) == ("aaa", "measured")
+    assert one["trunk_config"]["value"] == "cfg1"
+    assert two["skills"]["availability"] == "partial"
+
+
+def test_the_three_time_values_count_what_the_contract_lists() -> None:
+    """C38. Agent time runs from a prompt to the agent's last call, waiting from
+    its last message to the next prompt, and a run that never completed has no
+    elapsed time."""
+    run = {"kind": "review-run", "id": "code/1", "ts": T.format(2), "source": "review",
+           "group": "code", "run": 1, "started": T.format(2), "completed": T.format(8)}
+    unfinished = {**run, "id": "code/2", "run": 2, "completed": None}
+    values = _summary.summarize(make(
+        enrollment(), prompt(0, 1), call("m1", 1), call("m2", 4),
+        prompt(10, 2, wait=360.0), call("m3", 11, turn=2), run, unfinished))["values"]
+
+    assert values["agent_time"]["value"] == 4 * 60 + 60
+    assert values["waiting_time"]["value"] == 360
+    assert (values["review_time"]["value"], values["review_time"]["availability"]) == (360, "partial")
+
+
+def test_tokens_break_down_with_compaction_and_measuring_apart() -> None:
+    """C39."""
+    compaction = {"kind": "compaction", "id": "s1/x", "ts": T.format(9), "source": "agent",
+                  "session": "s1", "recorded": True, "model": "claude-haiku-5-5",
+                  "input": 0, "cache_write": 0, "cache_read": 0, "output": 700}
+    summary = _summary.summarize(make(
+        enrollment(), prompt(0, 1),
+        *_sources.event_records([event(0, "start", step="implement")]),
+        call("m1", 1, output=1), call("m2", 2, output=2, role="subagent", review=True),
+        call("m3", 3, output=4, verify=True, model="claude-haiku-5-5"),
+        call("m4", 4, output=8, measurement=True, turn=2), compaction))
+    by = summary["breakdowns"]
+
+    assert {k: v["output"] for k, v in by["stage"].items()} == {
+        "implementation": 1, "review": 2, "verification": 4}
+    assert {k: v["output"] for k, v in by["role"].items()} == {"coordinator": 5, "subagent": 2}
+    assert {k: v["output"] for k, v in by["model"].items()} == {
+        "claude-opus-5-5": 3, "claude-haiku-5-5": 4}
+    assert by["measuring"]["output"] == 8
+    assert by["compaction"]["output"] == 700
+    assert summary["values"]["tokens.output"]["value"] == 7
+
+
+def test_the_outcome_lists_what_wfctl_recorded() -> None:
+    """C12."""
+    events = _sources.event_records([
+        event(1, "verify", kind="light", exit=1, sha="abc", failed=["pytest -q secret"]),
+        event(2, "review-complete", group="code", run=1, head="abc"),
+        event(3, "review-sign-off", sha="abc"),
+        event(4, "sign-off", reason="fine by me"),
+        event(5, "review-agent-sign-off", sha="def")])
+    report = {"kind": "review-report", "id": "code/1/c1", "ts": T.format(2), "source": "review",
+              "group": "code", "run": 1, "slot": "c1", "relayed": False, "verdict": "changes",
+              "severities": {"major": 1}}
+    pr = {"kind": "event", "id": "pr/12", "ts": T.format(6), "source": "tracker", "event": "pr-open",
+          "number": 12}
+
+    outcome = _summary.summarize(make(enrollment(), *events, report, pr))["outcome"]
+
+    assert [(v["verify_kind"], v["exit"]) for v in outcome["verify"]] == [("light", 1)]
+    assert [v["verdict"] for v in outcome["verdicts"]] == ["changes"]
+    assert [s["by"] for s in outcome["sign_offs"]] == ["person", "person", "agent"]
+    assert outcome["pr"] == {"value": 12, "availability": "measured"}
+
+
+def test_no_record_holds_a_command_or_a_reason_someone_typed() -> None:
+    """C23, for the event log: the files are published with the specs."""
+    records = _sources.event_records([
+        event(1, "verify", kind="full", exit=1, failed=["curl -H 'token: abc' /Users/x"]),
+        event(2, "sign-off", reason="the secret plan"),
+        event(3, "blocked", action="push", reason="refused /home/x"),
+        event(4, "session-restart-send", text="/Users/x/notes")])
+
+    text = str(records)
+
+    assert not any(leak in text for leak in ("token", "/Users", "/home", "secret plan"))
+
+
+def test_session_start_end_and_restarts_have_values_and_context_is_unavailable() -> None:
+    """C13."""
+    events = _sources.event_records([
+        event(0, "start", step="implement"), event(5, "session-restart-send", text="/clear"),
+        event(6, "start", step="implement"), event(9, "end", continued=True)])
+
+    values = _summary.summarize(make(enrollment(), extraction(), *events))["values"]
+
+    assert values["session_start"]["value"] == T.format(0)
+    assert values["session_end"]["value"] == T.format(9)
+    assert values["restarts"]["value"] == 1
+    assert (values["context_split"]["value"], values["context_split"]["reason"]) == (None, "not-attributable")
+    assert values["pr_opened"]["availability"] == "unavailable"
