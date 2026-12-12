@@ -1611,6 +1611,14 @@ def _observe(
     )
 
 
+@app.command("measure")
+def measure_cmd(
+    branch: str = typer.Argument(None, help="The branch to measure. Defaults to the current one."),
+    as_json: bool = typer.Option(False, "--json", help="Print the summary instead of the compact lines."),
+) -> None:
+    """Measure what a branch's delivery cost and how each review ran."""
+
+
 @app.command("end")
 def end_cmd(
     continued: bool = typer.Option(
