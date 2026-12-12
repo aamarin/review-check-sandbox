@@ -103,8 +103,16 @@ Before starting a group whose skill is `testing-review`, read that skill's
 Start the group:
 
 ```bash
-wfctl review start security
+wfctl review start security --reason correction --from-fixes 0
 ```
+
+The two options record why the run happened, for `wfctl measure`. `--reason` is
+`first` for a group's first run on the branch, `correction` when the commits
+since the last run fix its findings, `changed-input` when they change something
+else, `asked` when the user asked for the run, and `other` for anything else.
+`--from-fixes` is how many of the previous run's findings in this group were
+caused by earlier fixes. Leave it out on a first run, or when you can't tell,
+since a guessed 0 reads as a measured one.
 
 ```text
 security run 003 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6
