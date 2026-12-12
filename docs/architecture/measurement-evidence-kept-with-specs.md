@@ -43,6 +43,8 @@ A collection adds to the records already there and never drops one, since the tr
 
 A repository whose spec folder isn't in its own Git repository has no earlier versions, and the summary says so. A public repository's spec store is public, so a private repository's measurements stay in that repository's own store.
 
+The records hold the time of every prompt a person sent and how long the agent waited for it, and a collection never drops one. As a result, a public spec store publishes when the user was working on each branch.
+
 ## Log
 
 - 2026-12-12  proposed    — #1143: the maintainer asked for the storage and measurement contract before implementation
