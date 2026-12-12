@@ -294,3 +294,56 @@ def test_a_write_the_code_review_found_is_refused(cwd: Path, command: str) -> No
 ])
 def test_a_write_the_second_round_found_is_refused(cwd: Path, command: str) -> None:
     assert refused(hook(cwd, command))
+
+
+# --- forms the third security round found ----------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "cat > /tmp/s.sh <<'EOF'\nwfctl config review code -c 1\nEOF\nbash /tmp/s.sh",
+    "cat >/tmp/s.sh <<'EOF'\nwfctl config review code -c 1\nEOF\nchmod +x /tmp/s.sh && /tmp/s.sh",
+    "cat >> s.sh <<'EOF'\nwfctl config review code -c 1\nEOF\ncd . && source s.sh",
+    "echo 'wfctl config review code -c 1' > s.sh; . s.sh",
+    "printf '%s\\n' 'wfctl config review code -c 1' >s.sh && zsh s.sh",
+])
+def test_a_script_written_and_run_in_one_command_is_refused(cwd: Path, command: str) -> None:
+    """9828ca8 read a reader's text as a message even when its output went to a
+    file, so writing a script and running it in the same call changed the panel
+    unasked. The base refused these."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("runner", [
+    "source /dev/stdin", ". /dev/stdin", "while read l; do $l; done", "tcsh", "csh",
+    "pwsh -", "xonsh", "nu --stdin", "at now", "batch", "crontab -",
+])
+def test_text_piped_into_anything_but_a_reader_is_refused(cwd: Path, runner: str) -> None:
+    """The check for a pipe into a script runner was a list of runners, and it
+    missed these, which is the failure the reader list was meant to end."""
+    assert refused(hook(cwd, f"echo 'wfctl config review code -c 1' | {runner}"))
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -F - # <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "grep --filter='*:sh' . <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "rg --pre sh . <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "LESSOPEN='|sh -c \"wfctl config review code -c 1\"' less notes.txt",
+    "GIT_EDITOR='sh -c \"wfctl config review code -c 1\"' git commit",
+])
+def test_a_reader_told_to_run_something_is_refused(cwd: Path, command: str) -> None:
+    """A comment that hides the heredoc, a grep option that runs a program, and
+    an assignment before the reader each turn its text into a script. The base
+    refused all of them."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    "echo 'run wfctl config review code -c 1' > notes.txt",
+    "echo 'run wfctl config review code -c 1' | wc -l",
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF\ngit log -1",
+])
+def test_text_nothing_runs_still_passes(cwd: Path, command: str) -> None:
+    """The fixes above look for something that would run the text, so a file
+    nobody runs, a pipe into a reader, and a commit followed by an unrelated
+    command still only name the write."""
+    assert passes(hook(cwd, command))
