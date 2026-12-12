@@ -103,7 +103,7 @@ Before starting a group whose skill is `testing-review`, read that skill's
 Start the group:
 
 ```bash
-wfctl review start security --reason correction --from-fixes 0
+wfctl review start security --reason correction --from-fixes 1
 ```
 
 The two options record why the run happened, for `wfctl measure`. `--reason` is

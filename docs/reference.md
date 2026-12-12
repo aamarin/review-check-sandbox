@@ -796,16 +796,20 @@ None of the three holds a message, a command line, a path, or a credential,
 since they're stored with the specs. A figure no source records, such as
 active effort, reads `unavailable` with its reason instead of 0.
 
-You can run it on any branch, and it measures the whole branch up to now. To
-have wfctl measure on its own, add the `measure` label to the branch's issue.
+You can run it on any branch. If the branch's issue has never had the `measure`
+label, it measures the whole branch up to now. Once the label has been added,
+it measures only the time the label was on. To have wfctl measure on its own,
+add the `measure` label to the branch's issue.
 While the label is on, `wfctl review check` (when a run completes), `wfctl
 end`, and `wfctl pre-open` each collect, and print nothing unless collection
 fails. A failure prints one `⚠` line and doesn't change the command's exit
 code. Removing the label stops these collections, and what was already
 collected stays.
 
-If the branch was never labelled, `--recover START END` measures only the range
-you name, as two ISO 8601 times in UTC:
+If the branch was never labelled, `--recover START END` adds a range you name,
+as two ISO 8601 times in UTC. On a branch you haven't measured before, that run
+measures only the range. A later run with no option measures the whole branch
+again, and so does a `--recover` run after one:
 
 ```
 wfctl measure --recover 2026-12-10T01:00:00Z 2026-12-10T05:00:00Z

@@ -471,7 +471,7 @@ one says what fixed it.
 - Open: BLOCKER 1 · MAJOR 2 · MINOR 5 · Fixed since the earlier review: 1
 - Detail: <FEATURE_DIR>/plan-review.md
 - Reason: correction
-- From fixes: 0
+- From fixes: 1
 
 ### Coverage
 
