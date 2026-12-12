@@ -77,7 +77,9 @@ def _shown(amount: object) -> str:
     return f"{amount:,}" if isinstance(amount, int) else str(amount)
 
 
-def _findings(counts: dict) -> str:
+def _findings(counts: dict | str) -> str:
+    if isinstance(counts, str):
+        return counts
     return ", ".join(f"{n} {severity}" for severity, n in counts.items() if n) or "none"
 
 

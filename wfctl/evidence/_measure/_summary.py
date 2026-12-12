@@ -339,7 +339,9 @@ def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
                 if this.get("writer") else [],
                 "tokens": _linked(own),
                 "seconds": unavailable("seconds", "review", "not-recorded"),
-                "findings": {}, "reports": [],
+                # Only a plan scan section states its counts, so a testing pass,
+                # or a plan pass with no section, has none to show.
+                "findings": this.get("severities") or "unavailable", "reports": [],
                 "from_fixes": _stated(following),
                 "commits_after": None,
                 "ended": (this.get("verdict") or "finished") if this["recorded"] else "unrecorded",

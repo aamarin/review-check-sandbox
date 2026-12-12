@@ -95,6 +95,8 @@ def _git(repo_root: Path, *args: str) -> str | None:
 _SEVERITY_LINE = re.compile(
     r"^[\s*_`#>|\-\[(.\d)]*(?:Severity[\s*_`]*[:|][\s*_`]*(\w+)|(BLOCKER|MAJOR|MINOR)\b)", re.I)
 _SECTION = re.compile(r"^## Review (\S+)\s*$", re.M)
+# A section's `Open` line, such as "BLOCKER 2 · MAJOR 5 · MINOR 0 · Fixed since ...".
+_OPEN_COUNT = re.compile(r"\b(BLOCKER|MAJOR|MINOR)\s+(\d+)\b")
 
 
 def run_records(agent_dir: Path) -> list[dict]:
@@ -159,6 +161,8 @@ def scan_sections(text: str) -> list[dict]:
             "reason": reason if reason in REASONS else None,
             "from_fixes": int(fixes) if fixes.isdigit() else None,
             "inputs": lines.get("Reviewed", "").strip() or None,
+            "severities": {severity.lower(): int(count) for severity, count in
+                           _OPEN_COUNT.findall(lines.get("Open", ""))} or None,
         })
     return sections
 
@@ -188,6 +192,7 @@ def pass_records(records: list[dict], sections: list[dict], *,
             "session": session, "writer": writer, "recorded": recorded, "attribution": "inferred",
             "verdict": found.get("verdict"), "reason": found.get("reason"),
             "from_fixes": found.get("from_fixes"), "inputs": found.get("inputs"),
+            "severities": found.get("severities"),
             "method": _method_at(records, ts, config_at),
         })
 
