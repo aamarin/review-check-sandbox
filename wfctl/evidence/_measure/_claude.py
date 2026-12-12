@@ -278,14 +278,13 @@ class _Reader:
                     ts = entry.get("timestamp")
                     if not (usage and ts and attachment.get("source") == "compact"):
                         continue
-                    sent = (attachment.get("sent") or {}).get("model")
+                    # This record names no branch, so it takes the session's at its time.
+                    before = [on for at, on in branches if at <= ts]
+                    if before and before[-1] == self.branch:
+                        self.other.append(_compaction(
+                            session, ts, (attachment.get("sent") or {}).get("model"), usage))
                 except (AttributeError, TypeError, ValueError):
                     self.skipped["unreadable lines"] += 1
-                    continue
-                # This record names no branch, so it takes the session's at its time.
-                before = [on for at, on in branches if at <= ts]
-                if before and before[-1] == self.branch:
-                    self.other.append(_compaction(session, ts, sent, usage))
 
     def records(self) -> list[dict]:
         for call in self.calls.values():

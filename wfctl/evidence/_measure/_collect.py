@@ -64,7 +64,9 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     # The name becomes a folder under the spec root, so one git wouldn't
     # accept, such as `../x`, could write outside it. `--branch` would expand
     # `@{-1}` to another branch, so the name is checked as a full ref instead.
-    if subprocess.run(["git", "check-ref-format", f"refs/heads/{branch}"], capture_output=True).returncode:
+    # `HEAD` and `@` pass that check, and git reads both as the current commit.
+    if branch in ("HEAD", "@") or subprocess.run(
+            ["git", "check-ref-format", f"refs/heads/{branch}"], capture_output=True).returncode:
         raise ValueError(f"'{branch}' isn't a branch name git accepts")
     recovered = _enrollment.recovery_record(*recover) if recover else None
     history = history or _enrollment.label_history(repo_root, branch)
