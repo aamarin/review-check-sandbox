@@ -299,6 +299,11 @@ def _sender(entry: dict) -> tuple[str, str] | None:
     if isinstance(origin, dict):
         if origin.get("kind") == "human":
             return "person", "recorded"
+        # An unattended session is one prompt and then a notice per background
+        # command. Without a turn per notice, one measuring run at the end
+        # would mark every call of the session as measuring.
+        if origin.get("kind") == "task-notification":
+            return "task", "recorded"
         return ("agent", "recorded") if "body" in origin else None
     if not text or text.startswith(NOT_A_PROMPT):
         return None
