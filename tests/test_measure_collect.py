@@ -396,6 +396,7 @@ def test_a_branch_name_git_would_expand_is_refused(branch: Branch) -> None:
     result = runner.invoke(app, ["measure", "@{-1}"])
 
     assert result.exit_code != 0
+    assert "isn't a branch name" in result.output
 
 
 @pytest.mark.parametrize("name", ["HEAD", "@"])
@@ -405,3 +406,24 @@ def test_a_name_git_reads_as_another_ref_is_refused(branch: Branch, name: str) -
     result = runner.invoke(app, ["measure", name])
 
     assert result.exit_code != 0
+    assert "isn't a branch name" in result.output
+
+
+def test_a_tag_of_the_same_name_is_not_measured_as_the_branch(branch: Branch) -> None:
+    """Git reads a bare name as a tag before a branch, so a tag sharing the
+    branch's name would have given the measurement the tag's commits."""
+    from wfctl.evidence._measure import _sources
+    subprocess.run(["git", "-C", str(branch.repo), "tag", BRANCH, "main"], check=True, capture_output=True)
+    own = commit(branch.repo, "own")
+
+    found = _sources.commit_records(branch.repo, BRANCH, "main")
+
+    assert own in {r["sha"] for r in found}
+
+
+def test_a_commit_id_is_not_measured_as_a_branch(branch: Branch) -> None:
+    """A short commit ID passes the ref format check, and git reads it as that commit."""
+    from wfctl.evidence._measure import _sources
+    sha = commit(branch.repo, "own")
+
+    assert _sources.commit_records(branch.repo, sha[:8], "main") == []

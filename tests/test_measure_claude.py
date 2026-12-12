@@ -11,7 +11,7 @@ from types import ModuleType
 import pytest
 
 from tests.fixtures.measure import builders as b
-from wfctl.evidence._measure import _claude, _records as rec
+from wfctl.evidence._measure import _claude, _records as rec, _summary
 
 SCRIPT = Path(__file__).resolve().parent.parent / "docs" / "architecture" / "scans" / "1062-measure.py"
 TOKENS = ("input", "cache_write", "cache_read", "output")
@@ -347,3 +347,55 @@ def test_a_compaction_whose_usage_is_the_wrong_shape_skips_its_line(tmp_path: Pa
     found = read(tmp_path)
 
     assert found.skipped["unreadable lines"] == 1
+
+
+@pytest.mark.parametrize("damage", ["count as text", "time as text", "time without a zone",
+                                    "time as a number", "compaction count as text",
+                                    "compaction time as text", "model as a list"])
+def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damage: str) -> None:
+    """The records file keeps every record it reads, so a stored time or count
+    of the wrong type would end this collection and every later one in the
+    summary, even after the log is gone."""
+    entries: list[dict] = [b.prompt(T.format(0)), b.call(T.format(1), "m1")]
+    bad = b.call(T.format(2), "m2")
+    compaction: dict = {"timestamp": T.format(3),
+                        "attachment": {"source": "compact", "came": {"usage": {"input_tokens": 5}}}}
+    if damage == "count as text":
+        bad["message"]["usage"]["input_tokens"] = "12"
+    elif damage == "time as text":
+        bad["timestamp"] = "not-a-time"
+    elif damage == "time without a zone":
+        bad["timestamp"] = "2026-12-10T01:02:00"
+    elif damage == "time as a number":
+        bad = b.prompt(T.format(2), branch="other")
+        bad["timestamp"] = 12345
+    elif damage == "compaction count as text":
+        compaction["attachment"]["came"]["usage"]["input_tokens"] = "5"
+    elif damage == "compaction time as text":
+        compaction["timestamp"] = "not-a-time"
+    elif damage == "model as a list":
+        bad["message"]["model"] = ["x"]
+    b.write_session(tmp_path, "s1", [*entries, bad])
+    calls = tmp_path / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text(json.dumps(compaction) + "\n")
+
+    found = read(tmp_path)
+    _summary.summarize(found)
+
+    assert found.skipped["unreadable lines"] == 1
+
+
+def test_a_line_skipped_as_unreadable_leaves_no_record_behind(tmp_path: Path) -> None:
+    """A plan review's write is read before the line's usage, so a line
+    counted unreadable still added the write that review passes are built from."""
+    bad = b.call(T.format(2), "m2", writes="/x/plan-review.md")
+    bad["version"] = "9.9.9"
+    bad["message"]["usage"] = ["lots"]
+    b.write_session(tmp_path / "good", "s1", [b.prompt(T.format(0))])
+    b.write_session(tmp_path / "bad", "s1", [b.prompt(T.format(0)), bad])
+
+    found = read(tmp_path / "bad")
+
+    assert found.skipped["unreadable lines"] == 1
+    assert found.by_id == read(tmp_path / "good").by_id
