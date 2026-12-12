@@ -9,9 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter, defaultdict
-from datetime import datetime
 
-from ._records import FORMAT, SCHEMA, Records, in_intervals, total, unavailable, usage_gap, value
+from ._records import FORMAT, SCHEMA, Records, in_intervals, instant, total, unavailable, usage_gap, value
 
 RULES = "classify 2"
 TOKENS = ("input", "cache_write", "cache_read", "output")
@@ -99,8 +98,7 @@ def _usage(amount: float, unit: str, availability: str, reason: str | None, attr
 
 
 def _seconds(start: str, end: str) -> float:
-    return (datetime.fromisoformat(end.replace("Z", "+00:00"))
-            - datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds()
+    return (instant(end) - instant(start)).total_seconds()
 
 
 def _agent_time(calls: list[dict], prompts: list[dict],

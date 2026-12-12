@@ -57,8 +57,8 @@ def usage_gap(records: Records) -> tuple[str, str | None]:
 
 def in_intervals(ts: str, intervals: list[tuple[str | None, str | None]]) -> bool:
     """Whether a time falls in any interval. A null bound is unbounded."""
-    at = _instant(ts)
-    return any((start is None or _instant(start) <= at) and (end is None or at <= _instant(end))
+    at = instant(ts)
+    return any((start is None or instant(start) <= at) and (end is None or at <= instant(end))
                for start, end in intervals)
 
 
@@ -148,7 +148,7 @@ def total(parts: list[dict], unit: str, source: str) -> dict:
     return value(sum(known), unit, source, availability=availability, attribution=attribution)
 
 
-def _instant(ts: str) -> datetime:
+def instant(ts: str) -> datetime:
     return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 

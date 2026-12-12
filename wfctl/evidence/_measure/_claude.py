@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
+
+from ._records import instant
 
 CC_TOKENS = {"input": "input_tokens", "cache_write": "cache_creation_input_tokens",
              "cache_read": "cache_read_input_tokens", "output": "output_tokens"}
@@ -145,7 +146,7 @@ class _Reader:
                 if sender is None:
                     continue
                 turn += 1
-                wait = (_parse(ts) - _parse(last_assistant)).total_seconds() if last_assistant else None
+                wait = (instant(ts) - instant(last_assistant)).total_seconds() if last_assistant else None
                 self.other.append({"kind": "prompt", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
                                    "session": session, "sender": sender[0], "origin": sender[1],
                                    "wait_s": wait, "turn": turn})
@@ -276,10 +277,6 @@ def _compaction(session: str, ts: str, model: str | None, usage: dict | None) ->
             "session": session, "recorded": usage is not None, "model": model,
             **{name: None if usage is None else usage.get(field) or 0
                for name, field in CC_TOKENS.items()}}
-
-
-def _parse(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
 def _sender(entry: dict) -> tuple[str, str] | None:
