@@ -554,3 +554,82 @@ def test_a_huge_count_is_refused(repo: Path) -> None:
     assert result.exit_code == 1, result.output
     assert "1 to 20" in result.output
     assert not stored(repo).exists()
+
+
+# --- what the code review found --------------------------------------------------
+
+
+def test_a_clone_write_for_a_group_only_this_branch_has_is_refused(repo: Path) -> None:
+    (repo / "wfctl.json").write_text(json.dumps({"review": {"groups": [
+        {"group": "perf", "reviewers": [{"name": "claude", "count": 2}]}]}}))
+
+    refused = config("perf", "-c", "1")
+
+    assert refused.exit_code == 1, refused.output
+    assert "-b" in refused.output
+    assert not stored(repo).exists()
+    assert config("perf", "-c", "1", "-b").exit_code == 0
+
+
+def _codex_only(tmp_path: Path, repo: Path) -> None:
+    declare(tmp_path, repo, MIXED)
+    assert config("code", "-a", "codex", "-c", "1").exit_code == 0
+    assert config("code", "-a", "claude", "-c", "0").exit_code == 0
+
+
+def test_an_unset_that_leaves_no_reviewers_is_refused(repo: Path, tmp_path: Path) -> None:
+    _codex_only(tmp_path, repo)
+    before = stored(repo).read_text()
+
+    result = config("code", "-u", "-a", "codex")
+
+    assert result.exit_code == 1, result.output
+    assert "0 reviewers" in result.output
+    assert stored(repo).read_text() == before
+
+
+def test_a_count_goes_to_the_only_agent_left(repo: Path, tmp_path: Path) -> None:
+    _codex_only(tmp_path, repo)
+
+    result = config("code", "-c", "2")
+
+    assert result.exit_code == 0, result.output
+    assert kept(repo)["clone"]["code"]["codex"] == {"count": 2}
+
+
+@pytest.mark.parametrize("flag", ["--model", "--agent"])
+def test_an_empty_value_is_not_a_read(repo: Path, flag: str) -> None:
+    result = config("code", flag, "")
+
+    assert result.exit_code == 1, result.output
+    assert not stored(repo).exists()
+
+
+def test_undo_says_what_else_it_removes(repo: Path) -> None:
+    assert config("code", "-c", "2").exit_code == 0
+
+    result = config("code", "-m", "sonnet")
+
+    assert "also removes its count" in result.output
+
+
+def test_a_model_and_count_on_a_mixed_group_need_an_agent(
+    repo: Path, tmp_path: Path,
+) -> None:
+    declare(tmp_path, repo, MIXED)
+
+    result = config("security", "-m", "sonnet", "-c", "2")
+
+    assert result.exit_code == 1, result.output
+    assert "-a" in result.output
+    assert not stored(repo).exists()
+
+
+def test_show_origin_keeps_the_model_of_a_dropped_agent(repo: Path, tmp_path: Path) -> None:
+    declare(tmp_path, repo, MIXED)
+    store(repo, clone={"security": {"claude": {"model": "sonnet"}}},
+          branches={"637-x": {"security": {"claude": {"count": 0}}}})
+
+    result = config("security", "--show-origin")
+
+    assert "count 0 (branch)  model sonnet (clone)" in result.output

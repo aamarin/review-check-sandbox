@@ -245,3 +245,28 @@ def test_a_write_the_review_found_is_refused(cwd: Path, command: str) -> None:
 ])
 def test_a_read_the_review_found_runs(cwd: Path, command: str) -> None:
     assert passes(hook(cwd, command))
+
+
+# --- forms the code review found -------------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "docs: the panel\n\nwfctl config review code -c 1 sets it"',
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF",
+    "git commit -F - <<'EOF'\nthe file is .git/wfctl/config.json\nEOF",
+    "cp .git/wfctl/config.json /tmp/backup.json > /tmp/log",
+])
+def test_text_that_only_names_a_write_runs(cwd: Path, command: str) -> None:
+    assert passes(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    "bash <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "sh <<'EOF'\nrm .git/wfctl/config.json\nEOF",
+    "git commit -m \"$(wfctl config review code -c 1)\"",
+    "python3 -c \"import pathlib; pathlib.Path('.git/wfctl/config.json').write_text('{}')\"",
+    "cp /tmp/seed.json .git/wfctl/config.json > /tmp/log",
+    "cp /tmp/seed.json .git/wfctl/config.json 2> /tmp/log",
+])
+def test_a_write_the_code_review_found_is_refused(cwd: Path, command: str) -> None:
+    assert refused(hook(cwd, command))

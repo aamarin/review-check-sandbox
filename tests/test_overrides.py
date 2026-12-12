@@ -276,3 +276,11 @@ def test_a_huge_count_is_a_problem_without_building_the_roster() -> None:
     panel = apply_overrides(_groups(), data, BRANCH)
 
     assert str(10**12) in panel.problems[0]
+
+
+@pytest.mark.parametrize("version", ["true", "1.0"])
+def test_a_version_that_only_equals_1_is_refused(repo, version: str) -> None:
+    _file(repo).write_text(f'{{"version": {version}, "review": {{}}}}')
+
+    with pytest.raises(OverrideError, match="version"):
+        load_overrides(repo)
