@@ -31,6 +31,7 @@ stale — which it did, one release after `start` and `stop` were added.
 | `label`   | add/remove a label          | `{id}`, `{action}` (add\|remove), `{label}`|
 | `edit`    | change an issue's title or body, one field per call | `{id}`, `{field}` (title\|body), `{value}` |
 | `labels`  | list one issue's labels      | `{id}`                                     |
+| `label-events` | when one label was added and removed | `{id}`, `{label}` (both required) |
 | `fields`  | one issue's attributes, as JSON | `{id}`                                  |
 | `content` | one issue's title and body, as text | `{id}`                              |
 | `state`   | whether an issue is open     | `{id}`                                     |
@@ -147,6 +148,13 @@ non-zero only when the backend couldn't find out; the report then prints
 `Parent: failed`, which a reader can tell apart from `Parent: none`. A tracker
 with no parent concept leaves the verb out, and the report prints
 `Parent: unsupported`.
+
+`label-events` prints one line per change to `{label}` on the issue, oldest
+first: `labeled` or `unlabeled`, a tab, and the time, such as
+`2026-12-10T01:31:55Z`. Print nothing and exit 0 when the label was never added,
+and exit non-zero when the history couldn't be read. `wfctl measure` counts only
+the time the `measure` label was on. A tracker that doesn't record label history
+leaves the verb out, and nothing is then collected automatically.
 
 `start` and `stop` are events, not values: they say *when*, and the backend
 decides what that means. wfctl wires them into worktree creation and removal, so

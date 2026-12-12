@@ -73,4 +73,4 @@ def test_a_label_events_template_without_the_label_is_a_finding() -> None:
     """Without `{label}`, the backend can't tell which label to report, and
     measurement would start at whichever label was added first."""
     errs = _tracker.validate_config({"verbs": {"label-events": ["true", "{id}"]}})
-    assert any("{label}" in e for e in errs)
+    assert any("['label'] missing" in e for e in errs)

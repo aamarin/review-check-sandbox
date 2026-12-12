@@ -11,6 +11,7 @@
     "edit": ["gh", "issue", "edit", "{id}", "--{field}", "{value}"],
     "labels": ["gh", "issue", "view", "{id}", "--json", "labels",
                "--jq", ".labels[].name"],
+    "label-events": ["bash", "{backend_dir}/github-label-events.sh", "{id}", "{label}"],
     "fields": ["gh", "issue", "view", "{id}", "--json",
                "labels,assignees,milestone",
                "--jq", "{labels:[.labels[].name],assignees:[.assignees[].login],milestone:(.milestone.title//null)}"],

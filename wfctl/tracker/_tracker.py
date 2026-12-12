@@ -46,6 +46,11 @@ ALLOWED = {
     # half a backend can decline. A tracker with no way to list an issue's labels
     # leaves it out, rather than a reader guessing from whatever `view` printed.
     "labels": {"id"},
+    # `label-events` prints when one label was added and removed, one
+    # `labeled` or `unlabeled` line with its time, separated by a tab. `labels`
+    # can't say when a label was added, and `wfctl measure` counts only the
+    # time it was on.
+    "label-events": {"id", "label"},
     # `fields` reads an issue's or a change's attributes as data, where `view`
     # returns whatever the backend's client prints for a human. Separate from
     # `view` for the reason `labels` is separate from `label`: reading is the
@@ -113,6 +118,8 @@ _ANYWHERE = frozenset({"me", "backend_dir"})
 _REQUIRED = {
     ("verbs", "edit"): {"id", "field", "value"},
     ("verbs", "search"): {"query"},
+    # A template without `{label}` can't say which label's history it prints.
+    ("verbs", "label-events"): {"id", "label"},
     # Each value goes somewhere the upload needs it, so a template that leaves
     # one out uploads nothing, or uploads to the wrong item.
     ("verbs", "attach"): {"id", "file", "alt", "body_file"},
