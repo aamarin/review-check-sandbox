@@ -360,6 +360,8 @@ def _due(previous: dict | None, run: dict, sign_offs: list[dict]) -> str:
 def _pass_due(previous: dict | None, this: dict) -> str:
     if previous is None:
         return "first"
+    if not previous["recorded"]:
+        return "last run unfinished"
     if not (this.get("inputs") and previous.get("inputs")):
         return "unavailable"
     return "changed input" if this["inputs"] != previous["inputs"] else "unchanged input"
