@@ -160,6 +160,20 @@ def test_a_plan_scan_section_gives_its_reason_and_count() -> None:
     assert (second["reason"], second["from_fixes"]) == (None, None)
 
 
+def test_a_scan_sections_reviewed_line_is_kept_only_as_a_digest() -> None:
+    """The records are published with the specs, and the `Reviewed` line is
+    text an agent typed, so it could carry a path or a token. Only whether two
+    passes read the same inputs is ever asked of it, which a digest answers."""
+    text = "".join(f"## Review 2026-12-10T01:{m:02d}Z\n\n- Verdict: satisfied\n- Reviewed: {line}\n\n"
+                   for m, line in ((1, "plan.md aaa https://u:secret@host/x"),
+                                   (2, "plan.md aaa https://u:secret@host/x"), (3, "plan.md bbb")))
+
+    first, second, third = _sources.scan_sections(text)
+
+    assert "secret" not in str(first["inputs"]) and "plan.md" not in str(first["inputs"])
+    assert first["inputs"] == second["inputs"] != third["inputs"]
+
+
 def logged(tmp_path: Path) -> rec.Records:
     records, skipped = _claude.read_logs([(tmp_path, False)], b.BRANCH)
     return rec.merge(rec.Records(), records, skipped)

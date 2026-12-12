@@ -244,6 +244,26 @@ def test_an_install_and_a_subagents_final_context_are_recorded(tmp_path: Path) -
         ("ab12", 4096)]
 
 
+def test_an_install_keeps_only_the_kind_of_its_origin(tmp_path: Path) -> None:
+    """An install from a fork names the fork's owner and repository, and the
+    records are published with the specs. Text that matches none of the
+    shapes `install-skills` prints is kept as unreadable, never as written."""
+    lines = ["working copy wt/7-measured", "someone/private-fork @ abc1234",
+             "archive wfctl-0.32.0.whl", "package index", "origin unreadable", "anything else"]
+    entries = [b.prompt(T.format(0))]
+    for n, line in enumerate(lines, start=1):
+        installed = b.call(T.format(n), f"m{n}")
+        installed["toolUseResult"] = f"✓ Installed from wfctl 0.32.{n} — {line}"
+        entries.append(installed)
+    b.write_session(tmp_path, "s1", entries)
+
+    found = sorted((r["version"], r["origin"]) for r in read(tmp_path).by_id.values()
+                   if r["kind"] == "install")
+
+    assert [origin for _, origin in found] == [
+        "working copy", "vcs", "archive", "package index", "origin unreadable", "origin unreadable"]
+
+
 def test_log_folders_are_the_branchs_worktree_and_the_main_checkout(tmp_path: Path) -> None:
     """A removed worktree's logs stay under the path it had, which wfctl can
     only guess, so what it finds there is marked."""
