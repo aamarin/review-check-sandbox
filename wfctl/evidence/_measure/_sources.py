@@ -115,16 +115,19 @@ def _git(repo_root: Path, *args: str) -> str | None:
 
 
 # The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
-# testing reviews, BLOCKER, WARNING and NIT for code. Any other word after
-# `Severity` is text someone typed, such as a table's own header.
-_SEVERITIES = r"(BLOCKER|MAJOR|MINOR|WARNING|NIT)\b"
+# testing reviews, BLOCKER, WARNING and NIT for code, each written bare in
+# capitals, and CRITICAL to LOW after `Severity:` for security. Any other word
+# after `Severity` is text someone typed, such as a table's own header, and
+# a bare word in any other case is prose, such as "Warning: ...".
+_BARE = r"(BLOCKER|MAJOR|MINOR|WARNING|NIT)\b"
+_NAMED = r"(?i:(BLOCKER|MAJOR|MINOR|WARNING|NIT|CRITICAL|HIGH|MEDIUM|LOW))\b"
 _SEVERITY_LINE = re.compile(
-    rf"^[\s*_`#>|\-\[(.\d)]*(?:Severity[\s*_`]*[:|][\s*_`]*{_SEVERITIES}|{_SEVERITIES})", re.I)
+    rf"^[\s*_`#>|\-\[(.\d)]*(?:(?i:Severity)[\s*_`]*[:|][\s*_`]*{_NAMED}|{_BARE})")
 _SECTION = re.compile(r"^## Review (\S+)\s*$", re.M)
 # A heading that isn't a time is no section wfctl wrote, though it still ends
 # the one before it.
 _SECTION_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z")
-_VERDICTS = ("satisfied", "unsatisfied")
+_VERDICTS = ("satisfied", "unsatisfied", "inconclusive")
 # A section's `Open` line, such as "BLOCKER 2 · MAJOR 5 · MINOR 0 · Fixed since ...".
 _OPEN_COUNT = re.compile(r"\b(BLOCKER|MAJOR|MINOR)\s+(\d+)\b")
 
@@ -245,9 +248,14 @@ def pass_records(records: list[dict], sections: list[dict], *,
         # A section's timestamp has no seconds, so a write in its minute counts.
         minute = section["ts"][:16]
         inside = [w for w in plan if previous < w["ts"][:16] <= minute]
-        if not inside:
+        # The coordinator writes the section, so a reviewer's write in the
+        # same window is the one the section belongs to.
+        inside = [w for w in inside if w["subagent"]] or inside
+        if not inside or not inside[-1]["subagent"]:
+            # A review the main session ran itself keeps its own write when
+            # no reviewer read the skill in the window.
             inside = [r for r in readers if previous < r["ts"][:16] <= minute
-                      and (r["session"], r["subagent"]) not in taken]
+                      and (r["session"], r["subagent"]) not in taken] or inside
         previous = minute
         if not inside:
             add("plan", section["ts"], None, None, True, section)

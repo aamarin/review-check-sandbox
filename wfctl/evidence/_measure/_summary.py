@@ -136,7 +136,8 @@ def _agent_time(calls: list[dict], prompts: list[dict],
 
 
 def _waiting(prompts: list[dict], events: list[dict]) -> int:
-    restarts = [e["ts"] for e in events if e["event"] == "session-restart-send"]
+    # Only a send that succeeded typed into the pane.
+    restarts = [e["ts"] for e in events if e["event"] == "session-restart-send" and e.get("exit") == 0]
     return int(sum(
         p["wait_s"] for p in prompts
         if p["sender"] == "person" and p.get("wait_s") is not None

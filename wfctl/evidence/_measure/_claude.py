@@ -127,54 +127,55 @@ class _Reader:
         turn = 0
         last_assistant: str | None = None
         with path.open(encoding="utf-8", errors="replace") as lines:
-            entries = list(lines)
-        for line in entries:
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                self.skipped["unreadable lines"] += 1
-                continue
-            if not isinstance(entry, dict):
-                self.skipped["unreadable lines"] += 1
-                continue
-            ts = entry.get("timestamp")
-            if not ts:
-                continue
-            on = entry.get("gitBranch")
-            branches.append((ts, on or ""))
-            if on != self.branch:
-                if on is None and entry.get("type") in ("assistant", "user"):
-                    self.skipped["lines without a branch"] += 1
-                if subagent is None and entry.get("type") == "user" and _sender(entry) is not None:
-                    turn += 1
-                continue
-            if entry.get("version"):
-                self.hosts[entry["version"]] += 1
-            self._notices(line, session, ts)
-            if entry.get("type") == "assistant":
-                message = entry.get("message") or {}
-                if not isinstance(message, dict):
+            for line in lines:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
                     self.skipped["unreadable lines"] += 1
                     continue
-                if not message.get("usage"):
+                if not isinstance(entry, dict):
+                    self.skipped["unreadable lines"] += 1
                     continue
-                if message.get("model") == "<synthetic>":
-                    self.skipped["synthetic messages"] += 1
-                    continue
-                last_assistant = ts
-                self._call(entry, path, session, subagent, meta, turn, guessed)
-            elif entry.get("type") == "user" and subagent is None:
-                if entry.get("isCompactSummary"):
-                    self.other.append(_compaction(session, ts, None, None))
-                    continue
-                sender = _sender(entry)
-                if sender is None:
-                    continue
-                turn += 1
-                wait = (instant(ts) - instant(last_assistant)).total_seconds() if last_assistant else None
-                self.other.append({"kind": "prompt", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
-                                   "session": session, "sender": sender[0], "origin": sender[1],
-                                   "wait_s": wait, "turn": turn})
+                # A value of a shape this reader doesn't expect, in any field,
+                # makes the line unreadable rather than ending the run.
+                try:
+                    ts = entry.get("timestamp")
+                    if not ts:
+                        continue
+                    on = entry.get("gitBranch")
+                    branches.append((ts, on or ""))
+                    if on != self.branch:
+                        if on is None and entry.get("type") in ("assistant", "user"):
+                            self.skipped["lines without a branch"] += 1
+                        if subagent is None and entry.get("type") == "user" and _sender(entry) is not None:
+                            turn += 1
+                        continue
+                    if entry.get("version"):
+                        self.hosts[entry["version"]] += 1
+                    self._notices(line, session, ts)
+                    if entry.get("type") == "assistant":
+                        message = entry.get("message") or {}
+                        if not message.get("usage"):
+                            continue
+                        if message.get("model") == "<synthetic>":
+                            self.skipped["synthetic messages"] += 1
+                            continue
+                        last_assistant = ts
+                        self._call(entry, path, session, subagent, meta, turn, guessed)
+                    elif entry.get("type") == "user" and subagent is None:
+                        if entry.get("isCompactSummary"):
+                            self.other.append(_compaction(session, ts, None, None))
+                            continue
+                        sender = _sender(entry)
+                        if sender is None:
+                            continue
+                        turn += 1
+                        wait = (instant(ts) - instant(last_assistant)).total_seconds() if last_assistant else None
+                        self.other.append({"kind": "prompt", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
+                                           "session": session, "sender": sender[0], "origin": sender[1],
+                                           "wait_s": wait, "turn": turn})
+                except (AttributeError, TypeError, KeyError, ValueError):
+                    self.skipped["unreadable lines"] += 1
 
     def _notices(self, line: str, session: str, ts: str) -> None:
         if "subagent_tokens" in line:
@@ -265,25 +266,26 @@ class _Reader:
 
     def _compactions(self, record: Path, session: str, branches: list[tuple[str, str]]) -> None:
         with record.open(encoding="utf-8", errors="replace") as lines:
-            entries = list(lines)
-        for line in entries:
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                self.skipped["unreadable lines"] += 1
-                continue
-            attachment = entry.get("attachment") if isinstance(entry, dict) else None
-            if not isinstance(attachment, dict):
-                self.skipped["unreadable lines"] += 1
-                continue
-            usage = (attachment.get("came") or {}).get("usage")
-            ts = entry.get("timestamp")
-            if not (usage and ts and attachment.get("source") == "compact"):
-                continue
-            # This record names no branch, so it takes the session's at its time.
-            before = [on for at, on in branches if at <= ts]
-            if before and before[-1] == self.branch:
-                self.other.append(_compaction(session, ts, (attachment.get("sent") or {}).get("model"), usage))
+            for line in lines:
+                try:
+                    entry = json.loads(line)
+                    if not isinstance(entry, dict):
+                        raise TypeError
+                    # Most lines of a record aren't compactions, so a line
+                    # without an attachment is skipped, not counted.
+                    attachment = entry.get("attachment") or {}
+                    usage = (attachment.get("came") or {}).get("usage")
+                    ts = entry.get("timestamp")
+                    if not (usage and ts and attachment.get("source") == "compact"):
+                        continue
+                    sent = (attachment.get("sent") or {}).get("model")
+                except (AttributeError, TypeError, ValueError):
+                    self.skipped["unreadable lines"] += 1
+                    continue
+                # This record names no branch, so it takes the session's at its time.
+                before = [on for at, on in branches if at <= ts]
+                if before and before[-1] == self.branch:
+                    self.other.append(_compaction(session, ts, sent, usage))
 
     def records(self) -> list[dict]:
         for call in self.calls.values():

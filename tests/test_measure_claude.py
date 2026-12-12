@@ -332,4 +332,4 @@ def test_a_compaction_line_without_an_attachment_is_not_unreadable(tmp_path: Pat
     calls.mkdir(parents=True)
     (calls / "x.record").write_text(json.dumps({"timestamp": T.format(1), "type": "other"}) + "\n")
 
-    assert read(tmp_path).skipped["unreadable lines"] == 0
+    assert read(tmp_path).skipped.get("unreadable lines", 0) == 0

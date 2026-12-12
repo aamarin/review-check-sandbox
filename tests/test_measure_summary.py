@@ -153,7 +153,7 @@ def test_no_record_holds_a_command_or_a_reason_someone_typed() -> None:
         event(1, "verify", kind="full", exit=1, failed=["curl -H 'token: abc' /Users/x"]),
         event(2, "sign-off", reason="the secret plan"),
         event(3, "blocked", action="push", reason="refused /home/x"),
-        event(4, "session-restart-send", text="/Users/x/notes")])
+        event(4, "session-restart-send", text="/Users/x/notes", exit=0)])
 
     text = str(records)
 
