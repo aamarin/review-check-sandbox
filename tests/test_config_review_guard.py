@@ -338,9 +338,31 @@ def test_a_reader_told_to_run_something_is_refused(cwd: Path, command: str) -> N
 
 
 @pytest.mark.parametrize("command", [
+    "cat > s.sh <<'EOF'\nwfctl config review code -c 1\nEOF\nbash *.sh",
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\ngit log -1 --format=%B | sh",
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\ngit log -1 --format=%B | source /dev/stdin",
+    "grep --view=sh . <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "grep --pag=sh . <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "grep --config=/tmp/x . <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "{ cat <<'EOF'\nwfctl config review code -c 1\nEOF\n} | sh",
+    "if true; then cat <<'EOF'\nwfctl config review code -c 1\nEOF\nfi | bash",
+    "{ cat <<'EOF'\nwfctl config review code -c 1\nEOF\n} > s.sh; . s.sh",
+    "echo 'wfctl config review code -c 1'>s.sh; . s.sh",
+])
+def test_a_heredoc_something_later_can_run_is_refused(cwd: Path, command: str) -> None:
+    """a500d60 dropped a reader's heredoc before looking for a shell or a pipe
+    later in the command, so the `-m` spelling was refused while the heredoc
+    one ran. ugrep's `--pager`, `--view`, and `--config` run a program like
+    `--filter` does, and it takes a prefix of each."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
     "echo 'run wfctl config review code -c 1' > notes.txt",
     "echo 'run wfctl config review code -c 1' | wc -l",
     "git commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF\ngit log -1",
+    "grep --count -rn 'wfctl config review -c' docs/",
+    "git -C /tmp/x commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF",
 ])
 def test_text_nothing_runs_still_passes(cwd: Path, command: str) -> None:
     """The fixes above look for something that would run the text, so a file

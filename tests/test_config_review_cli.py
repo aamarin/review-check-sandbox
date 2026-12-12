@@ -625,6 +625,100 @@ def test_a_model_and_count_on_a_mixed_group_need_an_agent(
     assert not stored(repo).exists()
 
 
+def _branch_code_mixed(tmp_path: Path, repo: Path) -> None:
+    """The trunk's `code` is the default three Claude reviewers, and this
+    branch's `code` is one Claude and one Codex."""
+    declare(tmp_path, repo, MIXED)
+    (repo / "wfctl.json").write_text(json.dumps({"review": {
+        "commands": {"codex": "codex exec"},
+        "groups": [{"group": "code", "reviewers": [
+            {"name": "claude", "count": 1}, {"name": "codex", "count": 1}]}],
+    }}))
+
+
+def test_a_clone_write_that_empties_the_trunks_group_is_refused(
+    repo: Path, tmp_path: Path,
+) -> None:
+    """The size check read this branch's `code`, which keeps a Codex reviewer,
+    so the write passed and left the trunk's `code` with no reviewers, which
+    stops `review start` in every other worktree."""
+    _branch_code_mixed(tmp_path, repo)
+
+    result = config("code", "-a", "claude", "-c", "0")
+
+    assert result.exit_code == 1, result.output
+    assert "0 reviewers" in result.output
+    assert not stored(repo).exists()
+
+
+def test_a_clone_model_for_an_agent_the_trunks_group_lacks_is_refused(
+    repo: Path, tmp_path: Path,
+) -> None:
+    """A model with no count for an agent the trunk's group doesn't run stops
+    `review start` there, the same as on a branch."""
+    _branch_code_mixed(tmp_path, repo)
+
+    result = config("code", "-a", "codex", "-m", "gpt-5")
+
+    assert result.exit_code == 1, result.output
+    assert "no codex reviewers" in result.output
+    assert not stored(repo).exists()
+
+
+def test_an_unset_ignores_another_groups_problem(repo: Path) -> None:
+    """The unset checked every group's size, so a broken `security` refused
+    removing `code`'s model, which had nothing to do with it."""
+    store(repo, clone={"security": {"claude": {"count": 0}},
+                       "code": {"claude": {"model": "sonnet"}}})
+
+    result = config("code", "--unset")
+
+    assert result.exit_code == 0, result.output
+    assert kept(repo)["clone"] == {"security": {"claude": {"count": 0}}}
+
+
+def test_a_branch_override_doesnt_excuse_a_clone_write_from_naming_an_agent(
+    repo: Path, tmp_path: Path,
+) -> None:
+    """With Codex dropped on this branch only, `security` still runs both
+    agents in every other worktree, so a clone count has to say which one."""
+    declare(tmp_path, repo, MIXED)
+    assert config("security", "-a", "codex", "-c", "0", "-b").exit_code == 0
+
+    result = config("security", "-c", "1")
+
+    assert result.exit_code == 1, result.output
+    assert "-a" in result.output
+    assert "security" not in kept(repo)["clone"]
+
+
+def test_a_read_and_a_write_work_on_the_trunk(repo: Path) -> None:
+    """The command handed the checked-out branch to the trunk lookups as the
+    branch under review, which they refuse when it's the trunk, so the main
+    checkout, where a person runs it in their own terminal, got an error."""
+    git(repo, "checkout", "-q", "main")
+
+    read = config()
+    write = config("code", "-c", "2")
+
+    assert read.exit_code == 0, read.output
+    assert "security" in read.output
+    assert write.exit_code == 0, write.output
+    assert kept(repo)["clone"]["code"]["claude"] == {"count": 2}
+
+
+def test_the_undo_line_is_a_command_that_runs(repo: Path) -> None:
+    """The undo line ended in a parenthetical, so copying it whole was a
+    shell syntax error."""
+    assert config("code", "-c", "2").exit_code == 0
+
+    result = config("code", "-m", "sonnet")
+
+    undo = next(line for line in result.output.splitlines() if "undo:" in line)
+    assert undo.split("undo:", 1)[1].strip() == "wfctl config review code --unset"
+    assert "also removes its count" in result.output
+
+
 def test_show_origin_keeps_the_model_of_a_dropped_agent(repo: Path, tmp_path: Path) -> None:
     declare(tmp_path, repo, MIXED)
     store(repo, clone={"security": {"claude": {"model": "sonnet"}}},
