@@ -231,3 +231,32 @@ def test_every_installable_agent_has_a_reviewer_model_entry() -> None:
     from wfctl.evidence import REVIEWER_MODELS
 
     assert set(_AGENT_TARGETS) - {"none"} <= set(REVIEWER_MODELS)
+
+
+@pytest.mark.parametrize(
+    "review, problem",
+    [
+        ('[]', "only 'clone' and 'branches'"),
+        ('{"branches": []}', "must be an object"),
+        ('{"clone": {"code": []}}', "maps each group to its agents"),
+    ],
+)
+def test_a_misshapen_scope_says_what_is_wrong_with_it(repo, review, problem) -> None:
+    _file(repo).write_text(f'{{"version": 1, "review": {review}}}')
+
+    with pytest.raises(OverrideError, match=problem):
+        load_overrides(repo)
+
+
+def test_a_file_that_is_not_text_cannot_be_read(repo) -> None:
+    _file(repo).write_bytes(b"\xff\xfe")
+
+    with pytest.raises(OverrideError, match="can't be read"):
+        load_overrides(repo)
+
+
+def test_outside_a_repository_there_is_no_override_file(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+
+    with pytest.raises(OverrideError, match="can't find the git directory"):
+        load_overrides(tmp_path)

@@ -9,6 +9,7 @@ from a linked worktree.
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -177,3 +178,42 @@ def test_an_absolute_path_to_the_file_is_refused(cwd: Path) -> None:
 ])
 def test_a_read_of_the_override_file_runs(cwd: Path, command: str) -> None:
     assert passes(hook(cwd, command))
+
+
+# --- commands the guard can't read cleanly ---------------------------------------
+
+
+def _nested(command: str, depth: int) -> str:
+    for _ in range(depth):
+        command = f"bash -c {shlex.quote(command)}"
+    return command
+
+
+@pytest.mark.parametrize("command", [
+    "cat > .git/wfctl/config.json <<'EOF'\n{}\nEOF",
+    'rm .git/wfctl/config.json "',
+    f'{WRITE} "',
+    _nested(WRITE, 5),
+])
+def test_a_write_in_a_command_the_guard_cant_parse_is_refused(cwd: Path, command: str) -> None:
+    assert refused(hook(cwd, command))
+
+
+def test_a_heredoc_that_writes_another_file_runs(cwd: Path) -> None:
+    command = "cat > notes.txt <<'EOF'\nrun wfctl config review code -c 1\nEOF"
+
+    assert passes(hook(cwd, command))
+
+
+def test_a_guard_that_fails_to_read_a_command_refuses_it(
+    cwd: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(command: str) -> str:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("wfctl._review_gate.override_write", broken)
+
+    result = hook(cwd, WRITE)
+
+    assert refused(result)
+    assert "boom" in result.stderr

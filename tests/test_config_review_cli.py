@@ -485,3 +485,64 @@ def test_an_override_does_not_change_which_groups_are_required(repo: Path) -> No
     store(repo, clone={"code": {"claude": {"count": 1, "model": "sonnet"}}})
 
     assert run("check", "reviews").output == before
+
+
+# --- paths the gap analysis found ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "flags, said",
+    [
+        (("-u", "-a", "claude"), "name a review group"),
+        (("gone", "-u"), "no review group named 'gone'"),
+    ],
+)
+def test_an_unset_that_names_nothing_usable_is_refused(repo: Path, flags, said: str) -> None:
+    result = config(*flags)
+
+    assert result.exit_code == 1, result.output
+    assert said in result.output
+
+
+@pytest.mark.parametrize("flags", [("-u",), ("code", "-u"), ("code", "-u", "-a", "claude")])
+def test_unsetting_what_was_never_set_says_so(repo: Path, flags) -> None:
+    result = config(*flags)
+
+    assert result.exit_code == 0, result.output
+    assert "nothing to remove" in result.output
+    assert not stored(repo).exists()
+
+
+def test_unsetting_an_agent_with_no_override_leaves_the_others(repo: Path) -> None:
+    store(repo, clone={"code": {"claude": {"count": 1}}})
+
+    result = config("code", "-u", "-a", "codex")
+
+    assert "nothing to remove" in result.output
+    assert kept(repo)["clone"] == {"code": {"claude": {"count": 1}}}
+
+
+def test_reading_an_unknown_group_lists_the_groups(repo: Path) -> None:
+    result = config("gone")
+
+    assert result.exit_code == 1, result.output
+    assert "no review group named 'gone'" in result.output
+    assert "  security" in result.output and "  code" in result.output
+
+
+def test_a_read_shows_the_panel_and_then_what_is_wrong_with_it(repo: Path) -> None:
+    store(repo, clone={"code": {"claude": {"count": 0}}})
+
+    result = config()
+
+    assert result.exit_code == 1, result.output
+    assert "security" in result.output
+    assert "wfctl config review code --unset" in result.output
+
+
+def test_tab_offers_the_default_groups_when_the_config_is_broken(repo: Path) -> None:
+    from wfctl.cli import _complete_review_group
+
+    (repo / "wfctl.json").write_text("{")
+
+    assert _complete_review_group("") == ["security", "code"]
