@@ -84,3 +84,4 @@ If one call writes a file whose text names a write, and then names that file aga
 - 2026-12-12  proposed    — #1154 level 2, from the maintainer's answers during brainstorm
 - 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:9234cd324c64
 - 2026-12-12  amended     — Accepts adds E7, a write stored by one call and run by another. Consequences adds the refusal of a call that writes a file and names it again. Both came from the fifth security round
+- 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
