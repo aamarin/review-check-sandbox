@@ -1,0 +1,180 @@
+"""The worktree guard asks before `wfctl config review` changes a panel, and
+refuses every write the user's prompt wouldn't cover.
+
+`docs/architecture/local-review-overrides.md` lists what the guard must catch,
+what it gives up, and what it lets through. Each form runs through the hook, so
+the output Claude Code reads is what gets checked, from the main checkout and
+from a linked worktree.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner, Result
+
+from tests.conftest import git_repo
+from wfctl.cli import app
+
+runner = CliRunner()
+
+WRITE = "wfctl config review code -m sonnet"
+
+
+@pytest.fixture(params=["main", "linked"])
+def cwd(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
+    main = git_repo(tmp_path / "repo")
+    if request.param == "main":
+        return main
+    linked = tmp_path / "linked"
+    subprocess.run(
+        ["git", "-C", str(main), "worktree", "add", "-q", "-b", "637-x", str(linked)],
+        check=True, capture_output=True,
+    )
+    return linked
+
+
+def hook(cwd: Path, command: str, **extra: object) -> Result:
+    payload = {
+        "cwd": str(cwd), "tool_input": {"command": command},
+        **(extra or {"tool_name": "Bash", "permission_mode": "default"}),
+    }
+    return runner.invoke(app, ["hook", "worktree-guard"], input=json.dumps(payload))
+
+
+def asks(result: Result) -> bool:
+    if result.exit_code != 0 or not result.stdout.strip():
+        return False
+    out = json.loads(result.stdout)["hookSpecificOutput"]
+    return out["hookEventName"] == "PreToolUse" and out["permissionDecision"] == "ask"
+
+
+def refused(result: Result) -> bool:
+    return result.exit_code == 2 and not result.stdout.strip()
+
+
+def passes(result: Result) -> bool:
+    return result.exit_code == 0 and not result.stdout.strip()
+
+
+# --- writes ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan"])
+@pytest.mark.parametrize("command", [
+    WRITE,
+    "wfctl config review --unset",
+    "wfctl config review code -u",
+    "wfctl config review code -c 1",
+    "wfctl config review code --count=1",
+    "wfctl config review code -lc1",
+    "wfctl config review code -b -a codex -c 1",
+])
+def test_a_plain_write_asks_the_user(cwd: Path, command: str, mode: str) -> None:
+    assert asks(hook(cwd, command, tool_name="Bash", permission_mode=mode))
+
+
+@pytest.mark.parametrize("extra", [
+    {"tool_name": "Bash", "permission_mode": "auto"},
+    {"tool_name": "Bash", "permission_mode": "bypassPermissions"},
+    {"tool_name": "Bash", "permission_mode": "dontAsk"},
+    {"tool_name": "Bash"},
+    {"tool_name": "run_shell_command", "permission_mode": "default"},
+])
+def test_a_write_is_refused_where_nobody_would_be_asked(cwd: Path, extra: dict) -> None:
+    assert refused(hook(cwd, WRITE, **extra))
+
+
+@pytest.mark.parametrize("command", [
+    f"env {WRITE}",
+    f"uv run {WRITE}",
+    f"uv run --project /x {WRITE}",
+    f"sudo -u me {WRITE}",
+    f"cd /tmp && {WRITE}",
+    f"{WRITE}; echo done",
+    f"echo y | {WRITE}",
+    f"{WRITE} > /dev/null",
+    f"bash -c '{WRITE}'",
+    f"sh -c 'env {WRITE}'",
+    f"python -m {WRITE}",
+    f"echo $({WRITE})",
+    "WFCTL config review code -c 1",
+    "wfctl config 'review' code -c 1",
+    "wfctl config review code -c 1 # read only",
+    "wfctl config review code --show-origin -c 1",
+])
+def test_every_other_form_of_a_write_is_refused(cwd: Path, command: str) -> None:
+    assert refused(hook(cwd, command))
+
+
+def test_the_refusal_says_how_to_run_it(cwd: Path) -> None:
+    result = hook(cwd, f"env {WRITE}")
+
+    assert "wfctl config review" in result.stderr
+    assert "plainly" in result.stderr
+
+
+# --- reads and mentions ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "wfctl config review",
+    "wfctl config review code",
+    "wfctl config review --show-origin",
+    "wfctl config review code -o",
+    "wfctl config review --help",
+    "uv run wfctl config review",
+    "wfctl config review 2>&1",
+    "wfctl config review | head -5",
+    "cd /tmp && wfctl config review code",
+    'git commit -m "docs: explain wfctl config review -m"',
+    'echo "run wfctl config review code -c 1"',
+    'grep -rn "wfctl config review -u" docs/',
+    'gh issue comment 1 --body "try wfctl config review code -c 1 later"',
+])
+def test_a_read_or_a_mention_runs_with_no_prompt(cwd: Path, command: str) -> None:
+    assert passes(hook(cwd, command))
+
+
+# --- the override file -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "echo {} > .git/wfctl/config.json",
+    "echo {} >> .git/wfctl/config.json",
+    'echo {} > ".git/wfctl/config.json"',
+    "echo {} | tee .git/wfctl/config.json",
+    "cp /tmp/seed.json .git/wfctl/config.json",
+    "mv /tmp/seed.json .git/wfctl/config.json",
+    "rm .git/wfctl/config.json",
+    "sed -i '' s/3/1/ .git/wfctl/config.json",
+    "cd .git && rm wfctl/config.json",
+    "cd .git && echo {} > wfctl/config.json",
+    "cd .git/wfctl && rm config.json",
+    "rm -rf .git/wfctl",
+    "mv .git/wfctl /tmp/x",
+    "cp -r /tmp/seed/. .git/wfctl/",
+    "bash -c 'rm -rf .git/wfctl'",
+    "cat /tmp/seed.json > $(git rev-parse --git-common-dir)/wfctl/config.json",
+])
+def test_a_shell_write_to_the_override_file_is_refused(cwd: Path, command: str) -> None:
+    assert refused(hook(cwd, command))
+
+
+def test_an_absolute_path_to_the_file_is_refused(cwd: Path) -> None:
+    common = cwd.parent / "repo" / ".git" / "wfctl" / "config.json"
+
+    assert refused(hook(cwd, f"rm {common}"))
+
+
+@pytest.mark.parametrize("command", [
+    "cat .git/wfctl/config.json",
+    "cat .git/wfctl/config.json | head -3",
+    "ls -l .git/wfctl",
+    "grep -n code .git/wfctl/config.json 2>/dev/null",
+    'git commit -m "docs: the file is .git/wfctl/config.json"',
+])
+def test_a_read_of_the_override_file_runs(cwd: Path, command: str) -> None:
+    assert passes(hook(cwd, command))
