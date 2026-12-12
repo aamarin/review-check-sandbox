@@ -18,7 +18,7 @@ from wfctl.core import (
 )
 
 from .._events import read_events
-from . import _claude, _records, _sources
+from . import _claude, _enrollment, _records, _sources
 from ._render import render
 from ._summary import summarize
 
@@ -34,8 +34,30 @@ class Collected:
     warnings: list[str]
 
 
-def collect(repo_root: Path, branch: str) -> Collected:
-    """Read what's available now and rewrite the branch's three files."""
+def collect_if_enrolled(repo_root: Path, branch: str) -> str | None:
+    """Collect when the issue carries the `measure` label now, and return the
+    warning to print, if any.
+
+    It runs inside other commands, so it never raises: a measurement that fails
+    must not change what `review check`, `end`, or `pre-open` report.
+    """
+    try:
+        history = _enrollment.label_history(repo_root, branch)
+        if history.intervals is None:
+            return f"measurement skipped: couldn't read #{history.issue}'s label history"
+        if history.on:
+            collect(repo_root, branch, history)
+    except Exception as e:
+        return f"measurement skipped: {e}"
+    return None
+
+
+def collect(repo_root: Path, branch: str, history: _enrollment.History | None = None) -> Collected:
+    """Read what's available now and rewrite the branch's three files.
+
+    `history` is the label history a caller has already read.
+    """
+    history = history or _enrollment.label_history(repo_root, branch)
     folder = _folder(repo_root, branch)
     path = folder / RECORDS_FILE
     stored = _records.read_records(path)
@@ -55,8 +77,10 @@ def collect(repo_root: Path, branch: str) -> Collected:
         _sources.extraction_record(repo_root, own, branch=branch, cutoff=cutoff,
                                    extractor=f"wfctl {version('wfctl')}", trunk_ref=trunk),
     ]
+    found += history.records()
     # A run by hand on a branch that was never labelled reads all of it.
-    if not any(r["source"] == "label" for (kind, _), r in stored.by_id.items() if kind == "enrollment"):
+    enrolled = [*(r for (kind, _), r in stored.by_id.items() if kind == "enrollment"), *history.records()]
+    if not any(r["source"] == "label" for r in enrolled):
         found.append({"kind": "enrollment", "id": "recovery/None", "ts": None, "source": "recovery",
                       "start": None, "end": None})
     records = _records.merge(stored, found, skipped)
@@ -73,7 +97,10 @@ def collect(repo_root: Path, branch: str) -> Collected:
     summary = summarize(records, records_sha=hashlib.sha256(path.read_bytes()).hexdigest())
     write_atomic(folder / SUMMARY_FILE, json.dumps(summary, indent=1, sort_keys=True) + "\n")
     write_atomic(folder / REPORT_FILE, render(summary))
-    return Collected(folder, summary, records.warnings())
+    warnings = records.warnings()
+    if history.intervals is None:
+        warnings.append(f"couldn't read #{history.issue}'s label history; using the intervals already stored")
+    return Collected(folder, summary, warnings)
 
 
 def _folder(repo_root: Path, branch: str) -> Path:

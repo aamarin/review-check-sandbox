@@ -1190,6 +1190,7 @@ def pre_open_cmd() -> None:
     for line in lines:
         # Plain, since a line can name a path to `rm` that a person copies.
         console.print(line, markup=False, highlight=False, soft_wrap=True)
+    _collect_measurement(repo_root, branch)
     raise typer.Exit(code)
 
 
@@ -1611,6 +1612,15 @@ def _observe(
     )
 
 
+def _collect_measurement(repo_root: Path, branch: str) -> None:
+    """Measure a labelled issue's delivery, and say so only when it fails."""
+    from wfctl import evidence
+
+    warning = evidence.collect_if_enrolled(repo_root, branch)
+    if warning:
+        typer.echo(f"⚠ {warning}")
+
+
 @app.command("measure")
 def measure_cmd(
     branch: str = typer.Argument(None, help="The branch to measure. Defaults to the current one."),
@@ -1741,6 +1751,8 @@ def end_cmd(
                 "  [yellow]⚠[/yellow] the handoff's next-action section is still "
                 "the template's — fill it in, or the next session will ask."
             )
+
+    _collect_measurement(repo_root, branch)
 
 
 @app.command("log")
@@ -8872,6 +8884,7 @@ def review_check_cmd(
         _say(line)
     if checked.complete:
         _say(f"complete: {group} reviewed through {head}")
+        _collect_measurement(repo_root, branch)
         if checked.missing:
             if checked.missing == 1:
                 reports = "report no longer counts"

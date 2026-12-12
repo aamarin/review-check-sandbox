@@ -38,6 +38,7 @@ if TYPE_CHECKING:
         read_fields,
         read_state,
         read_text,
+        run_verb,
         search,
         validate_config,
     )
@@ -62,6 +63,7 @@ _LAZY = {
     "read_fields": ("._tracker", "read_fields"),
     "read_state": ("._tracker", "read_state"),
     "read_text": ("._tracker", "read_text"),
+    "run_verb": ("._tracker", "run_verb"),
     "search": ("._tracker", "search"),
     "validate_config": ("._tracker", "validate_config"),
 }
@@ -85,6 +87,7 @@ __all__ = [
     "read_fields",
     "read_state",
     "read_text",
+    "run_verb",
     "search",
     "validate_config",
 ]

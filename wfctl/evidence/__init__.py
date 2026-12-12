@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
-    from ._measure import UnknownFormat, collect, compact
+    from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
 
 _LAZY = {
@@ -102,6 +102,7 @@ _LAZY = {
     "list_faults": "._faults",
     "run_probe": "._faults",
     "collect": "._measure",
+    "collect_if_enrolled": "._measure",
     "compact": "._measure",
     "UnknownFormat": "._measure",
     "render": "._measure._render",
@@ -152,6 +153,7 @@ __all__ = [
     "list_faults",
     "run_probe",
     "collect",
+    "collect_if_enrolled",
     "compact",
     "UnknownFormat",
     "render",
