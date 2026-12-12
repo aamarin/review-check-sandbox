@@ -277,3 +277,21 @@ def test_log_folders_are_the_branchs_worktree_and_the_main_checkout(tmp_path: Pa
 
     assert present == [(b.log_folder(projects, here), False), (b.log_folder(projects, main), False)]
     assert removed == [(b.log_folder(projects, main), False), (b.log_folder(projects, here), True)]
+
+
+def test_a_log_value_of_the_wrong_shape_is_skipped_not_raised(tmp_path: Path) -> None:
+    """`wfctl measure` doesn't catch an AttributeError, so a log Claude Code
+    wrote in a shape this reader didn't expect would end it with a traceback."""
+    sub = b.write_subagent(tmp_path, "s1", "a1", [b.call(T.format(1), "r1")])
+    sub.with_suffix(".meta.json").write_text("[]")
+    bad = b.call(T.format(2), "m2")
+    bad["message"] = "not a message"
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), bad])
+    calls = tmp_path / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text('[]\n{"attachment": "text", "timestamp": "x"}\n')
+
+    found = read(tmp_path)
+
+    assert [r["id"] for r in found.by_id.values() if r["kind"] == "call"] == ["r1"]
+    assert found.skipped["unreadable lines"] == 3
