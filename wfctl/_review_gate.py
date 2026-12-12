@@ -1320,12 +1320,17 @@ def _runs_a_program(word: str) -> bool:
 def _runs_input(commands: list[list[str]], piped: bool) -> bool:
     """Whether anything in the text could run another command's output: a
     pipe into a command that isn't a reader, a shell or an interpreter named
-    anywhere, or `.` or `source` where a command starts. A `.` elsewhere is
-    a path, as in `git add .`."""
+    anywhere, or, where a command starts, `.`, `source`, or an expansion.
+
+    An expansion in the program's place runs whatever it prints, as
+    `$(git log -1 --format=%B)` and `$c` do after a commit whose message
+    names a write. A `.` or an expansion elsewhere is an argument, as in
+    `git add .`.
+    """
     return piped or any(
         w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS for words in commands for w in words
     ) or any(
-        words[first] in _SOURCES
+        words[first] in _SOURCES or words[first].startswith(("$", "`"))
         for words in commands
         for first in [_command_starts(words, True)[0]]
         if first < len(words)
