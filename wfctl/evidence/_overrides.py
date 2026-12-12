@@ -1,34 +1,271 @@
-"""Stub: see the tests in `tests/test_overrides.py`."""
+"""The local review overrides, and the one function that applies them.
+
+`wfctl config review` shows the review panel and `wfctl review start` runs it.
+Both take it from `apply_overrides`, so they can't name different reviewers
+(`design/1154-override-applied-once.md`).
+
+The file sits in the git common dir, so every worktree of a clone reads the
+same one and no commit carries it.
+"""
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+import json
+import os
+import subprocess
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from wfctl._review_config import Group
+from wfctl._review_config import CLAUDE, MAX_COUNT, Group, Reviewer
+from wfctl.core import write_atomic
 
-REVIEWER_MODELS: dict[str, tuple[str, ...]] = {}
+# The models each agent can be asked to run. An agent with an empty list takes
+# its model from the trunk's `review.commands`. The list is closed so a typo is
+# refused here rather than failing a review.
+REVIEWER_MODELS: dict[str, tuple[str, ...]] = {
+    CLAUDE: ("sonnet", "opus", "haiku", "fable"),
+    "codex": (),
+    "bob": (),
+    "copilot": (),
+}
+
+CLONE = "clone"
+BRANCH = "branch"
+COMMITTED = "wfctl.json"
+
+_VERSION = 1
 
 
 class OverrideError(Exception):
-    pass
+    """The override file can't be read. Falling back to the committed panel
+    would run reviewers the user replaced, so every caller stops instead."""
 
 
 @dataclass(frozen=True)
 class Panel:
+    """The groups as they will run.
+
+    `sources` gives, per (group, agent), where the count and the model came
+    from: `branch`, `clone`, `wfctl.json`, or None for a model nobody set.
+    `lines` holds each group's warning lines, one per override in effect.
+    """
+
     groups: list[Group]
     sources: dict[tuple[str, str], dict[str, str | None]] = field(default_factory=dict)
     lines: dict[str, list[str]] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
 
+def override_path(repo_root: Path) -> Path:
+    found = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=repo_root, capture_output=True, text=True,
+    )
+    if found.returncode != 0:
+        raise OverrideError(f"can't find the git directory: {found.stderr.strip()}")
+    return Path(found.stdout.strip()) / "wfctl" / "config.json"
+
+
 def load_overrides(repo_root: Path) -> dict:
-    return {"clone": {}, "branches": {}}
+    """`{"clone": {…}, "branches": {…}}`, both empty when there is no file."""
+    path = override_path(repo_root)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {"clone": {}, "branches": {}}
+    except (OSError, UnicodeDecodeError) as e:
+        raise OverrideError(f"{path}: can't be read ({e})") from e
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise OverrideError(f"{path}: not valid JSON ({e})") from e
+    problem = _shape_problem(data)
+    if problem:
+        raise OverrideError(f"{path}: {problem}")
+    review = data["review"]
+    return {"clone": review.get("clone", {}), "branches": review.get("branches", {})}
+
+
+def _shape_problem(data: object) -> str | None:
+    if not isinstance(data, dict) or set(data) != {"version", "review"}:
+        return "expected the keys 'version' and 'review'"
+    if data["version"] != _VERSION:
+        return f"unknown version {data['version']!r}"
+    review = data["review"]
+    if not isinstance(review, dict) or not set(review) <= {"clone", "branches"}:
+        return "review holds only 'clone' and 'branches'"
+    branches = review.get("branches", {})
+    if not isinstance(branches, dict):
+        return "review.branches must be an object"
+    for scope in (review.get("clone", {}), *branches.values()):
+        if not isinstance(scope, dict) or not all(isinstance(g, dict) for g in scope.values()):
+            return "a scope maps each group to its agents"
+        for agents in scope.values():
+            for agent, override in agents.items():
+                problem = _override_problem(agent, override)
+                if problem:
+                    return problem
+    return None
+
+
+def _override_problem(agent: str, override: object) -> str | None:
+    if not isinstance(override, dict) or not set(override) <= {"count", "model"}:
+        return f"the override for {agent!r} holds only 'count' and 'model'"
+    if "count" in override:
+        count = override["count"]
+        # `bool` is a subclass of `int`, so `true` would otherwise pass as 1.
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            return f"the count for {agent!r} must be a whole number of 0 or more"
+    if "model" in override and override["model"] not in REVIEWER_MODELS.get(agent, ()):
+        return f"{agent!r} takes no model {override['model']!r}"
+    return None
 
 
 def save_overrides(repo_root: Path, data: dict) -> None:
-    pass
+    """Write `data`, dropping empty groups and scopes, and delete the file when
+    nothing is left."""
+    path = override_path(repo_root)
+    clone = _pruned(data.get("clone", {}))
+    branches = {
+        name: kept
+        for name, scope in data.get("branches", {}).items()
+        if (kept := _pruned(scope))
+    }
+    if not clone and not branches:
+        path.unlink(missing_ok=True)
+        return
+    review: dict[str, object] = {}
+    if clone:
+        review["clone"] = clone
+    if branches:
+        review["branches"] = branches
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps({"version": _VERSION, "review": review}, indent=2) + "\n")
+
+
+def _pruned(scope: dict) -> dict:
+    groups = {
+        name: {agent: dict(o) for agent, o in agents.items() if o}
+        for name, agents in scope.items()
+    }
+    return {name: agents for name, agents in groups.items() if agents}
+
+
+@contextmanager
+def locking_overrides(repo_root: Path) -> Iterator[None]:
+    """Hold the file's lock across a read and the write that follows it, so two
+    worktrees writing at once don't lose one of the two changes."""
+    # Imported here because `fcntl` is POSIX only.
+    import fcntl
+
+    path = override_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path.with_name("config.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def apply_overrides(groups: Sequence[Group], data: dict, branch: str | None) -> Panel:
-    return Panel(list(groups))
+    """`groups` with the clone's overrides and then `branch`'s applied.
+
+    `branch` is None on a detached HEAD, which has no branch scope.
+    """
+    clone = data.get("clone", {})
+    local = data.get("branches", {}).get(branch, {}) if branch else {}
+    panel = Panel([])
+    for group in groups:
+        scopes = [(BRANCH, local.get(group.name, {})), (CLONE, clone.get(group.name, {}))]
+        panel.groups.append(_apply_group(group, scopes, panel))
+    names = {g.name for g in groups}
+    for scope, overrides in ((CLONE, clone), (BRANCH, local)):
+        for name in overrides:
+            if name not in names:
+                panel.problems.append(
+                    f"the override file names review group '{name}', which no list has. "
+                    f"Remove it with `{_removal(name, scope)}`"
+                )
+    return panel
+
+
+def _removal(group: str, scope: str) -> str:
+    return f"wfctl config review {group} --unset" + (" -b" if scope == BRANCH else "")
+
+
+def _lookup(
+    scopes: list[tuple[str, dict]], agent: str, key: str,
+) -> tuple[object, str | None]:
+    """The first scope that sets `key` for `agent`, narrowest first."""
+    for scope, agents in scopes:
+        if key in agents.get(agent, {}):
+            return agents[agent][key], scope
+    return None, None
+
+
+def _apply_group(group: Group, scopes: list[tuple[str, dict]], panel: Panel) -> Group:
+    committed: dict[str, list[Reviewer]] = {}
+    for reviewer in group.reviewers:
+        committed.setdefault(reviewer.model, []).append(reviewer)
+    overridden = [agent for _, agents in reversed(scopes) for agent in agents]
+    order = list(dict.fromkeys([*committed, *overridden]))
+
+    roster: list[tuple[str, str | None, str]] = []
+    lines: list[str] = []
+    for agent in order:
+        had = len(committed.get(agent, ()))
+        count, count_scope = _lookup(scopes, agent, "count")
+        model, model_scope = _lookup(scopes, agent, "model")
+        total = had if count is None else int(str(count))
+        panel.sources[(group.name, agent)] = {
+            "count": count_scope or COMMITTED,
+            "model": model_scope,
+        }
+        if count_scope is None and not had:
+            # Only a model, for an agent the group doesn't list. Skipping it
+            # would run a panel the user didn't ask for.
+            panel.problems.append(
+                f"review group '{group.name}' has no {agent} reviewers to run "
+                f"{model} on. Remove the override with "
+                f"`{_removal(group.name, str(model_scope))}`"
+            )
+            continue
+        if count_scope and total != had:
+            lines.append(_count_line(group.name, agent, had, total, count_scope))
+        if not total:
+            continue
+        if model_scope:
+            lines.append(
+                f"{group.name}: {agent} reviewers use {model} ({model_scope} override). "
+                f"Remove it with `{_removal(group.name, model_scope)}`"
+            )
+        command = committed[agent][0].command if had else None
+        roster += [(agent, command, str(model or ""))] * total
+
+    if lines:
+        panel.lines[group.name] = lines
+    if not any(agents for _, agents in scopes):
+        return group
+    if not 1 <= len(roster) <= MAX_COUNT:
+        scope = next(scope for scope, agents in scopes if agents)
+        panel.problems.append(
+            f"overrides leave review group '{group.name}' with {len(roster)} reviewers; "
+            f"a group has 1 to {MAX_COUNT}. Remove them with `{_removal(group.name, scope)}`"
+        )
+    return replace(group, reviewers=tuple(
+        Reviewer(f"{group.name[0]}{i}", agent, command, model)
+        for i, (agent, command, model) in enumerate(roster, start=1)
+    ))
+
+
+def _count_line(group: str, agent: str, had: int, total: int, scope: str) -> str:
+    plural = "reviewer" if total == 1 else "reviewers"
+    if not total:
+        what = f"{agent} reviewers dropped"
+    elif not had:
+        what = f"{total} {agent} {plural} added"
+    else:
+        what = f"{total} {agent} {plural} instead of {had}"
+    return f"{group}: {what} ({scope} override). Remove it with `{_removal(group, scope)}`"

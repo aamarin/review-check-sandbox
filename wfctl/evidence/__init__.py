@@ -24,6 +24,8 @@ if TYPE_CHECKING:
         REVIEWER_MODELS,
         apply_overrides,
         load_overrides,
+        override_path,
+        locking_overrides,
         save_overrides,
     )
     from ._events import (
@@ -111,6 +113,8 @@ _LAZY = {
     "REVIEWER_MODELS": "._overrides",
     "apply_overrides": "._overrides",
     "load_overrides": "._overrides",
+    "override_path": "._overrides",
+    "locking_overrides": "._overrides",
     "save_overrides": "._overrides",
     "run_probe": "._faults",
 }
@@ -121,6 +125,8 @@ __all__ = [
     "REVIEWER_MODELS",
     "apply_overrides",
     "load_overrides",
+    "override_path",
+    "locking_overrides",
     "save_overrides",
     "StandingBlock",
     "identity",

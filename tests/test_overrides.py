@@ -1,13 +1,14 @@
 """The override file, and the one function that applies it to the review panel.
 
 `wfctl config review` and `wfctl review start` both read the panel from
-`apply`, so a rule that holds here holds for both.
+`apply_overrides`, so a rule that holds here holds for both.
 """
 import json
 from pathlib import Path
 
 import pytest
 
+from tests.conftest import git_repo
 from wfctl._review_config import Group, parse
 from wfctl.evidence import OverrideError, apply_overrides, load_overrides, save_overrides
 
@@ -171,31 +172,36 @@ def test_dropped_and_added_agents_have_their_own_lines() -> None:
 # --- the file -------------------------------------------------------------------
 
 
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    return git_repo(tmp_path / "repo")
+
+
 def _file(repo: Path) -> Path:
     path = repo / ".git" / "wfctl" / "config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def test_a_clone_without_the_file_has_no_overrides(git_repo) -> None:
-    assert load_overrides(git_repo) == _data()
+def test_a_clone_without_the_file_has_no_overrides(repo) -> None:
+    assert load_overrides(repo) == _data()
 
 
-def test_saved_overrides_read_back_from_the_common_git_dir(git_repo) -> None:
+def test_saved_overrides_read_back_from_the_common_git_dir(repo) -> None:
     data = _data({"code": {"claude": {"model": "sonnet"}}})
 
-    save_overrides(git_repo, data)
+    save_overrides(repo, data)
 
-    assert load_overrides(git_repo) == data
-    assert _file(git_repo).exists()
+    assert load_overrides(repo) == data
+    assert _file(repo).exists()
 
 
-def test_saving_nothing_deletes_the_file(git_repo) -> None:
-    save_overrides(git_repo, _data({"code": {"claude": {"count": 1}}}))
+def test_saving_nothing_deletes_the_file(repo) -> None:
+    save_overrides(repo, _data({"code": {"claude": {"count": 1}}}))
 
-    save_overrides(git_repo, _data())
+    save_overrides(repo, _data())
 
-    assert not _file(git_repo).exists()
+    assert not _file(repo).exists()
 
 
 @pytest.mark.parametrize(
@@ -213,11 +219,11 @@ def test_saving_nothing_deletes_the_file(git_repo) -> None:
         '{"version": 1, "review": {"clone": {"code": {"codex": {"model": "sonnet"}}}}}',
     ],
 )
-def test_a_file_wfctl_cannot_read_raises_and_names_the_path(git_repo, text) -> None:
-    _file(git_repo).write_text(text)
+def test_a_file_wfctl_cannot_read_raises_and_names_the_path(repo, text) -> None:
+    _file(repo).write_text(text)
 
     with pytest.raises(OverrideError, match="config.json"):
-        load_overrides(git_repo)
+        load_overrides(repo)
 
 
 def test_every_installable_agent_has_a_reviewer_model_entry() -> None:
