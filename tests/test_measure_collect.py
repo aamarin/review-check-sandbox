@@ -427,3 +427,24 @@ def test_a_commit_id_is_not_measured_as_a_branch(branch: Branch) -> None:
     sha = commit(branch.repo, "own")
 
     assert _sources.commit_records(branch.repo, sha[:8], "main") == []
+
+
+def test_a_name_starting_with_a_dash_is_refused(branch: Branch) -> None:
+    """`check-ref-format refs/heads/-x` passes, and `git branch` refuses the name.
+    The command line reads `-x` as an option, so the check is called directly."""
+    from wfctl.evidence._measure import _collect
+
+    with pytest.raises(ValueError, match="isn't a branch name"):
+        _collect.collect(branch.repo, "-x")
+
+
+def test_the_head_is_the_branchs_not_a_tags_of_the_same_name(branch: Branch) -> None:
+    """The head was looked up by the bare name too, which git reads as a tag first."""
+    from wfctl.evidence._measure import _sources
+    subprocess.run(["git", "-C", str(branch.repo), "tag", BRANCH, "main"], check=True, capture_output=True)
+    own = commit(branch.repo, "own")
+
+    found = _sources.extraction_record(branch.repo, None, branch=BRANCH, cutoff="2026-12-10T01:00:00Z",
+                                       extractor="wfctl", trunk_ref=None)
+
+    assert found["head"] == own

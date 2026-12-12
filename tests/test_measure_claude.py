@@ -351,7 +351,8 @@ def test_a_compaction_whose_usage_is_the_wrong_shape_skips_its_line(tmp_path: Pa
 
 @pytest.mark.parametrize("damage", ["count as text", "time as text", "time without a zone",
                                     "time as a number", "compaction count as text",
-                                    "compaction time as text", "model as a list"])
+                                    "compaction time as text", "model as a list",
+                                    "time not in UTC", "negative count"])
 def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damage: str) -> None:
     """The records file keeps every record it reads, so a stored time or count
     of the wrong type would end this collection and every later one in the
@@ -375,6 +376,10 @@ def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damag
         compaction["timestamp"] = "not-a-time"
     elif damage == "model as a list":
         bad["message"]["model"] = ["x"]
+    elif damage == "time not in UTC":
+        bad["timestamp"] = "2026-12-10T06:02:00+05:00"
+    elif damage == "negative count":
+        bad["message"]["usage"]["output_tokens"] = -4
     b.write_session(tmp_path, "s1", [*entries, bad])
     calls = tmp_path / "s1" / "subagents" / "model-calls"
     calls.mkdir(parents=True)
@@ -399,3 +404,27 @@ def test_a_line_skipped_as_unreadable_leaves_no_record_behind(tmp_path: Path) ->
 
     assert found.skipped["unreadable lines"] == 1
     assert found.by_id == read(tmp_path / "good").by_id
+
+
+def test_another_branchs_damaged_line_doesnt_count_against_this_one(tmp_path: Path) -> None:
+    """The main checkout's logs are always read, and the largest count of
+    unreadable lines is kept, so one bad line on any other branch would mark
+    this branch's usage partial for good."""
+    other = b.call(T.format(2), "m2", branch="other")
+    other["message"]["usage"]["input_tokens"] = "12"
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"), other])
+
+    assert read(tmp_path).skipped.get("unreadable lines", 0) == 0
+
+
+def test_a_subagents_details_keep_only_text(tmp_path: Path) -> None:
+    """A model named as a list was stored as the one requested, and counting
+    the requested models then raised on this collection and every later one."""
+    sub = b.write_subagent(tmp_path, "s1", "a1", [b.call(T.format(1), "r1")])
+    sub.with_suffix(".meta.json").write_text(json.dumps({"model": ["x"], "description": "code review"}))
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0))])
+
+    found = read(tmp_path)
+    _summary.summarize(found)
+
+    assert [r["requested"] for r in found.by_id.values() if r["kind"] == "call"] == [None]

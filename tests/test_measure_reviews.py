@@ -425,3 +425,24 @@ def test_a_coordinators_write_in_the_sections_minute_leaves_it_to_the_reviewer(t
     found = passes(tmp_path, "## Review 2026-12-10T01:02Z\n- Verdict: satisfied\n")
 
     assert shape(found) == [("plan", "a1", True)]
+
+
+def test_an_event_whose_time_isnt_utc_is_skipped() -> None:
+    """The records file keeps every record, and the summary compares times as
+    UTC text, so an event at a time that isn't one would break every summary."""
+    events = [{"ts": "not-a-time", "event": "verify"}, {"ts": "2026-12-10T06:00:00+05:00", "event": "verify"},
+              {"ts": "2026-12-10T01:00:00Z", "event": "verify"}]
+
+    assert [r["ts"] for r in _sources.event_records(events)] == ["2026-12-10T01:00:00Z"]
+
+
+def test_a_run_whose_times_arent_utc_keeps_neither(tmp_path: Path) -> None:
+    """A run's times are compared with every call's, as UTC text."""
+    run = tmp_path / "reviews" / "code" / "runs" / "001" / "run.json"
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps({"run": 1, "group": "code", "started_at": "yesterday",
+                               "completed_at": "2026-12-10T06:00:00+05:00"}))
+
+    found = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-run"]
+
+    assert [(r["started"], r["completed"]) for r in found] == [(None, None)]
