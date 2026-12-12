@@ -1246,12 +1246,13 @@ def override_write(command: str) -> str | None:
     joined = _JOINED_OPERATOR.sub("", text)
     if _writes_store(commands) or (joined != text and _writes_store(_commands(joined))):
         return "file"
+    piped = _pipes_into_non_reader(text) or _pipes_into_non_reader(joined)
     # The split ends a command at the `&` of `2>&1` and the `|` of `>|`, which
     # would hide the flags after them, so the text is read a second time with
     # each one joined to its redirection.
-    if joined != text and _writes_with_command(_commands(joined)):
+    if joined != text and _writes_with_command(_commands(joined), piped):
         return "command"
-    return "command" if _writes_with_command(commands) else None
+    return "command" if _writes_with_command(commands, piped) else None
 
 
 # The `&` or `|` that belongs to a redirection, as in `2>&1`, `&>`, and `>|`.
@@ -1273,16 +1274,71 @@ def _reads_prose(words: list[str]) -> bool:
     The list names readers rather than the programs that run a script, since
     a list of runners misses one: `wm send`, `screen`, `git rebase --exec`,
     `env -S`, `osascript`, and `source /dev/stdin` all run text they're given.
+
+    A reader stops being one when it's told to run something. An assignment
+    in front can name a program it runs, as `GIT_EDITOR` and `LESSOPEN` do,
+    and grep's `--filter` (ugrep, which Claude Code's grep is) and rg's
+    `--pre` run a program on what they read.
     """
     first, _ = _command_starts(words, True)
+    if any(_ASSIGNMENT.match(w) for w in words[:first]):
+        return False
     program = words[first].rsplit("/", 1)[-1] if first < len(words) else ""
-    sub = next((w for w in words[first + 1:] if not w.startswith("-")), "")
+    rest = words[first + 1:]
+    sub = next((w for w in rest if not w.startswith("-")), "")
+    if program in _TEXT_TOOLS:
+        return not any(w.startswith(("--filter", "--pre")) for w in rest)
     return (
-        program in _TEXT_TOOLS
-        or (program == "git" and sub in {"commit", "tag"})
+        (program == "git" and sub in {"commit", "tag"})
         or (program == "gh" and sub in {"issue", "pr"})
         or (program == "wfctl" and sub == "issue")
     )
+
+
+# An output redirection, with or without its target joined to it, as in
+# `>s.sh`, `>> s.sh`, `1>s.sh`, `&>s.sh`, and `>|s.sh`.
+_OUTPUT_REDIRECT = re.compile(r"(?:\d*|&)>>?\|?")
+_NO_FILE = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
+
+
+def _written_files(words: list[str]) -> list[str]:
+    """The base name of each file a command's output is redirected to."""
+    names = []
+    for i, word in enumerate(words):
+        if not (m := _OUTPUT_REDIRECT.match(word)):
+            continue
+        target = word[m.end():] or (words[i + 1] if i + 1 < len(words) else "")
+        if target and not target.startswith("&") and target not in _NO_FILE:
+            names.append(target.rsplit("/", 1)[-1])
+    return [name for name in names if name]
+
+
+def _runs_what_it_writes(words: list[str], elsewhere: str) -> bool:
+    """Whether a file the command writes is named in `elsewhere`, the rest of
+    the text, where a later command could run it as a script.
+
+    Naming is all the guard can see, so `git add notes.txt` after writing
+    `notes.txt` counts too. That costs a prompt only when the file's text
+    names the write.
+    """
+    return any(name in elsewhere for name in _written_files(words))
+
+
+def _pipes_into_non_reader(text: str) -> bool:
+    """Whether a `|` hands output to a command `_reads_prose` doesn't list.
+
+    Any such command may run what it reads, as `source /dev/stdin`, `tcsh`,
+    `at`, `crontab -`, and `while read l; do $l; done` do, so the text
+    before the pipe is a script. Naming the readers rather than the runners
+    is what keeps a runner the list doesn't know from getting through.
+    """
+    try:
+        return any(
+            "|" in sep and "||" not in sep and not _reads_prose(words)
+            for sep, words in _separated_commands(text)
+        )
+    except ValueError:
+        return True
 
 
 def _without_quoted_heredocs(text: str) -> str:
@@ -1294,6 +1350,11 @@ def _without_quoted_heredocs(text: str) -> str:
     guard can't see the whole command on its line: when the line before ends
     in a backslash, when anything follows the heredoc on its line, or when
     the line's last command isn't one `_reads_prose` lists.
+
+    It stays too when a `#` comes before the `<<`, since the shell then reads
+    no heredoc and runs the body's lines, and when the reader writes a file
+    that the rest of the text names, as `cat > s.sh <<'EOF'` followed by
+    `bash s.sh` does.
     """
     at = 0
     while m := _QUOTED_HEREDOC.search(text, at):
@@ -1306,7 +1367,12 @@ def _without_quoted_heredocs(text: str) -> str:
         line_start = text.rfind("\n", 0, m.start()) + 1
         head = re.split(r"[;&|]", text[line_start:m.start()])[-1]
         try:
-            prose = _reads_prose(shlex.split(head))
+            words = shlex.split(head)
+            prose = (
+                shlex.split(head, comments=True) == words
+                and _reads_prose(words)
+                and not _runs_what_it_writes(words, text[end.end():])
+            )
         except ValueError:
             prose = False
         continued = line_start > 1 and text[line_start - 2] == "\\"
@@ -1318,17 +1384,22 @@ def _without_quoted_heredocs(text: str) -> str:
     return text
 
 
-def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]:
+def _override_commands(
+    commands: list[list[str]], piped: bool,
+) -> list[tuple[int, list[str]]]:
     """Each command with its depth, as `_commands_within` reads them, except
     that a nested word of a command `_reads_prose` lists is prose, such as a
     multi-line commit message, and only the substitutions in it run.
 
     Every other nested word is a script. So is every word when any word in the
-    text names a shell or an interpreter, which can read another command's
-    output, as in `echo '…' | sh`. The split has lost its quotes, so a `$(`
-    that was single-quoted counts too, and a backtick makes a word a script.
+    text names a shell or an interpreter, or `piped` says a pipe feeds a
+    command that isn't a reader, since either can run another command's
+    output, as in `echo '…' | sh`. A reader's word is a script too when it
+    writes a file the rest of the text names. The split has lost its quotes,
+    so a `$(` that was single-quoted counts too, and a backtick makes a word a
+    script.
     """
-    runs_input = any(
+    runs_input = piped or any(
         w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS for words in commands for w in words
     )
     found = [(0, words) for words in commands]
@@ -1343,7 +1414,13 @@ def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]
             )
         if depth >= 3:
             continue
-        prose = not runs_input and _reads_prose(words)
+        prose = (
+            not runs_input
+            and _reads_prose(words)
+            and not _runs_what_it_writes(
+                words, "\n".join(" ".join(c) for c in commands if c is not words),
+            )
+        )
         for i, word in enumerate(words):
             if not any(c in word for c in " \t\n;&|"):
                 continue
@@ -1356,9 +1433,9 @@ def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]
     return found
 
 
-def _writes_with_command(commands: list[list[str]]) -> bool:
+def _writes_with_command(commands: list[list[str]], piped: bool) -> bool:
     """Whether a command runs `wfctl config review` with anything but a read."""
-    for depth, words in _override_commands(commands):
+    for depth, words in _override_commands(commands, piped):
         if depth == _UNREADABLE_DEPTH:
             if _CONFIG_REVIEW.literal.search(_QUOTING.sub("", words[0])):
                 return True
@@ -1632,6 +1709,13 @@ def _commands(text: str) -> list[list[str]]:
     stand-in before the split and swapped back in each word, and only a
     separator the shell would act on ends a command.
     """
+    return [words for _, words in _separated_commands(text)]
+
+
+def _separated_commands(text: str) -> list[tuple[str, list[str]]]:
+    """`_commands`, with the separator before each command, such as `|` or
+    `&&`, or "" for the first. A newline next to another separator joins it,
+    as in `|\\n`."""
     uncommented = _uncommented(text)[0]
     stand_ins = _stand_ins(uncommented)
     lexer = shlex.shlex(
@@ -1644,13 +1728,13 @@ def _commands(text: str) -> list[list[str]]:
     lexer.whitespace_split = True
     lexer.commenters = ""
     returned = str.maketrans(stand_ins, _SEPARATORS)
-    commands: list[list[str]] = [[]]
+    commands: list[tuple[str, list[str]]] = [("", [])]
     for token in lexer:
         if token and set(token) <= set(_SEPARATORS):
-            commands.append([])
+            commands.append((token, []))
         else:
-            commands[-1].append(token.translate(returned))
-    return [words for words in commands if words]
+            commands[-1][1].append(token.translate(returned))
+    return [(sep, words) for sep, words in commands if words]
 
 
 # The separators `shlex` reads as punctuation, each swapped for a
