@@ -286,6 +286,22 @@ def _mismatches(runs: list[dict], calls: list[dict]) -> list[dict]:
 def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
     """Every review iteration, including ones that never finished. Nothing here
     says who asked for one or whether it was worth running."""
+    return [*_run_entries(by_kind, calls), *_pass_entries(by_kind, calls)]
+
+
+def _entry(group: str, run: int, *, due: str, reason: str, method: object, reviewers: list[dict],
+           tokens: dict, seconds: dict, findings: dict | str, reports: list[dict],
+           from_fixes: int | str, commits_after: int | None, ended: str) -> dict:
+    """One iteration's fields. A run and a pass derive them differently, and
+    this keeps the two from drifting apart on which fields there are."""
+    return {"name": f"{group} {run}", "type": group, "group": group, "run": run, "due": due,
+            "reason": reason, "method": method, "reviewers": reviewers, "tokens": tokens,
+            "seconds": seconds, "findings": findings, "reports": reports, "from_fixes": from_fixes,
+            "commits_after": commits_after, "ended": ended}
+
+
+def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
+    """The code, security, and other group runs, from their run folders."""
     sign_offs = [e for e in by_kind["event"] if e["event"] in _SIGN_OFFS - {"sign-off"}]
     commits = by_kind["commit"]
     reports: dict[tuple, list[dict]] = defaultdict(list)
@@ -302,48 +318,53 @@ def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
             until = following["ts"] if following else None
             own = [c for c in calls if c.get("group") == group and c.get("run") == run["run"]]
             listed = reports[(group, run["run"])]
-            found.append({
-                "name": f"{group} {run['run']}", "type": group, "group": group, "run": run["run"],
-                "due": _due(previous, run, sign_offs),
-                "reason": run.get("reason") or "unavailable",
-                "method": run.get("method") or "unavailable",
-                "reviewers": [{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
-                                                         and c.get("model")})}
-                              for r in run.get("reviewers") or []],
-                "tokens": _linked(own),
-                "seconds": _review_time([run]),
-                "findings": dict(sum((Counter(r["severities"]) for r in listed), Counter())),
-                "reports": [{"id": r["slot"], "relayed": r["relayed"], "verdict": r.get("verdict"),
-                             "findings": r["severities"]} for r in listed],
-                "from_fixes": _stated(following),
-                "commits_after": sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
-                                     and (until is None or c["ts"] <= until)),
-                "ended": _ended(run, following, sign_offs),
-            })
+            found.append(_entry(
+                group, run["run"],
+                due=_due(previous, run, sign_offs),
+                reason=run.get("reason") or "unavailable",
+                method=run.get("method") or "unavailable",
+                reviewers=[{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
+                                                     and c.get("model")})}
+                           for r in run.get("reviewers") or []],
+                tokens=_linked(own),
+                seconds=_review_time([run]),
+                findings=dict(sum((Counter(r["severities"]) for r in listed), Counter())),
+                reports=[{"id": r["slot"], "relayed": r["relayed"], "verdict": r.get("verdict"),
+                          "findings": r["severities"]} for r in listed],
+                from_fixes=_stated(following),
+                commits_after=sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
+                                  and (until is None or c["ts"] <= until)),
+                ended=_ended(run, following, sign_offs),
+            ))
+    return found
 
+
+def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
+    """The plan and testing passes, which have no run folder."""
     passes: dict[str, list[dict]] = defaultdict(list)
     for review_pass in by_kind["review-pass"]:
         passes[review_pass["type"]].append(review_pass)
+    found: list[dict] = []
     for kind, ordered in sorted(passes.items()):
         for number, (previous, this, following) in enumerate(
                 zip([None, *ordered], ordered, [*ordered[1:], None]), start=1):
             own = [c for c in calls if this.get("writer")
                    and (c["session"], c.get("subagent")) == (this["session"], this["writer"])]
-            found.append({
-                "name": f"{kind} {number}", "type": kind, "group": kind, "run": number,
-                "due": _pass_due(previous, this),
-                "reason": this.get("reason") or "unavailable", "method": this.get("method"),
-                "reviewers": [{"id": this["writer"], "observed": sorted({c["model"] for c in own})}]
+            found.append(_entry(
+                kind, number,
+                due=_pass_due(previous, this),
+                reason=this.get("reason") or "unavailable", method=this.get("method"),
+                reviewers=[{"id": this["writer"], "observed": sorted({c["model"] for c in own})}]
                 if this.get("writer") else [],
-                "tokens": _linked(own),
-                "seconds": unavailable("seconds", "review", "not-recorded"),
+                tokens=_linked(own),
+                seconds=unavailable("seconds", "review", "not-recorded"),
                 # Only a plan scan section states its counts, so a testing pass,
                 # or a plan pass with no section, has none to show.
-                "findings": this.get("severities") or "unavailable", "reports": [],
-                "from_fixes": _stated(following),
-                "commits_after": None,
-                "ended": (this.get("verdict") or "finished") if this["recorded"] else "unrecorded",
-            })
+                findings=this.get("severities") or "unavailable", reports=[],
+                from_fixes=_stated(following),
+                commits_after=None,
+                ended=(this.get("verdict") or "finished") if this["recorded"] else "unrecorded",
+            ))
     return found
 
 
