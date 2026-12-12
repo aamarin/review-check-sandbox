@@ -1,9 +1,18 @@
-"""The records file, and the values computed from it."""
+"""The records file, and the values computed from it.
+
+The records file may be the only copy of a measurement, since agent logs get
+deleted. So a collection merges into it and drops nothing: a record no source
+returns stays, a line that can't be parsed stays as written, and a file of a
+newer format is refused rather than rewritten.
+"""
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from wfctl.core import write_atomic
 
 FORMAT = "measure-records 2"
 SCHEMA = 1
@@ -20,33 +29,99 @@ class Records:
     damaged: list[str] = field(default_factory=list)
 
     def warnings(self) -> list[str]:
-        return []
+        if not self.damaged:
+            return []
+        count = len(self.damaged)
+        if count == 1:
+            return ["1 records line couldn't be read; it's kept, and totals are partial"]
+        return [f"{count} records lines couldn't be read; they're kept, and totals are partial"]
 
 
 def read_records(path: Path) -> Records:
-    return Records()
+    """The records file's content. A missing file holds no records."""
+    records = Records()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return records
+    if not lines:
+        return records
+    header = _object(lines[0])
+    if header is None or header.get("format") != FORMAT:
+        found = header.get("format") if header else "no header"
+        raise UnknownFormat(f"{path.name} is in {found}, not {FORMAT}")
+    records.skipped = dict(header.get("skipped") or {})
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        record = _object(line)
+        if record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str):
+            records.damaged.append(line)
+        else:
+            records.by_id[(record["kind"], record["id"])] = record
+    return records
 
 
-def merge(stored: Records, new: Iterable[dict]) -> Records:
-    return stored
+def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None = None) -> Records:
+    """`stored` with each new record added, or laid over the one of its identity.
+
+    A field the new read lacks keeps its stored value. Sources disappear one
+    file at a time, so a later read of a call can have the log and have lost
+    the file that named the requested model.
+    """
+    by_id = dict(stored.by_id)
+    for record in new:
+        key = (record["kind"], record["id"])
+        known = {name: v for name, v in record.items() if v is not None}
+        by_id[key] = {**record, **by_id.get(key, {}), **known}
+    return Records(by_id, dict(skipped if skipped is not None else stored.skipped), list(stored.damaged))
 
 
 def write_records(path: Path, records: Records) -> None:
-    return None
+    header = {"format": FORMAT, "skipped": records.skipped}
+    ordered = sorted(records.by_id.values(), key=lambda r: (r["kind"], r.get("ts") or "", r["id"]))
+    lines = [json.dumps(row, sort_keys=True) for row in [header, *ordered]] + records.damaged
+    write_atomic(path, "".join(line + "\n" for line in lines))
 
 
 def read_summary(path: Path) -> dict:
-    return {}
+    """`measurement.json`, refusing a schema number this wfctl doesn't know."""
+    summary = _object(path.read_text(encoding="utf-8", errors="replace"))
+    if summary is None or summary.get("schema") != SCHEMA:
+        found = f"schema {summary.get('schema')}" if summary else "not a summary"
+        raise UnknownFormat(f"{path.name} is {found}; this wfctl reads schema {SCHEMA}")
+    return summary
 
 
 def value(amount: float | None, unit: str, source: str, *, availability: str = "measured",
           attribution: str = "recorded", reason: str | None = None) -> dict:
-    return {}
+    """One measured figure, with where it came from and how far to trust it."""
+    result = {"value": amount, "unit": unit, "source": source,
+              "availability": availability, "attribution": attribution}
+    if reason:
+        result["reason"] = reason
+    return result
 
 
 def unavailable(unit: str, source: str, reason: str) -> dict:
-    return {}
+    return value(None, unit, source, availability="unavailable", reason=reason)
 
 
 def total(parts: list[dict], unit: str, source: str) -> dict:
-    return {}
+    """The sum of the parts, `partial` when any part has a gap."""
+    known = [p["value"] for p in parts if p["value"] is not None]
+    if parts and not known:
+        return unavailable(unit, source, parts[0].get("reason") or "not-recorded")
+    attribution = next((a for a in ("inferred", "stated") if any(p["attribution"] == a for p in parts)),
+                       "recorded")
+    gap = any(p["availability"] in ("unavailable", "partial") for p in parts)
+    availability = "partial" if gap else "measured"
+    return value(sum(known), unit, source, availability=availability, attribution=attribution)
+
+
+def _object(line: str) -> dict | None:
+    try:
+        parsed = json.loads(line)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None

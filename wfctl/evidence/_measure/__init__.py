@@ -20,7 +20,14 @@ class AgentReader(NamedTuple):
     note: str
 
 
-READERS: dict[str, AgentReader] = {}
+_NOT_MEASURED = AgentReader(None, "nobody has measured this agent")
+
+READERS: dict[str, AgentReader] = {
+    "claude": AgentReader("._claude", "reads Claude Code's session logs"),
+    "codex": _NOT_MEASURED,
+    "bob": _NOT_MEASURED,
+    "copilot": _NOT_MEASURED,
+}
 
 
 def collect(*args: object, **kwargs: object) -> None:
