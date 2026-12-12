@@ -328,3 +328,70 @@ def test_each_pass_carries_the_method_of_its_own_time(tmp_path: Path) -> None:
 
     assert [(p["method"]["wfctl"], p["method"]["bundle"]) for p in found] == [
         (None, None), ("1.0", "aaa"), ("2.0", "bbb")]
+
+
+def test_code_review_severities_are_counted_and_nothing_else_is(tmp_path: Path) -> None:
+    """The code-review rubric reports BLOCKER, WARNING and NIT. A table header
+    and a severity word nobody uses are text in the report, not findings."""
+    text = ("Reviewed: f00\n\n| Severity | Location |\n|---|---|\n"
+            "WARNING  cli.py:L20 — parses any int\nNIT      util.py:L5 — name\n"
+            "- Severity: whatever\n\nVerdict: Request changes\n")
+    run_folder(tmp_path, "code", 1, 0, completed=4, reports={"c1": text})
+
+    [run] = reviews(*_sources.run_records(tmp_path)).values()
+
+    assert run["findings"] == {"warning": 1, "nit": 1}
+
+
+def test_a_run_reason_outside_the_allowed_ones_reads_unavailable(tmp_path: Path) -> None:
+    """`run.json` is a file anyone can edit, and the records are published, so
+    its reason is held to the same values the scan's is."""
+    run_folder(tmp_path, "code", 1, 0, completed=4, reason="see https://u:secret@host/")
+
+    assert reviews(*_sources.run_records(tmp_path))["code 1"]["reason"] == "unavailable"
+
+
+def test_a_restart_counts_only_when_its_send_succeeded() -> None:
+    """A send that couldn't reach the pane typed nothing, so the session went on."""
+    events = _sources.event_records([
+        {"ts": T.format(1), "event": "session-restart-send", "text": "/clear", "exit": -1},
+        {"ts": T.format(2), "event": "session-restart-send", "text": "/clear", "exit": 0}])
+
+    summary = _summary.summarize(rec.merge(rec.Records(), [enrolled(), *events]))
+
+    assert summary["values"]["restarts"]["value"] == 1
+
+
+def test_a_scan_section_keeps_only_a_known_verdict_and_a_timestamp_heading() -> None:
+    """Both are typed text. A heading that isn't a time is no section wfctl wrote."""
+    text = ("## Review 2026-12-10T01:05Z\n\n- Verdict: https://u:secret@host/\n\n"
+            "## Review https://u:secret@host/\n\n- Verdict: satisfied\n")
+
+    sections = _sources.scan_sections(text)
+
+    assert [(s["ts"], s["verdict"]) for s in sections] == [("2026-12-10T01:05Z", None)]
+
+
+def test_a_section_written_by_script_links_to_the_reviewer_that_read_the_skill(tmp_path: Path) -> None:
+    """A reviewer that writes the scan through a script logs no write, only its
+    read of the skill. It is the section's pass, not an interrupted one, and the
+    coordinator's later edit of the review is no pass at all."""
+    b.write_subagent(tmp_path, "s1", "a1", [skill_read(1, "r1", "plan-review")])
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), writes(5, "m1", "plan-review.md")])
+
+    found = passes(tmp_path, "## Review 2026-12-10T01:02Z\n- Verdict: satisfied\n")
+
+    assert shape(found) == [("plan", "a1", True)]
+
+
+def test_a_pass_with_no_model_on_its_calls_still_summarizes(tmp_path: Path) -> None:
+    """A call whose log names no model can't be sorted beside one that does."""
+    nameless = writes(1, "r1", "testing-review.md")
+    nameless["message"].pop("model")
+    b.write_subagent(tmp_path, "s1", "a1", [nameless, writes(2, "r2", "test-plan.md")])
+    records = logged(tmp_path)
+
+    summary = _summary.summarize(rec.merge(records, [enrolled(), *_sources.pass_records(
+        list(records.by_id.values()), [])]))
+
+    assert [r["observed"] for p in summary["reviews"] for r in p["reviewers"]] == [[]]

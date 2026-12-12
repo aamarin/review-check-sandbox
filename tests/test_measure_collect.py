@@ -270,3 +270,121 @@ def test_a_run_by_hand_measures_without_the_label_history(
         "⚠ couldn't read #637's label history; using the intervals already stored") == 1
     summary = json.loads((branch.folder / "measurement.json").read_text())
     assert [i["source"] for i in summary["intervals"]] == ["label" if stored else "recovery"]
+
+
+def _rows(branch: Branch) -> list[dict]:
+    path = branch.folder / "measurement-records.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()[1:]]
+
+
+def _rewrite(branch: Branch, change) -> None:
+    path = branch.folder / "measurement-records.jsonl"
+    header, *rows = path.read_text().splitlines()
+    path.write_text("".join(line + "\n" for line in [header, *change([json.loads(r) for r in rows])]))
+
+
+def test_a_label_added_after_a_run_by_hand_limits_what_is_measured(branch: Branch) -> None:
+    """The whole branch is measured only while it has never been labelled, as
+    the `measure` contract says, so a run by hand before the label doesn't keep
+    it measured for good."""
+    branch.label()
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+    branch.label(("labeled", 3))
+    branch.call("m2", 4)
+
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+
+    summary = json.loads((branch.folder / "measurement.json").read_text())
+    assert [i["source"] for i in summary["intervals"]] == ["label"]
+    assert summary["values"]["tokens.output"]["value"] == 4
+
+
+def test_the_pr_keeps_the_time_it_was_first_seen(branch: Branch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run after the label comes off would otherwise move the PR outside the
+    interval, and `pr_opened` would read unavailable."""
+    from wfctl.evidence._measure import _sources
+    monkeypatch.setattr(_sources, "read_text", lambda *args: ("#41 title", 0))
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+    _rewrite(branch, lambda rows: [json.dumps({**r, "ts": T.format(2)} if r["id"] == "pr/41" else r,
+                                              sort_keys=True) for r in rows])
+
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+
+    assert [r["ts"] for r in _rows(branch) if r["id"] == "pr/41"] == [T.format(2)]
+
+
+def test_stored_passes_are_rebuilt_on_each_collection(branch: Branch) -> None:
+    """A pass is derived from records that are kept, so a pass an older rule
+    inferred is dropped rather than published for good."""
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+    _rewrite(branch, lambda rows: [json.dumps(r, sort_keys=True) for r in rows] + [json.dumps(
+        {"kind": "review-pass", "id": "plan/stale", "ts": T.format(1), "source": "agent", "type": "plan",
+         "session": None, "writer": None, "recorded": True, "attribution": "inferred", "verdict": None,
+         "reason": None, "from_fixes": None, "inputs": None, "severities": None,
+         "method": {"wfctl": None, "bundle": None, "trunk_config": None}})])
+
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+
+    assert [r["id"] for r in _rows(branch) if r["kind"] == "review-pass"] == []
+
+
+def test_a_label_change_whose_time_isnt_a_time_is_skipped(branch: Branch) -> None:
+    """The time is stored and later parsed, so one bad line from a backend
+    would otherwise fail every later run, even after the backend is fixed."""
+    branch.history.write_text(f"labeled\tyesterday\nlabeled\t{T.format(1)}\n")
+
+    result = runner.invoke(app, ["measure"])
+
+    assert result.exit_code == 0, result.output
+    assert [r["start"] for r in _rows(branch) if r["kind"] == "enrollment"] == [T.format(1)]
+
+
+def test_logs_are_read_from_claude_config_dir_when_it_is_set(
+    branch: Branch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Claude Code writes its projects folder under `CLAUDE_CONFIG_DIR` when it is set."""
+    moved = tmp_path / "config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(moved))
+    logs = b.log_folder(moved / "projects", branch.repo.resolve())
+    logs.mkdir(parents=True)
+    b.write_session(logs, "m9", [b.call(T.format(2), "m9", branch=BRANCH)])
+
+    assert runner.invoke(app, ["measure"]).exit_code == 0
+
+    assert branch.calls() == {"m9"}
+
+
+def test_a_branch_name_git_would_refuse_is_refused(branch: Branch, tmp_path: Path) -> None:
+    """The name becomes a folder under the spec root, so `../` would write outside it."""
+    result = runner.invoke(app, ["measure", "../outside"])
+
+    assert result.exit_code != 0
+    assert not (tmp_path / "outside").exists()
+    assert not (tmp_path / "specs" / ".." / "outside").exists()
+
+
+def test_a_merged_branch_counts_only_its_own_commits(branch: Branch) -> None:
+    """After a merge the branch is an ancestor of the trunk, so excluding the
+    trunk would exclude everything, and following first parents alone walks
+    the trunk's history."""
+    from wfctl.evidence._measure import _sources
+    own = {git(branch.repo, "rev-parse", "HEAD")}
+    git(branch.repo, "checkout", "-q", "main")
+    commit(branch.repo, "on-main")
+    git(branch.repo, "merge", "-q", "--no-ff", "-m", "merge", BRANCH)
+
+    found = _sources.commit_records(branch.repo, BRANCH, "main")
+
+    assert {r["sha"] for r in found} == own
+
+
+def test_a_commit_time_is_kept_in_utc(branch: Branch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run times are UTC, and the two are compared, so a commit six hours west
+    of UTC would otherwise sort as six hours earlier."""
+    from wfctl.evidence._measure import _sources
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-10T01:00:00-06:00")
+    west = commit(branch.repo, "west")
+
+    found = _sources.commit_records(branch.repo, BRANCH, "main")
+
+    assert [r["ts"] for r in found if r["sha"] == west] == ["2026-12-10T07:00:00Z"]
