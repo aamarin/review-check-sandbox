@@ -186,8 +186,11 @@ def test_a_broken_built_in_github_config_says_to_reinstall_wfctl(
     (repo_root / ".wf-skills-manifest.json").write_text(json.dumps({"tracker": "github"}))
     result = runner.invoke(app, ["issue", "view", "1"])
     assert result.exit_code == 0
-    assert "Reinstall or upgrade wfctl" in result.output
-    assert "scaffold-tracker" not in result.output
+    # rich wraps at the terminal width, and macOS's long temp path in the
+    # message pushes the wrap into the middle of the phrase.
+    output = " ".join(result.output.split())
+    assert "Reinstall or upgrade wfctl" in output
+    assert "scaffold-tracker" not in output
     assert captured_argv == []
 
 
