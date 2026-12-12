@@ -34,10 +34,11 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from importlib.metadata import version
 from pathlib import Path
 
 from wfctl import core, _review_config
-from wfctl.core import append_event, write_atomic
+from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
 
 TRUNK_MESSAGE = "can't find the trunk branch; set trunk in wfctl.json"
@@ -1263,6 +1264,7 @@ def start(
     rounds_dir: Path | None = None,
     commands_ref: str | None = None,
     groups: Sequence[Group] = (),
+    notes: dict[str, object] | None = None,
 ) -> Started:
     """Write the next run record for `group`, or nothing when it's up to date.
 
@@ -1370,6 +1372,9 @@ def start(
             "reviewers": reviewers,
             "started_at": _now(),
             "completed_at": None,
+            # Why the run was started and the method it ran with, for
+            # `wfctl measure`. A value nobody gave is left out, never 0.
+            **{name: v for name, v in (notes or {}).items() if v is not None},
         }
         write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
     started = Started(
@@ -1381,6 +1386,23 @@ def start(
         reviewers=len(started.expected),
     )
     return started
+
+
+REASONS = ("first", "correction", "changed-input", "asked", "other")
+
+
+def method(repo_root: Path, trunk_ref: str | None) -> dict[str, str | None]:
+    """What the review is run with: wfctl, the installed skills, and the
+    trunk's `wfctl.json`. Any of them can change between two runs."""
+    installed = load_manifest(repo_root).get("base")
+    config = (_git(repo_root, "rev-parse", "--verify", "--quiet", f"{trunk_ref}:wfctl.json",
+                   timeout=None, answers=(0, 1, 128))
+              if trunk_ref else None)
+    return {
+        "wfctl": version("wfctl"),
+        "bundle": installed.get("content_hash") if isinstance(installed, dict) else None,
+        "trunk_config": config.stdout.strip() or None if config else None,
+    }
 
 
 # --- reports ---------------------------------------------------------------------

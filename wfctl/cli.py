@@ -8733,6 +8733,13 @@ def review_start_cmd(
         for g in groups:
             _say(f"  {g.name}")
         raise typer.Exit(1)
+    # Refused before anything is written, so a bad value uses no round.
+    if reason is not None and reason not in _review.REASONS:
+        _say(f"✗ --reason is one of {', '.join(_review.REASONS)}, not {reason!r}")
+        raise typer.Exit(1)
+    if from_fixes is not None and from_fixes < 0:
+        _say(f"✗ --from-fixes is a count of 0 or more, not {from_fixes}")
+        raise typer.Exit(1)
     agent_dir = resolve_agent_dir(repo_root, branch)
     try:
         for warning in _review.review_trunk(repo_root, None, branch=branch).warnings:
@@ -8763,6 +8770,8 @@ def review_start_cmd(
             repo_root, agent_dir, chosen, branch=branch, cap=cap,
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups,
+            notes={"reason": reason, "from_fixes": from_fixes,
+                   "method": _review.method(repo_root, trunk_commands.ref)},
         )
     except _review.FirstGroupPending as e:
         _say(f"✗ {e}")
