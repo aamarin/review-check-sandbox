@@ -258,6 +258,24 @@ def test_a_plan_pass_counts_the_findings_its_section_left_open(tmp_path: Path) -
     assert found["testing 1"]["findings"] == "unavailable"
 
 
+def test_a_plan_pass_after_an_interrupted_one_was_due_to_it(tmp_path: Path) -> None:
+    """C42. An interrupted pass records no inputs, so the pass after it read
+    `unavailable`, where a review run in the same place reads `last run
+    unfinished`. The interrupted pass itself has nothing to compare, and the
+    pass after the next compares its inputs again."""
+    b.write_subagent(tmp_path, "s1", "a1", [writes(1, "r1", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a2", [writes(5, "r2", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a3", [writes(10, "r3", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a4", [writes(20, "r4", "plan-review.md")])
+    sections = "".join(f"## Review 2026-12-10T01:{m:02d}Z\n\n- Verdict: unsatisfied\n- Reviewed: {i}\n\n"
+                       for m, i in ((1, "plan.md aaa"), (10, "plan.md bbb"), (20, "plan.md bbb")))
+
+    found = reviews(*passes(tmp_path, sections))
+
+    assert [found[f"plan {n}"]["due"] for n in (1, 2, 3, 4)] == [
+        "first", "unavailable", "last run unfinished", "unchanged input"]
+
+
 def test_a_post_code_testing_reviewer_is_counted_under_its_run_only(tmp_path: Path) -> None:
     """C59."""
     b.write_subagent(tmp_path, "s1", "a1", [skill_read(1, "r1", "testing-review"),
