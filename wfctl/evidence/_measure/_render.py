@@ -22,6 +22,11 @@ def render(summary: dict) -> str:
             f"- Sign-offs: {len(outcome['sign_offs'])}",
             f"- PR: {_shown(outcome['pr']['value'])}",
             "", "## What it cost", ""]
+    if reviews:
+        out += _table(("Run", "Output tokens", "Elapsed"),
+                      [(r["name"], _shown(r["tokens"]["value"]), _duration(r["seconds"]["value"]))
+                       for r in reviews], "")
+        out += [""]
     out += _table(("Figure", "Value", "How far to trust it"),
                   [(name, _shown(v["value"]), v["availability"]) for name, v in values.items()
                    if v["value"] is not None], "Nothing was measured.")

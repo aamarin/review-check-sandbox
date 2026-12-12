@@ -35,6 +35,11 @@ NOT_A_PROMPT = ("<local-command-stdout>", "<local-command-caveat>", "<local-comm
                 "<task-notification>", "<bash-stdout>", "<bash-stderr>")
 HOOK_FEEDBACK = "Stop hook feedback"
 _CALL_FLAGS = ("verify", "commit", "writes", "measurement")
+_RUN_REPORT = re.compile(r"reviews/([^/\s]+)/runs/(\d+)/([a-z]\d+)\.md\b")
+# The files a plan or testing review writes. Neither has a run folder, so these
+# writes are how a pass is found.
+_PASS_FILES = ("plan-review.md", "testing-review.md", "test-plan.md")
+_REVIEW_SKILL = re.compile(r"skills/(plan-review|testing-review)/SKILL\.md")
 
 
 def _folder(projects: Path, path: Path) -> Path:
@@ -77,6 +82,7 @@ class _Reader:
         self.calls: dict[str, dict] = {}
         self.files: dict[str, Path] = {}
         self.other: list[dict] = []
+        self.slots: dict[tuple[str, str], set[tuple[str, int, str]]] = {}
         self.hosts: Counter[str] = Counter()
         self.skipped: Counter[str] = Counter()
 
@@ -171,8 +177,10 @@ class _Reader:
         for block in message.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 tools.add(str(block.get("name")))
+                given = block.get("input") or {}
                 if block.get("name") == "Bash":
-                    commands.append(str((block.get("input") or {}).get("command", "")))
+                    commands.append(str(given.get("command", "")))
+                self._reviewing(str(block.get("name")), given, entry["timestamp"], session, subagent)
         usage = message.get("usage") or {}
         call = {
             "kind": "call", "id": key, "ts": entry["timestamp"], "source": "agent", "session": session,
@@ -201,6 +209,35 @@ class _Reader:
             if call["ts"] < prior["ts"]:
                 self.calls[key], self.files[key] = call, path
 
+    def _reviewing(self, tool: str, given: dict, ts: str, session: str, subagent: str | None) -> None:
+        """What a tool call shows about a review: the slot a report was written
+        for, a plan or testing review's write, or a review skill that was read.
+
+        Only the slot, the file's name, and the skill's name are kept, never the
+        path or the command they came from.
+        """
+        text = str(given.get("command", "")) if tool == "Bash" else str(given.get("file_path", ""))
+        writing = tool in WRITERS or (tool == "Bash" and ">" in text)
+        who = f"{session}/{subagent or ''}"
+        if subagent:
+            for found in _RUN_REPORT.finditer(text if writing else ""):
+                self.slots.setdefault((session, subagent), set()).add(
+                    (found.group(1), int(found.group(2)), found.group(3)))
+            skill = _REVIEW_SKILL.search(text) if not writing else None
+            if skill:
+                self.other.append({"kind": "skill-read", "id": f"{who}/{skill.group(1)}", "ts": ts,
+                                   "source": "agent", "session": session, "subagent": subagent,
+                                   "name": skill.group(1)})
+        for name in _PASS_FILES:
+            if tool in WRITERS:
+                wrote = text == name or text.endswith("/" + name)
+            else:
+                wrote = tool == "Bash" and re.search(rf">\s*\S*/{re.escape(name)}\b", text) is not None
+            if wrote:
+                self.other.append({"kind": "report-write", "id": f"{who}/{name}/{ts}", "ts": ts,
+                                   "source": "agent", "session": session, "subagent": subagent,
+                                   "name": name})
+
     def _compactions(self, record: Path, session: str, branches: list[tuple[str, str]]) -> None:
         for line in record.open(errors="replace"):
             try:
@@ -219,6 +256,11 @@ class _Reader:
                 self.other.append(_compaction(session, ts, (attachment.get("sent") or {}).get("model"), usage))
 
     def records(self) -> list[dict]:
+        for call in self.calls.values():
+            # A subagent that wrote two slots' reports can't be told apart.
+            linked = self.slots.get((call["session"], call["subagent"]), set())
+            if len(linked) == 1:
+                call["group"], call["run"], call["slot"] = next(iter(linked))
         measuring = {(c["session"], c["turn"]) for c in self.calls.values()
                      if c["measurement"] and c["turn"] is not None}
         for call in self.calls.values():

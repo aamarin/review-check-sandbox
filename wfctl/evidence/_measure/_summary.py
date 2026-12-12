@@ -81,8 +81,8 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
         "identity": _identity(by_kind, calls, latest),
         "values": values,
-        "breakdowns": _breakdowns(calls, events, call_seconds, compactions),
-        "reviews": [],
+        "breakdowns": _breakdowns(calls, events, call_seconds, compactions, by_kind["review-pass"]),
+        "reviews": _reviews(by_kind, calls),
         "outcome": _outcome(events, inside("review-report"), values["pr_opened"]),
         "unavailable": [{"name": name, "reason": v.get("reason")} for name, v in values.items()
                         if v["availability"] == "unavailable"],
@@ -186,7 +186,8 @@ def _row(rows: dict[str, Counter], key: str, record: dict, seconds: float = 0) -
 
 
 def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
-                compactions: list[dict]) -> dict:
+                compactions: list[dict], passes: list[dict]) -> dict:
+    by_writer = {(p["session"], p["writer"]): p["id"] for p in passes if p.get("writer")}
     began = next((e["ts"] for e in events if e["event"] == "review-start"), None)
     tables: dict[str, dict[str, Counter]] = {
         name: defaultdict(Counter) for name in ("role", "stage", "model", "iteration")}
@@ -200,7 +201,7 @@ def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
         _row(tables["stage"], _stage(call, events, began), call, seconds)
         _row(tables["model"], str(call.get("model")), call, seconds)
         iteration = (f"{call['group']}/{call['run']}" if call.get("run") is not None
-                     else call.get("pass"))
+                     else by_writer.get((call["session"], call.get("subagent"))))
         if iteration:
             _row(tables["iteration"], iteration, call, seconds)
     for compaction in compactions:
@@ -263,6 +264,107 @@ def _mismatches(runs: list[dict], calls: list[dict]) -> list[dict]:
                     found.append({"group": run["group"], "run": run["run"], "slot": reviewer["id"],
                                   "requested": asked, "observed": model})
     return found
+
+
+def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
+    """Every review iteration, including ones that never finished. Nothing here
+    says who asked for one or whether it was worth running."""
+    sign_offs = [e for e in by_kind["event"] if e["event"] in _SIGN_OFFS - {"sign-off"}]
+    commits = by_kind["commit"]
+    reports: dict[tuple, list[dict]] = defaultdict(list)
+    for report in by_kind["review-report"]:
+        reports[(report["group"], report["run"])].append(report)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for run in by_kind["review-run"]:
+        groups[run["group"]].append(run)
+
+    found: list[dict] = []
+    for group, runs in sorted(groups.items()):
+        runs.sort(key=lambda r: r["run"])
+        for previous, run, following in zip([None, *runs], runs, [*runs[1:], None]):
+            until = following["ts"] if following else None
+            own = [c for c in calls if c.get("group") == group and c.get("run") == run["run"]]
+            listed = reports[(group, run["run"])]
+            found.append({
+                "name": f"{group} {run['run']}", "type": group, "group": group, "run": run["run"],
+                "due": _due(previous, run, sign_offs),
+                "reason": run.get("reason") or "unavailable",
+                "method": run.get("method") or "unavailable",
+                "reviewers": [{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
+                                                         and c.get("model")})}
+                              for r in run.get("reviewers") or []],
+                "tokens": _linked(own),
+                "seconds": _review_time([run]),
+                "findings": dict(sum((Counter(r["severities"]) for r in listed), Counter())),
+                "reports": [{"id": r["slot"], "relayed": r["relayed"], "verdict": r.get("verdict"),
+                             "findings": r["severities"]} for r in listed],
+                "from_fixes": _stated(following),
+                "commits_after": sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
+                                     and (until is None or c["ts"] <= until)),
+                "ended": _ended(run, following, sign_offs),
+            })
+
+    passes: dict[str, list[dict]] = defaultdict(list)
+    for review_pass in by_kind["review-pass"]:
+        passes[review_pass["type"]].append(review_pass)
+    for kind, ordered in sorted(passes.items()):
+        for number, (previous, this, following) in enumerate(
+                zip([None, *ordered], ordered, [*ordered[1:], None]), start=1):
+            own = [c for c in calls if this.get("writer")
+                   and (c["session"], c.get("subagent")) == (this["session"], this["writer"])]
+            found.append({
+                "name": f"{kind} {number}", "type": kind, "group": kind, "run": number,
+                "due": _pass_due(previous, this),
+                "reason": this.get("reason") or "unavailable", "method": this.get("method"),
+                "reviewers": [{"id": this["writer"], "observed": sorted({c["model"] for c in own})}]
+                if this.get("writer") else [],
+                "tokens": _linked(own),
+                "seconds": unavailable("seconds", "review", "not-recorded"),
+                "findings": {}, "reports": [],
+                "from_fixes": _stated(following),
+                "commits_after": None,
+                "ended": (this.get("verdict") or "finished") if this["recorded"] else "unrecorded",
+            })
+    return found
+
+
+def _due(previous: dict | None, run: dict, sign_offs: list[dict]) -> str:
+    if previous is None:
+        return "first"
+    if any(previous["ts"] <= s["ts"] <= run["ts"] for s in sign_offs):
+        return "after a sign-off"
+    return "new commits" if previous.get("completed") else "last run unfinished"
+
+
+def _pass_due(previous: dict | None, this: dict) -> str:
+    if previous is None:
+        return "first"
+    if not (this.get("inputs") and previous.get("inputs")):
+        return "unavailable"
+    return "changed input" if this["inputs"] != previous["inputs"] else "unchanged input"
+
+
+def _ended(run: dict, following: dict | None, sign_offs: list[dict]) -> str:
+    if run.get("completed"):
+        return "completed"
+    for sign_off in sign_offs:
+        if sign_off["ts"] >= run["ts"] and (following is None or sign_off["ts"] <= following["ts"]):
+            who = "the agent" if sign_off["event"] in _AGENT_SIGN_OFFS else "a person"
+            return f"signed off by {who}"
+    return "replaced by a later run" if following else "open at the cutoff"
+
+
+def _stated(following: dict | None) -> int | str:
+    """A run's from-fixes count is stated on the run after it."""
+    count = following.get("from_fixes") if following else None
+    return count if isinstance(count, int) else "unavailable"
+
+
+def _linked(calls: list[dict]) -> dict:
+    """An iteration's tokens, from the calls linked to it."""
+    if not calls:
+        return unavailable("tokens", "agent", "no-linked-calls")
+    return value(sum(c["output"] for c in calls), "tokens", "agent", attribution="inferred")
 
 
 def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:

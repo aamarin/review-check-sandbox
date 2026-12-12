@@ -45,9 +45,11 @@ def collect(repo_root: Path, branch: str) -> Collected:
     logged, skipped = _claude.read_logs(
         _claude.log_folders(Path.home() / ".claude" / "projects", worktrees, branch), branch)
     trunk = trunk_branch(repo_root)
+    state = resolve_agent_dir(repo_root, branch)
     found = [
         *logged,
-        *_sources.event_records(read_events(resolve_agent_dir(repo_root, branch))),
+        *_sources.event_records(read_events(state)),
+        *_sources.run_records(state),
         *_sources.commit_records(repo_root, branch, trunk),
         *_sources.pr_records(repo_root, branch, cutoff),
         _sources.extraction_record(repo_root, own, branch=branch, cutoff=cutoff,
@@ -58,6 +60,13 @@ def collect(repo_root: Path, branch: str) -> Collected:
         found.append({"kind": "enrollment", "id": "recovery/None", "ts": None, "source": "recovery",
                       "start": None, "end": None})
     records = _records.merge(stored, found, skipped)
+    scan = feature_dir(branch, repo_root) / "scans" / "plan-review.md"
+    sections = (_sources.scan_sections(scan.read_text(encoding="utf-8", errors="replace"))
+                if scan.is_file() else [])
+    # Built from the merged records, so a pass whose log is gone still shows.
+    records = _records.merge(records, _sources.pass_records(
+        list(records.by_id.values()), sections,
+        config_at=lambda ts: _sources.trunk_config_at(repo_root, trunk, ts)))
 
     folder.mkdir(parents=True, exist_ok=True)
     _records.write_records(path, records)

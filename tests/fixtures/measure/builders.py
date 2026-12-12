@@ -70,6 +70,8 @@ def write_subagent(folder: Path, session: str, agent_id: str, entries: list[dict
                    description: str = "", model: str | None = None) -> Path:
     path = folder / session / "subagents" / f"agent-{agent_id}.jsonl"
     write_log(path, entries)
+    # Claude Code always writes the session's own log beside its subagents'.
+    (folder / f"{session}.jsonl").touch()
     meta: dict = {"description": description, "toolUseId": f"tool-{agent_id}"}
     meta.update({"model": model} if model else {"modelNotNamed": True})
     path.with_suffix(".meta.json").write_text(json.dumps(meta))
