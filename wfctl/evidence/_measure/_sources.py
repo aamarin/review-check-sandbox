@@ -160,11 +160,17 @@ def scan_sections(text: str) -> list[dict]:
             "verdict": verdict[0] if verdict else None,
             "reason": reason if reason in REASONS else None,
             "from_fixes": int(fixes) if fixes.isdigit() else None,
-            "inputs": lines.get("Reviewed", "").strip() or None,
+            # The line is typed text, and a pass is only ever compared with
+            # the one before it, so a digest is all the record needs.
+            "inputs": _digest(lines.get("Reviewed", "").strip()),
             "severities": {severity.lower(): int(count) for severity, count in
                            _OPEN_COUNT.findall(lines.get("Open", ""))} or None,
         })
     return sections
+
+
+def _digest(text: str) -> str | None:
+    return hashlib.sha256(text.encode()).hexdigest()[:16] if text else None
 
 
 def pass_records(records: list[dict], sections: list[dict], *,

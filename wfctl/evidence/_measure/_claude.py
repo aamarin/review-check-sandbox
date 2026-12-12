@@ -32,6 +32,25 @@ WRITERS = {"Edit", "Write", "NotebookEdit", "MultiEdit"}
 FINAL_CONTEXT = re.compile(
     r"<task-id>(\w+)</task-id>(?:(?!<task-id>).)*?<subagent_tokens>(\d+)</subagent_tokens>", re.S)
 INSTALLED = re.compile(r"Installed from wfctl ([0-9][\w.+-]*) (?:—|\\u2014) ([^\"\\]+)")
+_VCS_ORIGIN = re.compile(r"\S+ @ [0-9a-f]{7}")
+
+
+def _origin_kind(text: str) -> str:
+    """The kind of origin `install.describe` printed, never its text.
+
+    A working copy names a path, a VCS install names the repository it came
+    from, and an archive names its file, so a record keeps only which shape
+    the line had. Text in none of those shapes reads as unreadable.
+    """
+    if text.startswith("working copy"):
+        return "working copy"
+    if text.startswith("archive "):
+        return "archive"
+    if text in ("package index", "origin unreadable"):
+        return text
+    return "vcs" if _VCS_ORIGIN.fullmatch(text) else "origin unreadable"
+
+
 NOT_A_PROMPT = ("<local-command-stdout>", "<local-command-caveat>", "<local-command-stderr>",
                 "<task-notification>", "<bash-stdout>", "<bash-stderr>")
 HOOK_FEEDBACK = "Stop hook feedback"
@@ -158,8 +177,7 @@ class _Reader:
                            for m in FINAL_CONTEXT.finditer(line)]
         if "Installed from wfctl" in line:
             for m in INSTALLED.finditer(line):
-                # A working copy's origin is a path, which no record holds.
-                source = "working copy" if "working copy" in m.group(2) else m.group(2).strip()
+                source = _origin_kind(m.group(2).strip())
                 # Claude Code repeats a tool's output, so one install shows
                 # several times within a second.
                 self.other.append({"kind": "install", "id": f"{session}/{ts[:19]}/{m.group(1)}", "ts": ts,
