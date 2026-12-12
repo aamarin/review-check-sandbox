@@ -9,7 +9,8 @@ Every agent in the install's list has an entry in `READERS`
 """
 from __future__ import annotations
 
-from typing import NamedTuple
+from importlib import import_module
+from typing import TYPE_CHECKING, NamedTuple
 
 
 class AgentReader(NamedTuple):
@@ -30,14 +31,22 @@ READERS: dict[str, AgentReader] = {
 }
 
 
-def collect(*args: object, **kwargs: object) -> None:
-    """Collect the measured branch's records and write the three files."""
-    raise NotImplementedError
+if TYPE_CHECKING:
+    from ._collect import Collected, collect
+    from ._records import UnknownFormat
+    from ._render import compact
+
+_LAZY = {"Collected": "._collect", "collect": "._collect", "UnknownFormat": "._records",
+         "compact": "._render"}
 
 
-def collect_if_enrolled(*args: object, **kwargs: object) -> None:
-    """Collect only when the branch's issue has the `measure` label now."""
-    raise NotImplementedError
+def __getattr__(name: str) -> object:
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(module, __name__), name)
+    globals()[name] = value
+    return value
 
 
-__all__ = ["AgentReader", "READERS", "collect", "collect_if_enrolled"]
+__all__ = ["AgentReader", "Collected", "READERS", "UnknownFormat", "collect", "compact"]

@@ -1617,6 +1617,20 @@ def measure_cmd(
     as_json: bool = typer.Option(False, "--json", help="Print the summary instead of the compact lines."),
 ) -> None:
     """Measure what a branch's delivery cost and how each review ran."""
+    from wfctl import evidence
+
+    _, repo_root, current, _ = _resolve_context()
+    try:
+        collected = evidence.collect(repo_root, branch or current)
+    except (evidence.UnknownFormat, OSError) as e:
+        console.print(f"✗ nothing written: {e}", markup=False, highlight=False)
+        raise typer.Exit(1)
+    for warning in collected.warnings:
+        typer.echo(f"⚠ {warning}", err=as_json)
+    if as_json:
+        typer.echo((collected.folder / "measurement.json").read_text(encoding="utf-8"))
+    else:
+        typer.echo(evidence.compact(collected.summary, str(collected.folder)))
 
 
 @app.command("end")
