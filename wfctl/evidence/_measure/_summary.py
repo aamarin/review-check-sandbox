@@ -1,8 +1,278 @@
-"""The summary, computed from the records alone."""
+"""The summary, computed from the records alone.
+
+Nothing here reads a log, the state folder, or git, so `measurement.json` can
+be rebuilt wherever the records file is
+(`docs/architecture/design/1143-summary-derives-from-records.md`).
+"""
 from __future__ import annotations
 
-from ._records import Records
+import hashlib
+import json
+from collections import Counter, defaultdict
+from datetime import datetime
+
+from ._records import FORMAT, SCHEMA, Records, in_intervals, total, unavailable, usage_gap, value
+
+RULES = "classify 2"
+TOKENS = ("input", "cache_write", "cache_read", "output")
+_PLANNING_STEPS = {"brainstorm", "specify", "clarify", "plan", "plan-review", "tasks",
+                   "test-planning", "analyze", "decompose"}
+# A prompt this close to a restart's keystrokes is the hook typing, not a person.
+_RESTART_MATCH = 3
+# A compaction summary this close to a recorded compaction is the same one.
+_COMPACTION_MATCH = 60
+_AGENT_SIGN_OFFS = {"review-agent-sign-off"}
+_SIGN_OFFS = {"review-sign-off", "review-first-sign-off", "review-agent-sign-off", "sign-off"}
 
 
 def summarize(records: Records, *, records_sha: str = "") -> dict:
-    return {}
+    by_kind: dict[str, list[dict]] = defaultdict(list)
+    for (kind, _), record in records.by_id.items():
+        by_kind[kind].append(record)
+    for found in by_kind.values():
+        found.sort(key=lambda r: (r.get("ts") or "", r["id"]))
+
+    extractions = by_kind["extraction"]
+    latest = extractions[-1] if extractions else {}
+    intervals = [(r.get("start"), r.get("end")) for r in by_kind["enrollment"]] or [(None, None)]
+
+    def inside(kind: str) -> list[dict]:
+        return [r for r in by_kind[kind] if r.get("ts") and in_intervals(r["ts"], intervals)]
+
+    calls, prompts, events = inside("call"), inside("prompt"), inside("event")
+    measuring_turns = {(c["session"], c["turn"]) for c in calls
+                       if c.get("measurement") and c.get("turn") is not None}
+    delivery = [c for c in calls if not c.get("measurement")]
+    compactions = _compactions(inside("compaction"))
+    agent_time, measuring_time, call_seconds = _agent_time(calls, prompts, measuring_turns)
+    availability, gap = usage_gap(records)
+
+    values = {}
+    for name in TOKENS:
+        values[f"tokens.{name}"] = _usage(sum(c[name] for c in delivery), "tokens", availability, gap,
+                                          "inferred")
+    values["calls"] = _usage(len(delivery), "calls", availability, gap, "recorded")
+    values["agent_time"] = _usage(agent_time, "seconds", availability, gap, "inferred")
+    values["measuring_time"] = _usage(measuring_time, "seconds", availability, gap, "inferred")
+    values["waiting_time"] = _usage(_waiting(prompts, events), "seconds", availability, gap, "inferred")
+    values["prompts"] = _usage(len(prompts), "prompts", availability, gap, "recorded")
+    values["compactions"] = _usage(len(compactions), "compactions", availability, gap, "recorded")
+    values["review_time"] = _review_time(inside("review-run"))
+    values["restarts"] = value(sum(1 for e in events if e.get("restart")), "restarts", "wfctl")
+    for name, event in (("session_start", "start"), ("session_end", "end")):
+        times = [e["ts"] for e in events if e["event"] == event]
+        picked = (times[0] if event == "start" else times[-1]) if times else None
+        values[name] = (value(picked, "time", "wfctl") if picked
+                        else unavailable("time", "wfctl", "not-recorded"))
+    opened = [e for e in events if e["event"] == "pr-open"]
+    values["pr_opened"] = (value(opened[-1]["number"], "pr", "tracker") if opened
+                           else unavailable("pr", "tracker", "no-open-pr-found"))
+    values["context_split"] = unavailable("tokens", "agent", "not-attributable")
+    values["active_effort"] = unavailable("seconds", "agent", "not-recorded")
+
+    summary = {
+        "schema": SCHEMA,
+        "rules": RULES,
+        "extractor": latest.get("extractor"),
+        "branch": latest.get("branch"),
+        "head": latest.get("head"),
+        "intervals": [{"start": r.get("start"), "end": r.get("end"), "cutoff": latest.get("cutoff"),
+                       "source": r.get("source")} for r in by_kind["enrollment"]],
+        "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
+        "identity": _identity(by_kind, calls, latest),
+        "values": values,
+        "breakdowns": _breakdowns(calls, events, call_seconds, compactions),
+        "reviews": [],
+        "outcome": _outcome(events, inside("review-report"), values["pr_opened"]),
+        "unavailable": [{"name": name, "reason": v.get("reason")} for name, v in values.items()
+                        if v["availability"] == "unavailable"],
+    }
+    summary["digest"] = hashlib.sha256(
+        json.dumps({**summary, "records": None}, sort_keys=True).encode()).hexdigest()
+    return summary
+
+
+def _usage(amount: float, unit: str, availability: str, reason: str | None, attribution: str) -> dict:
+    """A figure taken from the agent's logs, carrying how much of them was read."""
+    if availability == "unavailable":
+        return unavailable(unit, "agent", reason or "no-log-of-branch")
+    return value(amount, unit, "agent", availability=availability, attribution=attribution, reason=reason)
+
+
+def _seconds(start: str, end: str) -> float:
+    return (datetime.fromisoformat(end.replace("Z", "+00:00"))
+            - datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds()
+
+
+def _agent_time(calls: list[dict], prompts: list[dict],
+                measuring: set[tuple]) -> tuple[int, int, dict[str, float]]:
+    """Delivery and measuring seconds, and each call's share for the breakdowns.
+
+    A turn runs from its prompt to the agent's last call before the next one.
+    Each call takes the time since the step before it, so a breakdown's rows
+    add up to the turns they came from.
+    """
+    turns: dict[tuple, list[dict]] = defaultdict(list)
+    subagents: dict[str, list[dict]] = defaultdict(list)
+    for call in calls:
+        if call.get("turn") is not None:
+            turns[(call["session"], call["turn"])].append(call)
+        elif call.get("subagent"):
+            subagents[call["subagent"]].append(call)
+    started = {(p["session"], p["turn"]): p["ts"] for p in prompts}
+    shares: dict[str, float] = {}
+    totals = [0.0, 0.0]
+    for key, found in turns.items():
+        previous = started.get(key)
+        if previous is None:
+            continue
+        for call in found:
+            shares[call["id"]] = _seconds(previous, call["ts"])
+            previous = call["ts"]
+        totals[key in measuring] += _seconds(started[key], previous)
+    # A subagent runs inside a coordinator's turn, so its time isn't added to
+    # the turns' total.
+    for found in subagents.values():
+        for before, call in zip([found[0], *found], found):
+            shares[call["id"]] = _seconds(before["ts"], call["ts"])
+    return int(totals[0]), int(totals[1]), shares
+
+
+def _waiting(prompts: list[dict], events: list[dict]) -> int:
+    restarts = [e["ts"] for e in events if e["event"] == "session-restart-send"]
+    return int(sum(
+        p["wait_s"] for p in prompts
+        if p["sender"] == "person" and p.get("wait_s") is not None
+        and not any(abs(_seconds(t, p["ts"])) <= _RESTART_MATCH for t in restarts)))
+
+
+def _review_time(runs: list[dict]) -> dict:
+    parts = [value(int(_seconds(r["started"], r["completed"])), "seconds", "review")
+             if r.get("started") and r.get("completed")
+             else unavailable("seconds", "review", "never-completed") for r in runs]
+    return total(parts, "seconds", "review") if parts else value(0, "seconds", "review")
+
+
+def _compactions(found: list[dict]) -> list[dict]:
+    recorded = [r for r in found if r.get("recorded")]
+    unmatched = [r for r in found if not r.get("recorded") and not any(
+        q["session"] == r["session"] and abs(_seconds(q["ts"], r["ts"])) <= _COMPACTION_MATCH
+        for q in recorded)]
+    return recorded + unmatched
+
+
+def _stage(call: dict, events: list[dict], review_began: str | None) -> str:
+    """The script's classification rules. They're rules, not measurements."""
+    if call.get("review"):
+        return "review"
+    if call.get("verify"):
+        return "verification"
+    if review_began and call["ts"] >= review_began:
+        if call["role"] == "subagent" or call.get("writes") or call.get("commit"):
+            return "correction"
+        return "review"
+    steps = [e["step"] for e in events
+             if e["event"] in ("start", "resume") and e.get("step") and e["ts"] <= call["ts"]]
+    if not steps:
+        return "unattributed"
+    return "planning" if steps[-1] in _PLANNING_STEPS else "implementation"
+
+
+def _row(rows: dict[str, Counter], key: str, record: dict, seconds: float = 0) -> None:
+    rows[key]["calls"] += 1
+    rows[key]["seconds"] += int(seconds)
+    for name in TOKENS:
+        rows[key][name] += record.get(name) or 0
+
+
+def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
+                compactions: list[dict]) -> dict:
+    began = next((e["ts"] for e in events if e["event"] == "review-start"), None)
+    tables: dict[str, dict[str, Counter]] = {
+        name: defaultdict(Counter) for name in ("role", "stage", "model", "iteration")}
+    apart: dict[str, Counter] = {"measuring": Counter(), "compaction": Counter()}
+    for call in calls:
+        seconds = shares.get(call["id"], 0)
+        if call.get("measurement"):
+            _row(apart, "measuring", call, seconds)
+            continue
+        _row(tables["role"], call["role"], call, seconds)
+        _row(tables["stage"], _stage(call, events, began), call, seconds)
+        _row(tables["model"], str(call.get("model")), call, seconds)
+        iteration = (f"{call['group']}/{call['run']}" if call.get("run") is not None
+                     else call.get("pass"))
+        if iteration:
+            _row(tables["iteration"], iteration, call, seconds)
+    for compaction in compactions:
+        _row(apart, "compaction", compaction)
+    return {**{name: {k: dict(v) for k, v in rows.items()} for name, rows in tables.items()},
+            **{name: dict(row) for name, row in apart.items()}}
+
+
+def _identity(by_kind: dict[str, list[dict]], calls: list[dict], latest: dict) -> dict:
+    observed = Counter(c["model"] for c in calls if c.get("model"))
+    requested = Counter(c["requested"] for c in calls if c.get("requested"))
+    changes: list[dict] = []
+    last: dict[str, str] = {}
+    for call in calls:
+        if call["role"] != "coordinator" or not call.get("model"):
+            continue
+        if last.get(call["session"], call["model"]) != call["model"]:
+            changes.append({"ts": call["ts"], "from": last[call["session"]], "to": call["model"]})
+        last[call["session"]] = call["model"]
+
+    hashes: dict[str, list[str]] = defaultdict(list)
+    for extraction in by_kind["extraction"]:
+        for layer, installed in (extraction.get("layers") or {}).items():
+            bundle = installed.get("content_hash")
+            if bundle and bundle not in hashes[layer]:
+                hashes[layer].append(bundle)
+    layer = "base" if "base" in hashes else next(iter(sorted(hashes)), None)
+    if layer is None:
+        skills = unavailable("hash", "wfctl", "no-install-manifest")
+    else:
+        changed = any(len(found) > 1 for found in hashes.values())
+        skills = value(None, "hash", "wfctl", availability="partial" if changed else "measured")
+        skills["value"] = hashes[layer][-1]
+    trunk = latest.get("trunk_config")
+    config = (value(None, "blob", "git") | {"value": trunk} if trunk
+              else unavailable("blob", "git", "no-trunk-config"))
+
+    return {
+        "agents": sorted({h["version"] for h in by_kind["host"]}),
+        "models": {"observed": dict(observed), "requested": dict(requested), "changes": changes,
+                   "reviewer_mismatches": _mismatches(by_kind["review-run"], calls)},
+        "extractor": latest.get("extractor"),
+        "skills": skills,
+        "trunk_config": config,
+    }
+
+
+def _mismatches(runs: list[dict], calls: list[dict]) -> list[dict]:
+    """Slots that ran on a model other than the one asked for, where both are known."""
+    observed: dict[tuple, set[str]] = defaultdict(set)
+    for call in calls:
+        if call.get("slot") and call.get("model"):
+            observed[(call.get("group"), call.get("run"), call["slot"])].add(call["model"])
+    found = []
+    for run in runs:
+        for reviewer in run.get("reviewers") or []:
+            asked = reviewer.get("model")
+            for model in sorted(observed.get((run.get("group"), run.get("run"), reviewer.get("id")), ())):
+                if asked and not model.startswith(asked):
+                    found.append({"group": run["group"], "run": run["run"], "slot": reviewer["id"],
+                                  "requested": asked, "observed": model})
+    return found
+
+
+def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
+    return {
+        "verify": [{"ts": e["ts"], "verify_kind": e.get("verify_kind"), "exit": e.get("exit"),
+                    "sha": e.get("sha")} for e in events if e["event"] == "verify"],
+        "verdicts": [{"group": r["group"], "run": r["run"], "slot": r["slot"],
+                      "verdict": r.get("verdict")} for r in reports],
+        "sign_offs": [{"ts": e["ts"], "event": e["event"],
+                       "by": "agent" if e["event"] in _AGENT_SIGN_OFFS else "person"}
+                      for e in events if e["event"] in _SIGN_OFFS],
+        "pr": {"value": pr["value"], "availability": pr["availability"]},
+    }
