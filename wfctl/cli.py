@@ -8695,6 +8695,12 @@ def _ids(ids: list[str]) -> str:
 @review_app.command("start")
 def review_start_cmd(
     group: str = typer.Argument(..., help="The review group to start, such as security."),
+    reason: str = typer.Option(
+        None, "--reason", help="Why this run was started: first, correction, changed-input, asked, or other.",
+    ),
+    from_fixes: int = typer.Option(
+        None, "--from-fixes", help="How many of the previous run's findings earlier fixes caused.",
+    ),
 ) -> None:
     """Start the next run of a review group, listing its reviewers and where
     their reports go.
