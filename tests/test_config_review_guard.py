@@ -217,3 +217,33 @@ def test_a_guard_that_fails_to_read_a_command_refuses_it(
 
     assert refused(result)
     assert "boom" in result.stderr
+
+
+# --- forms the security review found ---------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "cat /tmp/seed.json>.git/wfctl/config.json",
+    'echo {} > "$(git rev-parse --git-common-dir)/wfctl/config.json"',
+    'rm -rf "$(git rev-parse --git-common-dir)/wfctl"',
+    'echo {} | tee "$(git rev-parse --git-common-dir)/wfctl/config.json"',
+    "cp -t .git/wfctl /tmp/config.json",
+    "wfctl config review code 2>&1 -c 1",
+    "wfctl config review code >&2 -c 1",
+    "wfctl config review code &>/dev/null -c 1",
+    "wfctl config review code >| /tmp/o -c 1",
+    "wfctl config review code $FLAGS",
+    "echo -c1 | xargs wfctl config review code",
+])
+def test_a_write_the_review_found_is_refused(cwd: Path, command: str) -> None:
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    "cp .git/wfctl/config.json /tmp/backup.json",
+    "cat .git/wfctl/config.json > /tmp/backup.json",
+    'git commit -m "docs: the panel\n\nwfctl config review code -c 1 sets it"',
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF",
+])
+def test_a_read_the_review_found_runs(cwd: Path, command: str) -> None:
+    assert passes(hook(cwd, command))

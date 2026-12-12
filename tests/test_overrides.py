@@ -260,3 +260,19 @@ def test_outside_a_repository_there_is_no_override_file(tmp_path: Path, monkeypa
 
     with pytest.raises(OverrideError, match="can't find the git directory"):
         load_overrides(tmp_path)
+
+
+def test_a_branch_count_that_restores_the_committed_one_is_still_said() -> None:
+    data = _data({"code": {"claude": {"count": 1}}}, {"code": {"claude": {"count": 3}}})
+
+    panel = apply_overrides(_groups(), data, BRANCH)
+
+    assert "branch override" in " ".join(panel.lines["code"])
+
+
+def test_a_huge_count_is_a_problem_without_building_the_roster() -> None:
+    data = _data({"code": {"claude": {"count": 10**12}}})
+
+    panel = apply_overrides(_groups(), data, BRANCH)
+
+    assert str(10**12) in panel.problems[0]

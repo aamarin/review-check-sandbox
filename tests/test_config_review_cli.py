@@ -546,3 +546,11 @@ def test_tab_offers_the_default_groups_when_the_config_is_broken(repo: Path) -> 
     (repo / "wfctl.json").write_text("{")
 
     assert _complete_review_group("") == ["security", "code"]
+
+
+def test_a_huge_count_is_refused(repo: Path) -> None:
+    result = config("code", "-c", str(10**12))
+
+    assert result.exit_code == 1, result.output
+    assert "1 to 20" in result.output
+    assert not stored(repo).exists()
