@@ -1,13 +1,263 @@
-"""The Claude Code reader: session logs into measurement records."""
+"""The Claude Code reader: session logs into measurement records.
+
+A port of `docs/architecture/scans/1062-measure.py`, whose docstring explains
+the log format: one record per content block, each repeating the message's
+usage, and copies of earlier messages in a forked session's file.
+
+Two rules differ from the script. A line counts only when its `gitBranch` is
+the measured branch, because a log folder belongs to a directory and a
+checkout switches branches. And a turn is measurement overhead only when it
+runs a measurement, not when it reads the script that does.
+"""
 from __future__ import annotations
 
+import json
+import re
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
+
+CC_TOKENS = {"input": "input_tokens", "cache_write": "cache_creation_input_tokens",
+             "cache_read": "cache_read_input_tokens", "output": "output_tokens"}
+REVIEWER = re.compile(r"\b(security|code|plan|testing)\s+(re-)?review(er)?\b|\bre-review\b", re.I)
+VERIFY = re.compile(r"\bwfctl\s+(verify|pre-open|arch\s+check)\b|\bpytest\b|\bruff\s+check\b|\bmypy\b")
+COMMIT = re.compile(r"\bgit\s+commit\b")
+_SCRIPT = r"(?:1062-measure|metrics-extract|extract-\d+|tok\d*)\.py\b"
+# Anchored to the start of a command, so `cat` and `grep` on a script don't match.
+MEASURE = re.compile(
+    r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:uv\s+run\s+(?:--?\S+\s+)*)?"
+    rf"(?:(?:python[\d.]*\s+(?:-\S+\s+)*)?[^\s;&|]*{_SCRIPT}|wfctl\s+measure\b)")
+WRITERS = {"Edit", "Write", "NotebookEdit", "MultiEdit"}
+FINAL_CONTEXT = re.compile(
+    r"<task-id>(\w+)</task-id>(?:(?!<task-id>).)*?<subagent_tokens>(\d+)</subagent_tokens>", re.S)
+INSTALLED = re.compile(r"Installed from wfctl ([0-9][\w.+-]*) (?:—|\\u2014) ([^\"\\]+)")
+NOT_A_PROMPT = ("<local-command-stdout>", "<local-command-caveat>", "<local-command-stderr>",
+                "<task-notification>", "<bash-stdout>", "<bash-stderr>")
+HOOK_FEEDBACK = "Stop hook feedback"
+_CALL_FLAGS = ("verify", "commit", "writes", "measurement")
+
+
+def _folder(projects: Path, path: Path) -> Path:
+    return projects / re.sub(r"[^A-Za-z0-9-]", "-", str(path))
 
 
 def log_folders(projects: Path, worktrees: list[tuple[Path, str | None]],
                 branch: str) -> list[tuple[Path, bool]]:
-    return []
+    """The log folders to read, each with whether its path was guessed.
+
+    `worktrees` is every `(path, branch)` pair git lists, the main checkout
+    first. A removed worktree's logs stay under the path it had, so when the
+    branch has no worktree, the folders a sibling of each would have had are
+    read too.
+    """
+    own = [path for path, checked_out in worktrees if checked_out == branch]
+    main = [path for path, _ in worktrees[:1]]
+    found = [(_folder(projects, path), False) for path in [*own, *main]]
+    if not own:
+        found += [(_folder(projects, path.parent / branch), True) for path, _ in worktrees]
+    seen: dict[Path, bool] = {}
+    for folder, guessed in found:
+        if folder.is_dir():
+            seen.setdefault(folder, guessed)
+    return list(seen.items())
 
 
 def read_logs(folders: list[tuple[Path, bool]], branch: str) -> tuple[list[dict], dict[str, int]]:
-    return [], {}
+    """The branch's measurement records, and counts of what was left out."""
+    reader = _Reader(branch)
+    for folder, guessed in folders:
+        for main in sorted(folder.glob("*.jsonl")):
+            reader.session(folder, main, guessed)
+    return reader.records(), dict(reader.skipped)
+
+
+class _Reader:
+    def __init__(self, branch: str) -> None:
+        self.branch = branch
+        self.calls: dict[str, dict] = {}
+        self.files: dict[str, Path] = {}
+        self.other: list[dict] = []
+        self.hosts: Counter[str] = Counter()
+        self.skipped: Counter[str] = Counter()
+
+    def session(self, folder: Path, main: Path, guessed: bool) -> None:
+        session = main.stem
+        # Each main-log line's branch, for records that carry none of their own.
+        branches: list[tuple[str, str]] = []
+        self._log(main, session, None, {}, guessed, branches)
+        for sub in sorted((folder / session / "subagents").glob("agent-*.jsonl")):
+            meta: dict = {}
+            try:
+                meta = json.loads(sub.with_suffix(".meta.json").read_text())
+            except (OSError, ValueError):
+                pass
+            self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
+        for record in sorted((folder / session / "subagents" / "model-calls").glob("*.record")):
+            self._compactions(record, session, sorted(branches))
+
+    def _log(self, path: Path, session: str, subagent: str | None, meta: dict,
+             guessed: bool, branches: list[tuple[str, str]]) -> None:
+        turn = 0
+        last_assistant: str | None = None
+        for line in path.open(errors="replace"):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                self.skipped["unreadable lines"] += 1
+                continue
+            if not isinstance(entry, dict):
+                self.skipped["unreadable lines"] += 1
+                continue
+            ts = entry.get("timestamp")
+            if not ts:
+                continue
+            on = entry.get("gitBranch")
+            branches.append((ts, on or ""))
+            if on != self.branch:
+                if on is None and entry.get("type") in ("assistant", "user"):
+                    self.skipped["lines without a branch"] += 1
+                if subagent is None and entry.get("type") == "user" and _sender(entry) is not None:
+                    turn += 1
+                continue
+            if entry.get("version"):
+                self.hosts[entry["version"]] += 1
+            self._notices(line, session, ts)
+            if entry.get("type") == "assistant":
+                message = entry.get("message") or {}
+                if not message.get("usage"):
+                    continue
+                if message.get("model") == "<synthetic>":
+                    self.skipped["synthetic messages"] += 1
+                    continue
+                last_assistant = ts
+                self._call(entry, path, session, subagent, meta, turn, guessed)
+            elif entry.get("type") == "user" and subagent is None:
+                if entry.get("isCompactSummary"):
+                    self.other.append(_compaction(session, ts, None, None))
+                    continue
+                sender = _sender(entry)
+                if sender is None:
+                    continue
+                turn += 1
+                wait = (_parse(ts) - _parse(last_assistant)).total_seconds() if last_assistant else None
+                self.other.append({"kind": "prompt", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
+                                   "session": session, "sender": sender[0], "origin": sender[1],
+                                   "wait_s": wait, "turn": turn})
+
+    def _notices(self, line: str, session: str, ts: str) -> None:
+        if "subagent_tokens" in line:
+            self.other += [{"kind": "final-context", "id": m.group(1), "ts": ts, "source": "agent",
+                            "session": session, "subagent": m.group(1), "tokens": int(m.group(2))}
+                           for m in FINAL_CONTEXT.finditer(line)]
+        if "Installed from wfctl" in line:
+            for m in INSTALLED.finditer(line):
+                # A working copy's origin is a path, which no record holds.
+                source = "working copy" if "working copy" in m.group(2) else m.group(2).strip()
+                # Claude Code repeats a tool's output, so one install shows
+                # several times within a second.
+                self.other.append({"kind": "install", "id": f"{session}/{ts[:19]}/{m.group(1)}", "ts": ts,
+                                   "source": "agent", "session": session, "version": m.group(1),
+                                   "origin": source})
+
+    def _call(self, entry: dict, path: Path, session: str, subagent: str | None, meta: dict,
+              turn: int, guessed: bool) -> None:
+        message = entry["message"]
+        key = message.get("id")
+        if not key:
+            key = f"uuid:{entry.get('uuid')}"
+            self.skipped["records without a message ID"] += 1
+        tools: set[str] = set()
+        commands: list[str] = []
+        for block in message.get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                tools.add(str(block.get("name")))
+                if block.get("name") == "Bash":
+                    commands.append(str((block.get("input") or {}).get("command", "")))
+        usage = message.get("usage") or {}
+        call = {
+            "kind": "call", "id": key, "ts": entry["timestamp"], "source": "agent", "session": session,
+            "role": "subagent" if subagent else "coordinator", "subagent": subagent,
+            "turn": None if subagent else turn,
+            "model": message.get("model"), "requested": meta.get("model"),
+            "review": bool(subagent and REVIEWER.search(str(meta.get("description") or ""))),
+            "verify": any(VERIFY.search(c) for c in commands),
+            "commit": any(COMMIT.search(c) for c in commands),
+            "writes": bool(tools & WRITERS),
+            "measurement": any(MEASURE.search(c) for c in commands),
+            "folder": "inferred" if guessed else "recorded",
+            **{name: usage.get(field) or 0 for name, field in CC_TOKENS.items()},
+        }
+        prior = self.calls.get(key)
+        if prior is None:
+            self.calls[key], self.files[key] = call, path
+        elif self.files[key] == path:
+            self.skipped["repeated records of one message"] += 1
+            for flag in _CALL_FLAGS:
+                prior[flag] = prior[flag] or call[flag]
+            prior.update({name: call[name] for name in CC_TOKENS})
+        else:
+            # A forked session's copy. The earliest record stays the source.
+            self.skipped["copies in another session file"] += 1
+            if call["ts"] < prior["ts"]:
+                self.calls[key], self.files[key] = call, path
+
+    def _compactions(self, record: Path, session: str, branches: list[tuple[str, str]]) -> None:
+        for line in record.open(errors="replace"):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                self.skipped["unreadable lines"] += 1
+                continue
+            attachment = entry.get("attachment") or {}
+            usage = (attachment.get("came") or {}).get("usage")
+            ts = entry.get("timestamp")
+            if not (usage and ts and attachment.get("source") == "compact"):
+                continue
+            # This record names no branch, so it takes the session's at its time.
+            before = [on for at, on in branches if at <= ts]
+            if before and before[-1] == self.branch:
+                self.other.append(_compaction(session, ts, (attachment.get("sent") or {}).get("model"), usage))
+
+    def records(self) -> list[dict]:
+        measuring = {(c["session"], c["turn"]) for c in self.calls.values()
+                     if c["measurement"] and c["turn"] is not None}
+        for call in self.calls.values():
+            if (call["session"], call["turn"]) in measuring:
+                call["measurement"] = True
+        hosts = [{"kind": "host", "id": version, "ts": None, "source": "agent", "version": version,
+                  "records": count} for version, count in sorted(self.hosts.items())]
+        return [*self.calls.values(), *self.other, *hosts]
+
+
+def _compaction(session: str, ts: str, model: str | None, usage: dict | None) -> dict:
+    return {"kind": "compaction", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
+            "session": session, "recorded": usage is not None, "model": model,
+            **{name: None if usage is None else usage.get(field) or 0
+               for name, field in CC_TOKENS.items()}}
+
+
+def _parse(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def _sender(entry: dict) -> tuple[str, str] | None:
+    """Who sent a user record that starts a turn, and whether the agent said so."""
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, list):
+        if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in content):
+            return None
+        content = " ".join(x.get("text", "") for x in content
+                           if isinstance(x, dict) and x.get("type") == "text")
+    text = (content if isinstance(content, str) else "").lstrip()
+    if entry.get("isCompactSummary"):
+        return None
+    if entry.get("isMeta"):
+        return ("hook", "inferred") if text.startswith(HOOK_FEEDBACK) else None
+    origin = entry.get("origin")
+    if isinstance(origin, dict):
+        if origin.get("kind") == "human":
+            return "person", "recorded"
+        return ("agent", "recorded") if "body" in origin else None
+    if not text or text.startswith(NOT_A_PROMPT):
+        return None
+    return "person", "inferred"

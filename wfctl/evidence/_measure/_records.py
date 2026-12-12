@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from wfctl.core import write_atomic
@@ -38,12 +39,27 @@ class Records:
 
 
 def usage_gap(records: Records) -> tuple[str, str | None]:
-    """How far to trust the usage figures, and why."""
+    """How far to trust the usage figures, and why.
+
+    Read from what's stored, so a gap stays after the log that caused it is
+    deleted.
+    """
+    if not any(kind == "call" for kind, _ in records.by_id):
+        return "unavailable", "no-log-of-branch"
+    if records.damaged:
+        return "partial", "damaged-records"
+    if records.skipped.get("unreadable lines"):
+        return "partial", "unreadable-lines"
+    if records.skipped.get("lines without a branch"):
+        return "partial", "lines-without-branch"
     return "measured", None
 
 
 def in_intervals(ts: str, intervals: list[tuple[str | None, str | None]]) -> bool:
-    return True
+    """Whether a time falls in any interval. A null bound is unbounded."""
+    at = _instant(ts)
+    return any((start is None or _instant(start) <= at) and (end is None or at <= _instant(end))
+               for start, end in intervals)
 
 
 def read_records(path: Path) -> Records:
@@ -79,11 +95,15 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
     the file that named the requested model.
     """
     by_id = dict(stored.by_id)
+    # The largest count any read found, so a gap outlives its source.
+    counts = dict(stored.skipped)
+    for name, count in (skipped or {}).items():
+        counts[name] = max(count, counts.get(name, 0))
     for record in new:
         key = (record["kind"], record["id"])
         known = {name: v for name, v in record.items() if v is not None}
         by_id[key] = {**record, **by_id.get(key, {}), **known}
-    return Records(by_id, dict(skipped if skipped is not None else stored.skipped), list(stored.damaged))
+    return Records(by_id, counts, list(stored.damaged))
 
 
 def write_records(path: Path, records: Records) -> None:
@@ -126,6 +146,10 @@ def total(parts: list[dict], unit: str, source: str) -> dict:
     gap = any(p["availability"] in ("unavailable", "partial") for p in parts)
     availability = "partial" if gap else "measured"
     return value(sum(known), unit, source, availability=availability, attribution=attribution)
+
+
+def _instant(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
 def _object(line: str) -> dict | None:
