@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from wfctl.evidence._measure import _records as rec
 from wfctl.evidence._measure import _sources, _summary
 
@@ -187,3 +189,50 @@ def test_a_call_inside_a_label_and_a_recovered_interval_counts_once_under_label(
     credited = {(i["source"], i["start"]): i["calls"] for i in summary["intervals"]}
     assert credited == {("label", T.format(1)): 1, ("label", T.format(5)): 2,
                         ("recovery", T.format(2)): 1}
+
+
+def review_run(group: str, number: int, minute: int, *reviewers: tuple[str, str]) -> dict:
+    return {"kind": "review-run", "id": f"{group}/{number}", "ts": T.format(minute), "source": "review",
+            "group": group, "run": number, "started": T.format(minute), "completed": None,
+            "reviewers": [{"id": slot, "model": model} for slot, model in reviewers]}
+
+
+def test_a_reviewer_on_another_model_than_the_one_asked_for_is_listed() -> None:
+    """G4, for O8. A slot asked to run on Codex that ran on Claude would
+    otherwise be measured as a Codex review."""
+    records = make(enrollment(), extraction(), review_run("code", 1, 0, ("c1", "claude"), ("c2", "codex")),
+                   call("m1", 1, role="subagent", group="code", run=1, slot="c1"),
+                   call("m2", 2, role="subagent", group="code", run=1, slot="c2"))
+
+    mismatches = _summary.summarize(records)["identity"]["models"]["reviewer_mismatches"]
+
+    assert mismatches == [{"group": "code", "run": 1, "slot": "c2", "requested": "codex",
+                           "observed": "claude-opus-5-5"}]
+
+
+def test_after_a_review_starts_a_write_is_correction_and_a_read_is_review() -> None:
+    """G5, for O36. The stage rules decide how much of a delivery's cost the
+    report puts on corrections."""
+    events = _sources.event_records([event(0, "start", step="implement"),
+                                     event(2, "review-start", group="code", run=1)])
+    records = make(enrollment(), extraction(), prompt(0, 1), *events, call("m1", 1), call("m2", 3),
+                   call("m3", 4, writes=True), call("m4", 5, role="subagent"))
+
+    stages = _summary.summarize(records)["breakdowns"]["stage"]
+
+    assert {name: row["calls"] for name, row in stages.items()} == {
+        "implementation": 1, "review": 1, "correction": 2}
+
+
+@pytest.mark.parametrize("printed, numbers", [
+    ("#41 Promote the extractor", [41]), ("", []), ("no PR", [])])
+def test_the_open_pr_is_kept_by_number_alone(printed: str, numbers: list[int],
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """G6, for O10 and O20. The tracker prints the PR's title beside its
+    number, and a title is text someone typed."""
+    monkeypatch.setattr(_sources, "read_text", lambda *args: (printed, 0))
+
+    found = _sources.pr_records(Path("."), "7-measured", T.format(9))
+
+    assert [r["number"] for r in found] == numbers
+    assert all(set(r) == {"kind", "id", "ts", "source", "event", "number"} for r in found)

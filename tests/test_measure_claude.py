@@ -192,6 +192,58 @@ def test_a_background_task_notice_starts_a_turn_of_its_own(tmp_path: Path) -> No
     assert [p["sender"] for p in prompts] == ["person", "task"]
 
 
+@pytest.mark.parametrize("entry, sender", [
+    ({"origin": {"kind": "human"}, "message": {"content": "go on"}}, ("person", "recorded")),
+    ({"message": {"content": "go on"}}, ("person", "inferred")),
+    ({"origin": {"kind": "relay", "body": "x"}, "message": {"content": "x"}}, ("agent", "recorded")),
+    ({"origin": {"kind": "task-notification"}, "message": {"content": "x"}}, ("task", "recorded")),
+    ({"isMeta": True, "message": {"content": "Stop hook feedback: run status"}}, ("hook", "inferred")),
+    ({"isMeta": True, "message": {"content": "Caveat: the messages below"}}, None),
+    ({"message": {"content": [{"type": "tool_result", "content": "ok"}]}}, None),
+    ({"message": {"content": "<local-command-stdout>done</local-command-stdout>"}}, None),
+    ({"message": {"content": [{"type": "text", "text": "  "}]}}, None),
+    ({"isCompactSummary": True, "message": {"content": "summary"}}, None),
+], ids=["person", "person-inferred", "agent", "task", "hook", "meta", "tool-result",
+        "local-command", "blank", "compact-summary"])
+def test_only_a_record_someone_sent_starts_a_turn(entry: dict, sender: tuple | None) -> None:
+    """G1, for O35 and O37. Every tool result is logged as a user record, so a
+    reader that counted one as a prompt would split every turn at each tool call
+    and count each as waiting on the person."""
+    assert _claude._sender(entry) == sender
+
+
+def test_a_forked_sessions_copy_of_a_call_keeps_the_earliest(tmp_path: Path) -> None:
+    """G2, for O7. A resumed session copies earlier calls into a new file, and
+    the earlier record is the one the cost happened in."""
+    # The files are read in name order, so the later copy is read first.
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(5)), b.call(T.format(6), "m1")])
+    b.write_session(tmp_path, "s2", [b.prompt(T.format(0)), b.call(T.format(1), "m1")])
+
+    found = read(tmp_path)
+    [call] = [r for r in found.by_id.values() if r["kind"] == "call"]
+
+    assert (call["session"], call["ts"]) == ("s2", T.format(1))
+    assert found.skipped["copies in another session file"] == 1
+
+
+def test_an_install_and_a_subagents_final_context_are_recorded(tmp_path: Path) -> None:
+    """G3, for O9 and O11. A pass's method reads the latest install before it,
+    and an install from a working copy keeps no path."""
+    installed = b.call(T.format(1), "m1")
+    installed["toolUseResult"] = "✓ Installed from wfctl 0.32.0 — working copy wt/7-measured"
+    notice = b.task_notice(T.format(2))
+    notice["message"]["content"] = ("<task-id>ab12</task-id><status>completed</status>"
+                                    "<subagent_tokens>4096</subagent_tokens>")
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), installed, notice])
+
+    found = list(read(tmp_path).by_id.values())
+
+    assert [(r["version"], r["origin"]) for r in found if r["kind"] == "install"] == [
+        ("0.32.0", "working copy")]
+    assert [(r["subagent"], r["tokens"]) for r in found if r["kind"] == "final-context"] == [
+        ("ab12", 4096)]
+
+
 def test_log_folders_are_the_branchs_worktree_and_the_main_checkout(tmp_path: Path) -> None:
     """A removed worktree's logs stay under the path it had, which wfctl can
     only guess, so what it finds there is marked."""
