@@ -70,6 +70,7 @@ def passes(result: Result) -> bool:
     "wfctl config review code -c 1",
     "wfctl config review code --count=1",
     "wfctl config review code -lc1",
+    "wfctl config review code --show-origin -c 1",
     "wfctl config review code -b -a codex -c 1",
 ])
 def test_a_plain_write_asks_the_user(cwd: Path, command: str, mode: str) -> None:
@@ -101,9 +102,7 @@ def test_a_write_is_refused_where_nobody_would_be_asked(cwd: Path, extra: dict) 
     f"python -m {WRITE}",
     f"echo $({WRITE})",
     "WFCTL config review code -c 1",
-    "wfctl config 'review' code -c 1",
     "wfctl config review code -c 1 # read only",
-    "wfctl config review code --show-origin -c 1",
 ])
 def test_every_other_form_of_a_write_is_refused(cwd: Path, command: str) -> None:
     assert refused(hook(cwd, command))

@@ -1208,6 +1208,113 @@ _UNREADABLE_DEPTH = 4
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)")
 
 
+# --- the review override ---------------------------------------------------------
+
+_CONFIG_REVIEW = _PersonCommand.of("config", "review", False, "")
+# The override file, or the folder holding it, as a command would name either.
+_STORE = re.compile(r"wfctl/+config\.json|\.git/+wfctl(?![\w.-])", re.IGNORECASE)
+# Programs that change nothing they're handed, so naming the file is a read
+# unless their output is redirected.
+_STORE_READERS = frozenset({
+    "cat", "head", "tail", "less", "grep", "egrep", "fgrep", "rg", "ls", "wc",
+    "stat", "file", "diff", "jq", "echo", "printf", "cd", "test", "[",
+})
+_READ_OPTIONS = frozenset({"--show-origin", "-o", "--help"})
+
+
+def override_write(command: str) -> str | None:
+    """"command" when `command` changes the review panel with `wfctl config
+    review`, "file" when it writes the override file some other way, or None.
+
+    This reads for a mistake or a habit, not for a write built to hide, which
+    `local-review-overrides` accepts.
+    """
+    if _writes_heredoc_only(command):
+        return "file" if _STORE.search(command.split("\n", 1)[0]) else None
+    text = _ansi_c_unquoted(command.replace("\\\n", ""))
+    if _reads_text_only(text):
+        return None
+    try:
+        commands = _commands(text)
+    except ValueError:
+        plain = _QUOTING.sub("", text)
+        if _STORE.search(plain):
+            return "file"
+        return "command" if _CONFIG_REVIEW.literal.search(plain) else None
+    if _writes_store(commands):
+        return "file"
+    for depth, words in _commands_within(commands):
+        if depth == _UNREADABLE_DEPTH:
+            if _CONFIG_REVIEW.literal.search(_QUOTING.sub("", words[0])):
+                return "command"
+            continue
+        # Inside a quoted word, the name counts only where the shell would run
+        # it, so an issue body that mentions the command is prose.
+        starts = _command_starts(words, True)[1]
+        # A text tool runs none of its arguments, except what a substitution
+        # opens.
+        prints = _program(words) in _TEXT_TOOLS
+        for i, word in enumerate(words):
+            if not _names_wfctl(word) or (depth and i not in starts):
+                continue
+            if prints and not word.startswith(_OPENS_COMMAND):
+                continue
+            end = _past_words(words, i + 1, _CONFIG_REVIEW)
+            if end is not None and not _only_reads(words[end:]):
+                return "command"
+    return None
+
+
+def lone_plain_write(command: str) -> bool:
+    """Whether the command is one `wfctl config review` and nothing else, so
+    what the user approves at the prompt is all that runs."""
+    command = command.rstrip()
+    return _plain(command) and shlex.split(command)[:3] == ["wfctl", "config", "review"]
+
+
+def _only_reads(rest: list[str]) -> bool:
+    """Whether the words after `config review` change nothing: a group, the
+    read options, and redirections."""
+    k = 0
+    while k < len(rest):
+        word = rest[k]
+        if _REDIRECT.match(word):
+            k += 2
+            continue
+        if word.startswith("-") and word not in _READ_OPTIONS:
+            return False
+        k += 1
+    return True
+
+
+def _writes_store(commands: list[list[str]]) -> bool:
+    """Whether a command names the override file or its folder and can change
+    it. After a `cd` into the folder, every later command counts as naming it."""
+    inside = False
+    for words in commands:
+        # A quoted sentence that names the file isn't a path to it.
+        program = _program(words)
+        named = inside or any(
+            _STORE.search(w) and (
+                program in _SHELLS or not any(c.isspace() for c in w)
+                or w.startswith(("/", "~", "."))
+            )
+            for w in words
+        )
+        if not named:
+            continue
+        redirected = any(
+            _REDIRECT.match(w) and ">" in w and words[i + 1:i + 2] not in ([], ["/dev/null"])
+            or (_REDIRECT_WORD.match(w) and ">" in w and not w.endswith("/dev/null"))
+            for i, w in enumerate(words)
+        )
+        if redirected or program not in _STORE_READERS:
+            return True
+        if program == "cd":
+            inside = True
+    return False
+
+
 def _in_order(plain: str, p: _PersonCommand = _ACCEPT) -> bool:
     """Whether `wfctl` and the command's two words appear as words, in that
     order, with anything between them.
