@@ -1212,7 +1212,9 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)")
 
 _CONFIG_REVIEW = _PersonCommand.of("config", "review", False, "")
 # The override file, or the folder holding it, as a command would name either.
-_STORE = re.compile(r"wfctl/+config\.json|\.git/+wfctl(?![\w.-])", re.IGNORECASE)
+_STORE = re.compile(
+    r"wfctl/+config\.json|(?:\.git|git-(?:common-)?dir\W*)/+wfctl(?![\w.-])", re.IGNORECASE,
+)
 # Programs that change nothing they're handed, so naming the file is a read
 # unless their output is redirected.
 _STORE_READERS = frozenset({
@@ -1241,12 +1243,27 @@ def override_write(command: str) -> str | None:
         if _STORE.search(plain):
             return "file"
         return "command" if _CONFIG_REVIEW.literal.search(plain) else None
-    if _writes_store(commands):
+    joined = _JOINED_OPERATOR.sub("", text)
+    if _writes_store(commands) or (joined != text and _writes_store(_commands(joined))):
         return "file"
+    # The split ends a command at the `&` of `2>&1` and the `|` of `>|`, which
+    # would hide the flags after them, so the text is read a second time with
+    # each one joined to its redirection.
+    if joined != text and _writes_with_command(_commands(joined)):
+        return "command"
+    return "command" if _writes_with_command(commands) else None
+
+
+# The `&` or `|` that belongs to a redirection, as in `2>&1`, `&>`, and `>|`.
+_JOINED_OPERATOR = re.compile(r"(?<=[<>])[&|]|&(?=[<>])")
+
+
+def _writes_with_command(commands: list[list[str]]) -> bool:
+    """Whether a command runs `wfctl config review` with anything but a read."""
     for depth, words in _commands_within(commands):
         if depth == _UNREADABLE_DEPTH:
             if _CONFIG_REVIEW.literal.search(_QUOTING.sub("", words[0])):
-                return "command"
+                return True
             continue
         # Inside a quoted word, the name counts only where the shell would run
         # it, so an issue body that mentions the command is prose.
@@ -1260,9 +1277,11 @@ def override_write(command: str) -> str | None:
             if prints and not word.startswith(_OPENS_COMMAND):
                 continue
             end = _past_words(words, i + 1, _CONFIG_REVIEW)
-            if end is not None and not _only_reads(words[end:]):
-                return "command"
-    return None
+            # `xargs` adds arguments the text doesn't show.
+            appended = any(w.rsplit("/", 1)[-1] == "xargs" for w in words[:i])
+            if end is not None and (appended or not _only_reads(words[end:])):
+                return True
+    return False
 
 
 def lone_plain_write(command: str) -> bool:
@@ -1274,13 +1293,16 @@ def lone_plain_write(command: str) -> bool:
 
 def _only_reads(rest: list[str]) -> bool:
     """Whether the words after `config review` change nothing: a group, the
-    read options, and redirections."""
+    read options, and redirections. A word the shell expands, such as
+    `$FLAGS` or find's `{}`, can be a write flag, so it isn't a read."""
     k = 0
     while k < len(rest):
         word = rest[k]
         if _REDIRECT.match(word):
             k += 2
             continue
+        if _expands(word) or "{}" in word:
+            return False
         if word.startswith("-") and word not in _READ_OPTIONS:
             return False
         k += 1
@@ -1289,30 +1311,88 @@ def _only_reads(rest: list[str]) -> bool:
 
 def _writes_store(commands: list[list[str]]) -> bool:
     """Whether a command names the override file or its folder and can change
-    it. After a `cd` into the folder, every later command counts as naming it."""
+    it. After a `cd` into the folder, every later command counts as naming it.
+
+    A program in `_STORE_READERS` changes the file only through a redirection
+    whose target is the file, and `cp` only when the file is its destination,
+    so copying the file out to a backup is a read.
+    """
     inside = False
     for words in commands:
-        # A quoted sentence that names the file isn't a path to it.
         program = _program(words)
-        named = inside or any(
-            _STORE.search(w) and (
-                program in _SHELLS or not any(c.isspace() for c in w)
-                or w.startswith(("/", "~", "."))
+
+        def names(word: str) -> bool:
+            # A quoted sentence that names the file isn't a path to it, but a
+            # word that opens with an expansion is a path the shell builds.
+            return bool(_STORE.search(word)) and (
+                program in _SHELLS or not any(c.isspace() for c in word)
+                or word.startswith(("/", "~", ".", "$", "`"))
             )
-            for w in words
-        )
-        if not named:
+
+        if any(
+            (inside and not t.startswith(("/", "~"))) or names(t)
+            for t in _output_targets(words)
+        ):
+            return True
+        if not (inside or any(names(w) for w in words)):
             continue
-        redirected = any(
-            _REDIRECT.match(w) and ">" in w and words[i + 1:i + 2] not in ([], ["/dev/null"])
-            or (_REDIRECT_WORD.match(w) and ">" in w and not w.endswith("/dev/null"))
-            for i, w in enumerate(words)
-        )
-        if redirected or program not in _STORE_READERS:
+        if program == "cp":
+            destination = _cp_destination(words)
+            if destination is not None and not inside and not names(destination):
+                continue
+            return True
+        if program not in _STORE_READERS:
             return True
         if program == "cd":
             inside = True
     return False
+
+
+# An output redirection inside a word, such as `>`, `2>>`, `&>`, or `>|`.
+_OUTPUT_OPERATOR = re.compile(r"&?>+[&!|]?")
+
+
+def _output_targets(words: list[str]) -> Iterator[str]:
+    """The file each output redirection writes, whether the operator stands
+    alone or sits inside a word, as in `seed.json>config.json`. The shell
+    splits the word at `>`, though the split keeps it whole. A duplication
+    such as `>&2` and `/dev/null` write no file, and are left out."""
+    for i, word in enumerate(words):
+        m = _OUTPUT_OPERATOR.search(word)
+        if not m:
+            continue
+        target = word[m.end():] or (words[i + 1] if i + 1 < len(words) else "")
+        # An unquoted substitution splits into several words, and the target
+        # is all of them, as in `> $(git rev-parse --git-common-dir)/wfctl`.
+        if target.startswith("$(") and ")" not in target:
+            at = i + (1 if word[m.end():] else 2)
+            closing = next((k for k in range(at, len(words)) if ")" in words[k]), None)
+            if closing is not None:
+                target = " ".join([target, *words[at:closing + 1]])
+        if m.group().endswith("&") and (target.isdigit() or target == "-"):
+            continue
+        if target and target != "/dev/null":
+            yield target
+
+
+def _cp_destination(words: list[str]) -> str | None:
+    """The path `cp` writes: its `-t` directory, or its last argument. None
+    when the words don't say, which the caller reads as a write."""
+    first, _ = _command_starts(words, True)
+    rest = iter(words[first + 1:])
+    paths = []
+    for word in rest:
+        if word.startswith("--target-directory="):
+            return word.split("=", 1)[1]
+        if word == "--target-directory" or (
+            word.startswith("-") and not word.startswith("--") and "t" in word
+        ):
+            return next(rest, None)
+        if _OUTPUT_OPERATOR.search(word) or "<" in word:
+            continue
+        if not word.startswith("-"):
+            paths.append(word)
+    return paths[-1] if len(paths) >= 2 else None
 
 
 def _in_order(plain: str, p: _PersonCommand = _ACCEPT) -> bool:

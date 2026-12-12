@@ -50,11 +50,14 @@ class Panel:
     `sources` gives, per (group, agent), where the count and the model came
     from: `branch`, `clone`, `wfctl.json`, or None for a model nobody set.
     `lines` holds each group's warning lines, one per override in effect.
+    `sizes` gives each group's reviewer count as the overrides ask for it,
+    since `groups` stops adding reviewers once a group passes the limit.
     """
 
     groups: list[Group]
     sources: dict[tuple[str, str], dict[str, str | None]] = field(default_factory=dict)
     lines: dict[str, list[str]] = field(default_factory=dict)
+    sizes: dict[str, int] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
 
@@ -156,7 +159,11 @@ def _pruned(scope: dict) -> dict:
 @contextmanager
 def locking_overrides(repo_root: Path) -> Iterator[None]:
     """Hold the file's lock across a read and the write that follows it, so two
-    worktrees writing at once don't lose one of the two changes."""
+    worktrees writing at once don't lose one of the two changes.
+
+    The lock is a file of its own beside `config.json`, and it stays after the
+    last override is removed. Deleting it would let a writer that opened the
+    old file and one that created a new file each hold a lock of their own."""
     # Imported here because `fcntl` is POSIX only.
     import fcntl
 
@@ -214,6 +221,7 @@ def _apply_group(group: Group, scopes: list[tuple[str, dict]], panel: Panel) -> 
     order = list(dict.fromkeys([*committed, *overridden]))
 
     roster: list[tuple[str, str | None, str]] = []
+    size = 0
     lines: list[str] = []
     for agent in order:
         had = len(committed.get(agent, ()))
@@ -233,26 +241,31 @@ def _apply_group(group: Group, scopes: list[tuple[str, dict]], panel: Panel) -> 
                 f"`{_removal(group.name, str(model_scope))}`"
             )
             continue
-        if count_scope and total != had:
+        if count_scope:
             lines.append(_count_line(group.name, agent, had, total, count_scope))
         if not total:
             continue
+        size += total
         if model_scope:
             lines.append(
                 f"{group.name}: {agent} reviewers use {model} ({model_scope} override). "
                 f"Remove it with `{_removal(group.name, model_scope)}`"
             )
-        command = committed[agent][0].command if had else None
-        roster += [(agent, command, str(model or ""))] * total
+        # The roster stops growing past the limit, since a mistyped count such
+        # as 10**12 would otherwise exhaust memory before the limit is read.
+        if size <= MAX_COUNT:
+            command = committed[agent][0].command if had else None
+            roster += [(agent, command, str(model or ""))] * total
 
     if lines:
         panel.lines[group.name] = lines
+    panel.sizes[group.name] = size
     if not any(agents for _, agents in scopes):
         return group
-    if not 1 <= len(roster) <= MAX_COUNT:
+    if not 1 <= size <= MAX_COUNT:
         scope = next(scope for scope, agents in scopes if agents)
         panel.problems.append(
-            f"overrides leave review group '{group.name}' with {len(roster)} reviewers; "
+            f"overrides leave review group '{group.name}' with {size} reviewers; "
             f"a group has 1 to {MAX_COUNT}. Remove them with `{_removal(group.name, scope)}`"
         )
     return replace(group, reviewers=tuple(
@@ -262,11 +275,16 @@ def _apply_group(group: Group, scopes: list[tuple[str, dict]], panel: Panel) -> 
 
 
 def _count_line(group: str, agent: str, had: int, total: int, scope: str) -> str:
+    """The line for a count an override sets. It's said even when it matches
+    the committed count, since a branch override that restores it still hides
+    a smaller clone override, and the run record has to show which won."""
     plural = "reviewer" if total == 1 else "reviewers"
     if not total:
         what = f"{agent} reviewers dropped"
     elif not had:
         what = f"{total} {agent} {plural} added"
+    elif total == had:
+        what = f"{total} {agent} {plural}, as committed"
     else:
         what = f"{total} {agent} {plural} instead of {had}"
     return f"{group}: {what} ({scope} override). Remove it with `{_removal(group, scope)}`"
@@ -362,7 +380,7 @@ def change_overrides(
     # Checked on this branch and, for a clone write, with no branch override
     # over it, since a branch count would hide a total that breaks every other.
     for on in (branch,) if request.branch_scope else (branch, None):
-        total = len(apply_overrides([group], _only(new, group.name), on).groups[0].reviewers)
+        total = apply_overrides([group], _only(new, group.name), on).sizes[group.name]
         if not 1 <= total <= MAX_COUNT:
             raise Refused(
                 f"that leaves '{group.name}' with {total} reviewers; "

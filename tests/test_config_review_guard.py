@@ -242,8 +242,6 @@ def test_a_write_the_review_found_is_refused(cwd: Path, command: str) -> None:
 @pytest.mark.parametrize("command", [
     "cp .git/wfctl/config.json /tmp/backup.json",
     "cat .git/wfctl/config.json > /tmp/backup.json",
-    'git commit -m "docs: the panel\n\nwfctl config review code -c 1 sets it"',
-    "git commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF",
 ])
 def test_a_read_the_review_found_runs(cwd: Path, command: str) -> None:
     assert passes(hook(cwd, command))

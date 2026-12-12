@@ -341,9 +341,11 @@ def worktree_guard(stdin_text: str | bytes) -> int:
     # A write to the review override, which the user approves or runs
     # themselves. It's above the "/" exit because a plain write names no path.
     named = unquoted.lower()
+    # "git" rather than ".git", so a path built from `git rev-parse
+    # --git-common-dir` is read too.
     if (
         "config" in named and ("review" in named or "wfctl" in named)
-        or ".git" in named and "wfctl" in named
+        or "git" in named and "wfctl" in named
     ):
         code = _override_guard(command, payload)
         if code is not None:
