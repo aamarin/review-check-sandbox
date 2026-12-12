@@ -647,8 +647,35 @@ def test_a_clone_write_that_empties_the_trunks_group_is_refused(
     result = config("code", "-a", "claude", "-c", "0")
 
     assert result.exit_code == 1, result.output
+    assert "the trunk's 'code'" in result.output
     assert "0 reviewers" in result.output
     assert not stored(repo).exists()
+
+
+def test_a_clone_unset_that_empties_the_trunks_group_is_refused(
+    repo: Path, tmp_path: Path,
+) -> None:
+    """The unset checked only this branch's `code`, which keeps a Claude
+    reviewer, so it passed and left the trunk's `code`, Codex alone with Codex
+    dropped, with no reviewers in every other worktree."""
+    declare(tmp_path, repo, {"review": {
+        "commands": {"codex": "codex exec"},
+        "groups": [{"group": "code", "reviewers": [{"name": "codex", "count": 1}]}],
+    }})
+    (repo / "wfctl.json").write_text(json.dumps({"review": {
+        "commands": {"codex": "codex exec"},
+        "groups": [{"group": "code", "reviewers": [
+            {"name": "claude", "count": 1}, {"name": "codex", "count": 1}]}],
+    }}))
+    assert config("code", "-a", "claude", "-c", "2").exit_code == 0
+    assert config("code", "-a", "codex", "-c", "0").exit_code == 0
+    before = stored(repo).read_text()
+
+    result = config("code", "--unset", "-a", "claude")
+
+    assert result.exit_code == 1, result.output
+    assert "the trunk's 'code'" in result.output
+    assert stored(repo).read_text() == before
 
 
 def test_a_clone_model_for_an_agent_the_trunks_group_lacks_is_refused(

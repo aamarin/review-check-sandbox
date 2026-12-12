@@ -369,3 +369,30 @@ def test_text_nothing_runs_still_passes(cwd: Path, command: str) -> None:
     nobody runs, a pipe into a reader, and a commit followed by an unrelated
     command still only name the write."""
     assert passes(hook(cwd, command))
+
+
+# --- forms the third code round found --------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\n. <(git log -1 --format=%B)",
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\nsource <(git log -1 --format=%B)",
+    "git commit -m 'wfctl config review code -c 1'; git log -1 --format=%B > m; . m",
+    "sort -S 1 --compress-program=sh <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "sort --compress-prog=sh <<'EOF'\nwfctl config review code -c 1\nEOF",
+])
+def test_a_reader_whose_text_is_sourced_or_compressed_is_refused(cwd: Path, command: str) -> None:
+    """`.` and `source` run another command's output as a shell does, and
+    sort's `--compress-program` runs sh over the sorted text once it outgrows
+    the buffer, so each turns a reader's text into a script."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    "rg --pretty 'wfctl config review code -c 1' docs/",
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1 isn't run\nEOF\ngit add .",
+])
+def test_a_read_only_option_and_a_dot_argument_still_pass(cwd: Path, command: str) -> None:
+    """The option check took any name longer than `pre` as rg's `--pre`, so
+    `--pretty` was refused, and a `.` is a program only where a command starts."""
+    assert passes(hook(cwd, command))
