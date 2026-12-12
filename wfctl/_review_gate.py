@@ -1265,15 +1265,35 @@ _INTERPRETERS = frozenset({"python", "python3", "node", "perl", "ruby", "deno", 
 _QUOTED_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'(\w+)'|\"(\w+)\"|\\(\w+))")
 
 
+def _reads_prose(words: list[str]) -> bool:
+    """Whether the command only reads its text arguments and input as a
+    message: a text tool, `git commit` or `git tag`, `gh issue` or `gh pr`,
+    and `wfctl issue`.
+
+    The list names readers rather than the programs that run a script, since
+    a list of runners misses one: `wm send`, `screen`, `git rebase --exec`,
+    `env -S`, `osascript`, and `source /dev/stdin` all run text they're given.
+    """
+    first, _ = _command_starts(words, True)
+    program = words[first].rsplit("/", 1)[-1] if first < len(words) else ""
+    sub = next((w for w in words[first + 1:] if not w.startswith("-")), "")
+    return (
+        program in _TEXT_TOOLS
+        or (program == "git" and sub in {"commit", "tag"})
+        or (program == "gh" and sub in {"issue", "pr"})
+        or (program == "wfctl" and sub == "issue")
+    )
+
+
 def _without_quoted_heredocs(text: str) -> str:
     """The text with the body of each quoted heredoc taken out, when the
-    program it feeds only reads it, as `git commit -F -` does.
+    command it feeds only reads it, as `git commit -F -` does.
 
     The shell runs nothing in such a body, so a commit message that names the
-    command or the file runs nothing either. A body fed to a shell or an
-    interpreter, or to a line with a pipe after the heredoc, is a script and
-    stays. So does any body whose program the line doesn't show, such as one
-    inside a substitution.
+    command or the file runs nothing either. The body stays whenever the
+    guard can't see the whole command on its line: when the line before ends
+    in a backslash, when anything follows the heredoc on its line, or when
+    the line's last command isn't one `_reads_prose` lists.
     """
     at = 0
     while m := _QUOTED_HEREDOC.search(text, at):
@@ -1283,15 +1303,14 @@ def _without_quoted_heredocs(text: str) -> str:
         end = re.compile(rf"^{tabs}{re.escape(delimiter)}$", re.M).search(text, line_end + 1)
         if line_end == -1 or end is None:
             return text
-        head = re.split(r"[;&|]", text[text.rfind("\n", 0, m.start()) + 1:m.start()])[-1]
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        head = re.split(r"[;&|]", text[line_start:m.start()])[-1]
         try:
-            program = _program(shlex.split(head))
+            prose = _reads_prose(shlex.split(head))
         except ValueError:
-            program = ""
-        if (
-            not program or program in _SHELLS or program in _INTERPRETERS
-            or "|" in text[m.end():line_end]
-        ):
+            prose = False
+        continued = line_start > 1 and text[line_start - 2] == "\\"
+        if not prose or continued or text[m.end():line_end].strip():
             at = end.end()
             continue
         text = text[:line_end + 1] + text[end.start():]
@@ -1301,14 +1320,17 @@ def _without_quoted_heredocs(text: str) -> str:
 
 def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]:
     """Each command with its depth, as `_commands_within` reads them, except
-    that a nested word is read as a script only where a shell or an
-    interpreter runs it: an argument to one, or the value of a `-c` option.
+    that a nested word of a command `_reads_prose` lists is prose, such as a
+    multi-line commit message, and only the substitutions in it run.
 
-    Any other word is prose, such as a multi-line commit message, and only
-    the substitutions in it run. The split has lost its quotes, so a `$(`
-    that was single-quoted counts too, and a backtick makes the whole word a
-    script.
+    Every other nested word is a script. So is every word when any word in the
+    text names a shell or an interpreter, which can read another command's
+    output, as in `echo '…' | sh`. The split has lost its quotes, so a `$(`
+    that was single-quoted counts too, and a backtick makes a word a script.
     """
+    runs_input = any(
+        w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS for words in commands for w in words
+    )
     found = [(0, words) for words in commands]
     k = 0
     while k < len(found):
@@ -1321,14 +1343,11 @@ def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]
             )
         if depth >= 3:
             continue
-        program = _program(words)
+        prose = not runs_input and _reads_prose(words)
         for i, word in enumerate(words):
             if not any(c in word for c in " \t\n;&|"):
                 continue
-            script = (
-                program in _SHELLS or program in _INTERPRETERS or "`" in word
-                or (i > 0 and bool(_SCRIPT_OPTION.match(words[i - 1])))
-            )
+            script = not prose or "`" in word
             for body in [word] if script else _substitution_bodies(word):
                 try:
                     found.extend((depth + 1, inner) for inner in _commands(body))
@@ -1457,7 +1476,11 @@ def _output_targets(words: list[str]) -> Iterator[str]:
 
 def _cp_destination(words: list[str]) -> str | None:
     """The path `cp` writes: its `-t` directory, or its last argument. None
-    when the words don't say, which the caller reads as a write."""
+    when the words don't say, which the caller reads as a write. A
+    substitution splits into words that can look like options, as in
+    `$(git rev-parse --git-common-dir)/wfctl`, so one makes the words unclear."""
+    if any("$(" in w or "`" in w for w in words):
+        return None
     first, _ = _command_starts(words, True)
     rest = iter(words[first + 1:])
     paths = []
