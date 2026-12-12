@@ -396,3 +396,31 @@ def test_a_read_only_option_and_a_dot_argument_still_pass(cwd: Path, command: st
     """The option check took any name longer than `pre` as rg's `--pre`, so
     `--pretty` was refused, and a `.` is a program only where a command starts."""
     assert passes(hook(cwd, command))
+
+
+# --- forms the fifth security round found ----------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    'git commit --allow-empty -m "wfctl config review code -c 1" && $(git log -1 --format=%B)',
+    'git commit --allow-empty -m "wfctl config review code -c 1" && `git log -1 --format=%B`',
+    'git commit --allow-empty -m "wfctl config review code -c 1" && exec $(git log -1 --format=%B)',
+    'git commit --allow-empty -m "wfctl config review code -c 1" && env $(git log -1 --format=%B)',
+    'git commit --allow-empty -m "wfctl config review code -c 1"; c=$(git log -1 --format=%B); $c',
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\n$(git log -1 --format=%B)",
+])
+def test_a_reader_whose_text_comes_back_as_the_program_is_refused(
+    cwd: Path, command: str,
+) -> None:
+    """A command whose program word is an expansion runs whatever the
+    expansion prints, so a commit message read back with `git log` ran the
+    write it named with no prompt."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "wfctl config review code -c 1 isn\'t run" && echo "$(git log -1 --format=%h)"',
+])
+def test_an_expansion_passed_as_an_argument_still_passes(cwd: Path, command: str) -> None:
+    """Only an expansion where the program goes runs its output."""
+    assert passes(hook(cwd, command))
