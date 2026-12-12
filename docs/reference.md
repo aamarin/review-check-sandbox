@@ -707,7 +707,8 @@ it and only the implementation ships.
 | `arch accept` | Promote a `proposed` record to `accepted`, citing where a human agreed |
 | `arch check` | Check that a written record is committed and will reach a reviewer |
 | `arch approve-imports` | Approve what a branch adds to the import check, as a person at a terminal; the guard refuses it from an agent |
-| `review start` | Start the next run of a review group, listing its reviewers and where their reports go |
+| `review start` | Start the next run of a review group, listing its reviewers and where their reports go. `--reason` says why the run started (`first`, `correction`, `changed-input`, `asked`, or `other`), and `--from-fixes N` says how many of the previous run's findings earlier fixes caused. Both are saved with the run |
+| `measure` | Measure what a branch's delivery cost and how each review ran, and write the results to its spec folder (see [Measuring a delivery](#measuring-a-delivery-measure)) |
 | `review check` | Check the latest run's reports, and complete the run once every expected reviewer has reported |
 | `review groups` | List the review groups in the order they run, with each one's skill and reviewers |
 | `review sign-off` | Sign off on the commits no review covered, as a person at a terminal; the guard refuses it from an agent. `--group <name>` signs off on the first review group alone |
@@ -776,6 +777,43 @@ $ wfctl install-skills --agent claude
   base    33 skills · 27 commands · 8 runtime
   claude  10 skills · 20 commands
 ```
+
+## Measuring a delivery (`measure`)
+
+`wfctl measure` reports what a branch's delivery cost and how each review ran:
+tokens, agent time, time spent waiting on a person, and each review run's
+reason, findings, and cost. It reads the agent's session logs, the branch's
+event log and review runs, and git, and makes no model call. It writes three
+files to the branch's spec folder:
+
+1. `measurement-records.jsonl` keeps every record it has read. Agent logs get
+   deleted, so a later run adds to this file and drops nothing.
+2. `measurement.json` is the summary, computed from the records file alone.
+3. `measurement.md` is the report, in three parts: why each review ran, what it
+   found, and what it cost.
+
+None of the three holds a message, a command line, a path, or a credential,
+since they're stored with the specs. A figure no source records, such as
+active effort, reads `unavailable` with its reason instead of 0.
+
+You can run it on any branch, and it measures the whole branch up to now. To
+have wfctl measure on its own, add the `measure` label to the branch's issue.
+While the label is on, `wfctl review check` (when a run completes), `wfctl
+end`, and `wfctl pre-open` each collect, and print nothing unless collection
+fails. A failure prints one `⚠` line and doesn't change the command's exit
+code. Removing the label stops these collections, and what was already
+collected stays.
+
+If the branch was never labelled, `--recover START END` measures only the range
+you name, as two ISO 8601 times in UTC:
+
+```
+wfctl measure --recover 2026-12-10T01:00:00Z 2026-12-10T05:00:00Z
+```
+
+The report marks that interval `recovery`, so a reader can tell it from a
+labelled one. A later run without the option measures the whole branch again,
+and counts each model call once.
 
 ## Installing skills
 
@@ -1322,7 +1360,7 @@ wfctl issue start                      # the branch's issue; work has begun
 ```
 
 Verbs: `list`, `view`, `search`, `close`, `comment`, `create`, `label`, `edit`,
-`labels`, `start`, `stop`.
+`labels`, `label-events`, `start`, `stop`.
 
 **wfctl refuses a tracker write only when it carries `--security`.** `comment`,
 `create`, `label`, `edit` and `close` run when you run them; whether they *may*
@@ -1362,6 +1400,13 @@ last line names why (`no-tracker`, `unsupported`, `bad-config`, `failed`, or
 
 `labels` lists one issue's labels, one per line. A backend that cannot produce
 the list leaves the verb out.
+
+`label-events` prints each time one label was added to or removed from an
+issue, oldest first: `labeled` or `unlabeled`, a tab, and the time, such as
+`2026-12-10T01:31:55Z`. `wfctl measure`
+uses it to find when the `measure` label was on. A backend that doesn't record
+label history leaves the verb out, and wfctl then measures a branch only when
+you run `wfctl measure` yourself.
 
 `start` and `stop` report an event rather than a value — worktree creation and
 removal call them, and a backend with a board moves a column while one without
