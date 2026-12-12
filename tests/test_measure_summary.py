@@ -171,3 +171,19 @@ def test_session_start_end_and_restarts_have_values_and_context_is_unavailable()
     assert values["restarts"]["value"] == 1
     assert (values["context_split"]["value"], values["context_split"]["reason"]) == (None, "not-attributable")
     assert values["pr_opened"]["availability"] == "unavailable"
+
+
+def test_a_call_inside_a_label_and_a_recovered_interval_counts_once_under_label() -> None:
+    """C25, PR-059. A label removed and added again, plus a recovered range
+    overlapping both."""
+    recovered = {**enrollment(T.format(2), T.format(6)), "id": f"recovery/{T.format(2)}",
+                 "source": "recovery"}
+    records = make(enrollment(T.format(1), T.format(3)), enrollment(T.format(5)), recovered,
+                   extraction(), call("a", 2), call("b", 4), call("c", 5), call("d", 8))
+
+    summary = _summary.summarize(records)
+
+    assert summary["values"]["calls"]["value"] == 4
+    credited = {(i["source"], i["start"]): i["calls"] for i in summary["intervals"]}
+    assert credited == {("label", T.format(1)): 1, ("label", T.format(5)): 2,
+                        ("recovery", T.format(2)): 1}

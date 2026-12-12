@@ -144,3 +144,48 @@ def test_a_newer_records_file_is_refused_and_left_alone(measured: Measured) -> N
 
     assert "measure-records 9" in out
     assert path.read_text() == '{"format": "measure-records 9"}\n'
+
+
+# --- recovering a range nobody enrolled ------------------------------------------
+
+
+def _intervals(measured: Measured) -> list[tuple]:
+    return [(i["source"], i["start"], i["end"]) for i in measured.summary()["intervals"]]
+
+
+def test_recover_measures_only_the_range_and_marks_it_recovered(measured: Measured) -> None:
+    """C1's `--recover` part, and C25: a reader tells a recovered range from a
+    labelled one by its source."""
+    measured.session(b.call(T.format(7), "m2", tokens=(0, 0, 0, 5)), name="s2")
+
+    out = measured.run("--recover", T.format(5), T.format(10))
+
+    assert f"measured {b.BRANCH} (1 interval)" in out
+    assert _intervals(measured) == [("recovery", T.format(5), T.format(10))]
+    assert measured.summary()["values"]["tokens.output"]["value"] == 5
+
+
+def test_a_plain_run_after_recover_counts_the_whole_branch_once(measured: Measured) -> None:
+    """C51, PR-058. The call before the recovered range counts too, and the
+    call inside it counts once."""
+    measured.session(b.call(T.format(7), "m2", tokens=(0, 0, 0, 5)), name="s2")
+    measured.run("--recover", T.format(5), T.format(10))
+    measured.session(b.call(T.format(20), "m3", tokens=(0, 0, 0, 100)), name="s3")
+
+    measured.run()
+
+    assert sorted(_intervals(measured), key=str) == sorted(
+        [("recovery", T.format(5), T.format(10)), ("recovery", None, None)], key=str)
+    assert measured.summary()["values"]["tokens.output"]["value"] == 145
+
+
+@pytest.mark.parametrize("start, end, said", [
+    ("yesterday", T.format(10), "yesterday"),
+    (T.format(10), T.format(5), "before"),
+], ids=["not-a-time", "end-before-start"])
+def test_a_bad_range_is_refused_and_writes_nothing(start: str, end: str, said: str,
+                                                   measured: Measured) -> None:
+    out = measured.run("--recover", start, end, code=1)
+
+    assert said in out
+    assert not (measured.folder / "measurement.json").exists()
