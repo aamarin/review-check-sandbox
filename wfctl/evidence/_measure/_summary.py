@@ -354,7 +354,7 @@ def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dic
                 kind, number,
                 due=_pass_due(previous, this),
                 reason=this.get("reason") or "unavailable", method=this.get("method"),
-                reviewers=[{"id": this["writer"], "observed": sorted({c["model"] for c in own})}]
+                reviewers=[{"id": this["writer"], "observed": sorted({c["model"] for c in own if c.get("model")})}]
                 if this.get("writer") else [],
                 tokens=_linked(own),
                 seconds=unavailable("seconds", "review", "not-recorded"),

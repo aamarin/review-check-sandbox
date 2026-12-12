@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 from wfctl._review import REASONS, verdict_at_end
@@ -32,7 +33,7 @@ def event_records(events: list[dict]) -> list[dict]:
         if name == "verify" and isinstance(event.get("kind"), str):
             kept["verify_kind"] = event["kind"]
         if name == "session-restart-send":
-            kept["restart"] = event.get("text") == "/clear"
+            kept["restart"] = event.get("text") == "/clear" and event.get("exit") == 0
         digest = hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:8]
         records.append({"kind": "event", "id": f"{ts}/{name}/{digest}", "ts": ts, "source": "wfctl",
                         "event": name, **kept})
@@ -48,13 +49,34 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     for ref in (branch, f"origin/{branch}"):
         if _git(repo_root, "rev-parse", "--verify", "--quiet", ref) is None:
             continue
-        exclude = [f"^{trunk}"] if trunk and _git(
-            repo_root, "merge-base", "--is-ancestor", ref, trunk) is None else []
-        listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %cI", ref,
-                      *exclude) or ""
-        return [{"kind": "commit", "id": sha, "ts": ts, "source": "git", "sha": sha}
-                for sha, ts in (line.split() for line in listed.splitlines())]
+        listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
+                      *_trunk_before(repo_root, ref, trunk)) or ""
+        return [{"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
+                for sha, at in (line.split() for line in listed.splitlines())]
     return []
+
+
+def _trunk_before(repo_root: Path, ref: str, trunk: str | None) -> list[str]:
+    """The exclusion that leaves only the branch's own commits.
+
+    While the branch is unmerged that is the trunk. Once the trunk holds the
+    branch, excluding it would leave nothing, so the exclusion is the first
+    parent of the commit that merged it: the oldest trunk commit on the path
+    from the branch to the trunk. A branch the trunk took by fast-forward has
+    no such commit, and its commits can't be told from the trunk's, so none count.
+    """
+    if not trunk:
+        return []
+    if _git(repo_root, "merge-base", "--is-ancestor", ref, trunk) is None:
+        return [f"^{trunk}"]
+    path = (_git(repo_root, "rev-list", "--first-parent", "--ancestry-path", f"{ref}..{trunk}") or "").split()
+    return [f"^{path[-1]}^1"] if path else [f"^{ref}"]
+
+
+def _utc_seconds(at: int) -> str:
+    # Git's `%cI` keeps the committer's offset, and every other time in the
+    # records is UTC, so they are compared as text.
+    return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def extraction_record(repo_root: Path, worktree: Path | None, *, branch: str, cutoff: str,
@@ -92,9 +114,17 @@ def _git(repo_root: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+# The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
+# testing reviews, BLOCKER, WARNING and NIT for code. Any other word after
+# `Severity` is text someone typed, such as a table's own header.
+_SEVERITIES = r"(BLOCKER|MAJOR|MINOR|WARNING|NIT)\b"
 _SEVERITY_LINE = re.compile(
-    r"^[\s*_`#>|\-\[(.\d)]*(?:Severity[\s*_`]*[:|][\s*_`]*(\w+)|(BLOCKER|MAJOR|MINOR)\b)", re.I)
+    rf"^[\s*_`#>|\-\[(.\d)]*(?:Severity[\s*_`]*[:|][\s*_`]*{_SEVERITIES}|{_SEVERITIES})", re.I)
 _SECTION = re.compile(r"^## Review (\S+)\s*$", re.M)
+# A heading that isn't a time is no section wfctl wrote, though it still ends
+# the one before it.
+_SECTION_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z")
+_VERDICTS = ("satisfied", "unsatisfied")
 # A section's `Open` line, such as "BLOCKER 2 · MAJOR 5 · MINOR 0 · Fixed since ...".
 _OPEN_COUNT = re.compile(r"\b(BLOCKER|MAJOR|MINOR)\s+(\d+)\b")
 
@@ -122,7 +152,7 @@ def run_records(agent_dir: Path) -> list[dict]:
             "group": group, "run": number, "head": _text_of(run, "head"), "base": _text_of(run, "base"),
             "commits": [str(c) for c in run.get("commits") or []],
             "started": started, "completed": _text_of(run, "completed_at"),
-            "reason": _text_of(run, "reason"),
+            "reason": run.get("reason") if run.get("reason") in REASONS else None,
             "from_fixes": from_fixes if isinstance(from_fixes, int) and from_fixes >= 0 else None,
             "method": run.get("method") if isinstance(run.get("method"), dict) else None,
             "reviewers": reviewers,
@@ -152,12 +182,14 @@ def scan_sections(text: str) -> list[dict]:
     heads = list(_SECTION.finditer(text))
     sections = []
     for head, end in zip(heads, [*(h.start() for h in heads[1:]), len(text)]):
+        if not _SECTION_TIME.fullmatch(head.group(1)):
+            continue
         lines = dict(re.findall(r"^- ([A-Z][\w ]*?):[ \t]*(.*)$", text[head.end():end], re.M))
         reason, fixes = lines.get("Reason", "").strip(), lines.get("From fixes", "").strip()
         verdict = lines.get("Verdict", "").split()
         sections.append({
             "ts": head.group(1),
-            "verdict": verdict[0] if verdict else None,
+            "verdict": verdict[0] if verdict and verdict[0] in _VERDICTS else None,
             "reason": reason if reason in REASONS else None,
             "from_fixes": int(fixes) if fixes.isdigit() else None,
             # The line is typed text, and a pass is only ever compared with
@@ -203,12 +235,19 @@ def pass_records(records: list[dict], sections: list[dict], *,
         })
 
     plan = [w for w in writes if w["name"] == "plan-review.md"]
+    # A reviewer that wrote through a script logs no write, only its read of
+    # the skill, so a section with no write in its window takes that reader.
+    readers = sorted((r for r in records if r["kind"] == "skill-read" and r.get("name") == "plan-review"
+                      and r.get("subagent")), key=lambda r: r["ts"])
     taken: set[tuple] = set()
     previous = ""
     for section in sorted(sections, key=lambda s: s["ts"]):
         # A section's timestamp has no seconds, so a write in its minute counts.
         minute = section["ts"][:16]
         inside = [w for w in plan if previous < w["ts"][:16] <= minute]
+        if not inside:
+            inside = [r for r in readers if previous < r["ts"][:16] <= minute
+                      and (r["session"], r["subagent"]) not in taken]
         previous = minute
         if not inside:
             add("plan", section["ts"], None, None, True, section)
@@ -216,7 +255,9 @@ def pass_records(records: list[dict], sections: list[dict], *,
         write = inside[-1]
         taken.add((write["session"], write["subagent"]))
         add("plan", write["ts"], write["session"], write["subagent"], True, section)
-    for write in {(w["session"], w["subagent"]): w for w in plan}.values():
+    # A write by the main session that no section took is the coordinator
+    # editing the review, not a reviewer that stopped partway.
+    for write in {(w["session"], w["subagent"]): w for w in plan if w["subagent"]}.values():
         if (write["session"], write["subagent"]) not in taken:
             add("plan", write["ts"], write["session"], write["subagent"], False)
 
@@ -231,7 +272,7 @@ def pass_records(records: list[dict], sections: list[dict], *,
     for who, first in open_pass.items():
         add("testing", first["ts"], *who, False)
 
-    reported = {(w["session"], w["subagent"]) for w in writes if w["name"] != "test-plan.md"}
+    reported = taken | {(w["session"], w["subagent"]) for w in writes if w["name"] != "test-plan.md"}
     reported |= {(r["session"], r["subagent"]) for r in records
                  if r["kind"] == "call" and r.get("slot")}
     for read in records:

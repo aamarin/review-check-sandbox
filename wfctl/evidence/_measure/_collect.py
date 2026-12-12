@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -60,6 +61,10 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     the range a user chose, and raises ValueError before anything is written
     when the range isn't one.
     """
+    # The name becomes a folder under the spec root, so one git wouldn't
+    # accept, such as `../x`, could write outside it.
+    if subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode:
+        raise ValueError(f"'{branch}' isn't a branch name git accepts")
     recovered = _enrollment.recovery_record(*recover) if recover else None
     history = history or _enrollment.label_history(repo_root, branch)
     folder = _folder(repo_root, branch)
@@ -68,8 +73,7 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     cutoff = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     worktrees = _worktrees(repo_root)
     own = next((where for where, on in worktrees if on == branch), None)
-    logged, skipped = _claude.read_logs(
-        _claude.log_folders(Path.home() / ".claude" / "projects", worktrees, branch), branch)
+    logged, skipped = _claude.read_logs(_claude.log_folders(_projects(), worktrees, branch), branch)
     trunk = trunk_branch(repo_root)
     state = resolve_agent_dir(repo_root, branch)
     found = [
@@ -90,7 +94,19 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     elif not any(r["source"] == "label" for r in enrolled):
         found.append({"kind": "enrollment", "id": "recovery/None", "ts": None, "source": "recovery",
                       "start": None, "end": None})
+    # The PR is stamped with the run that first saw it, so a later run doesn't
+    # move it past the end of the interval it opened in.
+    found = [{**r, "ts": stored.by_id[(r["kind"], r["id"])]["ts"]}
+             if r["id"].startswith("pr/") and (r["kind"], r["id"]) in stored.by_id else r for r in found]
     records = _records.merge(stored, found, skipped)
+    # The open interval is for a branch that has never been labelled, as the
+    # contract says, so a label added after a run by hand ends it.
+    if any(r["source"] == "label" for r in enrolled):
+        records.by_id.pop(("enrollment", "recovery/None"), None)
+    # Passes are derived from records that are kept, so they are rebuilt
+    # rather than kept, and a pass an older rule inferred is not published.
+    for key in [k for k in records.by_id if k[0] == "review-pass"]:
+        del records.by_id[key]
     scan = feature_dir(branch, repo_root) / "scans" / "plan-review.md"
     sections = (_sources.scan_sections(scan.read_text(encoding="utf-8", errors="replace"))
                 if scan.is_file() else [])
@@ -108,6 +124,12 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     if history.intervals is None:
         warnings.append(f"couldn't read #{history.issue}'s label history; using the intervals already stored")
     return Collected(folder, summary, warnings)
+
+
+def _projects() -> Path:
+    """Where Claude Code keeps its transcripts, which `CLAUDE_CONFIG_DIR` moves."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(config) if config else Path.home() / ".claude") / "projects"
 
 
 def _folder(repo_root: Path, branch: str) -> Path:

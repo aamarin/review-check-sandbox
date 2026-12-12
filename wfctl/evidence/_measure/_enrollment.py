@@ -75,6 +75,12 @@ def _intervals(lines: str) -> list[tuple[str, str | None]]:
     start = None
     for line in lines.splitlines():
         event, _, ts = line.strip().partition("\t")
+        # The time is stored and parsed again by every later run, so one a
+        # backend printed wrong would fail them all, even once it is fixed.
+        try:
+            ts = _utc(ts)
+        except ValueError:
+            continue
         if event == "labeled" and start is None:
             start = ts
         elif event == "unlabeled" and start is not None:

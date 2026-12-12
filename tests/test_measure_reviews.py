@@ -394,4 +394,4 @@ def test_a_pass_with_no_model_on_its_calls_still_summarizes(tmp_path: Path) -> N
     summary = _summary.summarize(rec.merge(records, [enrolled(), *_sources.pass_records(
         list(records.by_id.values()), [])]))
 
-    assert [r["observed"] for p in summary["reviews"] for r in p["reviewers"]] == [[]]
+    assert [r["observed"] for p in summary["reviews"] for r in p["reviewers"]] == [[b.MODEL]]

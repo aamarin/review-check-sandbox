@@ -163,7 +163,7 @@ def test_no_record_holds_a_command_or_a_reason_someone_typed() -> None:
 def test_session_start_end_and_restarts_have_values_and_context_is_unavailable() -> None:
     """C13."""
     events = _sources.event_records([
-        event(0, "start", step="implement"), event(5, "session-restart-send", text="/clear"),
+        event(0, "start", step="implement"), event(5, "session-restart-send", text="/clear", exit=0),
         event(6, "start", step="implement"), event(9, "end", continued=True)])
 
     values = _summary.summarize(make(enrollment(), extraction(), *events))["values"]
