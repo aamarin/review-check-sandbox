@@ -1,0 +1,136 @@
+"""The records file is the only copy of a measurement once the agent's logs are
+gone, so these check that a collection adds to it and never loses from it, and
+that a value wfctl couldn't measure never reads as 0."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from wfctl import cli
+from wfctl.evidence._measure import READERS, _records as rec
+
+
+def a_call(message_id: str, output: int = 5, **more: object) -> dict:
+    return {"kind": "call", "id": message_id, "ts": "2026-12-10T01:00:00Z",
+            "source": "agent", "output": output, **more}
+
+
+def collected(path: Path, *records: dict) -> rec.Records:
+    """One collection: read what's stored, merge what the sources return, write."""
+    merged = rec.merge(rec.read_records(path), records)
+    rec.write_records(path, merged)
+    return rec.read_records(path)
+
+
+def test_a_collection_after_the_logs_are_gone_keeps_every_record(tmp_path: Path) -> None:
+    """C4. The #1062 script printed 0 calls for three deliveries whose logs had
+    been deleted."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1"), a_call("m2"))
+
+    after = collected(path)
+
+    assert sorted(after.by_id) == [("call", "m1"), ("call", "m2")]
+
+
+def test_a_second_collection_adds_no_duplicate(tmp_path: Path) -> None:
+    """C44."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1"))
+    first = path.read_text()
+
+    collected(path, a_call("m1"))
+
+    assert path.read_text() == first
+    assert len(first.splitlines()) == 2
+
+
+def test_a_newer_read_replaces_the_earlier_record(tmp_path: Path) -> None:
+    """C45. A run that completes between two collections is one iteration, and
+    a field a later read can't see any more isn't blanked."""
+    path = tmp_path / "measurement-records.jsonl"
+    open_run = {"kind": "review-run", "id": "code/1", "ts": "2026-12-10T01:00:00Z",
+                "source": "review", "completed": None, "base": "abc"}
+    collected(path, open_run)
+
+    after = collected(path, {**open_run, "completed": "2026-12-10T01:05:00Z", "base": None})
+
+    run = after.by_id[("review-run", "code/1")]
+    assert (run["completed"], run["base"]) == ("2026-12-10T01:05:00Z", "abc")
+    assert len(after.by_id) == 1
+
+
+def test_a_damaged_line_is_kept_and_reported(tmp_path: Path) -> None:
+    """C32."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1"))
+    with path.open("a") as f:
+        f.write('{"kind": "call", "id"\n')
+
+    after = collected(path, a_call("m2"))
+
+    assert '{"kind": "call", "id"' in path.read_text().splitlines()
+    assert sorted(after.by_id) == [("call", "m1"), ("call", "m2")]
+    assert after.warnings() == ["1 records line couldn't be read; it's kept, and totals are partial"]
+
+
+def test_a_records_file_of_a_newer_format_is_left_alone(tmp_path: Path) -> None:
+    """An older wfctl rewriting a newer file would drop what it can't see."""
+    path = tmp_path / "measurement-records.jsonl"
+    path.write_text(json.dumps({"format": "measure-records 9"}) + "\n")
+
+    with pytest.raises(rec.UnknownFormat, match="measure-records 9"):
+        rec.read_records(path)
+
+
+def test_a_summary_with_an_unknown_schema_is_refused(tmp_path: Path) -> None:
+    """C24."""
+    path = tmp_path / "measurement.json"
+    path.write_text(json.dumps({"schema": 9}))
+
+    with pytest.raises(rec.UnknownFormat, match="schema 9"):
+        rec.read_summary(path)
+
+
+def test_each_value_carries_unit_source_availability_and_attribution() -> None:
+    """C6."""
+    assert rec.value(3, "tokens", "agent", attribution="inferred") == {
+        "value": 3, "unit": "tokens", "source": "agent",
+        "availability": "measured", "attribution": "inferred"}
+    assert rec.unavailable("seconds", "agent", "not-recorded") == {
+        "value": None, "unit": "seconds", "source": "agent", "availability": "unavailable",
+        "attribution": "recorded", "reason": "not-recorded"}
+
+
+def test_a_total_with_a_gap_is_partial() -> None:
+    """C6. A sum that silently left out a source would read as the whole cost."""
+    parts = [rec.value(3, "tokens", "agent"), rec.unavailable("tokens", "agent", "no-logs")]
+
+    result = rec.total(parts, "tokens", "agent")
+
+    assert (result["value"], result["availability"]) == (3, "partial")
+
+
+def test_a_total_of_nothing_measured_is_unavailable() -> None:
+    """C6. Two missing sources add up to no figure, not to 0."""
+    gap = rec.unavailable("tokens", "agent", "no-logs")
+
+    result = rec.total([gap, gap], "tokens", "agent")
+
+    assert (result["value"], result["availability"], result["reason"]) == (None, "unavailable", "no-logs")
+
+
+def test_an_observed_zero_is_measured() -> None:
+    """A source that was read and held nothing is a different fact from a
+    source that couldn't be read."""
+    result = rec.total([rec.value(0, "calls", "agent")], "calls", "agent")
+
+    assert (result["value"], result["availability"]) == (0, "measured")
+
+
+def test_every_installable_agent_has_a_reader_entry() -> None:
+    """C34. An agent added to the install list without one would be measured as
+    if it had used nothing."""
+    assert set(READERS) == set(cli._AGENT_TARGETS) - {"none"}
