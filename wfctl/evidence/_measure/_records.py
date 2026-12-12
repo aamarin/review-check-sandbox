@@ -37,6 +37,15 @@ class Records:
         return [f"{count} records lines couldn't be read; they're kept, and totals are partial"]
 
 
+def usage_gap(records: Records) -> tuple[str, str | None]:
+    """How far to trust the usage figures, and why."""
+    return "measured", None
+
+
+def in_intervals(ts: str, intervals: list[tuple[str | None, str | None]]) -> bool:
+    return True
+
+
 def read_records(path: Path) -> Records:
     """The records file's content. A missing file holds no records."""
     records = Records()

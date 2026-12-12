@@ -1,0 +1,190 @@
+"""The Claude Code reader. The command replaces a one-off script whose totals
+the pilot's baselines cite, so the two have to agree on the same logs, and a
+log wfctl couldn't read has to show as a gap rather than as 0."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from tests.fixtures.measure import builders as b
+from wfctl.evidence._measure import _claude, _records as rec
+
+SCRIPT = Path(__file__).resolve().parent.parent / "docs" / "architecture" / "scans" / "1062-measure.py"
+TOKENS = ("input", "cache_write", "cache_read", "output")
+T = "2026-12-10T01:{:02d}:00Z"
+
+
+@pytest.fixture(scope="module")
+def script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("measure_script", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read(folder: Path) -> rec.Records:
+    records, skipped = _claude.read_logs([(folder, False)], b.BRANCH)
+    return rec.merge(rec.Records(), records, skipped)
+
+
+def totals(records: list[dict]) -> tuple[int, ...]:
+    calls = [r for r in records if r["kind"] == "call"]
+    return (len(calls), *(sum(c[k] for c in calls) for k in TOKENS))
+
+
+def like_1114(folder: Path) -> None:
+    """Two sessions, one forked from the other, with a message split across
+    records and a record the agent wrote with no API call."""
+    first = b.call(T.format(1), "m1", tokens=(10, 20, 30, 1))
+    b.write_session(folder, "s1", [
+        b.prompt(T.format(0)), first,
+        b.call(T.format(2), "m1", tokens=(10, 20, 30, 40)),
+        b.call(T.format(3), "syn", model="<synthetic>"),
+        b.call(T.format(4), "m2", tokens=(5, 0, 100, 7))])
+    b.write_session(folder, "s2", [first, b.prompt(T.format(9)), b.call(T.format(10), "m3")])
+
+
+def like_1115(folder: Path) -> None:
+    """A session with reviewer subagents and a recorded compaction."""
+    b.write_session(folder, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"),
+                                   b.compact_summary(T.format(5)), b.call(T.format(6), "m2")])
+    b.write_subagent(folder, "s1", "a1", [b.call(T.format(2), "r1", tokens=(1, 500, 0, 90))],
+                     description="Code reviewer c1 round 1", model="opus")
+    b.write_subagent(folder, "s1", "a2", [b.call(T.format(3), "r2", tokens=(2, 300, 40, 9))],
+                     description="explore the tree")
+    record = folder / "s1" / "subagents" / "model-calls" / "x.record"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"timestamp": T.format(5), "attachment": {
+        "source": "compact", "sent": {"model": b.MODEL},
+        "came": {"usage": {"input_tokens": 3, "output_tokens": 800}}}}) + "\n")
+
+
+@pytest.mark.parametrize("shape", [like_1114, like_1115], ids=["1114", "1115"])
+def test_totals_match_the_script_on_the_same_logs(shape, tmp_path: Path, script: ModuleType) -> None:
+    """C8 and C9."""
+    shape(tmp_path)
+
+    ours = list(read(tmp_path).by_id.values())
+    theirs, _ = script.claude_code_records(tmp_path)
+
+    assert totals(ours) == totals(theirs)
+    assert totals(ours)[0] > 0
+
+
+def test_a_call_carries_its_model_and_the_one_requested(tmp_path: Path) -> None:
+    """C10. A slot's requested model is compared with the observed one only when
+    both are known."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1")])
+    b.write_subagent(tmp_path, "s1", "a1", [b.call(T.format(2), "r1")], model="opus")
+    b.write_subagent(tmp_path, "s1", "a2", [b.call(T.format(3), "r2")])
+
+    calls = {r["id"]: r for r in read(tmp_path).by_id.values() if r["kind"] == "call"}
+
+    assert (calls["r1"]["model"], calls["r1"]["requested"]) == (b.MODEL, "opus")
+    assert (calls["r2"]["requested"], calls["m1"]["requested"]) == (None, None)
+
+
+def test_prompts_and_compactions_are_counted(tmp_path: Path) -> None:
+    """C40. A compaction with no recorded usage still happened."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"),
+                                     b.prompt(T.format(3)), b.compact_summary(T.format(5))])
+
+    records = read(tmp_path).by_id.values()
+
+    prompts = sorted((r["turn"], r["wait_s"]) for r in records if r["kind"] == "prompt")
+    compactions = [r for r in records if r["kind"] == "compaction"]
+    assert prompts == [(1, None), (2, 120.0)]
+    assert [(c["recorded"], c["output"]) for c in compactions] == [(False, None)]
+
+
+def test_only_this_branchs_calls_are_read(tmp_path: Path) -> None:
+    """C46. A log folder belongs to a directory, and a checkout that switches
+    branches holds several branches' sessions."""
+    b.write_session(tmp_path, "s1", [
+        b.prompt(T.format(0), branch="main"), b.call(T.format(1), "other", branch="main"),
+        b.prompt(T.format(2)), b.call(T.format(3), "mine"),
+        b.call(T.format(4), "later", branch="8-next")])
+
+    records = read(tmp_path).by_id.values()
+
+    assert sorted(r["id"] for r in records if r["kind"] == "call") == ["mine"]
+    assert [r["ts"] for r in records if r["kind"] == "prompt"] == [T.format(2)]
+
+
+def test_a_time_counts_only_inside_an_interval() -> None:
+    """C46. The bounds count, and an open interval has no end."""
+    intervals = [(T.format(2), T.format(4)), (T.format(8), None)]
+
+    inside = [m for m in range(10) if rec.in_intervals(T.format(m), intervals)]
+
+    assert inside == [2, 3, 4, 8, 9]
+    assert rec.in_intervals(T.format(0), [(None, None)])
+
+
+@pytest.mark.parametrize("damaged, entries, expected", [
+    (0, None, ("unavailable", "no-log-of-branch")),
+    (0, [], ("unavailable", "no-log-of-branch")),
+    (2, [], ("unavailable", "no-log-of-branch")),
+    (1, [b.call(T.format(1), "m1")], ("partial", "unreadable-lines")),
+    (0, [b.call(T.format(1), "m1"), b.call(T.format(2), "m2", branch=None)], ("partial", "lines-without-branch")),
+    (0, [b.call(T.format(2), "m2", branch=None)], ("unavailable", "no-log-of-branch")),
+    (0, [b.call(T.format(1), "m1")], ("measured", None)),
+], ids=["never-collected", "empty", "all-unreadable", "some-unreadable",
+        "some-lines-without-branch", "no-line-names-a-branch", "clean"])
+def test_logs_that_could_not_be_read_are_not_zero_usage(
+        damaged: int, entries: list[dict] | None, expected: tuple, tmp_path: Path) -> None:
+    """C7, C47, and C52. The script printed 0 calls for deliveries whose logs
+    had been deleted."""
+    if entries is not None:
+        b.write_session(tmp_path, "s1", entries, damaged=damaged)
+
+    assert rec.usage_gap(read(tmp_path)) == expected
+
+
+def test_a_gap_stays_after_the_damaged_log_is_deleted(tmp_path: Path) -> None:
+    """A total that was partial must not turn into a measured one because the
+    log that made it partial is gone."""
+    b.write_session(tmp_path, "s1", [b.call(T.format(1), "m1")], damaged=1)
+    first = read(tmp_path)
+
+    again = rec.merge(first, [], {})
+
+    assert rec.usage_gap(again) == ("partial", "unreadable-lines")
+
+
+@pytest.mark.parametrize("command, measuring", [
+    ("python3 docs/architecture/scans/1062-measure.py 7-measured", True),
+    ("wfctl verify && uv run wfctl measure", True),
+    ("cat docs/architecture/scans/1062-measure.py", False),
+    ("grep -n MEASURE docs/architecture/scans/1062-measure.py", False),
+])
+def test_only_a_turn_that_runs_a_measurement_is_overhead(
+        command: str, measuring: bool, tmp_path: Path) -> None:
+    """T009. The script's rule marked 121 design calls that only read its
+    source."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"),
+                                     b.call(T.format(2), "m2", commands=(command,))])
+
+    calls = [r for r in read(tmp_path).by_id.values() if r["kind"] == "call"]
+
+    assert [c["measurement"] for c in calls] == [measuring, measuring]
+
+
+def test_log_folders_are_the_branchs_worktree_and_the_main_checkout(tmp_path: Path) -> None:
+    """A removed worktree's logs stay under the path it had, which wfctl can
+    only guess, so what it finds there is marked."""
+    projects, main = tmp_path / "projects", tmp_path / "repo"
+    here = tmp_path / "wt" / b.BRANCH
+    for path in (main, here):
+        b.log_folder(projects, path).mkdir(parents=True)
+
+    present = _claude.log_folders(projects, [(main, "main"), (here, b.BRANCH)], b.BRANCH)
+    removed = _claude.log_folders(projects, [(main, "main"), (tmp_path / "wt" / "other", "other")], b.BRANCH)
+
+    assert present == [(b.log_folder(projects, here), False), (b.log_folder(projects, main), False)]
+    assert removed == [(b.log_folder(projects, main), False), (b.log_folder(projects, here), True)]
