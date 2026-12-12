@@ -9,10 +9,11 @@ same one and no commit carries it.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -269,3 +270,192 @@ def _count_line(group: str, agent: str, had: int, total: int, scope: str) -> str
     else:
         what = f"{total} {agent} {plural} instead of {had}"
     return f"{group}: {what} ({scope} override). Remove it with `{_removal(group, scope)}`"
+
+
+class Refused(Exception):
+    """A write wfctl won't make, carrying the message that names the fix."""
+
+
+@dataclass(frozen=True)
+class Request:
+    """One write, as the command line gave it."""
+
+    group: str | None = None
+    agent: str | None = None
+    model: str | None = None
+    count: int | None = None
+    rounds: int | None = None
+    local: bool = False
+    branch_scope: bool = False
+    unset: bool = False
+
+
+@dataclass(frozen=True)
+class Change:
+    """The override data a write leaves, and the lines that report it."""
+
+    data: dict
+    lines: list[str]
+
+
+def change_overrides(
+    data: dict,
+    groups: Sequence[Group],
+    request: Request,
+    *,
+    branch: str | None,
+    commands: Collection[str],
+) -> Change:
+    """`data` with `request` made to it, or `Refused`.
+
+    `groups` is the declared panel with no override applied, and `commands`
+    names the agents the trunk has a command for, since a branch's own command
+    is never run.
+    """
+    if request.local and request.branch_scope:
+        raise Refused("-l and -b are two different scopes; give one")
+    if request.rounds is not None:
+        raise Refused(
+            "a local override can't change the round cap; it's review.rounds in "
+            "the trunk's wfctl.json"
+        )
+    if request.unset and (request.model is not None or request.count is not None):
+        raise Refused("--unset takes no --model or --count")
+    if request.branch_scope and branch is None:
+        raise Refused("this worktree is on a detached HEAD, so there's no branch to write for")
+
+    new = copy.deepcopy(data)
+    if request.branch_scope:
+        scope = new["branches"].setdefault(branch, {})
+    else:
+        scope = new["clone"]
+    if request.unset:
+        return Change(new, _unset(scope, groups, request, branch))
+
+    names = ", ".join(g.name for g in groups)
+    if request.group is None:
+        raise Refused(f"name a review group: wfctl config review <group> …  ({names})")
+    group = next((g for g in groups if g.name == request.group), None)
+    if group is None:
+        raise Refused(f"no review group named '{request.group}' ({names})")
+    if request.model is None and request.count is None:
+        raise Refused("nothing to change: give --model or --count")
+    if request.count is not None and request.count < 0:
+        raise Refused("--count must be 0 or more")
+
+    current = apply_overrides([group], data, branch).groups[0]
+    present = list(dict.fromkeys(r.model for r in (*group.reviewers, *current.reviewers)))
+    agent = _agent_for(request, group.name, present, commands)
+    entry = scope.setdefault(group.name, {}).setdefault(agent, {})
+
+    committed = any(r.model == agent for r in group.reviewers)
+    inherited = new["clone"].get(group.name, {}).get(agent, {}) if request.branch_scope else {}
+    if request.count is None and not committed and "count" not in {**inherited, **entry}:
+        raise Refused(f"'{group.name}' has no {agent} reviewers; say how many with -c")
+    if request.count != 0 and agent != CLAUDE and agent not in commands:
+        raise Refused(f"{agent} has no command in review.commands on the trunk")
+    if request.model is not None:
+        entry["model"] = request.model
+    if request.count is not None:
+        entry["count"] = request.count
+
+    # Checked on this branch and, for a clone write, with no branch override
+    # over it, since a branch count would hide a total that breaks every other.
+    for on in (branch,) if request.branch_scope else (branch, None):
+        total = len(apply_overrides([group], _only(new, group.name), on).groups[0].reviewers)
+        if not 1 <= total <= MAX_COUNT:
+            raise Refused(
+                f"that leaves '{group.name}' with {total} reviewers; "
+                f"a group has 1 to {MAX_COUNT}"
+            )
+    return Change(new, _write_lines(new, request, group.name, agent, branch))
+
+
+def _only(data: dict, group: str) -> dict:
+    """`data` holding `group`'s overrides alone, so another group's stale entry
+    can't refuse this write."""
+    def keep(scope: dict) -> dict:
+        return {group: scope[group]} if group in scope else {}
+
+    return {
+        "clone": keep(data["clone"]),
+        "branches": {name: keep(s) for name, s in data["branches"].items()},
+    }
+
+
+def _agent_for(
+    request: Request, group: str, present: list[str], commands: Collection[str],
+) -> str:
+    """The agent a write is for: `--agent`, else the one that runs the model,
+    else the group's only agent."""
+    agent = request.agent
+    if agent is not None and agent not in REVIEWER_MODELS and agent not in commands:
+        known = ", ".join(dict.fromkeys([*REVIEWER_MODELS, *commands]))
+        raise Refused(f"no agent named '{agent}' ({known})")
+    if request.model is not None:
+        choices = ", ".join(REVIEWER_MODELS[CLAUDE])
+        if agent is None:
+            agent = next((a for a, ms in REVIEWER_MODELS.items() if request.model in ms), None)
+        elif not REVIEWER_MODELS.get(agent):
+            raise Refused(
+                f"{agent} takes no --model; its model is set in review.commands on the trunk"
+            )
+        if agent is None or request.model not in REVIEWER_MODELS[agent]:
+            raise Refused(
+                f"no model named '{request.model}'; claude takes {choices}, and other "
+                "agents take theirs from review.commands on the trunk"
+            )
+        return agent
+    if agent is not None:
+        return agent
+    if len(present) > 1:
+        raise Refused(
+            f"'{group}' has more than one agent ({', '.join(present)}); name one with -a"
+        )
+    return present[0]
+
+
+def _unset(
+    scope: dict, groups: Sequence[Group], request: Request, branch: str | None,
+) -> list[str]:
+    """Remove what `request` names from `scope`, and say what went."""
+    where = f"the override for branch {branch}" if request.branch_scope else "the clone override"
+    if request.group is None:
+        if request.agent is not None:
+            raise Refused("name a review group to use -a with --unset")
+        if not scope:
+            return ["nothing to remove"]
+        scope.clear()
+        return [f"✓ removed every group from {where}"]
+    # A group only the override file names is accepted, since removing it is
+    # how a stale entry is cleared.
+    if request.group not in scope:
+        if request.group not in {g.name for g in groups}:
+            raise Refused(f"no review group named '{request.group}'")
+        return ["nothing to remove"]
+    if request.agent is None:
+        del scope[request.group]
+        return [f"✓ removed {request.group} from {where}"]
+    if scope[request.group].pop(request.agent, None) is None:
+        return ["nothing to remove"]
+    return [f"✓ removed {request.group}'s {request.agent} from {where}"]
+
+
+def _write_lines(
+    data: dict, request: Request, group: str, agent: str, branch: str | None,
+) -> list[str]:
+    where = f"on branch {branch}" if request.branch_scope else "in every worktree of this clone"
+    lines = []
+    if request.count is not None:
+        plural = "reviewer" if request.count == 1 else "reviewers"
+        lines.append(f"✓ {group}: {request.count or 'no'} {agent} {plural} {where}")
+    if request.model is not None:
+        lines.append(f"✓ {group}: {agent} reviewers use {request.model} {where}")
+    if not request.branch_scope and branch:
+        hiding = data["branches"].get(branch, {}).get(group, {}).get(agent, {})
+        for key, value in (("count", request.count), ("model", request.model)):
+            if value is not None and key in hiding:
+                lines.append(f"  this branch keeps {hiding[key]} (branch override)")
+    scope = BRANCH if request.branch_scope else CLONE
+    lines.append(f"  undo: {_removal(group, scope)}")
+    return lines

@@ -118,14 +118,15 @@ def test_help_names_every_option_and_what_is_refused(repo: Path) -> None:
 
 @pytest.mark.parametrize("declared", [False, True])
 def test_tab_completes_the_group_name(repo: Path, declared: bool) -> None:
-    from click.shell_completion import ShellComplete
+    # typer ships its own copy of click, and click's completion can't walk it.
+    from typer._completion_classes import BashComplete
     from typer.main import get_command
 
     if declared:
         (repo / "wfctl.json").write_text(json.dumps({"review": {"groups": [
             {"group": "money", "reviewers": [{"name": "claude", "count": 1}]}]}}))
 
-    completion = ShellComplete(get_command(app), {}, "wfctl", "_WFCTL_COMPLETE")
+    completion = BashComplete(get_command(app), {}, "wfctl", "_WFCTL_COMPLETE")
     values = {c.value for c in completion.get_completions(["config", "review"], "")}
 
     assert {"security", "code"} <= values
@@ -401,7 +402,8 @@ def test_start_without_an_override_prints_and_records_neither(
 ) -> None:
     result = run("review", "start", "code")
 
-    assert "model=" not in result.output and "override" not in result.output
+    # Not the bare word: the printed run path holds this test's name.
+    assert "model=" not in result.output and " override)" not in result.output
     assert "overrides" not in record(tmp_path)
     assert all("requested_model" not in r for r in record(tmp_path)["reviewers"])
 
