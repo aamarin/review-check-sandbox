@@ -114,7 +114,8 @@ class _Reader:
         for sub in sorted((folder / session / "subagents").glob("agent-*.jsonl")):
             meta: dict = {}
             try:
-                meta = json.loads(sub.with_suffix(".meta.json").read_text())
+                found = json.loads(sub.with_suffix(".meta.json").read_text(encoding="utf-8"))
+                meta = found if isinstance(found, dict) else {}
             except (OSError, ValueError):
                 pass
             self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
@@ -125,7 +126,9 @@ class _Reader:
              guessed: bool, branches: list[tuple[str, str]]) -> None:
         turn = 0
         last_assistant: str | None = None
-        for line in path.open(errors="replace"):
+        with path.open(encoding="utf-8", errors="replace") as lines:
+            entries = list(lines)
+        for line in entries:
             try:
                 entry = json.loads(line)
             except ValueError:
@@ -150,6 +153,9 @@ class _Reader:
             self._notices(line, session, ts)
             if entry.get("type") == "assistant":
                 message = entry.get("message") or {}
+                if not isinstance(message, dict):
+                    self.skipped["unreadable lines"] += 1
+                    continue
                 if not message.get("usage"):
                     continue
                 if message.get("model") == "<synthetic>":
@@ -258,13 +264,18 @@ class _Reader:
                                    "name": name})
 
     def _compactions(self, record: Path, session: str, branches: list[tuple[str, str]]) -> None:
-        for line in record.open(errors="replace"):
+        with record.open(encoding="utf-8", errors="replace") as lines:
+            entries = list(lines)
+        for line in entries:
             try:
                 entry = json.loads(line)
             except ValueError:
                 self.skipped["unreadable lines"] += 1
                 continue
-            attachment = entry.get("attachment") or {}
+            attachment = entry.get("attachment") if isinstance(entry, dict) else None
+            if not isinstance(attachment, dict):
+                self.skipped["unreadable lines"] += 1
+                continue
             usage = (attachment.get("came") or {}).get("usage")
             ts = entry.get("timestamp")
             if not (usage and ts and attachment.get("source") == "compact"):
