@@ -333,3 +333,17 @@ def test_a_compaction_line_without_an_attachment_is_not_unreadable(tmp_path: Pat
     (calls / "x.record").write_text(json.dumps({"timestamp": T.format(1), "type": "other"}) + "\n")
 
     assert read(tmp_path).skipped.get("unreadable lines", 0) == 0
+
+
+def test_a_compaction_whose_usage_is_the_wrong_shape_skips_its_line(tmp_path: Path) -> None:
+    """The compaction is built after the line is read, so its usage has to be
+    checked with the rest of the line."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1")])
+    calls = tmp_path / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text(json.dumps(
+        {"timestamp": T.format(2), "attachment": {"source": "compact", "came": {"usage": "lots"}}}) + "\n")
+
+    found = read(tmp_path)
+
+    assert found.skipped["unreadable lines"] == 1

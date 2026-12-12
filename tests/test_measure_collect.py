@@ -396,3 +396,12 @@ def test_a_branch_name_git_would_expand_is_refused(branch: Branch) -> None:
     result = runner.invoke(app, ["measure", "@{-1}"])
 
     assert result.exit_code != 0
+
+
+@pytest.mark.parametrize("name", ["HEAD", "@"])
+def test_a_name_git_reads_as_another_ref_is_refused(branch: Branch, name: str) -> None:
+    """Each passes the ref format check, and git reads each as the current
+    commit, so the folder written would hold another branch's measurement."""
+    result = runner.invoke(app, ["measure", name])
+
+    assert result.exit_code != 0
