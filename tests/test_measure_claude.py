@@ -175,6 +175,23 @@ def test_only_a_turn_that_runs_a_measurement_is_overhead(
     assert [c["measurement"] for c in calls] == [measuring, measuring]
 
 
+def test_a_background_task_notice_starts_a_turn_of_its_own(tmp_path: Path) -> None:
+    """An unattended session is one prompt followed by notices from the
+    commands it ran in the background. Before the notice started a turn, a
+    `wfctl measure` run at the end marked the whole session as measuring, and
+    its delivery read 0 calls."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"),
+                                     b.task_notice(T.format(2)),
+                                     b.call(T.format(3), "m2", commands=("uv run wfctl measure",))])
+
+    records = read(tmp_path).by_id.values()
+    calls = [r for r in records if r["kind"] == "call"]
+    prompts = [r for r in records if r["kind"] == "prompt"]
+
+    assert [c["measurement"] for c in calls] == [False, True]
+    assert [p["sender"] for p in prompts] == ["person", "task"]
+
+
 def test_log_folders_are_the_branchs_worktree_and_the_main_checkout(tmp_path: Path) -> None:
     """A removed worktree's logs stay under the path it had, which wfctl can
     only guess, so what it finds there is marked."""

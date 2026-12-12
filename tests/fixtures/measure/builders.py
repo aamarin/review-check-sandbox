@@ -31,6 +31,13 @@ def prompt(ts: str, *, branch: str | None = BRANCH, text: str = "go on") -> dict
                   message={"role": "user", "content": text})
 
 
+def task_notice(ts: str, *, branch: str | None = BRANCH) -> dict:
+    """The notice Claude Code sends when a background command finishes."""
+    return _entry("user", ts, branch, uuid=f"t-{ts}",
+                  origin={"kind": "task-notification", "producer": "session-task"},
+                  message={"role": "user", "content": "<task-notification>done</task-notification>"})
+
+
 def call(ts: str, message_id: str, *, branch: str | None = BRANCH, model: str = MODEL,
          tokens: tuple[int, int, int, int] = (1, 2, 3, 4), commands: tuple[str, ...] = (),
          tool: str | None = None, writes: str | None = None, reads: str | None = None) -> dict:
