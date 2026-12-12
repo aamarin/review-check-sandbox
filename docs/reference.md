@@ -397,6 +397,41 @@ would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
 the unreviewed commits from the git notes and exits 1 while any remain, so a CI
 job can fail the PR on it. wfctl's own `review` CI job does that.
 
+### Overriding the panel on one machine (`wfctl config review`)
+
+To try another model or a smaller panel without committing anything, override
+a group for your clone. Every worktree of the clone uses the override, and
+another clone doesn't:
+
+```bash
+wfctl config review code -m sonnet   # run the code group's reviewers on Sonnet
+wfctl config review code -c 1 -b     # one reviewer, on this branch only
+wfctl config review --show-origin    # each value, and where it comes from
+```
+
+A branch override wins over a clone override, and a clone override wins over
+`wfctl.json`. `-m` takes a Claude model. Another agent's model is part of its
+command in `review.commands`, so `-a codex` takes a count only. The round cap
+can't be overridden.
+
+`wfctl review start` prints a `⚠` line for each override it uses, with the
+command that removes it, and stores the line in the run record. The worktree
+guard and CI still require the same groups.
+
+An agent can run a write, and Claude Code asks you to approve it first, in the
+default, accept-edits, or plan permission mode. Codex, Bob Shell, and other
+modes are refused, so run the write in your own terminal there.
+
+To get the committed panel back, remove the overrides:
+
+```bash
+wfctl config review --unset      # every override for this clone
+wfctl config review --unset -b   # every override for this branch
+```
+
+`wfctl config review --show-origin` then shows `wfctl.json` for every count,
+and `model not set` for every model.
+
 ### Adding a testing review group
 
 The testing review checks the tests a change adds against its test plan, once
