@@ -1320,17 +1320,27 @@ def _runs_a_program(word: str) -> bool:
 def _runs_input(commands: list[list[str]], piped: bool) -> bool:
     """Whether anything in the text could run another command's output: a
     pipe into a command that isn't a reader, a shell or an interpreter named
-    anywhere, or, where a command starts, `.`, `source`, or an expansion.
+    anywhere, `.` or `source` where a command starts, or an expansion
+    anywhere.
 
     An expansion in the program's place runs whatever it prints, as
     `$(git log -1 --format=%B)` and `$c` do after a commit whose message
-    names a write. A `.` or an expansion elsewhere is an argument, as in
-    `git add .`.
+    names a write. Any expansion counts, not only one where the program
+    goes, since a runner can stand in front of it that `_command_starts`
+    doesn't skip: one it doesn't list, such as `setsid`, or an option that
+    takes a value, as in `env -u X`. A subshell with no space, as in
+    `($(…))`, glues its paren onto the word, so a leading `(` or `{` is
+    dropped first. A `.` elsewhere is a path, as in `git add .`.
     """
+    def opens(word: str) -> str:
+        return word.lstrip("({")
+
     return piped or any(
-        w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS for words in commands for w in words
+        w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS
+        or opens(w).startswith(("$", "`"))
+        for words in commands for w in words
     ) or any(
-        words[first] in _SOURCES or words[first].startswith(("$", "`"))
+        opens(words[first]) in _SOURCES
         for words in commands
         for first in [_command_starts(words, True)[0]]
         if first < len(words)
