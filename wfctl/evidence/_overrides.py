@@ -363,7 +363,10 @@ def change_overrides(
     if request.unset:
         lines = _unset(scope, groups, request, branch)
         named = [g for g in groups if request.group in (None, g.name)]
-        _check_sizes(new, named, branch, request.branch_scope)
+        _check_sizes(new, named, _scopes(branch, request.branch_scope))
+        if not request.branch_scope:
+            on_trunk = [g for g in shared if request.group in (None, g.name)]
+            _check_sizes(new, on_trunk, (None,), "the trunk's ")
         return Change(new, lines)
     if request.group is None:
         raise Refused(f"name a review group: wfctl config review <group> …  ({names})")
@@ -408,26 +411,35 @@ def change_overrides(
     if request.count is not None:
         entry["count"] = request.count
 
-    _check_sizes(new, [group], branch, request.branch_scope)
+    _check_sizes(new, [group], _scopes(branch, request.branch_scope))
     if not request.branch_scope and trunk_group is not None:
-        _check_sizes(new, [trunk_group], None, True)
+        _check_sizes(new, [trunk_group], (None,), "the trunk's ")
     return Change(new, _write_lines(new, request, group.name, agent, branch))
 
 
-def _check_sizes(
-    data: dict, groups: Sequence[Group], branch: str | None, branch_scope: bool,
-) -> None:
-    """Refuse when `data` leaves a group outside 1 to 20 reviewers.
+def _scopes(branch: str | None, branch_scope: bool) -> tuple[str | None, ...]:
+    """The branches whose overrides a size check applies: this branch's alone
+    for a branch write, and for a clone write none as well, since a branch
+    count would hide a total that breaks every other worktree."""
+    return (branch,) if branch_scope else (branch, None)
 
-    Checked on this branch and, for a clone write, with no branch override
-    over it, since a branch count would hide a total that breaks every other.
+
+def _check_sizes(
+    data: dict, groups: Sequence[Group], ons: Sequence[str | None], whose: str = "",
+) -> None:
+    """Refuse when `data` leaves a group outside 1 to 20 reviewers with the
+    overrides of each branch in `ons` applied, None meaning no branch's.
+
+    `whose` names the copy of the group for the refusal, since a trunk copy
+    can break the limit while this branch's copy of the group still has
+    reviewers.
     """
     for group in groups:
-        for on in (branch,) if branch_scope else (branch, None):
+        for on in ons:
             total = apply_overrides([group], _only(data, group.name), on).sizes[group.name]
             if not 1 <= total <= MAX_COUNT:
                 raise Refused(
-                    f"that leaves '{group.name}' with {total} reviewers; "
+                    f"that leaves {whose}'{group.name}' with {total} reviewers; "
                     f"a group has 1 to {MAX_COUNT}"
                 )
 

@@ -1296,20 +1296,40 @@ def _reads_prose(words: list[str]) -> bool:
     )
 
 
-# The long options of ugrep (which Claude Code's grep is) and rg that run a
-# program: `--filter`, `--pager`, `--view`, `--config`, and `--pre`.
-_PROGRAM_OPTIONS = ("filter", "pager", "view", "config", "pre")
+# The long options of the text tools that run a program: ugrep's (which
+# Claude Code's grep is) `--filter`, `--pager`, `--view`, and `--config`, rg's
+# `--pre` and the `--pre-glob` that goes with it, and sort's
+# `--compress-program`, which runs once the input outgrows sort's buffer.
+_PROGRAM_OPTIONS = ("filter", "pager", "view", "config", "pre", "pre-glob", "compress-program")
 _NO_FILE = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty"})
+# The shell builtins that run a file, or another command's output through
+# `<(…)`, as a script.
+_SOURCES = frozenset({".", "source"})
 
 
 def _runs_a_program(word: str) -> bool:
-    """Whether `word` is one of `_PROGRAM_OPTIONS`, or a prefix of one, since
-    ugrep takes `--pag` for `--pager`, or one with more after it, such as rg's
-    `--pre-glob`."""
+    """Whether `word` is one of `_PROGRAM_OPTIONS` or a prefix of one, since
+    ugrep and sort take `--pag` for `--pager`. A longer name isn't one, so
+    rg's `--pretty` is not `--pre`."""
     if not word.startswith("--"):
         return False
     name = word[2:].split("=", 1)[0]
-    return bool(name) and any(o.startswith(name) or name.startswith(o) for o in _PROGRAM_OPTIONS)
+    return bool(name) and any(o.startswith(name) for o in _PROGRAM_OPTIONS)
+
+
+def _runs_input(commands: list[list[str]], piped: bool) -> bool:
+    """Whether anything in the text could run another command's output: a
+    pipe into a command that isn't a reader, a shell or an interpreter named
+    anywhere, or `.` or `source` where a command starts. A `.` elsewhere is
+    a path, as in `git add .`."""
+    return piped or any(
+        w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS for words in commands for w in words
+    ) or any(
+        words[first] in _SOURCES
+        for words in commands
+        for first in [_command_starts(words, True)[0]]
+        if first < len(words)
+    )
 
 
 def _written_files(words: list[str]) -> list[str]:
@@ -1367,8 +1387,8 @@ def _without_quoted_heredocs(text: str) -> str:
     `bash s.sh` does.
 
     Every body stays when anything else in the text could run a reader's
-    output: a shell or an interpreter, or a pipe into a command that isn't a
-    reader, even on a later line, as in `{ cat <<'EOF' … EOF\\n} | sh`. That is
+    output, by `_runs_input`, even on a later line, as in
+    `{ cat <<'EOF' … EOF\\n} | sh` or `. <(git log -1 --format=%B)`. That is
     the check `_override_commands` makes, read here with every body taken out,
     since a body is text and not commands.
     """
@@ -1378,10 +1398,9 @@ def _without_quoted_heredocs(text: str) -> str:
     bare = _cut(text, [(start, end) for start, end, _ in spans])
     try:
         commands = _commands(bare)
-        runs = _pipes_into_non_reader(bare) or any(
-            w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS
-            for words in commands for w in words
-        ) or any(_runs_what_it_writes(words, _others(commands, words)) for words in commands)
+        runs = _runs_input(commands, _pipes_into_non_reader(bare)) or any(
+            _runs_what_it_writes(words, _others(commands, words)) for words in commands
+        )
     except ValueError:
         runs = True
     if runs:
@@ -1438,17 +1457,15 @@ def _override_commands(
     that a nested word of a command `_reads_prose` lists is prose, such as a
     multi-line commit message, and only the substitutions in it run.
 
-    Every other nested word is a script. So is every word when any word in the
-    text names a shell or an interpreter, or `piped` says a pipe feeds a
-    command that isn't a reader, since either can run another command's
-    output, as in `echo '…' | sh`. A reader's word is a script too when it
+    Every other nested word is a script. So is every word when `_runs_input`
+    finds something that can run another command's output, as in
+    `echo '…' | sh`, with `piped` saying whether a pipe feeds a command that
+    isn't a reader. A reader's word is a script too when it
     writes a file the rest of the text names. The split has lost its quotes,
     so a `$(` that was single-quoted counts too, and a backtick makes a word a
     script.
     """
-    runs_input = piped or any(
-        w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS for words in commands for w in words
-    )
+    runs_input = _runs_input(commands, piped)
     found = [(0, words) for words in commands]
     k = 0
     while k < len(found):
