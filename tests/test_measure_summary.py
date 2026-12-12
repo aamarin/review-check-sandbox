@@ -236,3 +236,12 @@ def test_the_open_pr_is_kept_by_number_alone(printed: str, numbers: list[int],
 
     assert [r["number"] for r in found] == numbers
     assert all(set(r) == {"kind", "id", "ts", "source", "event", "number"} for r in found)
+
+
+def test_a_prompt_beside_a_failed_restart_send_is_a_person_waiting() -> None:
+    """A send that failed typed nothing, so a prompt beside it is the person's."""
+    events = _sources.event_records([event(5, "session-restart-send", text="/clear", exit=-1)])
+    values = _summary.summarize(make(enrollment(), extraction(), call("m1", 4), prompt(5, 1, 30.0),
+                                     *events))["values"]
+
+    assert values["waiting_time"]["value"] == 30

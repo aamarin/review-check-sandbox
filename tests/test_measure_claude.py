@@ -295,3 +295,41 @@ def test_a_log_value_of_the_wrong_shape_is_skipped_not_raised(tmp_path: Path) ->
 
     assert [r["id"] for r in found.by_id.values() if r["kind"] == "call"] == ["r1"]
     assert found.skipped["unreadable lines"] == 3
+
+
+@pytest.mark.parametrize("damage", ["user message", "usage", "tool input", "attachment came"])
+def test_any_value_of_the_wrong_shape_skips_its_line(tmp_path: Path, damage: str) -> None:
+    """Checking one field at a time left others to raise, so a line that
+    can't be read in any field is counted and skipped as a whole."""
+    entries = [b.prompt(T.format(0)), b.call(T.format(1), "m1")]
+    bad = b.call(T.format(2), "m2", tool="Bash", commands=("ls",))
+    if damage == "user message":
+        bad = b.prompt(T.format(2))
+        bad["message"] = "not a message"
+    elif damage == "usage":
+        bad["message"]["usage"] = "lots"
+    elif damage == "tool input":
+        for block in bad["message"]["content"]:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                block["input"] = "ls"
+    b.write_session(tmp_path, "s1", [*entries, bad])
+    if damage == "attachment came":
+        calls = tmp_path / "s1" / "subagents" / "model-calls"
+        calls.mkdir(parents=True)
+        (calls / "x.record").write_text(json.dumps(
+            {"timestamp": T.format(3), "attachment": {"source": "compact", "came": "text"}}) + "\n")
+
+    found = read(tmp_path)
+
+    assert "m1" in {r["id"] for r in found.by_id.values() if r["kind"] == "call"}
+    assert found.skipped["unreadable lines"] == 1
+
+
+def test_a_compaction_line_without_an_attachment_is_not_unreadable(tmp_path: Path) -> None:
+    """A model-calls record holds other lines too, and they are well formed."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0))])
+    calls = tmp_path / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text(json.dumps({"timestamp": T.format(1), "type": "other"}) + "\n")
+
+    assert read(tmp_path).skipped["unreadable lines"] == 0

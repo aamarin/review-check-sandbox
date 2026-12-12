@@ -388,3 +388,11 @@ def test_a_commit_time_is_kept_in_utc(branch: Branch, monkeypatch: pytest.Monkey
     found = _sources.commit_records(branch.repo, BRANCH, "main")
 
     assert [r["ts"] for r in found if r["sha"] == west] == ["2026-12-10T07:00:00Z"]
+
+
+def test_a_branch_name_git_would_expand_is_refused(branch: Branch) -> None:
+    """`check-ref-format --branch` expands `@{-1}` to the branch checked out
+    before, so the folder written would belong to another branch."""
+    result = runner.invoke(app, ["measure", "@{-1}"])
+
+    assert result.exit_code != 0

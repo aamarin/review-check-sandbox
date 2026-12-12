@@ -395,3 +395,33 @@ def test_a_pass_with_no_model_on_its_calls_still_summarizes(tmp_path: Path) -> N
         list(records.by_id.values()), [])]))
 
     assert [r["observed"] for p in summary["reviews"] for r in p["reviewers"]] == [[b.MODEL]]
+
+
+def test_a_security_report_counts_its_severities_as_the_rubric_writes_them(tmp_path: Path) -> None:
+    """The security rubric writes `* Severity: High`, and a prose line that
+    starts with "Warning:" or "Nit:" is no finding."""
+    text = ("Reviewed: f00\n\n# Vuln 1: x\n\n* Severity: High\n\n# Finding 1: y\n\n* Severity: Medium\n\n"
+            "Warning: this note is prose\nNit: so is this\n\nVerdict: Request changes\n")
+    run_folder(tmp_path, "security", 1, 0, completed=4, reports={"s1": text})
+
+    [run] = reviews(*_sources.run_records(tmp_path)).values()
+
+    assert run["findings"] == {"high": 1, "medium": 1}
+
+
+def test_an_inconclusive_plan_review_keeps_its_verdict() -> None:
+    """plan-review writes `inconclusive` when spec.md or plan.md is missing."""
+    [section] = _sources.scan_sections("## Review 2026-12-10T01:05Z\n\n- Verdict: inconclusive\n")
+
+    assert section["verdict"] == "inconclusive"
+
+
+def test_a_coordinators_write_in_the_sections_minute_leaves_it_to_the_reviewer(tmp_path: Path) -> None:
+    """The coordinator writes the scan section, and its write can land in the
+    same minute as the reviewer's. The section is the reviewer's."""
+    b.write_subagent(tmp_path, "s1", "a1", [writes(1, "r1", "plan-review.md")])
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), writes(2, "m1", "plan-review.md")])
+
+    found = passes(tmp_path, "## Review 2026-12-10T01:02Z\n- Verdict: satisfied\n")
+
+    assert shape(found) == [("plan", "a1", True)]
