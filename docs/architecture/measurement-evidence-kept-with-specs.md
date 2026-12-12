@@ -39,11 +39,11 @@ wfctl owns "what happened in this delivery, and how do we know?". The evaluating
 
 ## Consequences
 
-A collection adds to the records already there and never drops one, since the transcripts it read may be gone by the next one. A measurement collected after the last publication stays on one machine until the next.
+A collection adds to the records already there and never drops one it read, since the transcripts it read may be gone by the next one. The review passes and the open range of a branch that was never labelled are worked out from the other records, so each collection rebuilds them. A measurement collected after the last publication stays on one machine until the next.
 
 A repository whose spec folder isn't in its own Git repository has no earlier versions, and the summary says so. A public repository's spec store is public, so a private repository's measurements stay in that repository's own store.
 
-The records hold the time of every model call and every prompt the user sent, and how long the agent waited for each prompt, and a collection never drops one. As a result, a public spec store publishes when the user was working on each branch, and its Git history keeps those times once they are pushed.
+The records hold the time of every model call and every prompt the user sent, and how long the agent waited for each prompt, and a collection never drops those. As a result, a public spec store publishes when the user was working on each branch, and its Git history keeps those times once they are pushed.
 
 ## Log
 

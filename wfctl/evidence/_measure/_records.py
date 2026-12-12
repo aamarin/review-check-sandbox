@@ -1,9 +1,11 @@
 """The records file, and the values computed from it.
 
 The records file may be the only copy of a measurement, since agent logs get
-deleted. So a collection merges into it and drops nothing: a record no source
-returns stays, a line that can't be parsed stays as written, and a file of a
-newer format is refused rather than rewritten.
+deleted. So a collection merges into it and drops nothing it read: a record no
+source returns stays, a line that can't be parsed stays as written, and a file
+of a newer format is refused rather than rewritten. The review passes and the
+open interval are worked out from the other records, so the collection rebuilds
+them instead.
 """
 from __future__ import annotations
 

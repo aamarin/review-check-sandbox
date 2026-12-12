@@ -787,7 +787,9 @@ event log and review runs, and git, and makes no model call. It writes three
 files to the branch's spec folder:
 
 1. `measurement-records.jsonl` keeps every record it has read. Agent logs get
-   deleted, so a later run adds to this file and drops nothing.
+   deleted, so a later run adds to this file and drops nothing it read. The
+   review passes and the open range of a branch that was never labelled are
+   worked out from the other records, so each run rebuilds them.
 2. `measurement.json` is the summary, computed from the records file alone.
 3. `measurement.md` is the report, in three parts: why each review ran, what it
    found, and what it cost.
@@ -796,9 +798,12 @@ None of the three holds a message, a command line, a path, or a credential,
 since they're stored with the specs. A figure no source records, such as
 active effort, reads `unavailable` with its reason instead of 0.
 
-You can run it on any branch. If the branch's issue has never had the `measure`
-label, it measures the whole branch up to now. Once the label has been added,
-it measures only the time the label was on. To have wfctl measure on its own,
+You can run it on any branch, and it reads the agent's logs from
+`~/.claude/projects`, or from `projects` under `CLAUDE_CONFIG_DIR` when that is
+set. A branch name git wouldn't accept, such as `../x`, is refused. If the
+branch's issue has never had the `measure` label, it measures the whole branch
+up to now. Once the label has been added, it measures the time the label was
+on, plus any range an earlier `--recover` run added. To have wfctl measure on its own,
 add the `measure` label to the branch's issue.
 While the label is on, `wfctl review check` (when a run completes), `wfctl
 end`, and `wfctl pre-open` each collect, and print nothing unless collection
