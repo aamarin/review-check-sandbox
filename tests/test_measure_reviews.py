@@ -7,9 +7,11 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.fixtures.measure import builders as b
 from tests.test_review import commit, git, review_repo
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
+from wfctl.evidence._measure import _claude, _records as rec, _sources, _summary
 
 runner = CliRunner()
 
@@ -68,3 +70,195 @@ def test_a_refused_value_writes_no_run_and_uses_no_round(args: tuple, said: str,
     assert git(repo, "status", "--porcelain") == ""
     _, after = start()
     assert "round 1" in after
+
+
+# --- reading the review records ------------------------------------------------
+
+T = "2026-12-10T01:{:02d}:00Z"
+
+
+def enrolled() -> dict:
+    return {"kind": "enrollment", "id": "recovery/None", "ts": None, "source": "recovery",
+            "start": None, "end": None}
+
+
+def run_folder(state: Path, group: str, number: int, minute: int, *, completed: int | None = None,
+               reports: dict[str, str] | None = None, **extra: object) -> None:
+    b.write_run(state, group, number, reports=reports, head="f00", base="b00", commits=["f00"],
+                reviewers=[{"id": f"{group[0]}1", "model": "claude", "state": "expected"},
+                           {"id": f"{group[0]}2", "model": "codex", "state": "unavailable"}],
+                started_at=T.format(minute),
+                completed_at=None if completed is None else T.format(completed), **extra)
+
+
+def reviews(*records: dict) -> dict[str, dict]:
+    found = _summary.summarize(rec.merge(rec.Records(), [enrolled(), *records]))["reviews"]
+    return {r["name"]: r for r in found}
+
+
+def test_every_run_is_listed_with_what_made_it_due_and_how_it_ended(tmp_path: Path) -> None:
+    """C14 and C42."""
+    state = tmp_path / "state"
+    run_folder(state, "code", 1, 0, completed=4, reason="first", method={"wfctl": "1.0"})
+    run_folder(state, "code", 2, 10)
+    run_folder(state, "code", 3, 20, completed=25, from_fixes=1)
+    run_folder(state, "code", 4, 40, completed=45)
+    run_folder(state, "code", 5, 50)
+    before = {p: p.read_text() for p in state.rglob("*") if p.is_file()}
+
+    events = _sources.event_records([{"ts": T.format(30), "event": "review-sign-off", "sha": "f00"}])
+    found = reviews(*_sources.run_records(state), *events)
+
+    assert [found[f"code {n}"]["due"] for n in range(1, 6)] == [
+        "first", "new commits", "last run unfinished", "after a sign-off", "new commits"]
+    assert [found[f"code {n}"]["ended"] for n in range(1, 6)] == [
+        "completed", "replaced by a later run", "completed", "completed", "open at the cutoff"]
+    assert found["code 1"]["reason"] == "first"
+    assert found["code 2"]["reason"] == "unavailable"
+    assert (found["code 2"]["from_fixes"], found["code 1"]["from_fixes"]) == (1, "unavailable")
+    assert found["code 5"]["from_fixes"] == "unavailable"
+    assert found["code 1"]["seconds"]["value"] == 240
+    assert found["code 2"]["seconds"]["availability"] == "unavailable"
+    assert {p: p.read_text() for p in state.rglob("*") if p.is_file()} == before
+
+
+def test_a_signed_off_run_says_who_signed_off(tmp_path: Path) -> None:
+    """C42."""
+    run_folder(tmp_path, "code", 1, 0)
+    events = _sources.event_records([{"ts": T.format(5), "event": "review-agent-sign-off", "sha": "f00"}])
+
+    assert reviews(*_sources.run_records(tmp_path), *events)["code 1"]["ended"] == "signed off by the agent"
+
+
+def test_findings_are_counted_by_severity_for_each_report(tmp_path: Path) -> None:
+    """C41 and C43. A relayed report counts, and nothing says whether a finding
+    is new or repeated."""
+    text = "Reviewed: f00\n\n### A\n- Severity: MAJOR\n\n- MINOR: b\n\nVerdict: Request changes\n"
+    run_folder(tmp_path, "code", 1, 0, completed=4, reports={
+        "c1": text, "c2": "Relayed: write denied\nRelayed-at: x\n\nBLOCKER: c\n\nVerdict: Request changes\n"})
+
+    [run] = reviews(*_sources.run_records(tmp_path)).values()
+
+    assert run["findings"] == {"blocker": 1, "major": 1, "minor": 1}
+    assert [(r["id"], r["relayed"], r["findings"]) for r in run["reports"]] == [
+        ("c1", False, {"major": 1, "minor": 1}), ("c2", True, {"blocker": 1})]
+    assert [r["model"] for r in run["reviewers"]] == ["claude", "codex"]
+    assert not {"new", "repeated", "quality", "asked_by"} & set(run)
+    assert reviews() == {}
+
+
+def test_a_plan_scan_section_gives_its_reason_and_count() -> None:
+    """C17 and C31. A value that isn't allowed reads as unavailable."""
+    text = ("## Review 2026-12-10T01:05Z\n\n- Verdict: unsatisfied\n- Reason: correction\n"
+            "- From fixes: 3\n\n## Review 2026-12-10T01:30Z\n\n- Verdict: satisfied\n"
+            "- Reason: vibes\n- From fixes: many\n")
+
+    first, second = _sources.scan_sections(text)
+
+    assert (first["ts"], first["verdict"], first["reason"], first["from_fixes"]) == (
+        "2026-12-10T01:05Z", "unsatisfied", "correction", 3)
+    assert (second["reason"], second["from_fixes"]) == (None, None)
+
+
+def logged(tmp_path: Path) -> rec.Records:
+    records, skipped = _claude.read_logs([(tmp_path, False)], b.BRANCH)
+    return rec.merge(rec.Records(), records, skipped)
+
+
+def test_a_reviewers_usage_links_to_its_slot_by_the_report_it_wrote(tmp_path: Path) -> None:
+    """C35. A relayed report writes no file, so its slot's usage stays unknown."""
+    report = "/s/reviews/code/runs/002/c1.md"
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1")])
+    b.write_subagent(tmp_path, "s1", "a1", [
+        b.call(T.format(2), "r1"), b.call(T.format(3), "r2", writes=report)], model="opus")
+    b.write_subagent(tmp_path, "s1", "a2", [b.call(T.format(4), "r3")])
+
+    calls = {r["id"]: r for r in logged(tmp_path).by_id.values() if r["kind"] == "call"}
+
+    assert [(calls[i].get("group"), calls[i].get("run"), calls[i].get("slot")) for i in ("r1", "r2")] == [
+        ("code", 2, "c1")] * 2
+    assert calls["r3"].get("slot") is None
+    assert "/s/" not in json.dumps(list(logged(tmp_path).by_id.values()))
+
+
+def passes(tmp_path: Path, sections: str = "", *, installs: list[dict] = []) -> list[dict]:
+    records = list(logged(tmp_path).by_id.values()) + installs
+    return sorted(_sources.pass_records(records, _sources.scan_sections(sections)), key=lambda p: p["ts"])
+
+
+def shape(found: list[dict]) -> list[tuple]:
+    return [(p["type"], p["writer"], p["recorded"]) for p in found]
+
+
+def writes(minute: int, message: str, name: str) -> dict:
+    return b.call(T.format(minute), message, writes=f"/specs/7/{name}")
+
+
+def skill_read(minute: int, message: str, skill: str) -> dict:
+    return b.call(T.format(minute), message, reads=f"/r/.agents/skills/{skill}/SKILL.md")
+
+
+def test_an_interrupted_plan_review_is_listed_beside_the_one_that_finished(tmp_path: Path) -> None:
+    """C54 and C15."""
+    b.write_subagent(tmp_path, "s1", "a1", [writes(1, "r1", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a2", [writes(8, "r2", "plan-review.md")])
+
+    found = passes(tmp_path, "## Review 2026-12-10T01:09Z\n- Verdict: satisfied\n")
+
+    assert shape(found) == [("plan", "a1", False), ("plan", "a2", True)]
+    assert [p["attribution"] for p in found] == ["inferred", "inferred"]
+
+
+def test_a_pass_collected_before_it_finished_is_listed_once_after(tmp_path: Path) -> None:
+    """C55."""
+    b.write_subagent(tmp_path, "s1", "a1", [writes(1, "r1", "plan-review.md")])
+    early = passes(tmp_path)
+    late = passes(tmp_path, "## Review 2026-12-10T01:01Z\n- Verdict: satisfied\n")
+
+    merged = rec.merge(rec.merge(rec.Records(), early), late)
+
+    assert [(p["recorded"], p["verdict"]) for p in merged.by_id.values()] == [(True, "satisfied")]
+
+
+@pytest.mark.parametrize("name", ["plan-review", "testing-review"])
+def test_a_reviewer_that_wrote_no_report_is_listed_as_unrecorded(name: str, tmp_path: Path) -> None:
+    """C56."""
+    b.write_subagent(tmp_path, "s1", "a1", [skill_read(1, "r1", name)])
+
+    assert shape(passes(tmp_path)) == [(name.split("-")[0], "a1", False)]
+
+
+def test_a_testing_review_is_recorded_once_it_rewrote_the_assessment(tmp_path: Path) -> None:
+    """C57 and C58. A subagent and a session in place each finish one, and a
+    reviewer that stopped before the plan is unrecorded."""
+    b.write_subagent(tmp_path, "s1", "a1", [skill_read(1, "r1", "testing-review"),
+                                            writes(2, "r2", "testing-review.md"),
+                                            writes(3, "r3", "test-plan.md")])
+    b.write_session(tmp_path, "s2", [writes(10, "m1", "testing-review.md"), writes(11, "m2", "test-plan.md")])
+    b.write_subagent(tmp_path, "s1", "a3", [writes(20, "r4", "testing-review.md")])
+
+    assert shape(passes(tmp_path)) == [
+        ("testing", "a1", True), ("testing", None, True), ("testing", "a3", False)]
+
+
+def test_a_post_code_testing_reviewer_is_counted_under_its_run_only(tmp_path: Path) -> None:
+    """C59."""
+    b.write_subagent(tmp_path, "s1", "a1", [skill_read(1, "r1", "testing-review"),
+                                            writes(2, "r2", "reviews/testing/runs/001/t1.md")])
+
+    assert passes(tmp_path) == []
+
+
+def test_each_pass_carries_the_method_of_its_own_time(tmp_path: Path) -> None:
+    """C53. A pass older than every record has no known method."""
+    b.write_subagent(tmp_path, "s1", "a1", [writes(1, "r1", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a2", [writes(12, "r2", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a3", [writes(32, "r3", "plan-review.md")])
+    installs = [{"kind": "extraction", "id": T.format(m), "ts": T.format(m), "source": "wfctl",
+                 "extractor": f"wfctl {v}", "layers": {"base": {"content_hash": h}}}
+                for m, v, h in ((10, "1.0", "aaa"), (30, "2.0", "bbb"))]
+
+    found = passes(tmp_path, installs=installs)
+
+    assert [(p["method"]["wfctl"], p["method"]["bundle"]) for p in found] == [
+        (None, None), ("1.0", "aaa"), ("2.0", "bbb")]

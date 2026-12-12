@@ -33,13 +33,15 @@ def prompt(ts: str, *, branch: str | None = BRANCH, text: str = "go on") -> dict
 
 def call(ts: str, message_id: str, *, branch: str | None = BRANCH, model: str = MODEL,
          tokens: tuple[int, int, int, int] = (1, 2, 3, 4), commands: tuple[str, ...] = (),
-         tool: str | None = None, writes: str | None = None) -> dict:
+         tool: str | None = None, writes: str | None = None, reads: str | None = None) -> dict:
     """One assistant record. `tokens` is input, cache write, cache read, output."""
     content: list[dict] = [
         {"type": "tool_use", "name": "Bash", "input": {"command": c}} for c in commands
     ]
     if tool:
         content.append({"type": "tool_use", "name": tool, "input": {}})
+    if reads:
+        content.append({"type": "tool_use", "name": "Read", "input": {"file_path": reads}})
     if writes:
         content.append({"type": "tool_use", "name": "Write", "input": {"file_path": writes}})
     usage = dict(zip(("input_tokens", "cache_creation_input_tokens",

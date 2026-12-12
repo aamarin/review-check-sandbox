@@ -88,3 +88,15 @@ def _git(repo_root: Path, *args: str) -> str | None:
     """git's output, or None when it failed."""
     result = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def run_records(agent_dir: Path) -> list[dict]:
+    return []
+
+
+def scan_sections(text: str) -> list[dict]:
+    return [{}, {}]
+
+
+def pass_records(records: list[dict], sections: list[dict]) -> list[dict]:
+    return []
