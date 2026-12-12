@@ -241,6 +241,23 @@ def test_a_testing_review_is_recorded_once_it_rewrote_the_assessment(tmp_path: P
         ("testing", "a1", True), ("testing", None, True), ("testing", "a3", False)]
 
 
+def test_a_plan_pass_counts_the_findings_its_section_left_open(tmp_path: Path) -> None:
+    """C41 and C43. The summary listed every plan and testing pass with no
+    findings, so six plan reviews that raised blockers read as clean. A plan
+    pass takes its counts from the section's `Open` line, a stated 0 included,
+    and a testing pass, whose report has no such line, reads unavailable."""
+    b.write_subagent(tmp_path, "s1", "a1", [writes(1, "r1", "plan-review.md")])
+    b.write_subagent(tmp_path, "s1", "a2", [writes(10, "r2", "testing-review.md"),
+                                            writes(11, "r3", "test-plan.md")])
+    sections = ("## Review 2026-12-10T01:01Z\n\n- Verdict: unsatisfied\n"
+                "- Open: BLOCKER 2 · MAJOR 5 · MINOR 0 · Fixed since the earlier review: 1\n")
+
+    found = reviews(*passes(tmp_path, sections))
+
+    assert found["plan 1"]["findings"] == {"blocker": 2, "major": 5, "minor": 0}
+    assert found["testing 1"]["findings"] == "unavailable"
+
+
 def test_a_post_code_testing_reviewer_is_counted_under_its_run_only(tmp_path: Path) -> None:
     """C59."""
     b.write_subagent(tmp_path, "s1", "a1", [skill_read(1, "r1", "testing-review"),
