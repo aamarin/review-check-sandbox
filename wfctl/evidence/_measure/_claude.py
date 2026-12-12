@@ -115,7 +115,8 @@ class _Reader:
             meta: dict = {}
             try:
                 found = json.loads(sub.with_suffix(".meta.json").read_text(encoding="utf-8"))
-                meta = found if isinstance(found, dict) else {}
+                # Only the model and the description are read, and both are kept as text.
+                meta = {k: v for k, v in found.items() if isinstance(v, str)} if isinstance(found, dict) else {}
             except (OSError, ValueError):
                 pass
             self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
@@ -142,6 +143,7 @@ class _Reader:
                     ts = entry.get("timestamp")
                     if not ts:
                         continue
+                    _check(entry)
                     on = entry.get("gitBranch")
                     branches.append((ts, on or ""))
                     if on != self.branch:
@@ -278,6 +280,9 @@ class _Reader:
                     ts = entry.get("timestamp")
                     if not (usage and ts and attachment.get("source") == "compact"):
                         continue
+                    _time(ts)
+                    _counts(usage)
+                    _text((attachment.get("sent") or {}).get("model"))
                     # This record names no branch, so it takes the session's at its time.
                     before = [on for at, on in branches if at <= ts]
                     if before and before[-1] == self.branch:
@@ -300,6 +305,50 @@ class _Reader:
         hosts = [{"kind": "host", "id": version, "ts": None, "source": "agent", "version": version,
                   "records": count} for version, count in sorted(self.hosts.items())]
         return [*self.calls.values(), *self.other, *hosts]
+
+
+def _check(entry: dict) -> None:
+    """Raise TypeError or ValueError for a line with a value of the wrong type.
+
+    The line is checked before anything is taken from it, so a line counted as
+    unreadable adds no record. Each value checked here is stored, and the
+    records file keeps every record, so one of the wrong type would break the
+    summary of this collection and every later one.
+    """
+    _time(entry["timestamp"])
+    _text(entry.get("gitBranch"))
+    _text(entry.get("version") or None)
+    message = entry.get("message") or {}
+    if entry.get("type") == "user":
+        _sender(entry)
+    if entry.get("type") != "assistant":
+        return
+    _text(message.get("id"))
+    _text(message.get("model"))
+    _counts(message.get("usage") or {})
+    for block in message.get("content") or []:
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            if not isinstance(block.get("input") or {}, dict):
+                raise TypeError("not a tool input")
+
+
+def _time(ts: object) -> None:
+    # Every time in the records is compared with every other, so a time
+    # without a zone can't be one of them.
+    if not isinstance(ts, str) or instant(ts).tzinfo is None:
+        raise TypeError("not a time with a zone")
+
+
+def _text(value: object) -> None:
+    if value is not None and not isinstance(value, str):
+        raise TypeError("not text")
+
+
+def _counts(usage: dict) -> None:
+    for field in CC_TOKENS.values():
+        value = usage.get(field)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise TypeError("not a count")
 
 
 def _compaction(session: str, ts: str, model: str | None, usage: dict | None) -> dict:

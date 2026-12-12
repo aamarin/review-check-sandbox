@@ -46,7 +46,8 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     Following first parents rather than only excluding the trunk keeps the
     commits countable after the branch's PR merges.
     """
-    for ref in (branch, f"origin/{branch}"):
+    # Named in full, since git reads a bare name as a tag or a commit before a branch.
+    for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
         if _git(repo_root, "rev-parse", "--verify", "--quiet", ref) is None:
             continue
         listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
@@ -89,7 +90,7 @@ def extraction_record(repo_root: Path, worktree: Path | None, *, branch: str, cu
     }
     config = _git(repo_root, "rev-parse", "--verify", "--quiet", f"{trunk_ref}:wfctl.json") if trunk_ref else None
     return {"kind": "extraction", "id": cutoff, "ts": cutoff, "source": "wfctl", "cutoff": cutoff,
-            "branch": branch, "head": _git(repo_root, "rev-parse", "--verify", "--quiet", branch),
+            "branch": branch, "head": _git(repo_root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"),
             "extractor": extractor, "layers": layers, "trunk_config": config}
 
 
