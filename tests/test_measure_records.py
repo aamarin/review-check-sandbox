@@ -74,6 +74,7 @@ def test_a_damaged_line_is_kept_and_reported(tmp_path: Path) -> None:
     assert '{"kind": "call", "id"' in path.read_text().splitlines()
     assert sorted(after.by_id) == [("call", "m1"), ("call", "m2")]
     assert after.warnings() == ["1 records line couldn't be read; it's kept, and totals are partial"]
+    assert rec.usage_gap(after) == ("partial", "damaged-records")
 
 
 def test_a_records_file_of_a_newer_format_is_left_alone(tmp_path: Path) -> None:

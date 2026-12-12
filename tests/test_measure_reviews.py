@@ -11,7 +11,7 @@ from tests.fixtures.measure import builders as b
 from tests.test_review import commit, git, review_repo
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
-from wfctl.evidence._measure import _claude, _records as rec, _sources, _summary
+from wfctl.evidence._measure import _claude, _records as rec, _render, _sources, _summary
 
 runner = CliRunner()
 
@@ -256,6 +256,23 @@ def test_a_plan_pass_counts_the_findings_its_section_left_open(tmp_path: Path) -
 
     assert found["plan 1"]["findings"] == {"blocker": 2, "major": 5, "minor": 0}
     assert found["testing 1"]["findings"] == "unavailable"
+
+
+def test_a_plan_section_with_no_logged_write_is_a_recorded_pass(tmp_path: Path) -> None:
+    """G7, for O4 and O47. Once a session's logs are gone, the scan section is
+    all that's left of its pass, and its method comes from the last install
+    before it. The report shows what it can't say as unavailable, not blank."""
+    sections = ("## Review 2026-12-10T01:05Z\n\n- Verdict: satisfied\n"
+                "- Open: BLOCKER 0 · MAJOR 1 · MINOR 0\n")
+    install = {"kind": "install", "id": "s0/i", "ts": T.format(1), "source": "agent", "session": "s0",
+               "version": "0.31.0", "origin": "working copy"}
+
+    [found] = passes(tmp_path, sections, installs=[install])
+    report = _render.render(_summary.summarize(rec.merge(rec.Records(), [enrolled(), found])))
+
+    assert (found["recorded"], found["writer"], found["method"]["wfctl"]) == (True, None, "0.31.0")
+    assert "| plan 1 | 1 major | unavailable | satisfied |" in report
+    assert "| plan 1 | unavailable | unavailable |" in report
 
 
 def test_a_plan_pass_after_an_interrupted_one_was_due_to_it(tmp_path: Path) -> None:

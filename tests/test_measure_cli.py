@@ -182,7 +182,8 @@ def test_a_plain_run_after_recover_counts_the_whole_branch_once(measured: Measur
 @pytest.mark.parametrize("start, end, said", [
     ("yesterday", T.format(10), "yesterday"),
     (T.format(10), T.format(5), "before"),
-], ids=["not-a-time", "end-before-start"])
+    ("2026-12-10T01:00:00", T.format(10), "time zone"),
+], ids=["not-a-time", "end-before-start", "no-time-zone"])
 def test_a_bad_range_is_refused_and_writes_nothing(start: str, end: str, said: str,
                                                    measured: Measured) -> None:
     out = measured.run("--recover", start, end, code=1)
