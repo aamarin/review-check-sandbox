@@ -66,8 +66,9 @@ into each later handoff until it's fixed or filed.
 Name the rule the fix changes as `<component>/<rule>`, lowercase with hyphens,
 such as `guard/notes-write`. Reuse a rule name already in the branch's history
 when the finding is about the same rule. If an earlier commit fixed this rule
-under another name, count both, and also name the earlier name in its own
-`Corrects` trailer. Then count the earlier corrections of
+under another name, pass a second `--grep` with the earlier name to the second
+and third commands, so a commit naming either counts once. Name both in each
+trailer from then on, `Reassessed` included. Then count the earlier corrections of
 it on the branch, one command at a time:
 
 ```bash

@@ -519,7 +519,7 @@ def test_the_reassessment_reproduces_the_failure_and_tests_the_shared_assumption
 def test_a_rule_fixed_under_two_names_is_counted_under_both() -> None:
     """This branch corrected one rule under two names, and the count read one
     correction instead of two (code run 003, c1, c2 and c3)."""
-    _says(_CORE, "also name the earlier name in its own `Corrects` trailer")
+    _says(_CORE, "name both in each trailer from then on, `Reassessed` included")
 
 
 def test_the_sources_pin_every_evaluated_upstream() -> None:
