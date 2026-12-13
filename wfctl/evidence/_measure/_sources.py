@@ -44,13 +44,15 @@ def event_records(events: list[dict]) -> list[dict]:
 
 
 def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict]:
-    """The branch's own commits, or none when neither it nor `origin/` has a ref.
+    """The branch's own commits, or none when neither it nor `origin/` has a ref,
+    or no trunk is known. With nothing to exclude, the whole history would be
+    stored as the branch's work, and the records file never drops it.
 
     Following first parents rather than only excluding the trunk keeps the
     commits countable after the branch's PR merges.
     """
     found = _branch_ref(repo_root, branch)
-    if found is None:
+    if found is None or not trunk:
         return []
     ref, _ = found
     listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
@@ -74,7 +76,7 @@ def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:
     return None
 
 
-def _trunk_before(repo_root: Path, ref: str, trunk: str | None) -> list[str]:
+def _trunk_before(repo_root: Path, ref: str, trunk: str) -> list[str]:
     """The exclusion that leaves only the branch's own commits.
 
     While the branch is unmerged that is the trunk. Once the trunk holds the
@@ -83,8 +85,6 @@ def _trunk_before(repo_root: Path, ref: str, trunk: str | None) -> list[str]:
     from the branch to the trunk. A branch the trunk took by fast-forward has
     no such commit, and its commits can't be told from the trunk's, so none count.
     """
-    if not trunk:
-        return []
     if _git(repo_root, "merge-base", "--is-ancestor", ref, trunk) is None:
         return [f"^{trunk}"]
     path = (_git(repo_root, "rev-list", "--first-parent", "--ancestry-path", f"{ref}..{trunk}") or "").split()

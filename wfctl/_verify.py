@@ -22,7 +22,7 @@ from typing import NamedTuple
 from rich.console import Console
 from rich.markup import escape
 
-from wfctl.core import append_event, write_atomic
+from wfctl.core import append_event, spec_root, write_atomic
 
 # highlight=False: this output is read beside a test runner's own, and rich
 # colourising argv tokens makes the two hard to tell apart.
@@ -170,6 +170,25 @@ def write_light_record(agent_dir: Path, record: dict) -> None:
     write_atomic(light_record_path(agent_dir), json.dumps(record, indent=2))
 
 
+# What `wfctl measure` writes into a spec folder.
+_MEASUREMENT_FILES = ("measurement-records.jsonl", "measurement.json", "measurement.md")
+
+
+def _measurement_excludes(repo_root: Path) -> list[str]:
+    """Pathspecs leaving measurements out of the dirty check, when the specs are
+    kept in the repo.
+
+    `pre-open` and `review check` collect after they read the tree, so counting
+    these files would make each result stale as soon as it was written.
+    """
+    specs = spec_root(repo_root).resolve()
+    if not specs.is_relative_to(repo_root.resolve()):
+        return []
+    inside = specs.relative_to(repo_root.resolve())
+    # Joined as a path, so specs kept at the repo root give no leading `./`.
+    return [f":(exclude,top,glob){(inside / '**' / name).as_posix()}" for name in _MEASUREMENT_FILES]
+
+
 def code_identity(repo_root: Path) -> tuple[str, bool]:
     """Return (commit sha, whether the tree has uncommitted changes).
 
@@ -186,7 +205,8 @@ def code_identity(repo_root: Path) -> tuple[str, bool]:
     )
     sha = head.stdout.strip() if head.returncode == 0 else ""
     porcelain = subprocess.run(
-        ["git", "status", "--porcelain"], cwd=repo_root, capture_output=True, text=True
+        ["git", "status", "--porcelain", "--", ":/", *_measurement_excludes(repo_root)],
+        cwd=repo_root, capture_output=True, text=True
     )
     return sha, bool(porcelain.stdout.strip())
 

@@ -99,7 +99,8 @@ def read_records(path: Path) -> Records:
         if (record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str)
                 or any(record.get(name) is not None and not is_utc(record[name]) for name in _TIMES)
                 or (record.get("ts") is None and record["kind"] not in _UNTIMED)
-                or (record["kind"] == "host" and not _count(record.get("records")))):
+                or (record["kind"] == "host" and not _count(record.get("records")))
+                or (record["kind"] == "compaction" and not _sessions(record.get("sessions")))):
             records.damaged.append(line)
         else:
             records.by_id[(record["kind"], record["id"])] = record
@@ -126,6 +127,13 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
             by_id[key] = {**record, **(old or {}), **known}
         else:
             by_id[key] = {**record, **{name: v for name, v in old.items() if v is not None}}
+        if old and key[0] == "call":
+            # Usage only grows while a message streams, so whichever copy
+            # holds the larger count read it later, whatever its session.
+            for name in ("input", "cache_write", "cache_read", "output"):
+                counts_read = [r[name] for r in (old, record) if _count(r.get(name))]
+                if counts_read:
+                    by_id[key][name] = max(counts_read)
         if old and key[0] == "host":
             # A host's line count drops only when one of its logs is deleted.
             by_id[key]["records"] = max(old["records"], record["records"])
@@ -231,6 +239,11 @@ def _count(value: object) -> bool:
     """Whether a stored line count can be compared with a new one, since a
     collection keeps the larger of the two."""
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _sessions(value: object) -> bool:
+    """Whether a compaction's stored sessions can be merged with a new read's."""
+    return value is None or isinstance(value, list) and all(isinstance(s, str) for s in value)
 
 
 def _object(line: str) -> dict | None:

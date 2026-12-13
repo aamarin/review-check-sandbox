@@ -344,7 +344,10 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
                           "findings": r["severities"]} for r in listed],
                 from_fixes=_stated(following),
                 # The next run's start bounds the count, so with none it can't be made.
-                commits_after="unavailable" if not run.get("completed") or (following and until is None) else
+                # A reviewed branch has commits, so none on record means they
+                # couldn't be read.
+                commits_after="unavailable" if not commits or not run.get("completed")
+                or (following and until is None) else
                 sum(1 for c in commits if c["ts"] > run["completed"]
                     and (until is None or c["ts"] <= until)),
                 ended=_ended(run, following, covering),
