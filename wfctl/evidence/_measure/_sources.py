@@ -63,9 +63,11 @@ def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:
 
     Named in full, since git reads a bare name as a tag or a commit before a
     branch, so a tag named like the branch would be measured in its place.
+    `show-ref` rather than `rev-parse`, which reads a missing `refs/heads/<b>`
+    as a tag named `refs/heads/<b>`.
     """
     for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
-        sha = _git(repo_root, "rev-parse", "--verify", "--quiet", ref)
+        sha = _git(repo_root, "show-ref", "--verify", "--hash", ref)
         if sha:
             return ref, sha
     return None

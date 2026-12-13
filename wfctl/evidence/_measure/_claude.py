@@ -121,7 +121,8 @@ class _Reader:
                 pass
             self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
         for record in sorted((folder / session / "subagents" / "model-calls").glob("*.record")):
-            self._compactions(record, session, sorted(branches))
+            # By instant, since `.100Z` sorts before `Z` as text.
+            self._compactions(record, session, sorted(branches, key=lambda b: instant(b[0])))
 
     def _log(self, path: Path, session: str, subagent: str | None, meta: dict,
              guessed: bool, branches: list[tuple[str, str]]) -> None:
@@ -150,16 +151,22 @@ class _Reader:
                         try:
                             _time(ts)
                             _text(on)
-                            sent = subagent is None and entry.get("type") == "user" and _sender(entry) is not None
                         except (AttributeError, TypeError, KeyError, ValueError):
                             continue
+                        # The switch is kept even when the message can't be read,
+                        # or a compaction after it would count for this branch.
                         branches.append((ts, on or ""))
+                        try:
+                            sent = subagent is None and entry.get("type") == "user" and _sender(entry) is not None
+                        except (AttributeError, TypeError, KeyError, ValueError):
+                            sent = False
                         if on is None and entry.get("type") in ("assistant", "user"):
                             self.skipped["lines without a branch"] += 1
                         turn += sent
                         continue
-                    _check(entry)
+                    _time(ts)
                     branches.append((ts, on))
+                    _check(entry)
                     if entry.get("version"):
                         self.hosts[entry["version"]] += 1
                     self._notices(line, session, ts)
@@ -292,7 +299,7 @@ class _Reader:
                     _counts(usage)
                     _text((attachment.get("sent") or {}).get("model"))
                     # This record names no branch, so it takes the session's at its time.
-                    before = [on for at, on in branches if at <= ts]
+                    before = [on for at, on in branches if instant(at) <= instant(ts)]
                     if before and before[-1] == self.branch:
                         self.other.append(_compaction(
                             session, ts, (attachment.get("sent") or {}).get("model"), usage))
