@@ -48,15 +48,27 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     Following first parents rather than only excluding the trunk keeps the
     commits countable after the branch's PR merges.
     """
-    # Named in full, since git reads a bare name as a tag or a commit before a branch.
+    found = _branch_ref(repo_root, branch)
+    if found is None:
+        return []
+    ref, _ = found
+    listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
+                  *_trunk_before(repo_root, ref, trunk)) or ""
+    return [{"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
+            for sha, at in (line.split() for line in listed.splitlines())]
+
+
+def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:
+    """The branch's full ref and its commit, local before `origin/`, or None.
+
+    Named in full, since git reads a bare name as a tag or a commit before a
+    branch, so a tag named like the branch would be measured in its place.
+    """
     for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
-        if _git(repo_root, "rev-parse", "--verify", "--quiet", ref) is None:
-            continue
-        listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
-                      *_trunk_before(repo_root, ref, trunk)) or ""
-        return [{"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
-                for sha, at in (line.split() for line in listed.splitlines())]
-    return []
+        sha = _git(repo_root, "rev-parse", "--verify", "--quiet", ref)
+        if sha:
+            return ref, sha
+    return None
 
 
 def _trunk_before(repo_root: Path, ref: str, trunk: str | None) -> list[str]:
@@ -91,9 +103,9 @@ def extraction_record(repo_root: Path, worktree: Path | None, *, branch: str, cu
         for layer, entry in manifest.items() if isinstance(entry, dict) and entry.get("content_hash")
     }
     config = _git(repo_root, "rev-parse", "--verify", "--quiet", f"{trunk_ref}:wfctl.json") if trunk_ref else None
+    found = _branch_ref(repo_root, branch)
     return {"kind": "extraction", "id": cutoff, "ts": cutoff, "source": "wfctl", "cutoff": cutoff,
-            "branch": branch, "head": next(filter(None, (_git(repo_root, "rev-parse", "--verify", "--quiet", ref)
-                                       for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"))), None),
+            "branch": branch, "head": found[1] if found else None,
             "extractor": extractor, "layers": layers, "trunk_config": config}
 
 
