@@ -98,7 +98,8 @@ def read_records(path: Path) -> Records:
         record = _object(line)
         if (record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str)
                 or any(record.get(name) is not None and not is_utc(record[name]) for name in _TIMES)
-                or (record.get("ts") is None and record["kind"] not in _UNTIMED)):
+                or (record.get("ts") is None and record["kind"] not in _UNTIMED)
+                or (record["kind"] == "host" and not _count(record.get("records")))):
             records.damaged.append(line)
         else:
             records.by_id[(record["kind"], record["id"])] = record
@@ -224,6 +225,12 @@ def is_utc(ts: object) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _count(value: object) -> bool:
+    """Whether a stored line count can be compared with a new one, since a
+    collection keeps the larger of the two."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _object(line: str) -> dict | None:
