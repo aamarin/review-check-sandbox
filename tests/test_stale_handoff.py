@@ -424,3 +424,51 @@ def test_a_timestamp_carrying_markup_prints_as_written(
 
     assert result.exit_code == 0, result.output
     assert _line("[/bold]2026") in result.output
+
+
+def test_a_refresh_written_below_an_old_restart_note_counts(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """A restart note from an earlier session stays in the file until someone
+    rewrites it. When the next session appends its refresh below that note, the
+    digest cut everything from the first note heading on, so the refresh was
+    invisible and `start` warned about a handoff that had changed."""
+    old_note = (f"\n{_session.RESTART_NOTE_HEADING}\n\n"
+                "- 2026-12-13T18:00:00Z — push\n")
+    _stop_over(storyctl_dir, HANDOFF + old_note)
+    assert STALE in _start(storyctl_dir)
+
+    with _summary(storyctl_dir).open("a") as f:
+        f.write("\n## Session 2\n\n- [ ] the new first action\n")
+
+    assert STALE not in _start(storyctl_dir)
+
+
+def test_the_restarts_note_is_ignored_after_several_amends() -> None:
+    """Each restart appends another section under the same heading, and none of
+    them is a refresh."""
+    note = (f"\n{_session.RESTART_NOTE_HEADING}\n\n"
+            "- 2026-12-13T18:00:00Z — push\n")
+    once = _session.handoff_digest(HANDOFF + note)
+
+    assert once == _session.handoff_digest(HANDOFF)
+    assert _session.handoff_digest(HANDOFF + note + note) == once
+
+
+def test_a_timestamp_with_a_line_break_stays_on_one_line(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """The warning is one line. A hand-edited timestamp carrying a newline
+    split it across two, so the second half read as a line of its own."""
+    runner.invoke(app, ["start"])
+    _summary(storyctl_dir).write_text(HANDOFF)
+    _append(storyctl_dir, {"ts": "2026\nforged", "event": "end", "branch": BRANCH,
+                           "summary_written": False,
+                           "summary_sha256": _session.handoff_digest(HANDOFF)})
+
+    out = _start(storyctl_dir)
+
+    warning = [line for line in out.splitlines() if STALE in line]
+    assert len(warning) == 1
+    assert "forged" in warning[0]
+    assert not any(line.startswith("forged") for line in out.splitlines())
