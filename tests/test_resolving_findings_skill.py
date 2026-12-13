@@ -141,6 +141,8 @@ def test_the_core_keeps_a_left_open_security_or_material_case_open() -> None:
         _CORE,
         "a left-open case of a material or security finding is still that finding, unfixed",
         "don't describe an unfixed security case in a commit message",
+        "its row stays open and says what's left",
+        "append it under `## in flight`, so a restarted session still has it",
     )
 
 
