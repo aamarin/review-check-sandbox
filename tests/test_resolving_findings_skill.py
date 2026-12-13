@@ -428,7 +428,7 @@ def test_an_open_finding_outlives_the_session_that_left_it() -> None:
     _says(
         _CORE,
         "append each finding you leave open under `## In Flight`",
-        "carry it into each later handoff until it's fixed or filed",
+        "carry it into each later handoff until it's fixed, filed, or rejected",
     )
 
 
@@ -568,4 +568,146 @@ def test_code_review_lets_a_pure_preference_be_rejected() -> None:
     """The core rejects a pure preference, and code-review's NIT row allowed
     only a fix or an issue (code run 004, c1, c2 and c3)."""
     _says(_SKILLS / "code-review" / "SKILL.md", "or reject a pure preference")
+
+
+# --- the maintainer's review of #1174 ---------------------------------------------
+
+
+def _fence(marker: str) -> list[str]:
+    """The lines of the core's bash fence that contains `marker`."""
+    fence = next(
+        f
+        for f in re.findall(r"```bash\n(.*?)```", _CORE.read_text(), re.DOTALL)
+        if marker in f
+    )
+    return [line for line in fence.splitlines() if line.strip()]
+
+
+def _sh(repo: Path, command: str) -> str:
+    done = subprocess.run(
+        command, shell=True, cwd=repo, check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def test_the_count_stops_in_a_shallow_clone_that_cut_an_earlier_correction(
+    tmp_path: Path,
+) -> None:
+    """A shallow clone of a branch that merged the trunk after its fixes finds a
+    merge base and lists one correction of two, with no error, so the merge-base
+    check alone let the count undercount (maintainer review of #1174, gap 1)."""
+    src = tmp_path / "src"
+    src.mkdir()
+    _git(src, "init", "-q", "-b", "main")
+    _git(src, "config", "user.email", "t@example.com")
+    _git(src, "config", "user.name", "t")
+    _commit(src, "base")
+    _git(src, "checkout", "-q", "-b", "work")
+    _fix(src, "guard/notes-write")
+    _fix(src, "guard/notes-write")
+    _git(src, "checkout", "-q", "main")
+    _commit(src, "trunk")
+    _git(src, "checkout", "-q", "work")
+    _git(src, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "2", "--no-single-branch", src.as_uri(), str(clone)],
+        check=True, capture_output=True,
+    )
+    _git(clone, "checkout", "-q", "work")
+    _git(clone, "remote", "set-head", "origin", "main")
+
+    assert _count(clone, "guard/notes-write") == 1, "the undercount this guards against"
+    (check,) = _fence("is-shallow-repository")
+    assert _sh(clone, check) == "true"
+    assert _sh(src, check) == "false"
+    _says(_CORE, "if it prints `true`", "the count has not run")
+
+
+def test_the_count_lists_the_commits_from_before_the_branch_adopted_trailers(
+    branch: Path,
+) -> None:
+    """A worktree that installs the method partway has fix commits with no
+    `Corrects` trailer, and the count read them as no corrections at all
+    (maintainer review of #1174, gap 1; test plan E1)."""
+    early_fix = _commit(branch, "fix: refuse git notes add")
+    early_doc = _commit(branch, "docs: say why")
+    adopted = _fix(branch, "guard/notes-write")
+    _commit(branch, "test: a later commit with no trailer")
+    base = _git(branch, "merge-base", "origin/HEAD", "HEAD")
+    first_command, listing = _fence("--invert-grep")
+
+    adoption = _sh(branch, first_command.replace("<base>", base)).splitlines()[-1]
+    assert adoption == adopted
+    out = _sh(
+        branch,
+        listing.replace("<since>", base).replace("<first>", adoption).replace("<base>", base),
+    )
+    listed = [line.split()[0] for line in out.splitlines()]
+    assert len(listed) == 2
+    assert {full for full in (early_fix, early_doc) for short in listed if full.startswith(short)} == {
+        early_fix, early_doc,
+    }
+    _says(
+        _CORE,
+        "count each one that corrected this rule as an earlier correction",
+        "name them in the fix commit's body",
+    )
+
+
+def test_squashing_two_corrections_is_ruled_out() -> None:
+    """The count reads one line per commit, so two corrections folded into one
+    commit read as one (maintainer review of #1174, gap 1)."""
+    _says(_CORE, "don't squash or amend two corrections into one commit")
+
+
+def test_a_rejected_plan_blocker_is_not_revised_again_on_an_unchanged_plan() -> None:
+    """Revise mode reported a rejected BLOCKER and handed back, the pass still
+    read the same BLOCKER count, and the next run revised the unchanged plan
+    again until the stall count stopped it (maintainer review of #1174, gap 2)."""
+    _says(
+        _PLAN_REVIEW,
+        "`rejected: plan review <id> at plan.md <identity>:",
+        "a `rejected` entry for every open blocker at the current `plan.md` identity",
+        "don't run `wfctl step sign-off` for it",
+        "stops instead of handing back",
+    )
+
+
+def test_a_handoff_finding_closes_when_it_is_rejected_with_its_check() -> None:
+    """The core and end-session kept an open finding until it was fixed or
+    filed, so one a later session showed was wrong stayed open in every
+    handoff after it (maintainer review of #1174, gap 3)."""
+    _says(_CORE, "until it's fixed, filed, or rejected with the check that settled it")
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "once its finding is fixed, filed, or rejected with the check that settled it",
+        "the commit, the issue, or the check and its result",
+    )
+    assert "until it's fixed or filed" not in _prose(_CORE)
+
+
+def test_a_private_case_stays_out_of_everything_that_syncs_beyond_the_state_dir() -> None:
+    """The spec folder is pushed to the spec store, which is public in this
+    repository, and the core named no place a private entry must not be
+    copied to (maintainer review of #1174, gap 4)."""
+    _says(
+        _CORE,
+        "`wfctl store specs` pushes",
+        "a scan file, the test plan",
+        "only to the state repository the user set up",
+    )
+
+
+def test_the_core_separates_a_code_health_regression_from_a_preference() -> None:
+    """Materiality listed five effects and none for code made harder to change,
+    so a real regression read as a preference, and a preference with no named
+    effect read as a WARNING (maintainer review of #1174, gap 5)."""
+    _says(
+        _CORE,
+        "makes the code's health worse than the base",
+        "a change doesn't have to be perfect",
+        "improves the overall health of the code",
+        "with no named effect is a preference",
+    )
 
