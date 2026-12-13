@@ -128,12 +128,13 @@ before the work the decision governs.
   user accepts, which is the next saving and outside this change.
 - A new step that applies records has to run `wfctl arch context` itself, since
   the session start no longer leaves every decision in the agent's context.
-  The `reading-design-records` skill tells plan, tasks, implement, analyze, and
-  plan review to run it before their own work, since a session that starts at
-  any of them loaded only the index. Each of those steps already follows that
-  skill, so a new step that follows it gets the reload too. A change that skips
-  the spec pipeline reads the decisions in
-  step 2 of the design passes. A session restarted after that step has only the
+  The `reading-design-records` skill tells plan, tasks, implement, and analyze
+  to run it before their own work, since a session that starts at any of them
+  loaded only the index. Each of those steps already follows that skill, so a
+  new step that follows it gets the reload too. Plan review's method decides
+  which records its reviewer reads, and the reviewer runs in a fresh context.
+  A change that skips the spec pipeline reads the decisions in step 2 of the
+  design passes. A session restarted after that step has only the
   lead line, which names the command to run.
 - The `start-session` skill says what the two forms mean. A full entry binds
   every change. A one-line entry binds the work in its contexts, and the agent
@@ -149,3 +150,4 @@ before the work the decision governs.
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — #1078 code review round 3: the reload lives in reading-design-records, which tasks also follows
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — #1078 code review round 4: plan review keeps its own reading rule
