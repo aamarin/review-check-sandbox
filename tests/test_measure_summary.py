@@ -245,3 +245,17 @@ def test_a_prompt_beside_a_failed_restart_send_is_a_person_waiting() -> None:
                                      *events))["values"]
 
     assert values["waiting_time"]["value"] == 30
+
+
+@pytest.mark.parametrize("review_began, events, stage", [
+    ("2026-12-10T01:02:00Z", [], "correction"),
+    (None, [{"event": "start", "step": "implement", "ts": "2026-12-10T01:02:00Z"}], "implementation"),
+], ids=["after the review began", "after a step started"])
+def test_a_call_in_the_same_second_as_what_it_follows_takes_its_stage(
+        review_began: str | None, events: list[dict], stage: str) -> None:
+    """Claude Code writes milliseconds and wfctl writes whole seconds, and as
+    text `.500Z` sorts before `Z`, so a call half a second after a review or a
+    step began took the stage before it."""
+    found = _summary._stage({"ts": "2026-12-10T01:02:00.500Z", "role": "subagent"}, events, review_began)
+
+    assert found == stage
