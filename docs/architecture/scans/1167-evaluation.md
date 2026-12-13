@@ -9,7 +9,7 @@ M4, and the evaluation of the upstream sources the issue added later.
 ## Session 2026-12-13
 
 - Verdict: satisfied
-- Scope: the method at commit `423c720a`, replayed against history on `main` and the #1088 evaluation
+- Scope: the method at commit `423c720a` (version 1.0), replayed against history on `main` and the #1088 evaluation, and version 1.1 compared with the upstream sources in finding 9
 - Ran against: `git log` on `main`, `docs/architecture/scans/1088-evaluation.md`, issues #951, #945, and #1128, and this branch's testing review
 
 The verdict is `satisfied` because the method gives the expected answer on each

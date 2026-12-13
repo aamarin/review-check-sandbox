@@ -44,9 +44,9 @@ A finding is material when leaving it unresolved does any of these:
 
 A reviewer's severity is evidence about this, not the answer.
 
-Also say whether the finding is also true in the base, before this change. A
-material one still can't be dropped, but whether to fix it on this branch is
-the maintainer's call.
+Also say whether the finding is also true in the base, before this change, and
+if so the row says it's in the base. A material one is still fixed on this
+branch, unless the fix doesn't belong here, and then you ask the maintainer.
 
 ## 3. What you can't decide
 
@@ -106,8 +106,8 @@ read, or the test you ran and its result. Reasoning alone leaves it
 `unverified`.
 
 A finding that's only a preference, with no rule, record, requirement, or
-effect behind it, is `rejected`, and the row names the style rule or the code
-you read. A design point is rarely only a preference, so judge it by its
+effect behind it, is `rejected`, and the row names the style guide or the code
+you read that doesn't require the change. A design point is rarely only a preference, so judge it by its
 effect.
 
 `accepted` means you agree and fix it for a different reason than the one

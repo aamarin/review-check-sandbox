@@ -171,7 +171,7 @@ Every finding carries a severity and a concrete fix. Order most-severe first.
 |----------|---------|---------------|
 | **BLOCKER** | Incorrect behavior, security hole, data-loss risk, or a license the project can't ship under | Must fix before merge |
 | **WARNING** | Degrades quality, maintainability, or robustness | Should fix |
-| **NIT** | Style/naming/formatting preference | Fix, or defer with an issue |
+| **NIT** | Style/naming/formatting preference | Fix, defer with an issue, or reject a pure preference |
 
 A value one layer accepts and the next refuses is at least a WARNING, whatever
 error the user sees, because the user can never save that value.
@@ -225,7 +225,8 @@ dispatched stops at Step 5.
 
 - Resolve each finding by `.agents/skills/resolving-engineering-findings/SKILL.md`.
 - **BLOCKER** → fix before proceeding. A **WARNING** or a **NIT** is deferred
-  only when that skill says the finding is nonmaterial, with a follow-up issue.
+  only when that skill says the finding is nonmaterial, with a follow-up issue,
+  or reject a pure preference as that skill says.
 - Re-run the target's tests + build after fixes. Confirm BLOCKERs are gone.
 - Separate refactoring from feature work — if the review surfaces cleanup beyond the
   change's scope, file it, don't smuggle it into this diff.
