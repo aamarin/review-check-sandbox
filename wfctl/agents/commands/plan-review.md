@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER findings the last review left open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -57,10 +57,11 @@ the entry in its `sub_steps` whose `name` is `plan-review`, and read that entry'
 | `skipped`, `pending`, or no `plan-review` entry at all | review |
 
 The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`
-entries are the lines under `## In Flight` that section 3 writes. Take the
-current identity from `cat plan.md | git hash-object --stdin` in `FEATURE_DIR`.
-An entry for an older identity doesn't count, since the plan has changed since
-that rejection.
+and `stands` entries are the lines under `## In Flight` that section 3 writes.
+Take the current identity from `cat plan.md | git hash-object --stdin` in
+`FEATURE_DIR`. An entry for an older identity doesn't count, since the plan has
+changed since that entry was written. A BLOCKER with a `stands` entry has no
+`rejected` entry, so it chooses revise.
 
 `no review recorded` means `tasks.md` was written before any review of the
 plan, and the review runs as for any other `in_progress` reading. A feature
@@ -235,11 +236,15 @@ Reached only when section 1 chose it.
    `## In Flight` in `$(wfctl state-dir)/session-summary.md`, as
    `rejected: plan review <ID> at plan.md <identity>: <the check and its
    result>`, with the identity from `cat plan.md | git hash-object --stdin`.
-   Then tell the user. The maintainer decides whether to sign off the plan with
-   the rejection as the reason (using `wfctl step sign-off plan.plan-review`), or
-   to say the BLOCKER stands. If it stands, remove its line, and the next run
-   revises for it.
-3. Edit `plan.md` and nothing else. Reading an input a finding cites, such as
+   If the file or its `## In Flight` heading is missing, add it. Then tell the
+   user. The maintainer decides whether to sign off the plan with the
+   rejection as the reason (using `wfctl step sign-off plan.plan-review`), or
+   to say the BLOCKER stands. If it stands, replace its line with
+   `stands: plan review <ID> at plan.md <identity>: <who said so, and where>`.
+   A revise run edits `plan.md` for a BLOCKER with a `stands` entry at the
+   current identity, without rejecting it again.
+3. Edit `plan.md`, and the handoff's `## In Flight` for a rejected BLOCKER, and
+   nothing else. Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
    file, `spec.md`, `design.md`, the design records, and every other planning
    artifact exactly as they are.
@@ -548,9 +553,9 @@ Don't commit it. Check that wfctl read it as `writing-a-scan-file` says.
 Invoke `speckit-orchestrate` once the scan file section is written, or, in the
 revise mode, once `plan.md` is edited. A revise run that rejected every open
 BLOCKER and edited nothing doesn't hand back, as section 3 says. On a `done`
-pass where nothing changed
-since the last review, invoke it right away, once the run has said so. Whether
-the pipeline stops before `tasks` is the payload's answer, not this command's.
+pass where nothing changed since the last review, invoke it right away, once
+the run has said so. Whether the pipeline stops before `tasks` is the
+payload's answer, not this command's.
 
 ## What this command does not say
 

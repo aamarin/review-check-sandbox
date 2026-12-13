@@ -194,7 +194,11 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    started with `private, until fixed:`, start that line with `private:` too,
    and keep it out of the progress comment in step 7. A `rejected: plan review`
    entry is the exception. It waits on the maintainer, so carry it until the
-   maintainer signs off the plan or says the BLOCKER stands.
+   maintainer signs off the plan or says the BLOCKER stands, and carry a
+   `stands: plan review` entry until the plan review finds the BLOCKER fixed.
+   Drop a `rejected: plan review` or `stands: plan review` entry once its
+   `plan.md` identity no longer matches `cat plan.md | git hash-object
+   --stdin`, since plan review no longer counts it.
 
    "Nothing; between tasks" is a real answer and the common one. A session that
    ends at a clean stopping point had nothing in flight, and saying so is not

@@ -730,7 +730,7 @@ def test_a_revise_run_may_write_the_rejection_and_keeps_the_maintainers_ruling()
     _says(
         _PLAN_REVIEW,
         "edit `plan.md`, and the handoff's `## in flight` for a rejected blocker",
-        "`stands: plan review <id> at plan.md <identity>`",
+        "`stands: plan review <id> at plan.md <identity>:",
         "without rejecting it again",
     )
     _says(
