@@ -124,10 +124,11 @@ class _Reader:
                 pass
             with self._opening():
                 self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
+        # By instant, since `.100Z` sorts before `Z` as text.
+        branches.sort(key=lambda b: instant(b[0]))
         for record in sorted((folder / session / "subagents" / "model-calls").glob("*.record")):
-            # By instant, since `.100Z` sorts before `Z` as text.
             with self._opening():
-                self._compactions(record, session, sorted(branches, key=lambda b: instant(b[0])))
+                self._compactions(record, session, branches)
 
     @contextmanager
     def _opening(self) -> Iterator[None]:
@@ -351,8 +352,17 @@ class _Reader:
         # for a call, so a prompt stays in the session its turn's calls are in.
         other: dict[tuple[str, str], dict] = {}
         for record in self.other:
-            other.setdefault((record["kind"], record["id"]), record)
+            kept = other.setdefault((record["kind"], record["id"]), record)
+            if record["kind"] == "final-context" and instant(record["ts"]) > instant(kept["ts"]):
+                other[record["kind"], record["id"]] = record
+            # A copied compaction is matched to the recorded one in any session
+            # that holds it, so which file is read first doesn't matter.
+            elif record["kind"] == "compaction" and record["session"] != kept["session"]:
+                kept["sessions"] = sorted({*kept.get("sessions", [kept["session"]]), record["session"]})
         return [*self.calls.values(), *other.values(), *hosts]
+
+
+_ENTRY_ID = re.compile(r"[\w.:-]{1,64}")
 
 
 def _check(entry: dict) -> None:
@@ -367,7 +377,10 @@ def _check(entry: dict) -> None:
     _time(entry["timestamp"])
     _text(entry.get("gitBranch"))
     _text(entry.get("version") or None)
-    _text(entry.get("uuid"))
+    # Stored as part of a record's identity, so it can't be free text.
+    uuid = entry.get("uuid")
+    if uuid is not None and not (isinstance(uuid, str) and _ENTRY_ID.fullmatch(uuid)):
+        raise TypeError("not an ID")
     message = entry.get("message") or {}
     if entry.get("type") == "user":
         _sender(entry)

@@ -73,6 +73,11 @@ def in_intervals(ts: str, intervals: list[tuple[str | None, str | None]]) -> boo
 _TIMES = ("ts", "started", "completed", "start", "end", "cutoff")
 
 
+# The kinds wfctl stores without a time. Every other kind is looked up or
+# ordered by it.
+_UNTIMED = ("enrollment", "host", "review-run")
+
+
 def read_records(path: Path) -> Records:
     """The records file's content. A missing file holds no records."""
     records = Records()
@@ -93,8 +98,7 @@ def read_records(path: Path) -> Records:
         record = _object(line)
         if (record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str)
                 or any(record.get(name) is not None and not is_utc(record[name]) for name in _TIMES)
-                # The review passes are rebuilt from these by time.
-                or (record["kind"] == "scan-section" and record.get("ts") is None)):
+                or (record.get("ts") is None and record["kind"] not in _UNTIMED)):
             records.damaged.append(line)
         else:
             records.by_id[(record["kind"], record["id"])] = record

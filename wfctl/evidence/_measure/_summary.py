@@ -158,7 +158,7 @@ def _review_time(runs: list[dict]) -> dict:
 def _compactions(found: list[dict]) -> list[dict]:
     recorded = [r for r in found if r.get("recorded")]
     unmatched = [r for r in found if not r.get("recorded") and not any(
-        q["session"] == r["session"] and abs(_seconds(q["ts"], r["ts"])) <= _COMPACTION_MATCH
+        q["session"] in r.get("sessions", [r["session"]]) and abs(_seconds(q["ts"], r["ts"])) <= _COMPACTION_MATCH
         for q in recorded)]
     return recorded + unmatched
 
@@ -344,8 +344,8 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
                           "findings": r["severities"]} for r in listed],
                 from_fixes=_stated(following),
                 # The next run's start bounds the count, so with none it can't be made.
-                commits_after="unavailable" if following and until is None else
-                sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
+                commits_after="unavailable" if not run.get("completed") or (following and until is None) else
+                sum(1 for c in commits if c["ts"] > run["completed"]
                     and (until is None or c["ts"] <= until)),
                 ended=_ended(run, following, covering),
             ))

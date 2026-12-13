@@ -221,7 +221,7 @@ def scan_sections(text: str) -> list[dict]:
             "ts": at,
             "verdict": verdict[0] if verdict and verdict[0] in _VERDICTS else None,
             "reason": reason if reason in REASONS else None,
-            "from_fixes": int(fixes) if fixes.isdigit() else None,
+            "from_fixes": int(fixes) if fixes.isdecimal() else None,
             # The line is typed text, and a pass is only ever compared with
             # the one before it, so a digest is all the record needs.
             "inputs": _digest(lines.get("Reviewed", "").strip()),
@@ -262,7 +262,7 @@ def pass_records(records: list[dict], sections: list[dict], *,
     def add(kind: str, ts: str, session: str | None, writer: str | None, recorded: bool,
             section: dict | None = None) -> None:
         identity = f"{kind}/{session}/{writer}" if writer else f"{kind}/{ts}"
-        if identity in seen:
+        while identity in seen:
             identity = f"{identity}/{ts}"
         seen.add(identity)
         found = section or {}
