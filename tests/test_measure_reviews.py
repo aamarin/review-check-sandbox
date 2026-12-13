@@ -181,7 +181,7 @@ def test_a_plan_scan_section_gives_its_reason_and_count() -> None:
     first, second = _sources.scan_sections(text)
 
     assert (first["ts"], first["verdict"], first["reason"], first["from_fixes"]) == (
-        "2026-12-10T01:05Z", "unsatisfied", "correction", 3)
+        "2026-12-10T01:05:00Z", "unsatisfied", "correction", 3)
     assert (second["reason"], second["from_fixes"]) == (None, None)
 
 
@@ -394,7 +394,7 @@ def test_a_scan_section_keeps_only_a_known_verdict_and_a_timestamp_heading() -> 
 
     sections = _sources.scan_sections(text)
 
-    assert [(s["ts"], s["verdict"]) for s in sections] == [("2026-12-10T01:05Z", None)]
+    assert [(s["ts"], s["verdict"]) for s in sections] == [("2026-12-10T01:05:00Z", None)]
 
 
 def test_a_section_written_by_script_links_to_the_reviewer_that_read_the_skill(tmp_path: Path) -> None:
@@ -471,3 +471,15 @@ def test_a_run_whose_times_arent_utc_keeps_neither(tmp_path: Path) -> None:
     found = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-run"]
 
     assert [(r["started"], r["completed"]) for r in found] == [(None, None)]
+
+
+def test_a_pass_in_the_same_second_as_an_install_ran_with_that_install() -> None:
+    """A pass's time is Claude Code's, to the millisecond, and an install's is
+    wfctl's, to the second. As text `.500Z` sorts before `Z`, so a pass half a
+    second after an install was recorded with the version before it."""
+    records = [{"kind": "install", "ts": "2026-12-10T01:00:00Z", "version": "1.0"},
+               {"kind": "install", "ts": "2026-12-10T01:02:00Z", "version": "2.0"}]
+
+    found = _sources._method_at(records, "2026-12-10T01:02:00.500Z", lambda ts: None)
+
+    assert found["wfctl"] == "2.0"
