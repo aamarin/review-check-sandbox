@@ -291,6 +291,22 @@ def _is_note_line(line: str) -> bool:
 _NOTE_ENTRY = re.compile(r"- \S+ — ")
 
 
+def _one_line(text: str) -> str:
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+def restart_note_entry(ts: object, action: object) -> str:
+    """One entry of the restart's note, as `_NOTE_ENTRY` reads it back.
+
+    The digest reads the note a line at a time, and `report-action` takes free
+    text, so a newline in an action would leave a line that isn't the note's
+    and the note would count as a refresh. Control characters print escaped,
+    and whitespace goes from the timestamp, whose slot `\\S+` matches.
+    """
+    stamp = "".join(_one_line(str(ts)).split()) or "?"
+    return f"- {stamp} — {_one_line(str(action))}"
+
+
 def _handoff_body(text: str) -> str:
     """The handoff without the restart's notes, and without trailing newlines.
 

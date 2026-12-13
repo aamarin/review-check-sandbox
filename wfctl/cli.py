@@ -421,7 +421,8 @@ def _report_stale_handoff(agent_dir: Path, branch: str) -> None:
     if since is not None:
         # The timestamp comes from a file a person can edit. An unmatched
         # closing tag in it would raise instead of printing, and a newline
-        # would split the warning, so both are printed as written.
+        # would split the warning, so markup prints as literal text and a
+        # control character prints escaped.
         shown = escape("".join(c if c.isprintable() else repr(c)[1:-1]
                                for c in since))
         console.print(
