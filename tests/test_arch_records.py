@@ -2863,3 +2863,35 @@ def test_accept_problems_lists_each_shape_problem() -> None:
         "give it a testing policy's shape, or rename it so its name doesn't "
         "start with testing-policy"
     ]
+
+
+# --- title --------------------------------------------------------------------
+
+
+def _titled(body: str) -> _arch.Record:
+    return _arch.Record("r", Path("r.md"), "accepted", "", body=body)
+
+
+def test_title_is_the_first_top_level_heading_below_the_frontmatter() -> None:
+    """`arch context --index` prints a governed record as its slug and its title,
+    so the title is what the agent reads to decide whether the record applies.
+    A `#` line in the frontmatter is a YAML comment, and a `##` heading is a
+    section, so neither is the title."""
+    body = "---\nstatus: accepted\n# a comment\n---\n\n# The record's claim\n\n## Decision\n\nText.\n"
+
+    assert _arch.title(_titled(body)) == "The record's claim"
+
+
+def test_title_skips_a_heading_inside_a_fence() -> None:
+    """A record that documents the record format quotes a template with its own
+    `# <the decision>` line in a fence. Reading that as the title would print
+    template text as the record's claim."""
+    body = "---\nstatus: accepted\n---\n\n```markdown\n# <the decision>\n```\n\n# The real title\n"
+
+    assert _arch.title(_titled(body)) == "The real title"
+
+
+def test_title_is_empty_when_the_record_has_no_heading() -> None:
+    """A hand-written record can skip the heading. The index then prints its slug
+    and contexts alone, so the record is still listed."""
+    assert _arch.title(_titled("---\nstatus: accepted\n---\n\nJust text.\n")) == ""
