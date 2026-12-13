@@ -210,6 +210,51 @@ def _host_wont_ask(payload: dict) -> str | None:
     return None
 
 
+_FILE_WRITE_REFUSAL = (
+    "✗ a shell command can't write the review override file.\n"
+    "  Change it with `wfctl config review`, which the user approves."
+)
+_UNPLAIN_WRITE_REFUSAL = (
+    "✗ a change to the review settings has to run alone.\n"
+    "  Run it plainly, as wfctl config review …, with no wrapper, second command, "
+    "or shell characters."
+)
+_UNASKED_WRITE = "✗ wfctl config review changes who reviews, so the user has to approve it."
+
+
+def _override_guard(command: str, payload: dict) -> int | None:
+    """The exit code for a command that writes the review override, or None for
+    any other command. Refuses when it can't tell, for the reason the review
+    check does."""
+    try:
+        from wfctl import _review_gate
+
+        kind = _review_gate.override_write(command)
+        if kind is None:
+            return None
+        if kind == "file":
+            refused = _FILE_WRITE_REFUSAL
+        elif not _review_gate.lone_plain_write(command):
+            refused = _UNPLAIN_WRITE_REFUSAL
+        else:
+            unasked = _host_wont_ask(payload)
+            refused = f"{_UNASKED_WRITE}\n{unasked}" if unasked else ""
+    except Exception as e:
+        refused = (
+            "✗ the guard couldn't read this command for a review settings change: "
+            f"{str(e) or type(e).__name__}"
+        )
+    if refused:
+        print(refused, file=sys.stderr)
+        return 2
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "ask",
+        "permissionDecisionReason": "This changes which reviewers check your work.",
+    }}))
+    return 0
+
+
 def worktree_guard(stdin_text: str | bytes) -> int:
     """The guard's exit code for one payload: 2 to refuse, 0 to allow.
 
@@ -292,6 +337,19 @@ def worktree_guard(stdin_text: str | bytes) -> int:
         if refused:
             print(refused, file=sys.stderr)
             return 2
+
+    # A write to the review override, which the user approves or runs
+    # themselves. It's above the "/" exit because a plain write names no path.
+    named = unquoted.lower()
+    # "git" rather than ".git", so a path built from `git rev-parse
+    # --git-common-dir` is read too.
+    if (
+        "config" in named and ("review" in named or "wfctl" in named)
+        or "git" in named and "wfctl" in named
+    ):
+        code = _override_guard(command, payload)
+        if code is not None:
+            return code
 
     # The two `git` subprocesses below are ~10 ms, and a command with no "/" in
     # it can reach no worktree but this one: `_guard._ABS_PATH` only ever matches

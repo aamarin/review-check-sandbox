@@ -66,11 +66,14 @@ class Reviewer:
     """One expected report: its id, such as `s3`, and the model that writes it.
 
     `command` is how a model other than Claude is started, and None for Claude.
+    `requested_model` is the model a local override asks that agent to run,
+    such as `sonnet`, and empty when none does.
     """
 
     id: str
     model: str
     command: str | None
+    requested_model: str = ""
 
 
 @dataclass(frozen=True)

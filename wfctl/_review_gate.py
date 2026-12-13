@@ -1208,6 +1208,539 @@ _UNREADABLE_DEPTH = 4
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)")
 
 
+# --- the review override ---------------------------------------------------------
+
+_CONFIG_REVIEW = _PersonCommand.of("config", "review", False, "")
+# The override file, or the folder holding it, as a command would name either.
+_STORE = re.compile(
+    r"wfctl/+config\.json|(?:\.git|git-(?:common-)?dir\W*)/+wfctl(?![\w.-])", re.IGNORECASE,
+)
+# Programs that change nothing they're handed, so naming the file is a read
+# unless their output is redirected.
+_STORE_READERS = frozenset({
+    "cat", "head", "tail", "less", "grep", "egrep", "fgrep", "rg", "ls", "wc",
+    "stat", "file", "diff", "jq", "echo", "printf", "cd", "test", "[",
+})
+_READ_OPTIONS = frozenset({"--show-origin", "-o", "--help"})
+
+
+def override_write(command: str) -> str | None:
+    """"command" when `command` changes the review panel with `wfctl config
+    review`, "file" when it writes the override file some other way, or None.
+
+    This reads for a mistake or a habit, not for a write built to hide, which
+    `local-review-overrides` accepts.
+    """
+    if _writes_heredoc_only(command):
+        return "file" if _STORE.search(command.split("\n", 1)[0]) else None
+    text = _ansi_c_unquoted(_without_quoted_heredocs(command).replace("\\\n", ""))
+    if _reads_text_only(text):
+        return None
+    try:
+        commands = _commands(text)
+    except ValueError:
+        plain = _QUOTING.sub("", text)
+        if _STORE.search(plain):
+            return "file"
+        return "command" if _CONFIG_REVIEW.literal.search(plain) else None
+    joined = _JOINED_OPERATOR.sub("", _DUPLICATION.sub("", text))
+    if _writes_store(commands) or (joined != text and _writes_store(_commands(joined))):
+        return "file"
+    # The split ends a command at the `&` of `2>&1` and the `|` of `>|`, which
+    # would hide the flags after them, so the text is read a second time with
+    # each one joined to its redirection.
+    if joined != text and _writes_with_command(_commands(joined)):
+        return "command"
+    return "command" if _writes_with_command(commands) else None
+
+
+# The `&` or `|` that belongs to a redirection, as in `2>&1`, `&>`, and `>|`.
+_JOINED_OPERATOR = re.compile(r"(?<=[<>])[&|]|&(?=[<>])")
+# A duplication such as `2>&1` or `>&-`, which writes no file. It goes from
+# the second reading whole, since dropping only its `&` would read `2>1`, a
+# write to a file named `1`.
+_DUPLICATION = re.compile(r"\d*[<>]&(?:\d+|-)(?=[\s;&|)]|\Z)")
+
+
+# Programs whose `-c` or `-e` value is code that can run a command or write a
+# file, so a word they're handed counts the way a shell's does.
+_INTERPRETERS = frozenset({"python", "python3", "node", "perl", "ruby", "deno", "bun"})
+# A heredoc whose delimiter is quoted, so the shell expands nothing in its body.
+_QUOTED_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'(\w+)'|\"(\w+)\"|\\(\w+))")
+
+
+def _reads_prose(words: list[str]) -> bool:
+    """Whether the command only reads its text arguments and input as a
+    message: a text tool, `git commit` or `git tag`, `gh issue` or `gh pr`,
+    and `wfctl issue`.
+
+    The list names readers rather than the programs that run a script, since
+    a list of runners misses one: `wm send`, `screen`, `git rebase --exec`,
+    `env -S`, `osascript`, and `source /dev/stdin` all run text they're given.
+
+    A reader stops being one when it's told to run something. An assignment
+    in front can name a program it runs, as `GIT_EDITOR` and `LESSOPEN` do,
+    and so can an option `_runs_a_program` names.
+    """
+    first, _ = _command_starts(words, True)
+    if any(_ASSIGNMENT.match(w) for w in words[:first]):
+        return False
+    program = words[first].rsplit("/", 1)[-1] if first < len(words) else ""
+    rest = words[first + 1:]
+    if program == "git" and rest[:1] == ["-C"]:
+        rest = rest[2:]
+    sub = next((w for w in rest if not w.startswith("-")), "")
+    if program in _TEXT_TOOLS:
+        return not any(_runs_a_program(w) or _builds_a_word(w) for w in rest)
+    return (
+        (program == "git" and sub in {"commit", "tag"})
+        or (program == "gh" and sub in {"issue", "pr"})
+        or (program == "wfctl" and sub == "issue")
+    )
+
+
+# The long options of the text tools that run a program: ugrep's (which
+# Claude Code's grep is) `--filter`, `--pager`, `--view`, and `--config`, rg's
+# `--pre` and the `--pre-glob` that goes with it, rg's `--hostname-bin`, and
+# sort's `--compress-program`, which runs once the input outgrows sort's
+# buffer.
+_PROGRAM_OPTIONS = (
+    "filter", "pager", "view", "config", "pre", "pre-glob", "hostname-bin", "compress-program",
+)
+_NO_FILE = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty"})
+
+
+def _runs_a_program(word: str) -> bool:
+    """Whether `word` is one of `_PROGRAM_OPTIONS` or a prefix of one, since
+    ugrep and sort take `--pag` for `--pager`. A longer name isn't one, so
+    rg's `--pretty` is not `--pre`."""
+    if not word.startswith("--"):
+        return False
+    name = word[2:].split("=", 1)[0]
+    return bool(name) and any(o.startswith(name) for o in _PROGRAM_OPTIONS)
+
+
+# A variable opening a word, such as `$f`, `$?`, or `$HOME/notes`, which a text
+# tool only prints or reads.
+_PLAIN_VARIABLE = re.compile(r"\$(?:\w+|\{\w+\}|\?)")
+
+
+def _builds_a_word(word: str) -> bool:
+    """Whether the shell builds the word into one the guard can't read, such
+    as an option: a brace list, as in `{--pre=sh,-uu}`, or a `$` anywhere but
+    a plain variable opening the word, as in `--pre${IFS}sh`.
+
+    A zsh modifier after a plain variable's name counts too, since
+    `$?:s/0/--pre=sh/` rewrites the value in the same word.
+
+    The split has removed the quotes, so a quoted `$` or brace list counts,
+    and a grep pattern such as `'… --unset$'` is refused when it names a
+    write. Telling a quoted `$` from an expanded one needs the shell parser
+    #1128 brings, and a narrower reading here let options through."""
+    if _BRACE.search(word):
+        return True
+    opening = _PLAIN_VARIABLE.match(word)
+    if opening and not opening.group().startswith("${") and word[opening.end():][:1] == ":":
+        return True
+    rest = word[opening.end():] if opening else word
+    return "$" in rest
+
+
+# The commands that may stand in a call beside a reader's text without making
+# it a script. Each one runs none of the words it's handed. `git` is held to
+# the subcommands in `_LISTED_GIT`, since its `-c` and options such as push's
+# `--receive-pack` run a program.
+_LISTED_TOOLS = frozenset({
+    "echo", "printf", "cat", "head", "tail", "wc", "ls", "grep", "rg", "cd", "pwd", "true",
+})
+_LISTED_GIT = frozenset({"add", "commit", "status", "push", "log"})
+_PUSH_OPTIONS = frozenset({"-u", "--set-upstream", "-q", "--quiet"})
+# `git log` takes only options that print, since `--output` writes a file and
+# `--ext-diff` and `--textconv` run a program, and git takes any prefix of a
+# long option.
+_LOG_OPTION = re.compile(r"-\d+|-n|--oneline|--stat|--(?:format|pretty)=.*")
+# A loop's keywords, so `for f in docs/*.md; do grep … "$f"; done` reads as
+# the grep and two words that run nothing.
+_LEADING_KEYWORDS = frozenset({"do", "if", "then", "else"})
+_CLOSING_KEYWORDS = frozenset({"done", "fi"})
+# A redirection that only discards output, which `&>/dev/null` leaves as a
+# command of its own once the split ends the command before it at the `&`.
+_DISCARDS = re.compile(r"\d*&?>+[!|]?(?:/dev/null)?|/dev/null")
+
+
+def _stays_text(commands: list[list[str]], words: list[str]) -> bool:
+    """Whether a reader's text in `words` stays text: every other command in
+    the call is one `_runs_nothing` accepts, and the reader writes no file
+    when anything else runs beside it.
+
+    The list names what is safe rather than what runs text, since each list
+    of runners missed one. The fifth to seventh security rounds found
+    `$(git log -1 --format=%B)` as the program, the same glued to a word as
+    in `env$(…)`, inside a brace list, behind runners the list didn't name,
+    and written to a file that `./s` runs. A file the reader writes can be
+    run without being named again, as a hook in `.git/hooks` is by the
+    commit beside it.
+    """
+    others = [
+        c for i, c in enumerate(commands)
+        if c is not words and not _cut_descriptor(commands, i)
+    ]
+    if others and any(_output_targets(words)):
+        return False
+    # Output sent into `>(sh)` runs the text with nothing beside it.
+    if any(">(" in w for w in words):
+        return False
+    return all(_runs_nothing(c) for c in others)
+
+
+def _cut_descriptor(commands: list[list[str]], i: int) -> bool:
+    """Whether `commands[i]` is the descriptor of a duplication such as `2>&1`
+    or `>&-`, which the split cut off at its `&`, so it runs nothing.
+
+    The check reads only that the command before it ends in a word ending
+    in `>` or `<`, and the split has removed the quotes by then, so a
+    quoted `>` counts too. Where the `&` sends that command to the
+    background instead, the lone word runs a program named with digits,
+    which only a planted file on `PATH` provides.
+    """
+    words = commands[i]
+    before = commands[i - 1][-1:] if i else []
+    return (
+        len(words) == 1 and (words[0].isdigit() or words[0] == "-")
+        and bool(before) and before[0].endswith((">", "<"))
+    )
+
+
+def _runs_nothing(words: list[str]) -> bool:
+    """Whether the command runs none of its words: a program on
+    `_LISTED_TOOLS`, or `git` with a subcommand on `_LISTED_GIT`, typed as
+    itself with no runner or assignment in front, no word the shell builds
+    into one the guard can't read, and no output written to a file. `git
+    push` and `git log` take only the options `_PUSH_OPTIONS` and
+    `_LOG_OPTION` allow.
+
+    Any `(` or backtick refuses, since each opens code the shell runs: a
+    substitution, zsh's `=(…)` and `${(e)…}`, and a zsh glob qualifier
+    such as `*(e:'…':)`. A text tool may take a plain variable such as
+    `"$f"`, which it only prints or reads, but not one `printf -v` sets
+    beside it. `git` may take no variable, since a variable there can be an
+    option that runs a program.
+    """
+    if words[:1] and words[0] in _LEADING_KEYWORDS:
+        words = words[1:]
+    if not words or (len(words) == 1 and words[0] in _CLOSING_KEYWORDS):
+        return True
+    if all(_DISCARDS.fullmatch(w) for w in words):
+        return True
+    if any("(" in w or "`" in w or _builds_a_word(w) for w in words):
+        return False
+    if any(_output_targets(words)):
+        return False
+    program, rest = words[0], words[1:]
+    if program == "for":
+        # A list word that opens with `-` is an option the loop body hands to
+        # a listed tool, as `--pre=sh` is to rg.
+        return rest[1:2] == ["in"] and not any("$" in w or w.startswith("-") for w in rest)
+    if program == "printf" and rest[:1] and rest[0].startswith("-v"):
+        return False
+    if program in _LISTED_TOOLS:
+        return not any(_runs_a_program(w) for w in rest)
+    if program != "git" or any("$" in w for w in rest):
+        return False
+    if rest[:1] == ["-C"]:
+        rest = rest[2:]
+    if not rest or rest[0] not in _LISTED_GIT:
+        return False
+    options = [w for w in rest[1:] if w.startswith("-")]
+    if rest[0] == "push":
+        return all(w in _PUSH_OPTIONS for w in options)
+    if rest[0] == "log":
+        return all(_LOG_OPTION.fullmatch(w) for w in options)
+    return True
+
+
+def _written_files(words: list[str]) -> list[str]:
+    """The base name of each file a command's output is redirected to."""
+    names = (t.rsplit("/", 1)[-1] for t in _output_targets(words) if t not in _NO_FILE)
+    return [name for name in names if name]
+
+
+def _runs_what_it_writes(words: list[str], elsewhere: str) -> bool:
+    """Whether a file the command writes is named in `elsewhere`, the rest of
+    the text, where a later command could run it as a script.
+
+    Naming is all the guard can see, so `git add notes.txt` after writing
+    `notes.txt` counts too. The guard then refuses the command, but only when
+    the file's text names the write.
+    """
+    return any(name in elsewhere for name in _written_files(words))
+
+
+def _without_quoted_heredocs(text: str) -> str:
+    """The text with the body of each quoted heredoc taken out, when the
+    command it feeds only reads it, as `git commit -F -` does.
+
+    The shell runs nothing in such a body, so a commit message that names the
+    command or the file runs nothing either. The body stays whenever the
+    guard can't see the whole command on its line: when the line before ends
+    in a backslash, when anything follows the heredoc on its line, or when
+    the line's last command isn't one `_reads_prose` lists.
+
+    It stays too when a `#` comes before the `<<`, since the shell then reads
+    no heredoc and runs the body's lines, and when the reader writes a file
+    that the rest of the text names, as `cat > s.sh <<'EOF'` followed by
+    `bash s.sh` does.
+
+    Every body stays when a reader's text in the call isn't one
+    `_stays_text` keeps as text, even because of a later line, as in
+    `{ cat <<'EOF' … EOF\\n} | sh` or `. <(git log -1 --format=%B)`. That is
+    the check `_override_commands` makes, read here with every body taken out,
+    since a body is text and not commands.
+    """
+    spans = _quoted_heredoc_bodies(text)
+    if spans is None:
+        return text
+    bare = _cut(text, [(start, end) for start, end, _ in spans])
+    try:
+        commands = _commands(bare)
+        runs = not all(
+            _stays_text(commands, words) for words in commands if _reads_prose(words)
+        )
+    except ValueError:
+        runs = True
+    if runs:
+        return text
+    return _cut(text, [(start, end) for start, end, prose in spans if prose])
+
+
+def _quoted_heredoc_bodies(text: str) -> list[tuple[int, int, bool]] | None:
+    """Where each quoted heredoc's body starts and ends, and whether the
+    command it feeds only reads it, by the rules `_without_quoted_heredocs`
+    gives. None when a heredoc has no end, so the text is left whole."""
+    spans = []
+    at = 0
+    while m := _QUOTED_HEREDOC.search(text, at):
+        line_end = text.find("\n", m.end())
+        delimiter = m[2] or m[3] or m[4]
+        tabs = "\t*" if m[1] else ""
+        end = re.compile(rf"^{tabs}{re.escape(delimiter)}$", re.M).search(text, line_end + 1)
+        if line_end == -1 or end is None:
+            return None
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        head = re.split(r"[;&|]", text[line_start:m.start()])[-1]
+        try:
+            words = shlex.split(head)
+            prose = (
+                shlex.split(head, comments=True) == words
+                and _reads_prose(words)
+                and not _runs_what_it_writes(words, text[end.end():])
+            )
+        except ValueError:
+            prose = False
+        continued = line_start > 1 and text[line_start - 2] == "\\"
+        spans.append((
+            # The closing delimiter goes with the body, since left behind it
+            # reads as a command of its own beside the reader.
+            line_end + 1, end.end(),
+            prose and not continued and not text[m.end():line_end].strip(),
+        ))
+        at = end.end()
+    return spans
+
+
+def _cut(text: str, spans: list[tuple[int, int]]) -> str:
+    """The text without each span, given in order."""
+    kept, at = [], 0
+    for start, end in spans:
+        kept.append(text[at:start])
+        at = end
+    return "".join(kept) + text[at:]
+
+
+def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]:
+    """Each command with its depth, as `_commands_within` reads them, except
+    that a nested word of a command `_reads_prose` lists is prose, such as a
+    multi-line commit message, and only the substitutions in it run.
+
+    Every other nested word is a script. So is a reader's word when
+    `_stays_text` finds a command beside it off the list, as in
+    `echo '…' | sh`. The split has lost its quotes, so a `$(` that was
+    single-quoted counts too, and a backtick makes a word a script.
+    """
+    found = [(0, words) for words in commands]
+    k = 0
+    while k < len(found):
+        depth, words = found[k]
+        k += 1
+        if depth == 3:
+            found.extend(
+                (_UNREADABLE_DEPTH, [word]) for word in words
+                if any(c in word for c in " \t\n;&|")
+            )
+        if depth >= 3:
+            continue
+        prose = _reads_prose(words) and _stays_text(commands, words)
+        for i, word in enumerate(words):
+            if not any(c in word for c in " \t\n;&|"):
+                continue
+            script = not prose or "`" in word
+            for body in [word] if script else _substitution_bodies(word):
+                try:
+                    found.extend((depth + 1, inner) for inner in _commands(body))
+                except ValueError:
+                    found.append((_UNREADABLE_DEPTH, [body]))
+    return found
+
+
+def _writes_with_command(commands: list[list[str]]) -> bool:
+    """Whether a command runs `wfctl config review` with anything but a read."""
+    for depth, words in _override_commands(commands):
+        if depth == _UNREADABLE_DEPTH:
+            if _CONFIG_REVIEW.literal.search(_QUOTING.sub("", words[0])):
+                return True
+            continue
+        # Inside a quoted word, the name counts only where the shell would run
+        # it, so an issue body that mentions the command is prose.
+        starts = _command_starts(words, True)[1]
+        # A text tool runs none of its arguments, except what a substitution
+        # opens, past any runner inside it.
+        prints = _program(words) in _TEXT_TOOLS
+        opened = {
+            _opened_program(words, j) for j, w in enumerate(words) if w.startswith(_OPENS_COMMAND)
+        }
+        for i, word in enumerate(words):
+            if not _names_wfctl(word) or (depth and i not in starts):
+                continue
+            if prints and not word.startswith(_OPENS_COMMAND) and i not in opened:
+                continue
+            end = _past_words(words, i + 1, _CONFIG_REVIEW)
+            # `xargs` adds arguments the text doesn't show.
+            appended = any(w.rsplit("/", 1)[-1] == "xargs" for w in words[:i])
+            if end is not None and (appended or not _only_reads(words[end:])):
+                return True
+    return False
+
+
+def lone_plain_write(command: str) -> bool:
+    """Whether the command is one `wfctl config review` and nothing else, so
+    what the user approves at the prompt is all that runs."""
+    command = command.rstrip()
+    return _plain(command) and shlex.split(command)[:3] == ["wfctl", "config", "review"]
+
+
+def _only_reads(rest: list[str]) -> bool:
+    """Whether the words after `config review` change nothing: a group, the
+    read options, and redirections. A word the shell expands, such as
+    `$FLAGS` or find's `{}`, can be a write flag, so it isn't a read."""
+    k = 0
+    while k < len(rest):
+        word = rest[k]
+        if _REDIRECT.match(word):
+            k += 2
+            continue
+        if _expands(word) or "{}" in word:
+            return False
+        if word.startswith("-") and word not in _READ_OPTIONS:
+            return False
+        k += 1
+    return True
+
+
+def _writes_store(commands: list[list[str]]) -> bool:
+    """Whether a command names the override file or its folder and can change
+    it. After a `cd` into the folder, every later command counts as naming it.
+
+    A program in `_STORE_READERS` changes the file only through a redirection
+    whose target is the file, and `cp` only when the file is its destination,
+    so copying the file out to a backup is a read.
+    """
+    inside = False
+    for words in commands:
+        program = _program(words)
+
+        def names(word: str) -> bool:
+            # A quoted sentence that names the file isn't a path to it, but a
+            # word that opens with an expansion is a path the shell builds.
+            return bool(_STORE.search(word)) and (
+                program in _SHELLS or program in _INTERPRETERS
+                or not any(c.isspace() for c in word)
+                or word.startswith(("/", "~", ".", "$", "`"))
+            )
+
+        if any(
+            (inside and not t.startswith(("/", "~"))) or names(t)
+            for t in _output_targets(words)
+        ):
+            return True
+        if not (inside or any(names(w) for w in words)):
+            continue
+        if program == "cp":
+            destination = _cp_destination(words)
+            if destination is not None and not inside and not names(destination):
+                continue
+            return True
+        if program not in _STORE_READERS:
+            return True
+        if program == "cd":
+            inside = True
+    return False
+
+
+# An output redirection inside a word, such as `>`, `2>>`, `&>`, or `>|`.
+_OUTPUT_OPERATOR = re.compile(r"&?>+[&!|]?")
+
+
+def _output_targets(words: list[str]) -> Iterator[str]:
+    """The file each output redirection writes, whether the operator stands
+    alone or sits inside a word, as in `seed.json>config.json`. The shell
+    splits the word at `>`, though the split keeps it whole. A duplication
+    such as `>&2` and `/dev/null` write no file, and are left out."""
+    for i, word in enumerate(words):
+        m = _OUTPUT_OPERATOR.search(word)
+        if not m:
+            continue
+        target = word[m.end():] or (words[i + 1] if i + 1 < len(words) else "")
+        # An unquoted substitution splits into several words, and the target
+        # is all of them, as in `> $(git rev-parse --git-common-dir)/wfctl`.
+        if target.startswith("$(") and ")" not in target:
+            at = i + (1 if word[m.end():] else 2)
+            closing = next((k for k in range(at, len(words)) if ")" in words[k]), None)
+            if closing is not None:
+                target = " ".join([target, *words[at:closing + 1]])
+        if m.group().endswith("&") and (target.isdigit() or target == "-"):
+            continue
+        if target and target != "/dev/null":
+            yield target
+
+
+def _cp_destination(words: list[str]) -> str | None:
+    """The path `cp` writes: its `-t` directory, or its last argument. None
+    when the words don't say, which the caller reads as a write. A
+    substitution splits into words that can look like options, as in
+    `$(git rev-parse --git-common-dir)/wfctl`, so one makes the words unclear."""
+    if any("$(" in w or "`" in w for w in words):
+        return None
+    first, _ = _command_starts(words, True)
+    rest = iter(words[first + 1:])
+    paths = []
+    for word in rest:
+        if word.startswith("--target-directory="):
+            return word.split("=", 1)[1]
+        if word == "--target-directory" or (
+            word.startswith("-") and not word.startswith("--") and "t" in word
+        ):
+            return next(rest, None)
+        if _REDIRECT.match(word):
+            # An operator on its own, whose target is the next word.
+            next(rest, None)
+            continue
+        if _OUTPUT_OPERATOR.search(word) or "<" in word:
+            continue
+        if not word.startswith("-"):
+            paths.append(word)
+    return paths[-1] if len(paths) >= 2 else None
+
+
 def _in_order(plain: str, p: _PersonCommand = _ACCEPT) -> bool:
     """Whether `wfctl` and the command's two words appear as words, in that
     order, with anything between them.
@@ -1264,14 +1797,15 @@ def _runnable(text: str) -> str:
 
 
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_OPENS_COMMAND = ("$(", "`", "(", "<(", ">(")
+_OPENS_COMMAND = ("$(", "`", "(", "<(", ">(", "=(")
 
 
 def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
     """Where the shell would run a word as a command: the first word past any
-    assignments and runners, and each word that opens a substitution or a
-    subshell. A substitution such as `$(command -v wfctl)` stands for the
-    name, so the word that closes it counts as a start too.
+    assignments and runners, each word that opens a substitution or a
+    subshell, and the program it runs past runners of its own, as `wfctl` is
+    in `$(env wfctl …)`. A substitution such as `$(command -v wfctl)` stands
+    for the name, so the word that closes it counts as a start too.
 
     Returns the first word's position, and the set of starts, which leaves
     the first word out when `with_first` is false.
@@ -1282,6 +1816,28 @@ def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
     command of its own, so the reading stops there, whether it stands as a
     word or as a redirection's target, as in `> >(sh)`.
     """
+    first = _past_runners(words)
+    opens = [i for i, w in enumerate(words) if w.startswith(_OPENS_COMMAND)]
+    starts = set(opens) | {_opened_program(words, i) for i in opens}
+    if with_first:
+        opens.insert(0, first)
+        starts.add(first)
+    for i in opens:
+        if i < len(words) and words[i].startswith(("$(", "`")):
+            closer = ")" if words[i].startswith("$(") else "`"
+            close = next(
+                (k for k in range(i, len(words))
+                 if words[k].endswith(closer) and (k > i or len(words[i]) > 2)),
+                None,
+            )
+            if close is not None:
+                starts.add(close)
+    return first, starts
+
+
+def _past_runners(words: list[str]) -> int:
+    """The position of the first word past the assignments, runners, and
+    redirections `_command_starts` skips."""
     first = 0
     while first < len(words):
         word = words[first]
@@ -1304,22 +1860,17 @@ def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
             first += 1
         else:
             break
-    first = min(first, len(words))
-    opens = [i for i, w in enumerate(words) if w.startswith(_OPENS_COMMAND)]
-    if with_first:
-        opens.insert(0, first)
-    starts = set(opens)
-    for i in opens:
-        if i < len(words) and words[i].startswith(("$(", "`")):
-            closer = ")" if words[i].startswith("$(") else "`"
-            close = next(
-                (k for k in range(i, len(words))
-                 if words[k].endswith(closer) and (k > i or len(words[i]) > 2)),
-                None,
-            )
-            if close is not None:
-                starts.add(close)
-    return first, starts
+    return min(first, len(words))
+
+
+def _opened_program(words: list[str], i: int) -> int:
+    """The position of the program the substitution or subshell opening at
+    `words[i]` runs, past its own runners. It is `i` itself when the opener
+    is glued to the program, as in `$(wfctl`."""
+    opener = max((o for o in _OPENS_COMMAND if words[i].startswith(o)), key=len)
+    head = words[i][len(opener):]
+    inner = ([head] if head else []) + words[i + 1:]
+    return i + _past_runners(inner) + (0 if head else 1)
 
 
 def _commands(text: str) -> list[list[str]]:
@@ -1338,6 +1889,13 @@ def _commands(text: str) -> list[list[str]]:
     stand-in before the split and swapped back in each word, and only a
     separator the shell would act on ends a command.
     """
+    return [words for _, words in _separated_commands(text)]
+
+
+def _separated_commands(text: str) -> list[tuple[str, list[str]]]:
+    """`_commands`, with the separator before each command, such as `|` or
+    `&&`, or "" for the first. A newline next to another separator joins it,
+    as in `|\\n`."""
     uncommented = _uncommented(text)[0]
     stand_ins = _stand_ins(uncommented)
     lexer = shlex.shlex(
@@ -1350,13 +1908,13 @@ def _commands(text: str) -> list[list[str]]:
     lexer.whitespace_split = True
     lexer.commenters = ""
     returned = str.maketrans(stand_ins, _SEPARATORS)
-    commands: list[list[str]] = [[]]
+    commands: list[tuple[str, list[str]]] = [("", [])]
     for token in lexer:
         if token and set(token) <= set(_SEPARATORS):
-            commands.append([])
+            commands.append((token, []))
         else:
-            commands[-1].append(token.translate(returned))
-    return [words for words in commands if words]
+            commands[-1][1].append(token.translate(returned))
+    return [(sep, words) for sep, words in commands if words]
 
 
 # The separators `shlex` reads as punctuation, each swapped for a

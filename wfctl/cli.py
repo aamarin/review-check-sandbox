@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from wfctl._pipeline import PipelineReport, StepWarning
     from wfctl._review_config import Group as _ReviewGroup
     from wfctl._review_notes import Rerun as _ReviewRerun
+    from wfctl.evidence import Request as _Request
     from wfctl.tracker import AttachResult as _AttachResult
     from wfctl.tracker import SearchResult as _SearchResult
 
@@ -8486,7 +8487,7 @@ def _say(line: str) -> None:
 
 
 def _required_groups_or_exit(
-    repo_root: Path, branch: str, head: str | None = None,
+    repo_root: Path, branch: str | None, head: str | None = None,
 ) -> tuple[list[_ReviewGroup], str]:
     """The groups this branch must review, and the trunk ref they were read at.
 
@@ -8512,14 +8513,46 @@ def _required_groups_or_exit(
 
 
 class _LocalGroups(NamedTuple):
-    """The groups `review start`, `review groups`, and `relay` accept."""
+    """The groups `review start`, `review groups`, and `relay` accept.
+    `override_lines` holds each group's warnings for its local overrides."""
 
     groups: list[_ReviewGroup]
     trunk: str
     required: set[str]
+    override_lines: dict[str, list[str]] = {}
 
 
 def _review_groups_or_exit(repo_root: Path, branch: str) -> _LocalGroups:
+    """The declared groups with this clone's and branch's overrides applied.
+
+    Exits when the override file can't be read or asks for a panel that can't
+    run, since falling back to the declared one would run reviewers the user
+    replaced.
+    """
+    from wfctl.evidence import apply_overrides
+
+    local = _declared_groups_or_exit(repo_root, branch)
+    data = _overrides_or_exit(repo_root)
+    panel = apply_overrides(local.groups, data, None if is_detached(repo_root) else branch)
+    if panel.problems:
+        for problem in panel.problems:
+            _say(f"✗ {problem}")
+        raise typer.Exit(1)
+    return local._replace(groups=panel.groups, override_lines=panel.lines)
+
+
+def _overrides_or_exit(repo_root: Path) -> dict:
+    from wfctl.evidence import OverrideError, load_overrides
+
+    try:
+        return load_overrides(repo_root)
+    except OverrideError as e:
+        _say(f"✗ {e}")
+        _say("  Fix or delete the file in your own terminal.")
+        raise typer.Exit(1)
+
+
+def _declared_groups_or_exit(repo_root: Path, branch: str | None) -> _LocalGroups:
     """Every group the branch must review, plus any group only the working
     tree's `wfctl.json` lists (FR-010a).
 
@@ -8698,7 +8731,8 @@ def review_start_cmd(
             _say("  Rename the branch to start with its issue key:")
             _say(f"    git branch -m <key>-{branch}")
         raise typer.Exit(1)
-    groups = _review_groups_or_exit(repo_root, branch).groups
+    local = _review_groups_or_exit(repo_root, branch)
+    groups = local.groups
     chosen = next((g for g in groups if g.name == group), None)
     if chosen is None:
         _say(f"✗ no review group named '{group}'")
@@ -8730,11 +8764,14 @@ def review_start_cmd(
         ):
             _say(f"⚠ {line}")
     chosen = _review_config.with_commands(chosen, trunk_commands.commands)
+    override_lines = local.override_lines.get(group, [])
+    for line in override_lines:
+        _say(f"⚠ {line}")
     try:
         started = _review.start(
             repo_root, agent_dir, chosen, branch=branch, cap=cap,
             rounds_dir=resolve_round_dir(repo_root, branch),
-            commands_ref=trunk_commands.ref, groups=groups,
+            commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
         )
     except _review.FirstGroupPending as e:
         _say(f"✗ {e}")
@@ -8789,6 +8826,8 @@ def review_start_cmd(
     width = max(len(r["model"]) for r in started.reviewers)
     for r in started.reviewers:
         line = f"{r['id']:<{id_width}} {r['model']:<{width}}"
+        if "requested_model" in r:
+            line += f" model={r['requested_model']}"
         if r["state"] == "unavailable":
             line += " ✗ unavailable"
         elif "command" in r:
@@ -8877,15 +8916,20 @@ def review_groups_cmd() -> None:
     name_width = max(len(g.name) for g in groups)
     skill_width = max(len(g.skill) for g in groups)
     for g in groups:
-        # One run of ids per model, in list order: `s1 s2 claude, s3 s4 codex`.
-        runs: list[tuple[str, list[str]]] = []
-        for r in g.reviewers:
-            if runs and runs[-1][0] == r.model:
-                runs[-1][1].append(r.id)
-            else:
-                runs.append((r.model, [r.id]))
-        reviewers = ", ".join(f"{' '.join(ids)} {model}" for model, ids in runs)
-        _say(f"{g.name:<{name_width}}  {g.skill:<{skill_width}}  {reviewers}")
+        _say(f"{g.name:<{name_width}}  {g.skill:<{skill_width}}  {_roster_of(g)}")
+
+
+def _roster_of(group: _ReviewGroup) -> str:
+    """One run of ids per agent and model, in list order:
+    `s1 s2 claude, s3 s4 codex`."""
+    runs: list[tuple[str, list[str]]] = []
+    for r in group.reviewers:
+        label = f"{r.model} {r.requested_model}".rstrip()
+        if runs and runs[-1][0] == label:
+            runs[-1][1].append(r.id)
+        else:
+            runs.append((label, [r.id]))
+    return ", ".join(f"{' '.join(ids)} {label}" for label, ids in runs)
 
 
 def _at_terminal() -> bool:
@@ -9655,6 +9699,181 @@ def relay_cmd(
         _say(f"✗ {e}")
         raise typer.Exit(1)
     _say(f"✓ {reviewer} relayed: {saved}")
+
+
+config_app = typer.Typer(no_args_is_help=True, help="Read and change local settings.")
+app.add_typer(config_app, name="config")
+
+
+def _complete_review_group(incomplete: str) -> list[str]:
+    """The group names Tab offers: the working tree's `wfctl.json` plus the
+    default groups. A completion can't print an error, so a file it can't read
+    leaves the defaults."""
+    from wfctl import _review_config
+
+    try:
+        groups, problems = _review_config.load(get_repo_root())
+    except Exception:
+        groups, problems = [], ["unreadable"]
+    if problems:
+        groups, _ = _review_config.parse(None)
+    return [g.name for g in groups if g.name.startswith(incomplete)]
+
+
+@config_app.command("review")
+def config_review_cmd(
+    group: str = typer.Argument(
+        None, help="The review group, such as code.", autocompletion=_complete_review_group,
+    ),
+    model: str = typer.Option(None, "--model", "-m", help="The model its reviewers use."),
+    agent: str = typer.Option(None, "--agent", "-a", help="Which agent the change is for."),
+    count: int = typer.Option(None, "--count", "-c", help="How many reviewers; 0 drops them."),
+    rounds: int = typer.Option(None, "--rounds", "-r", help="Always refused."),
+    local: bool = typer.Option(False, "--local", "-l", help="This clone (the default)."),
+    branch_scope: bool = typer.Option(False, "--branch", "-b", help="This branch only."),
+    unset: bool = typer.Option(False, "--unset", "-u", help="Remove an override."),
+    show_origin: bool = typer.Option(
+        False, "--show-origin", "-o", help="Where each value comes from.",
+    ),
+) -> None:
+    """Read the review panel, or override it for this clone or branch.
+
+    With no option but --show-origin, this reads and changes nothing. A write
+    applies in every worktree of this clone unless you give --branch, and no
+    commit carries it. --unset removes what you name: a group, one agent of it
+    with --agent, or every override at the scope.
+
+    The round cap can't be overridden: it's review.rounds in the trunk's
+    wfctl.json. An agent such as codex takes no --model, since its model is
+    part of its command in review.commands on the trunk.
+    """
+    from wfctl.evidence import Request
+
+    repo_root = _get_repo_root_or_exit()
+    branch = resolve_branch(repo_root)
+    reviewed = _branch_under_review(repo_root, branch)
+    # `is not None`, so an empty value is refused as a write instead of
+    # reading as no option at all.
+    writes = any((model is not None, agent is not None, count is not None,
+                  rounds is not None, local, branch_scope, unset))
+    if not writes:
+        _show_review_panel(repo_root, branch, reviewed, group, show_origin)
+        return
+    _refuse_unasked_write()
+    _write_review_override(repo_root, branch, reviewed, Request(
+        group=group, agent=agent, model=model, count=count, rounds=rounds,
+        local=local, branch_scope=branch_scope, unset=unset,
+    ))
+
+
+def _branch_under_review(repo_root: Path, branch: str) -> str | None:
+    """`branch`, or None when it's the trunk.
+
+    The trunk lookups refuse the trunk as the branch under review, which is
+    right for a review and wrong here: the main checkout is where a person
+    runs `config review` in their own terminal, and on the trunk the groups
+    to show are the trunk's own.
+    """
+    from wfctl import _review
+
+    try:
+        trunk = _review.review_trunk(repo_root).name.removeprefix("origin/")
+    except _review.ReviewError:
+        return branch
+    return None if trunk == branch else branch
+
+
+def _refuse_unasked_write() -> None:
+    """Exit 1 where nothing would ask the user before the write.
+
+    Under Claude Code the guard hook asks, so the hook has to be installed.
+    Codex and Bob Shell can't ask. Any other shell has no marker to read, so it
+    needs a terminal, which an agent's shell doesn't have.
+    """
+    from wfctl.evidence import bob_host, claude_code_shell, codex_shell
+
+    if codex_shell() or bob_host():
+        _say("✗ this agent can't ask you before a change to your review settings.")
+        _say("  Run the command in your own terminal.")
+        raise typer.Exit(1)
+    if claude_code_shell():
+        _refuse_unprotected("wfctl config review")
+        return
+    if not _at_terminal():
+        _say("✗ a change to your review settings needs a terminal; run it in your own.")
+        raise typer.Exit(1)
+
+
+def _show_review_panel(
+    repo_root: Path, branch: str, reviewed: str | None, group: str | None, show_origin: bool,
+) -> None:
+    from wfctl.evidence import apply_overrides
+
+    declared = _declared_groups_or_exit(repo_root, reviewed).groups
+    data = _overrides_or_exit(repo_root)
+    panel = apply_overrides(declared, data, None if is_detached(repo_root) else branch)
+    shown = [g for g in panel.groups if group in (None, g.name)]
+    if not shown:
+        _say(f"✗ no review group named '{group}'")
+        for g in panel.groups:
+            _say(f"  {g.name}")
+        raise typer.Exit(1)
+    name_width = max(len(g.name) for g in shown)
+    skill_width = max(len(g.skill) for g in shown)
+    for g in shown:
+        if not show_origin:
+            _say(f"{g.name:<{name_width}}  {g.skill:<{skill_width}}  {_roster_of(g)}")
+            continue
+        for (name, agent), source in panel.sources.items():
+            if name != g.name:
+                continue
+            mine = [r for r in g.reviewers if r.model == agent]
+            # From the source, since an agent whose count is 0 has no reviewer
+            # left to carry it.
+            asked = panel.models.get((name, agent), "")
+            model = f"model {asked} ({source['model']})" if asked else "model not set"
+            _say(f"{name}  {agent}  count {len(mine)} ({source['count']})  {model}")
+    if panel.problems:
+        for problem in panel.problems:
+            _say(f"✗ {problem}")
+        raise typer.Exit(1)
+
+
+def _write_review_override(
+    repo_root: Path, branch: str, reviewed: str | None, request: _Request,
+) -> None:
+    from wfctl import _review, _review_config
+    from wfctl.evidence import (
+        OverrideError,
+        Refused,
+        change_overrides,
+        load_overrides,
+        locking_overrides,
+        save_overrides,
+    )
+
+    declared = _declared_groups_or_exit(repo_root, reviewed).groups
+    try:
+        commands = _review.trunk_commands(repo_root, None, branch=reviewed).commands
+        trunk_ref = _review.trunk_refs(repo_root, branch=reviewed)[0]
+        # Read at the trunk alone, so a group only this branch adds isn't shared.
+        trunk_groups, _ = _review_config.required_at(repo_root, trunk_ref, trunk_ref)
+        with locking_overrides(repo_root):
+            change = change_overrides(
+                load_overrides(repo_root), declared, request,
+                branch=None if is_detached(repo_root) else branch, commands=commands,
+                shared=trunk_groups,
+            )
+            save_overrides(repo_root, change.data)
+    except OverrideError as e:
+        _say(f"✗ {e}")
+        _say("  Fix or delete the file in your own terminal.")
+        raise typer.Exit(1)
+    except (Refused, _review.ReviewError) as e:
+        _say(f"✗ {e}")
+        raise typer.Exit(1)
+    for line in change.lines:
+        _say(line)
 
 
 check_app = typer.Typer(

@@ -71,7 +71,8 @@ _CODEX_MARKERS = ("CODEX_THREAD_ID", "CODEX_SANDBOX")
 _BOB_MARKER = "BOBSHELL_CLI"
 
 
-def _codex_shell() -> bool:
+def codex_shell() -> bool:
+    """Whether Codex started this shell."""
     return any(os.environ.get(name, "").strip() for name in _CODEX_MARKERS)
 
 
@@ -85,7 +86,7 @@ def claude_code_shell() -> bool:
     `prompted_host`, because a Claude Code started from Bob Shell carries it
     too, and the question here is which file a host might read, not whether
     anything will ask."""
-    if _codex_shell():
+    if codex_shell():
         return False
     return bool(os.environ.get("CLAUDECODE", "").strip())
 
@@ -95,7 +96,7 @@ def bob_host() -> bool:
     value counts, for the same reason `prompted_host` reads `CLAUDECODE` that
     way. A Codex marker turns the answer to no, as in `claude_code_shell`,
     since Codex reads no Bob Shell settings."""
-    if _codex_shell():
+    if codex_shell():
         return False
     return bool(os.environ.get(_BOB_MARKER, "").strip())
 
