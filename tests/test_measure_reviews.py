@@ -542,3 +542,32 @@ def test_a_first_group_sign_off_covers_that_group_only(group: str, ended: str, t
 
     assert found[f"{group} 1"]["ended"] == ended
     assert found["other 2"]["due"] == "new commits"
+
+
+def test_three_plan_sections_in_one_minute_stay_three_passes(tmp_path: Path) -> None:
+    """With no reviewer's write to tell them apart, the second and third took
+    one identity, so the merge dropped a pass."""
+    sections = "".join(f"## Review 2026-12-10T01:09Z\n- Verdict: satisfied\n- Reason: {reason}\n"
+                       for reason in ("first", "correction", "asked"))
+
+    found = passes(tmp_path, sections)
+
+    assert len({p["id"] for p in found}) == 3
+
+
+def test_a_from_fixes_count_that_isnt_a_plain_number_is_left_unknown() -> None:
+    """`²` passed the digit check and then stopped the collection."""
+    [section] = _sources.scan_sections("## Review 2026-12-10T01:05Z\n\n- From fixes: ²\n")
+
+    assert section["from_fixes"] is None
+
+
+def test_an_unfinished_runs_commits_after_are_unavailable(tmp_path: Path) -> None:
+    """With no completion time there is nothing to count from, and 0 read as a
+    measured count."""
+    run_folder(tmp_path, "code", 1, 0, completed=None)
+    commit = {"kind": "commit", "id": "a1", "ts": T.format(5), "source": "git", "sha": "a1"}
+
+    found = reviews(*_sources.run_records(tmp_path), commit)
+
+    assert found["code 1"]["commits_after"] == "unavailable"

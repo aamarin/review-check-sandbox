@@ -665,3 +665,51 @@ def test_a_log_that_cant_be_opened_leaves_the_others_read_and_the_total_partial(
 
     assert [key for key in records.by_id if key[0] == "call"] == [("call", "m1")]
     assert rec.usage_gap(records) == ("partial", "unreadable-logs")
+
+
+@pytest.mark.parametrize("original, fork", [("s1", "s2"), ("s2", "s1")])
+def test_a_compaction_copied_into_a_fork_counts_once_whichever_file_reads_first(
+        original: str, fork: str, tmp_path: Path) -> None:
+    """The fork's copy of the summary took its own session when its file sorted
+    first, so it no longer matched the recorded compaction and counted twice."""
+    history = [b.prompt(T.format(0)), b.call(T.format(1), "m1"), b.compact_summary(T.format(5))]
+    b.write_session(tmp_path, original, history)
+    b.write_session(tmp_path, fork, history)
+    calls = tmp_path / original / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text(json.dumps(
+        {"timestamp": T.format(5), "attachment": {"source": "compact", "came": {"usage": {"input_tokens": 5}}}}) + "\n")
+
+    compactions = [r for r in read(tmp_path).by_id.values() if r["kind"] == "compaction"]
+
+    assert len(_summary._compactions(compactions)) == 1
+
+
+@pytest.mark.parametrize("uuid", ["/private/example", "two words", "x" * 200])
+def test_a_line_whose_id_could_carry_text_is_not_stored(uuid: str, tmp_path: Path) -> None:
+    """FR-024: the records hold no path. A line's ID is stored as a record's
+    identity, so it has to look like an ID."""
+    line = b.prompt(T.format(0))
+    line["uuid"] = uuid
+    b.write_session(tmp_path, "s1", [line, b.call(T.format(1), "m1")])
+
+    found = read(tmp_path)
+
+    assert uuid not in json.dumps(list(found.by_id.values()))
+    assert found.skipped["unreadable lines"] == 1
+
+
+def test_a_continued_subagent_keeps_its_latest_final_context(tmp_path: Path) -> None:
+    """A subagent that's sent another message reports its size again, and the
+    first report was the one kept."""
+    notices = []
+    for minute, tokens in ((2, 1000), (4, 90000)):
+        notice = b.task_notice(T.format(minute))
+        notice["message"]["content"] = (f"<task-id>ab12</task-id><status>completed</status>"
+                                        f"<subagent_tokens>{tokens}</subagent_tokens>")
+        notices.append(notice)
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"), *notices])
+
+    [final] = [r for r in read(tmp_path).by_id.values() if r["kind"] == "final-context"]
+
+    assert final["tokens"] == 90000

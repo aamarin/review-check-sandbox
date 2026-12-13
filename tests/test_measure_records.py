@@ -179,3 +179,18 @@ def test_a_stored_scan_section_with_no_time_is_a_damaged_line(
 
     assert sorted(after.by_id) == [("call", "m1")]
     assert len(after.damaged) == 1
+
+
+@pytest.mark.parametrize("kind", ["install", "extraction", "call"])
+def test_a_stored_record_with_no_time_is_a_damaged_line(kind: str, tmp_path: Path) -> None:
+    """A pass's method is looked up among these by time, so one with a null
+    time stopped every later collection."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1"))
+    with path.open("a") as f:
+        f.write(json.dumps({"kind": kind, "id": "x", "ts": None, "source": "agent"}) + "\n")
+
+    after = rec.read_records(path)
+
+    assert sorted(after.by_id) == [("call", "m1")]
+    assert len(after.damaged) == 1
