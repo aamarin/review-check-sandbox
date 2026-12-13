@@ -59,6 +59,10 @@ produces.
 - Nothing else appends to the handoff after `end`. If a second writer starts
   doing that, its section has to be left out of the hash the same way the
   restart's section is, or a stale handoff reads as refreshed.
+- A refresh appended below an old restart note doesn't start with a line in
+  the note's own entry shape, `- <timestamp> — <action>`. If it does, the
+  hash reads that line as part of the note, and the warning fires on a
+  handoff that changed.
 
 ## Direct baseline
 
@@ -74,12 +78,17 @@ the file. `wfctl start` reads the last `end` event for the branch. It warns
 when `end` kept an existing file and the file's hash still matches.
 
 Both hashes leave out the restart's `## Recorded After This Summary Was
-Written` section, so a restart's own note doesn't count as a refresh.
+Written` sections at the end of the file, so a restart's own note doesn't
+count as a refresh. A note an earlier session left higher up stays in the
+hash, so a refresh written below it still counts.
 
 When `end` wrote the scaffold, the check says nothing. An unfilled scaffold
 holds no old prose to act on, and the existing checks already report it: the
 In Flight warning in `wfctl start`, and the empty `Next Session TODO` that
-sends start-session to ask instead.
+sends start-session to ask instead. For the same reason, the check says
+nothing when the handoff is empty, or when its `Next Session TODO` is still
+the placeholder. The second case covers a second `end` over a scaffold nobody
+filled.
 
 ## Diagram
 
@@ -149,6 +158,12 @@ a stop is never refused because of it.
 An `end` event written before this change has no hash, so the first session
 after the upgrade gets no warning.
 
+A session that ends before `wfctl end` runs at all, such as one whose pane was
+closed, leaves no stop of its own. The last stop is then the previous
+session's, which refreshed its handoff, so the next session gets no warning
+over a handoff one session old. The check is keyed on the stop, and nothing
+records a session that never stopped.
+
 ## Verification
 
 - A test runs `end` over an existing handoff, leaves the file alone, and
@@ -164,3 +179,4 @@ after the upgrade gets no warning.
 ## Log
 
 - 2026-12-13  proposed  — written for #354, when the warning moved from `end` to `start`
+- 2026-12-13  amended  — named the two quiet cases, the notes the hash leaves out, and a session that never runs `end`, after the code review of #354
