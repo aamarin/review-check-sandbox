@@ -209,10 +209,15 @@ def scan_sections(text: str) -> list[dict]:
         reason, fixes = lines.get("Reason", "").strip(), lines.get("From fixes", "").strip()
         verdict = lines.get("Verdict", "").split()
         at = head.group(1)
+        # plan-review heads a section to the minute, and every stored time
+        # carries its seconds.
+        at = at if len(at) > len("2026-12-10T01:05Z") else f"{at[:-1]}:00Z"
+        # The heading pattern checks only the digits' shape, and the pass's
+        # method is looked up by parsing this time, so February 30 is skipped.
+        if not is_utc(at):
+            continue
         sections.append({
-            # plan-review heads a section to the minute, and every stored time
-            # carries its seconds.
-            "ts": at if len(at) > len("2026-12-10T01:05Z") else f"{at[:-1]}:00Z",
+            "ts": at,
             "verdict": verdict[0] if verdict and verdict[0] in _VERDICTS else None,
             "reason": reason if reason in REASONS else None,
             "from_fixes": int(fixes) if fixes.isdigit() else None,
@@ -266,7 +271,7 @@ def pass_records(records: list[dict], sections: list[dict], *,
     taken: set[tuple] = set()
     previous = ""
     for section in sorted(sections, key=lambda s: s["ts"]):
-        # A section's timestamp has no seconds, so a write in its minute counts.
+        # A section is headed to the minute, so a write in its minute counts.
         minute = section["ts"][:16]
         inside = [w for w in plan if previous < w["ts"][:16] <= minute]
         # The coordinator writes the section, so a reviewer's write in the

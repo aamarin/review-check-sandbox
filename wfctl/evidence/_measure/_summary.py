@@ -56,7 +56,10 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
     values["waiting_time"] = _usage(_waiting(prompts, events), "seconds", availability, gap, "inferred")
     values["prompts"] = _usage(len(prompts), "prompts", availability, gap, "recorded")
     values["compactions"] = _usage(len(compactions), "compactions", availability, gap, "recorded")
-    values["review_time"] = _review_time(inside("review-run"))
+    # A run with no start can't be placed in an interval, so it counts as a gap
+    # in the total rather than dropping out of it.
+    values["review_time"] = _review_time(inside("review-run")
+                                         + [r for r in by_kind["review-run"] if not r.get("ts")])
     values["restarts"] = value(sum(1 for e in events if e.get("restart")), "restarts", "wfctl")
     for name, event in (("session_start", "start"), ("session_end", "end")):
         times = [e["ts"] for e in events if e["event"] == event]
@@ -147,7 +150,8 @@ def _waiting(prompts: list[dict], events: list[dict]) -> int:
 def _review_time(runs: list[dict]) -> dict:
     parts = [value(int(_seconds(r["started"], r["completed"])), "seconds", "review")
              if r.get("started") and r.get("completed")
-             else unavailable("seconds", "review", "never-completed") for r in runs]
+             else unavailable("seconds", "review", "start-not-utc" if r.get("completed") else "never-completed")
+             for r in runs]
     return total(parts, "seconds", "review") if parts else value(0, "seconds", "review")
 
 
@@ -295,7 +299,7 @@ def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
 
 def _entry(group: str, run: int, *, due: str, reason: str, method: object, reviewers: list[dict],
            tokens: dict, seconds: dict, findings: dict | str, reports: list[dict],
-           from_fixes: int | str, commits_after: int | None, ended: str) -> dict:
+           from_fixes: int | str, commits_after: int | str | None, ended: str) -> dict:
     """One iteration's fields. A run and a pass derive them differently, and
     this keeps the two from drifting apart on which fields there are."""
     return {"name": f"{group} {run}", "type": group, "group": group, "run": run, "due": due,
@@ -336,8 +340,10 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
                 reports=[{"id": r["slot"], "relayed": r["relayed"], "verdict": r.get("verdict"),
                           "findings": r["severities"]} for r in listed],
                 from_fixes=_stated(following),
-                commits_after=sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
-                                  and (until is None or c["ts"] <= until)),
+                # The next run's start bounds the count, so with none it can't be made.
+                commits_after="unavailable" if following and until is None else
+                sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
+                    and (until is None or c["ts"] <= until)),
                 ended=_ended(run, following, sign_offs),
             ))
     return found
