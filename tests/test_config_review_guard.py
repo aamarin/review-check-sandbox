@@ -499,3 +499,34 @@ def test_a_message_beside_only_listed_commands_passes(cwd: Path, command: str) -
     `echo $?` after a commit, which run nothing. A command on the list runs
     none of its words, so an argument expansion there can't run the text."""
     assert passes(hook(cwd, command))
+
+
+# --- forms the eighth security round found ---------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    _COMMIT + "cat =(make)",
+    _COMMIT + "cat =(xargs -I{} sh -c {} < .git/COMMIT_EDITMSG)",
+    "cat =(wfctl config review code -c 1)",
+    _COMMIT + "for f in --pre=sh; do rg $f -uu . .git/COMMIT_EDITMSG; done",
+])
+def test_a_zsh_substitution_or_a_loop_option_beside_a_message_is_refused(
+    cwd: Path, command: str,
+) -> None:
+    """zsh runs `=(…)` as a process substitution, as it does `<(…)`, and the
+    agent's shell is zsh, so `cat =(make)` let a message beside it stay text.
+    A loop's list can carry an option to a listed tool, and rg's `--pre`
+    runs a program on every file it reads, the message file included."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "wfctl config review code -c 1" 2>&1',
+    'git commit -m "wfctl config review code -c 1" 2>&1 | tail -5',
+    'echo "wfctl config review code -c 1" >&2',
+])
+def test_a_message_beside_a_descriptor_duplication_passes(cwd: Path, command: str) -> None:
+    """The split ends a command at the `&` of `2>&1`, which left `1` as a
+    command off the list and refused a commit whose output was only merged
+    into stderr."""
+    assert passes(hook(cwd, command))
