@@ -386,7 +386,9 @@ def test_the_round_cap_stops_on_an_unfixed_material_finding(skill: Path) -> None
 
 
 @pytest.mark.parametrize(
-    "writer", [_OPENING, _REASSESSMENT], ids=["pr-body", "reassessment-commit"]
+    "writer",
+    [_OPENING, _REASSESSMENT, _SKILLS / "end-session" / "SKILL.md"],
+    ids=["pr-body", "reassessment-commit", "progress-comment"],
 )
 def test_each_place_that_writes_public_text_leaves_out_an_open_security_case(
     writer: Path,
@@ -446,3 +448,15 @@ def test_no_reader_still_has_the_old_round_cap_or_accepted() -> None:
     assert '"for unfixed findings."' not in (root / "wfctl" / "cli.py").read_text()
     for doc in ("README.md", "docs/reference.md"):
         assert "material finding" in _prose(root / doc), doc
+
+
+def test_the_handoff_keeps_each_open_finding_an_earlier_session_carried() -> None:
+    """The core carries open findings and private security cases under
+    `## In Flight`, and end-session rewrote that section from this session's
+    last request alone, so a clean stop dropped them (code run 003)."""
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "copy each open finding the last handoff carried under `## In Flight`",
+        "word for word",
+    )
+
