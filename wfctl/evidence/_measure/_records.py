@@ -10,6 +10,7 @@ them instead.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -156,11 +157,15 @@ def instant(ts: str) -> datetime:
 
 def is_utc(ts: object) -> bool:
     """Whether a time can be stored: UTC, ending in Z, as every source wfctl
-    reads writes it. Times are compared as text, so any other offset would sort
-    out of place, and the records file keeps every record it is given. A date
-    with no time, such as `2026-12-10Z`, parses as midnight with no zone, which
-    can't be compared with a UTC time, so it isn't one."""
+    reads writes it. Most times are compared as text, so any other offset would
+    sort out of place, and the records file keeps every record it is given. A
+    date with no time, such as `2026-12-10Z`, parses as midnight with no zone,
+    which can't be compared with a UTC time, so it isn't one. Where order decides
+    a branch, times are compared as instants, and Python drops every fractional
+    digit past the sixth, so a finer time can't be ordered and isn't one either."""
     if not isinstance(ts, str) or not ts.endswith("Z") or "T" not in ts:
+        return False
+    if re.search(r"\.\d{7,}Z$", ts):
         return False
     try:
         return instant(ts).tzinfo is not None

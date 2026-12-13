@@ -150,12 +150,12 @@ class _Reader:
                         # time, so its damage isn't counted against this branch.
                         try:
                             _time(ts)
-                            _text(on)
                         except (AttributeError, TypeError, KeyError, ValueError):
                             continue
-                        # The switch is kept even when the message can't be read,
-                        # or a compaction after it would count for this branch.
-                        branches.append((ts, on or ""))
+                        # The switch is kept even when the message or the branch
+                        # can't be read, or a compaction after it would count for
+                        # this branch.
+                        branches.append((ts, on if isinstance(on, str) else ""))
                         try:
                             sent = subagent is None and entry.get("type") == "user" and _sender(entry) is not None
                         except (AttributeError, TypeError, KeyError, ValueError):
