@@ -83,7 +83,7 @@ correction yet. Read `references/reassessment.md` and do what it says first.
 | `applied` | you agree and fixed it | how you checked it |
 | `accepted` | you agree and fix it for a different reason | your reason |
 | `rejected` | it's wrong | the check that settled it |
-| `unverified` | you couldn't check it in this run | the check that would settle it |
+| `unverified` | you couldn't check it, or couldn't show the fix covers it, in this run | the check that would settle it |
 | `deferred` | nonmaterial, left for later | the follow-up issue |
 
 A `rejected` finding names the check that settled it: the file and line you
@@ -107,11 +107,13 @@ named, name each case it didn't handle in its own `Left-open` trailer. The
 next round reads those as open.
 
 A left-open case of a material or security finding is still that finding,
-unfixed, so step 3 applies. Its row stays open and says what's left, rather
-than `applied`. Don't describe an unfixed security case in a commit message or
-trailer, since a pushed commit is public. Tell the maintainer instead, and
-append it under `## In Flight`, so a restarted session still has it (step 8
-says where).
+unfixed, so step 3 applies. Its row reads `unverified` and names the case
+left.
+
+Until it's fixed, write an unfixed security case nowhere public: not in a
+commit, a pull request, a comment, an issue, or a file you push. Tell the
+maintainer in the conversation, append it under `## In Flight` (step 8 says
+where), and carry it into each later handoff until it's fixed.
 
 **Trailers.** Every fix commit carries a `Corrects:` trailer for each rule it
 changes, in the commit's last paragraph:
