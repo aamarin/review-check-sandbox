@@ -16,6 +16,9 @@ import pytest
 
 from wfctl.evidence._junit import MAX_REPORT_BYTES, CaseResult, UnreadableReport, parse_report, parse_report_text
 
+# The child's exit code when it can't cap its own memory.
+UNCAPPED = 77
+
 REPORT = """<?xml version="1.0"?>
 <testsuites><testsuite name="s" tests="4" failures="1" errors="1" skipped="1">
 <testcase classname="tests.test_io" name="test_passes"/>
@@ -180,7 +183,10 @@ def test_a_report_that_isnt_a_regular_file_is_unreadable_without_reading_it(
 
     The child runs under a 1 GB address-space cap. Without it, the unfixed
     parser read `/dev/zero` until the machine ran out of memory, and the kernel
-    killed the session running the suite."""
+    killed the session running the suite. macOS refuses the cap, since a
+    process there already maps more than 1 GB, so the `/dev/zero` case is
+    skipped where it can't be capped. The FIFO case needs no cap, because the
+    timeout already stops a read that hangs."""
     path = tmp_path / "report.xml"
     if make == "fifo":
         os.mkfifo(path)
@@ -188,7 +194,11 @@ def test_a_report_that_isnt_a_regular_file_is_unreadable_without_reading_it(
         path.symlink_to("/dev/zero")
     code = (
         "import resource\n"
-        "resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))\n"
+        "try:\n"
+        "    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))\n"
+        "except (ValueError, OSError):\n"
+        f"    if {make == 'device'}:\n"
+        f"        raise SystemExit({UNCAPPED})\n"
         "from pathlib import Path\n"
         "from wfctl.evidence._junit import UnreadableReport, parse_report\n"
         "try:\n"
@@ -198,7 +208,10 @@ def test_a_report_that_isnt_a_regular_file_is_unreadable_without_reading_it(
         "else:\n"
         "    raise SystemExit('read as a report')\n"
     )
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=20)
+    result = subprocess.run([sys.executable, "-c", code], timeout=20)
+    if result.returncode == UNCAPPED:
+        pytest.skip("this platform refuses a 1 GB address-space cap, and reading /dev/zero uncapped can exhaust memory")
+    assert result.returncode == 0
 
 
 def test_a_report_swapped_for_a_fifo_after_the_check_is_never_opened(tmp_path: Path) -> None:

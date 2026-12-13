@@ -1191,6 +1191,7 @@ def pre_open_cmd() -> None:
     for line in lines:
         # Plain, since a line can name a path to `rm` that a person copies.
         console.print(line, markup=False, highlight=False, soft_wrap=True)
+    _collect_measurement(repo_root, branch)
     raise typer.Exit(code)
 
 
@@ -1612,6 +1613,40 @@ def _observe(
     )
 
 
+def _collect_measurement(repo_root: Path, branch: str) -> None:
+    """Measure a labelled issue's delivery, and say so only when it fails."""
+    from wfctl import evidence
+
+    warning = evidence.collect_if_enrolled(repo_root, branch)
+    if warning:
+        typer.echo(f"⚠ {warning}")
+
+
+@app.command("measure")
+def measure_cmd(
+    branch: str = typer.Argument(None, help="The branch to measure. Defaults to the current one."),
+    as_json: bool = typer.Option(False, "--json", help="Print the summary instead of the compact lines."),
+    recover: tuple[str, str] | None = typer.Option(
+        None, "--recover", metavar="START END",
+        help="Measure a range nobody enrolled, as two ISO 8601 times in UTC."),
+) -> None:
+    """Measure what a branch's delivery cost and how each review ran."""
+    from wfctl import evidence
+
+    _, repo_root, current, _ = _resolve_context()
+    try:
+        collected = evidence.collect(repo_root, branch or current, recover=recover)
+    except (evidence.UnknownFormat, OSError, ValueError) as e:
+        console.print(f"✗ nothing written: {e}", markup=False, highlight=False)
+        raise typer.Exit(1)
+    for warning in collected.warnings:
+        typer.echo(f"⚠ {warning}", err=as_json)
+    if as_json:
+        typer.echo((collected.folder / "measurement.json").read_text(encoding="utf-8"))
+    else:
+        typer.echo(evidence.compact(collected.summary, str(collected.folder)))
+
+
 @app.command("end")
 def end_cmd(
     continued: bool = typer.Option(
@@ -1720,6 +1755,8 @@ def end_cmd(
                 "  [yellow]⚠[/yellow] the handoff's next-action section is still "
                 "the template's — fill it in, or the next session will ask."
             )
+
+    _collect_measurement(repo_root, branch)
 
 
 @app.command("log")
@@ -8706,6 +8743,12 @@ def _ids(ids: list[str]) -> str:
 @review_app.command("start")
 def review_start_cmd(
     group: str = typer.Argument(..., help="The review group to start, such as security."),
+    reason: str = typer.Option(
+        None, "--reason", help="Why this run was started: first, correction, changed-input, asked, or other.",
+    ),
+    from_fixes: int = typer.Option(
+        None, "--from-fixes", help="How many of the previous run's findings earlier fixes caused.",
+    ),
 ) -> None:
     """Start the next run of a review group, listing its reviewers and where
     their reports go.
@@ -8738,6 +8781,13 @@ def review_start_cmd(
         _say(f"✗ no review group named '{group}'")
         for g in groups:
             _say(f"  {g.name}")
+        raise typer.Exit(1)
+    # Refused before anything is written, so a bad value uses no round.
+    if reason is not None and reason not in _review.REASONS:
+        _say(f"✗ --reason is one of {', '.join(_review.REASONS)}, not {reason!r}")
+        raise typer.Exit(1)
+    if from_fixes is not None and from_fixes < 0:
+        _say(f"✗ --from-fixes is a count of 0 or more, not {from_fixes}")
         raise typer.Exit(1)
     agent_dir = resolve_agent_dir(repo_root, branch)
     try:
@@ -8772,6 +8822,8 @@ def review_start_cmd(
             repo_root, agent_dir, chosen, branch=branch, cap=cap,
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
+            notes={"reason": reason, "from_fixes": from_fixes,
+                   "method": _review.method(repo_root, trunk_commands.ref)},
         )
     except _review.FirstGroupPending as e:
         _say(f"✗ {e}")
@@ -8874,6 +8926,7 @@ def review_check_cmd(
         _say(line)
     if checked.complete:
         _say(f"complete: {group} reviewed through {head}")
+        _collect_measurement(repo_root, branch)
         if checked.missing:
             if checked.missing == 1:
                 reports = "report no longer counts"

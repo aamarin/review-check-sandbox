@@ -338,5 +338,5 @@ def test_every_github_backend_script_is_committed_executable() -> None:
         for line in listing if line.split("\t")[1].endswith(".sh")
     }
 
-    assert len(modes) == 6, modes
+    assert len(modes) == 7, modes
     assert set(modes.values()) == {"100755"}, modes

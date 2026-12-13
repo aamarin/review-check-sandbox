@@ -470,6 +470,8 @@ one says what fixed it.
 - Review type: re-review
 - Open: BLOCKER 1 · MAJOR 2 · MINOR 5 · Fixed since the earlier review: 1
 - Detail: <FEATURE_DIR>/plan-review.md
+- Reason: correction
+- From fixes: 1
 
 ### Coverage
 
@@ -500,6 +502,14 @@ input. On a full review, `Review type` gives the method's reason, such as
 `full (no plan copy from the earlier review)`. A run that found nothing still
 writes every coverage row and a findings line saying so, such as "No finding;
 every check and lens above ran and found nothing to report."
+
+`Reason` and `From fixes` are what `wfctl measure` reads to show why each review
+ran. `Reason` is one of `first` (no earlier section), `correction` (the plan was
+changed to fix findings), `changed-input` (the spec, design, or plan changed for
+another reason), `asked` (the user asked for the review), or `other`. `From
+fixes` is how many of the previous section's findings were caused by fixes to
+the findings before them, as a whole number. Leave the line out on a first
+review, or when you can't tell, since a guessed 0 reads as a measured one.
 
 Don't commit it. Check that wfctl read it as `writing-a-scan-file` says.
 

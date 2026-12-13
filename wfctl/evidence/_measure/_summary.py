@@ -1,0 +1,445 @@
+"""The summary, computed from the records alone.
+
+Nothing here reads a log, the state folder, or git, so `measurement.json` can
+be rebuilt wherever the records file is
+(`docs/architecture/design/1143-summary-derives-from-records.md`).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter, defaultdict
+
+from ._records import FORMAT, SCHEMA, Records, in_intervals, instant, total, unavailable, usage_gap, value
+
+RULES = "classify 2"
+TOKENS = ("input", "cache_write", "cache_read", "output")
+_PLANNING_STEPS = {"brainstorm", "specify", "clarify", "plan", "plan-review", "tasks",
+                   "test-planning", "analyze", "decompose"}
+# A prompt this close to a restart's keystrokes is the hook typing, not a person.
+_RESTART_MATCH = 3
+# A compaction summary this close to a recorded compaction is the same one.
+_COMPACTION_MATCH = 60
+_AGENT_SIGN_OFFS = {"review-agent-sign-off"}
+_SIGN_OFFS = {"review-sign-off", "review-first-sign-off", "review-agent-sign-off", "sign-off"}
+
+
+def summarize(records: Records, *, records_sha: str = "") -> dict:
+    by_kind: dict[str, list[dict]] = defaultdict(list)
+    for (kind, _), record in records.by_id.items():
+        by_kind[kind].append(record)
+    for found in by_kind.values():
+        found.sort(key=lambda r: (r.get("ts") or "", r["id"]))
+
+    extractions = by_kind["extraction"]
+    latest = extractions[-1] if extractions else {}
+    intervals = [(r.get("start"), r.get("end")) for r in by_kind["enrollment"]] or [(None, None)]
+
+    def inside(kind: str) -> list[dict]:
+        return [r for r in by_kind[kind] if r.get("ts") and in_intervals(r["ts"], intervals)]
+
+    calls, prompts, events = inside("call"), inside("prompt"), inside("event")
+    measuring_turns = {(c["session"], c["turn"]) for c in calls
+                       if c.get("measurement") and c.get("turn") is not None}
+    delivery = [c for c in calls if not c.get("measurement")]
+    compactions = _compactions(inside("compaction"))
+    agent_time, measuring_time, call_seconds = _agent_time(calls, prompts, measuring_turns)
+    availability, gap = usage_gap(records)
+
+    values = {}
+    for name in TOKENS:
+        values[f"tokens.{name}"] = _usage(sum(c[name] for c in delivery), "tokens", availability, gap,
+                                          "inferred")
+    values["calls"] = _usage(len(delivery), "calls", availability, gap, "recorded")
+    values["agent_time"] = _usage(agent_time, "seconds", availability, gap, "inferred")
+    values["measuring_time"] = _usage(measuring_time, "seconds", availability, gap, "inferred")
+    values["waiting_time"] = _usage(_waiting(prompts, events), "seconds", availability, gap, "inferred")
+    values["prompts"] = _usage(len(prompts), "prompts", availability, gap, "recorded")
+    values["compactions"] = _usage(len(compactions), "compactions", availability, gap, "recorded")
+    # A run with no start can't be placed in an interval, so it counts as a gap
+    # in the total rather than dropping out of it.
+    values["review_time"] = _review_time(inside("review-run")
+                                         + [r for r in by_kind["review-run"] if not r.get("ts")])
+    values["restarts"] = value(sum(1 for e in events if e.get("restart")), "restarts", "wfctl")
+    for name, event in (("session_start", "start"), ("session_end", "end")):
+        times = [e["ts"] for e in events if e["event"] == event]
+        picked = (times[0] if event == "start" else times[-1]) if times else None
+        values[name] = (value(picked, "time", "wfctl") if picked
+                        else unavailable("time", "wfctl", "not-recorded"))
+    opened = [e for e in events if e["event"] == "pr-open"]
+    values["pr_opened"] = (value(opened[-1]["number"], "pr", "tracker") if opened
+                           else unavailable("pr", "tracker", "no-open-pr-found"))
+    values["context_split"] = unavailable("tokens", "agent", "not-attributable")
+    values["active_effort"] = unavailable("seconds", "agent", "not-recorded")
+
+    summary = {
+        "schema": SCHEMA,
+        "rules": RULES,
+        "extractor": latest.get("extractor"),
+        "branch": latest.get("branch"),
+        "head": latest.get("head"),
+        "intervals": _intervals(by_kind["enrollment"], delivery, latest.get("cutoff")),
+        "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
+        "identity": _identity(by_kind, calls, latest),
+        "values": values,
+        "breakdowns": _breakdowns(calls, events, call_seconds, compactions, by_kind["review-pass"]),
+        "reviews": _reviews(by_kind, calls),
+        "outcome": _outcome(events, inside("review-report"), values["pr_opened"]),
+        "unavailable": [{"name": name, "reason": v.get("reason")} for name, v in values.items()
+                        if v["availability"] == "unavailable"],
+    }
+    summary["digest"] = hashlib.sha256(
+        json.dumps({**summary, "records": None}, sort_keys=True).encode()).hexdigest()
+    return summary
+
+
+def _usage(amount: float, unit: str, availability: str, reason: str | None, attribution: str) -> dict:
+    """A figure taken from the agent's logs, carrying how much of them was read."""
+    if availability == "unavailable":
+        return unavailable(unit, "agent", reason or "no-log-of-branch")
+    return value(amount, unit, "agent", availability=availability, attribution=attribution, reason=reason)
+
+
+def _seconds(start: str, end: str) -> float:
+    return (instant(end) - instant(start)).total_seconds()
+
+
+def _agent_time(calls: list[dict], prompts: list[dict],
+                measuring: set[tuple]) -> tuple[int, int, dict[str, float]]:
+    """Delivery and measuring seconds, and each call's share for the breakdowns.
+
+    A turn runs from its prompt to the agent's last call before the next one.
+    Each call takes the time since the step before it, so a breakdown's rows
+    add up to the turns they came from.
+    """
+    turns: dict[tuple, list[dict]] = defaultdict(list)
+    subagents: dict[str, list[dict]] = defaultdict(list)
+    for call in calls:
+        if call.get("turn") is not None:
+            turns[(call["session"], call["turn"])].append(call)
+        elif call.get("subagent"):
+            subagents[call["subagent"]].append(call)
+    started = {(p["session"], p["turn"]): p["ts"] for p in prompts}
+    shares: dict[str, float] = {}
+    totals = [0.0, 0.0]
+    for key, found in turns.items():
+        previous = started.get(key)
+        if previous is None:
+            continue
+        for call in found:
+            shares[call["id"]] = _seconds(previous, call["ts"])
+            previous = call["ts"]
+        totals[key in measuring] += _seconds(started[key], previous)
+    # A subagent runs inside a coordinator's turn, so its time isn't added to
+    # the turns' total.
+    for found in subagents.values():
+        for before, call in zip([found[0], *found], found):
+            shares[call["id"]] = _seconds(before["ts"], call["ts"])
+    return int(totals[0]), int(totals[1]), shares
+
+
+def _waiting(prompts: list[dict], events: list[dict]) -> int:
+    # Only a send that succeeded typed into the pane.
+    restarts = [e["ts"] for e in events if e["event"] == "session-restart-send" and e.get("exit") == 0]
+    return int(sum(
+        p["wait_s"] for p in prompts
+        if p["sender"] == "person" and p.get("wait_s") is not None
+        and not any(abs(_seconds(t, p["ts"])) <= _RESTART_MATCH for t in restarts)))
+
+
+def _review_time(runs: list[dict]) -> dict:
+    parts = [value(int(_seconds(r["started"], r["completed"])), "seconds", "review")
+             if r.get("started") and r.get("completed")
+             else unavailable("seconds", "review", "start-not-utc" if r.get("completed") else "never-completed")
+             for r in runs]
+    return total(parts, "seconds", "review") if parts else value(0, "seconds", "review")
+
+
+def _compactions(found: list[dict]) -> list[dict]:
+    recorded = [r for r in found if r.get("recorded")]
+    unmatched = [r for r in found if not r.get("recorded") and not any(
+        q["session"] in r.get("sessions", [r["session"]]) and abs(_seconds(q["ts"], r["ts"])) <= _COMPACTION_MATCH
+        for q in recorded)]
+    return recorded + unmatched
+
+
+def _stage(call: dict, events: list[dict], review_began: str | None) -> str:
+    """The script's classification rules. They're rules, not measurements."""
+    if call.get("review"):
+        return "review"
+    if call.get("verify"):
+        return "verification"
+    # By instant, since a call's milliseconds sort before an event's whole
+    # second as text.
+    at = instant(call["ts"])
+    if review_began and at >= instant(review_began):
+        if call["role"] == "subagent" or call.get("writes") or call.get("commit"):
+            return "correction"
+        return "review"
+    steps = [e["step"] for e in events
+             if e["event"] in ("start", "resume") and e.get("step") and instant(e["ts"]) <= at]
+    if not steps:
+        return "unattributed"
+    return "planning" if steps[-1] in _PLANNING_STEPS else "implementation"
+
+
+def _row(rows: dict[str, Counter], key: str, record: dict, seconds: float = 0) -> None:
+    rows[key]["calls"] += 1
+    rows[key]["seconds"] += int(seconds)
+    for name in TOKENS:
+        rows[key][name] += record.get(name) or 0
+
+
+def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
+                compactions: list[dict], passes: list[dict]) -> dict:
+    by_writer = {(p["session"], p["writer"]): p["id"] for p in passes if p.get("writer")}
+    began = next((e["ts"] for e in events if e["event"] == "review-start"), None)
+    tables: dict[str, dict[str, Counter]] = {
+        name: defaultdict(Counter) for name in ("role", "stage", "model", "iteration")}
+    apart: dict[str, Counter] = {"measuring": Counter(), "compaction": Counter()}
+    for call in calls:
+        seconds = shares.get(call["id"], 0)
+        if call.get("measurement"):
+            _row(apart, "measuring", call, seconds)
+            continue
+        _row(tables["role"], call["role"], call, seconds)
+        _row(tables["stage"], _stage(call, events, began), call, seconds)
+        _row(tables["model"], str(call.get("model")), call, seconds)
+        iteration = (f"{call['group']}/{call['run']}" if call.get("run") is not None
+                     else by_writer.get((call["session"], call.get("subagent"))))
+        if iteration:
+            _row(tables["iteration"], iteration, call, seconds)
+    for compaction in compactions:
+        _row(apart, "compaction", compaction)
+    return {**{name: {k: dict(v) for k, v in rows.items()} for name, rows in tables.items()},
+            **{name: dict(row) for name, row in apart.items()}}
+
+
+def _intervals(enrollments: list[dict], calls: list[dict], cutoff: str | None) -> list[dict]:
+    """Each interval with the calls credited to it.
+
+    Intervals can overlap, such as a recovered range over a label interval. A
+    call is credited once, to the first label interval holding it, and to the
+    first recovered one only when no label interval does, so a reader never
+    takes a prospective call for a recovered one.
+    """
+    ordered = sorted(enrollments, key=lambda r: r.get("source") != "label")
+    credited: Counter[int] = Counter()
+    for c in calls:
+        holder = next((i for i, r in enumerate(ordered)
+                       if in_intervals(c["ts"], [(r.get("start"), r.get("end"))])), None)
+        if holder is not None:
+            credited[holder] += 1
+    shown = [{"start": r.get("start"), "end": r.get("end"), "cutoff": cutoff,
+              "source": r.get("source"), "calls": credited[i]} for i, r in enumerate(ordered)]
+    return sorted(shown, key=lambda i: (i["start"] or "", i["source"] or ""))
+
+
+def _identity(by_kind: dict[str, list[dict]], calls: list[dict], latest: dict) -> dict:
+    observed = Counter(c["model"] for c in calls if c.get("model"))
+    requested = Counter(c["requested"] for c in calls if c.get("requested"))
+    changes: list[dict] = []
+    last: dict[str, str] = {}
+    for call in calls:
+        if call["role"] != "coordinator" or not call.get("model"):
+            continue
+        if last.get(call["session"], call["model"]) != call["model"]:
+            changes.append({"ts": call["ts"], "from": last[call["session"]], "to": call["model"]})
+        last[call["session"]] = call["model"]
+
+    hashes: dict[str, list[str]] = defaultdict(list)
+    for extraction in by_kind["extraction"]:
+        for layer, installed in (extraction.get("layers") or {}).items():
+            bundle = installed.get("content_hash")
+            if bundle and bundle not in hashes[layer]:
+                hashes[layer].append(bundle)
+    layer = "base" if "base" in hashes else next(iter(sorted(hashes)), None)
+    if layer is None:
+        skills = unavailable("hash", "wfctl", "no-install-manifest")
+    else:
+        changed = any(len(found) > 1 for found in hashes.values())
+        skills = value(None, "hash", "wfctl", availability="partial" if changed else "measured")
+        skills["value"] = hashes[layer][-1]
+    trunk = latest.get("trunk_config")
+    config = (value(None, "blob", "git") | {"value": trunk} if trunk
+              else unavailable("blob", "git", "no-trunk-config"))
+
+    return {
+        "agents": sorted({h["version"] for h in by_kind["host"]}),
+        "models": {"observed": dict(observed), "requested": dict(requested), "changes": changes,
+                   "reviewer_mismatches": _mismatches(by_kind["review-run"], calls)},
+        "extractor": latest.get("extractor"),
+        "skills": skills,
+        "trunk_config": config,
+    }
+
+
+def _mismatches(runs: list[dict], calls: list[dict]) -> list[dict]:
+    """Slots that ran on a model other than the one asked for, where both are known."""
+    observed: dict[tuple, set[str]] = defaultdict(set)
+    for call in calls:
+        if call.get("slot") and call.get("model"):
+            observed[(call.get("group"), call.get("run"), call["slot"])].add(call["model"])
+    found = []
+    for run in runs:
+        for reviewer in run.get("reviewers") or []:
+            asked = reviewer.get("model")
+            for model in sorted(observed.get((run.get("group"), run.get("run"), reviewer.get("id")), ())):
+                if asked and not model.startswith(asked):
+                    found.append({"group": run["group"], "run": run["run"], "slot": reviewer["id"],
+                                  "requested": asked, "observed": model})
+    return found
+
+
+def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
+    """Every review iteration, including ones that never finished. Nothing here
+    says who asked for one or whether it was worth running."""
+    return [*_run_entries(by_kind, calls), *_pass_entries(by_kind, calls)]
+
+
+def _entry(group: str, run: int, *, due: str, reason: str, method: object, reviewers: list[dict],
+           tokens: dict, seconds: dict, findings: dict | str, reports: list[dict],
+           from_fixes: int | str, commits_after: int | str | None, ended: str) -> dict:
+    """One iteration's fields. A run and a pass derive them differently, and
+    this keeps the two from drifting apart on which fields there are."""
+    return {"name": f"{group} {run}", "type": group, "group": group, "run": run, "due": due,
+            "reason": reason, "method": method, "reviewers": reviewers, "tokens": tokens,
+            "seconds": seconds, "findings": findings, "reports": reports, "from_fixes": from_fixes,
+            "commits_after": commits_after, "ended": ended}
+
+
+def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
+    """The code, security, and other group runs, from their run folders."""
+    sign_offs = [e for e in by_kind["event"] if e["event"] in _SIGN_OFFS - {"sign-off"}]
+    commits = by_kind["commit"]
+    reports: dict[tuple, list[dict]] = defaultdict(list)
+    for report in by_kind["review-report"]:
+        reports[(report["group"], report["run"])].append(report)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for run in by_kind["review-run"]:
+        groups[run["group"]].append(run)
+
+    found: list[dict] = []
+    for group, runs in sorted(groups.items()):
+        runs.sort(key=lambda r: r["run"])
+        # A first group's own approval covers that group and no other.
+        covering = [s for s in sign_offs
+                    if s["event"] != "review-first-sign-off" or s.get("group") == group]
+        for previous, run, following in zip([None, *runs], runs, [*runs[1:], None]):
+            until = following["ts"] if following else None
+            own = [c for c in calls if c.get("group") == group and c.get("run") == run["run"]]
+            listed = reports[(group, run["run"])]
+            found.append(_entry(
+                group, run["run"],
+                due=_due(previous, run, covering),
+                reason=run.get("reason") or "unavailable",
+                method=run.get("method") or "unavailable",
+                reviewers=[{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
+                                                     and c.get("model")})}
+                           for r in run.get("reviewers") or []],
+                tokens=_linked(own),
+                seconds=_review_time([run]),
+                findings=dict(sum((Counter(r["severities"]) for r in listed), Counter())),
+                reports=[{"id": r["slot"], "relayed": r["relayed"], "verdict": r.get("verdict"),
+                          "findings": r["severities"]} for r in listed],
+                from_fixes=_stated(following),
+                # The next run's start bounds the count, so with none it can't be made.
+                # A reviewed branch has commits, so none on record means they
+                # couldn't be read.
+                commits_after="unavailable" if not commits or not run.get("completed")
+                or (following and until is None) else
+                sum(1 for c in commits if c["ts"] > run["completed"]
+                    and (until is None or c["ts"] <= until)),
+                ended=_ended(run, following, covering),
+            ))
+    return found
+
+
+def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
+    """The plan and testing passes, which have no run folder."""
+    passes: dict[str, list[dict]] = defaultdict(list)
+    for review_pass in by_kind["review-pass"]:
+        passes[review_pass["type"]].append(review_pass)
+    found: list[dict] = []
+    for kind, ordered in sorted(passes.items()):
+        for number, (previous, this, following) in enumerate(
+                zip([None, *ordered], ordered, [*ordered[1:], None]), start=1):
+            own = [c for c in calls if this.get("writer")
+                   and (c["session"], c.get("subagent")) == (this["session"], this["writer"])]
+            found.append(_entry(
+                kind, number,
+                due=_pass_due(previous, this),
+                reason=this.get("reason") or "unavailable", method=this.get("method"),
+                reviewers=[{"id": this["writer"], "observed": sorted({c["model"] for c in own if c.get("model")})}]
+                if this.get("writer") else [],
+                tokens=_linked(own),
+                seconds=unavailable("seconds", "review", "not-recorded"),
+                # Only a plan scan section states its counts, so a testing pass,
+                # or a plan pass with no section, has none to show.
+                findings=this.get("severities") or "unavailable", reports=[],
+                from_fixes=_stated(following),
+                commits_after=None,
+                ended=(this.get("verdict") or "finished") if this["recorded"] else "unrecorded",
+            ))
+    return found
+
+
+def _due(previous: dict | None, run: dict, sign_offs: list[dict]) -> str:
+    if previous is None:
+        return "first"
+    # A run whose start wasn't UTC keeps no time, so no sign-off can be placed
+    # between it and the one before.
+    if previous["ts"] is None or run["ts"] is None:
+        return "unavailable"
+    if any(previous["ts"] <= s["ts"] <= run["ts"] for s in sign_offs):
+        return "after a sign-off"
+    return "new commits" if previous.get("completed") else "last run unfinished"
+
+
+def _pass_due(previous: dict | None, this: dict) -> str:
+    if previous is None:
+        return "first"
+    if not previous["recorded"]:
+        return "last run unfinished"
+    if not (this.get("inputs") and previous.get("inputs")):
+        return "unavailable"
+    return "changed input" if this["inputs"] != previous["inputs"] else "unchanged input"
+
+
+def _ended(run: dict, following: dict | None, sign_offs: list[dict]) -> str:
+    if run.get("completed"):
+        return "completed"
+    # With no start time, or a next run with none, no sign-off can be placed in
+    # this run's span.
+    placeable = run["ts"] is not None and (following is None or following["ts"] is not None)
+    for sign_off in sign_offs if placeable else []:
+        if sign_off["ts"] >= run["ts"] and (following is None or sign_off["ts"] <= following["ts"]):
+            who = "the agent" if sign_off["event"] in _AGENT_SIGN_OFFS else "a person"
+            return f"signed off by {who}"
+    return "replaced by a later run" if following else "open at the cutoff"
+
+
+def _stated(following: dict | None) -> int | str:
+    """A run's from-fixes count is stated on the run after it."""
+    count = following.get("from_fixes") if following else None
+    return count if isinstance(count, int) else "unavailable"
+
+
+def _linked(calls: list[dict]) -> dict:
+    """An iteration's tokens, from the calls linked to it."""
+    if not calls:
+        return unavailable("tokens", "agent", "no-linked-calls")
+    return value(sum(c["output"] for c in calls), "tokens", "agent", attribution="inferred")
+
+
+def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
+    return {
+        "verify": [{"ts": e["ts"], "verify_kind": e.get("verify_kind"), "exit": e.get("exit"),
+                    "sha": e.get("sha")} for e in events if e["event"] == "verify"],
+        "verdicts": [{"group": r["group"], "run": r["run"], "slot": r["slot"],
+                      "verdict": r.get("verdict")} for r in reports],
+        "sign_offs": [{"ts": e["ts"], "event": e["event"],
+                       "by": "agent" if e["event"] in _AGENT_SIGN_OFFS else "person"}
+                      for e in events if e["event"] in _SIGN_OFFS],
+        "pr": {"value": pr["value"], "availability": pr["availability"]},
+    }
