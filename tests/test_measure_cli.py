@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
@@ -92,11 +93,19 @@ def test_an_unlabelled_branch_measured_by_hand_gets_a_recovery_interval(measured
     assert [(i["source"], i["start"], i["end"]) for i in intervals] == [("recovery", None, None)]
 
 
-def test_a_second_run_by_hand_counts_the_calls_made_since(measured: Measured) -> None:
-    """C48."""
+def test_a_second_run_by_hand_counts_the_calls_made_since(
+        measured: Measured, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C48. The second run is an hour later, since two runs in the same second
+    can't tell one open interval from an interval opened by each run."""
     measured.run()
     measured.session(b.call(T.format(5), "m9", tokens=(0, 0, 0, 2)), name="s2")
 
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return datetime.now(tz) + timedelta(hours=1)
+
+    monkeypatch.setattr("wfctl.evidence._measure._collect.datetime", Later)
     measured.run()
 
     assert measured.summary()["values"]["tokens.output"]["value"] == 42
