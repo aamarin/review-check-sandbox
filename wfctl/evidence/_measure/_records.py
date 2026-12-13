@@ -121,13 +121,38 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
         key = (record["kind"], record["id"])
         known = {name: v for name, v in record.items() if v is not None}
         old = by_id.get(key)
-        by_id[key] = {**record, **(old or {}), **known}
+        if old is None or _better_evidence(old, record):
+            by_id[key] = {**record, **(old or {}), **known}
+        else:
+            by_id[key] = {**record, **{name: v for name, v in old.items() if v is not None}}
+        if old and key[0] == "host":
+            # A host's line count drops only when one of its logs is deleted.
+            by_id[key]["records"] = max(old["records"], record["records"])
         if old and key[0] == "compaction":
             # Each fork that holds a copy, so one whose log is deleted still matches.
             held = {s for r in (old, record) for s in r.get("sessions") or [r.get("session")] if s}
             if len(held) > 1:
                 by_id[key]["sessions"] = sorted(held)
     return Records(by_id, counts, list(stored.damaged))
+
+
+def _better_evidence(old: dict, new: dict) -> bool:
+    """Whether a new read of a stored record may replace its values.
+
+    A forked session's log starts with a copy of the history, and a copy is
+    still read after the log it came from is deleted. So a record from another
+    session replaces the stored one only on the rule the log reader uses
+    between two copies: the earliest copy of an event is where it happened,
+    and the latest final context of a subagent is its size. A reread of the
+    same session's log, or of a source with no session, always replaces it,
+    since a message collected while it was still being written has its final
+    usage in the next read.
+    """
+    if old.get("session") == new.get("session") or not (old.get("ts") and new.get("ts")):
+        return True
+    if new["kind"] == "final-context":
+        return instant(new["ts"]) > instant(old["ts"])
+    return instant(new["ts"]) < instant(old["ts"])
 
 
 def write_records(path: Path, records: Records) -> None:

@@ -27,6 +27,16 @@ Compute the summary straight from the sources on each collection, and write only
 
 Every source is read into one kind of record, and the summary is computed from the records file alone. A collection merges new records into the file by identity and never drops one. A reader that can't reach a source adds nothing, and the summary reports the values that depended on it as `unavailable`.
 
+A forked session's log starts with a copy of the conversation so far, so the same call, prompt, or subagent report can appear in two logs. The records file keeps one record for each of them, and a later collection changes a stored record only when it has better evidence:
+
+1. A reread of the same session's log replaces the stored values, since a message collected while it was still being written has its final usage in the next read.
+2. A copy from another session replaces the stored record only when the copy is earlier, since the earliest copy is where the event happened. A subagent's final context is the exception, where the latest report wins, since a subagent that's sent another message reports its size again.
+3. A count of log lines keeps its largest value, since the count drops only when a log is deleted.
+
+This means deleting a log never changes what's stored. For example, if a subagent reported 20,000 tokens before a fork and 90,000 after it continued in the original session, deleting the original log leaves 90,000 stored instead of the fork's copy of 20,000.
+
+Which session a copied record is credited to doesn't change the branch's totals or its breakdown by role, stage, and model. If both copies exist at the first collection and have the same time, the copy in the log read first gets the credit, and later collections keep it there.
+
 ## Diagram
 
 ```
@@ -61,7 +71,9 @@ A new agent, or a source that changes its format, is one new reader that writes 
 
 - A test rebuilds `measurement.json` from the records file alone and gets the same digest.
 - A test collects, removes the logs, collects again, and keeps every record and total.
+- A test collects a forked session and its original, deletes the original log, collects again, and gets the same records file byte for byte.
 
 ## Log
 
 - 2026-12-12  proposed    — #1143: the maintainer's condition on reproduction
+- 2026-12-13  revised     — #1143: a copy in a forked log no longer overwrites a stored record once the original log is deleted
