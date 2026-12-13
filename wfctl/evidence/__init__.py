@@ -18,6 +18,20 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ._overrides import (
+        OverrideError,
+        Panel,
+        REVIEWER_MODELS,
+        Change,
+        Refused,
+        Request,
+        change_overrides,
+        apply_overrides,
+        load_overrides,
+        override_path,
+        locking_overrides,
+        save_overrides,
+    )
     from ._events import (
         StandingBlock,
         identity,
@@ -39,7 +53,7 @@ if TYPE_CHECKING:
         read_open_worktrees,
         render_summary,
     )
-    from ._prompted import PROMPTED, Prompted, bob_host, claude_code_shell, prompted_host, prompted_match
+    from ._prompted import PROMPTED, Prompted, bob_host, claude_code_shell, codex_shell, prompted_host, prompted_match
     from ._mode import (
         MODE_NAME,
         ModeChange,
@@ -87,6 +101,7 @@ _LAZY = {
     "PROMPTED": "._prompted",
     "Prompted": "._prompted",
     "bob_host": "._prompted",
+    "codex_shell": "._prompted",
     "claude_code_shell": "._prompted",
     "prompted_host": "._prompted",
     "prompted_match": "._prompted",
@@ -100,6 +115,18 @@ _LAZY = {
     "faults_config_problems": "._faults",
     "run_faults": "._faults",
     "list_faults": "._faults",
+    "OverrideError": "._overrides",
+    "Panel": "._overrides",
+    "REVIEWER_MODELS": "._overrides",
+    "Change": "._overrides",
+    "Refused": "._overrides",
+    "Request": "._overrides",
+    "change_overrides": "._overrides",
+    "apply_overrides": "._overrides",
+    "load_overrides": "._overrides",
+    "override_path": "._overrides",
+    "locking_overrides": "._overrides",
+    "save_overrides": "._overrides",
     "run_probe": "._faults",
     "collect": "._measure",
     "collect_if_enrolled": "._measure",
@@ -109,6 +136,18 @@ _LAZY = {
 }
 
 __all__ = [
+    "OverrideError",
+    "Panel",
+    "REVIEWER_MODELS",
+    "Change",
+    "Refused",
+    "Request",
+    "change_overrides",
+    "apply_overrides",
+    "load_overrides",
+    "override_path",
+    "locking_overrides",
+    "save_overrides",
     "StandingBlock",
     "identity",
     "last_session_id",
@@ -138,6 +177,7 @@ __all__ = [
     "PROMPTED",
     "Prompted",
     "bob_host",
+    "codex_shell",
     "claude_code_shell",
     "prompted_host",
     "prompted_match",

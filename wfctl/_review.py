@@ -1204,6 +1204,8 @@ def _availability(
     entries: list[dict[str, str]] = []
     for r in reviewers:
         entry = {"id": r.id, "model": r.model, "state": "expected"}
+        if r.requested_model:
+            entry["requested_model"] = r.requested_model
         if r.command is None and r.model != _review_config.CLAUDE:
             unavailable.setdefault(r.model, f"no command in {where}")
             entry["state"] = "unavailable"
@@ -1265,6 +1267,7 @@ def start(
     commands_ref: str | None = None,
     groups: Sequence[Group] = (),
     notes: dict[str, object] | None = None,
+    overrides: Sequence[str] = (),
 ) -> Started:
     """Write the next run record for `group`, or nothing when it's up to date.
 
@@ -1296,6 +1299,10 @@ def start(
 
     `commands_ref` names the ref the group's commands were read from, for the
     reason a reviewer with no command can't run.
+
+    `overrides` is the warning lines for the local overrides `group` already
+    carries. The record keeps them, so a later override can't change what an
+    earlier run says it ran.
     """
     head = head_commit(repo_root, timeout)
     tally_dir = rounds_dir or agent_dir
@@ -1376,6 +1383,8 @@ def start(
             # `wfctl measure`. A value nobody gave is left out, never 0.
             **{name: v for name, v in (notes or {}).items() if v is not None},
         }
+        if overrides:
+            record["overrides"] = list(overrides)
         write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
     started = Started(
         group.name, found.base, head, found.commits, Run(number, path, record),
