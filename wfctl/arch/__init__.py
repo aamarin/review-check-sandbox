@@ -75,6 +75,7 @@ if TYPE_CHECKING:
         superseded_by,
         successors,
         successors_named,
+        title,
         validate,
     )
     from ._views import VIEW_KINDS, Freshness, RequiredView, for_branch, freshness, required_views
@@ -136,6 +137,7 @@ _LAZY = {
     "superseded_by": "._records",
     "successors": "._records",
     "successors_named": "._records",
+    "title": "._records",
     "validate": "._records",
     "VIEW_KINDS": "._views",
     "Freshness": "._views",
@@ -202,6 +204,7 @@ __all__ = [
     "superseded_by",
     "successors",
     "successors_named",
+    "title",
     "validate",
     "VIEW_KINDS",
     "Freshness",
