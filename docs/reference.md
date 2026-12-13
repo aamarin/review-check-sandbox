@@ -1706,8 +1706,8 @@ agent-accepts-own-records (architecture-records, evidence-and-derivation)
 ```
 
 Before work in one of those contexts, run `wfctl arch context` and read the
-decision of each entry naming it. The design, test planning, and review steps
-run it when they start. Both forms print the same records, so `--index` leaves
+decision of each entry naming it. The design, test planning, implement, and
+review steps run it when they start. Both forms print the same records, so `--index` leaves
 none out, and it combines with `--all`. In a repo whose domain page has no name
 list, every record binds every change, so `--index` prints the same output as
 the default form (`session-start-loads-record-index.md`).

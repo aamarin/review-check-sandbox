@@ -111,8 +111,9 @@ before the work the decision governs.
   This saves the most, about 1,700 tokens for a branch with no `design.md`
   instead of 3,400. We didn't choose it because those records apply to every
   edit, such as committing a release note, writing the failing test first, and
-  leaving derived skills unedited. An agent restarted in the middle of
-  `implement` runs no step that reloads them, so its only copy would be a title.
+  leaving derived skills unedited. Work outside a pipeline step, such as a
+  quick fix after a restart, reads no other copy of them, so its only copy
+  would be a title.
 - Add `wfctl arch context <slug>` to print one record's decision. We didn't
   choose it because nothing reads a single decision today. A step that needs
   decisions reads all of them, and an agent that wants one record's reasoning
@@ -127,6 +128,8 @@ before the work the decision governs.
   user accepts, which is the next saving and outside this change.
 - A new step that applies records has to run `wfctl arch context` itself, since
   the session start no longer leaves every decision in the agent's context.
+  `implement` runs it before its first task, because a session restarted
+  partway through `implement` loaded only the index.
 - The `start-session` skill says what the two forms mean. A full entry binds
   every change. A one-line entry binds the work in its contexts, and the agent
   reads its decision before that work.
@@ -135,3 +138,4 @@ before the work the decision governs.
 
 - 2026-12-13  proposed    — #1078 level 2, from the measured cost of the session start
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — #1078 code review: `implement` reads the full decisions before its first task

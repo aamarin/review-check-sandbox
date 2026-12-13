@@ -2546,9 +2546,13 @@ def arch_context_cmd(
     for record in full:
         _print_decision(record)
     if entries:
+        # Under `--all` the entries include records for contexts the branch
+        # doesn't list, which the narrowed form leaves out, so the command the
+        # line names has to be the one that prints them.
+        full_form = "wfctl arch context --all" if every else "wfctl arch context"
         console.print(
             "Every other record that applies prints as an index entry. Before work "
-            "in a context, run `wfctl arch context` and read the decision of each "
+            f"in a context, run `{full_form}` and read the decision of each "
             "entry naming that context:\n",
             soft_wrap=True, markup=False,
         )
