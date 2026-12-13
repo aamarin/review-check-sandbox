@@ -423,6 +423,103 @@ def test_another_branchs_damaged_line_doesnt_count_against_this_one(tmp_path: Pa
     assert read(tmp_path).skipped.get("unreadable lines", 0) == 0
 
 
+WRONG = (None, 12345, -1, True, "text", ["x"], {"k": 1})
+
+
+def _paths(value: object, at: tuple = ()) -> list[tuple]:
+    """Every key and index path into a JSON value, containers included."""
+    found = [at] if at else []
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            found += _paths(inner, (*at, key))
+    elif isinstance(value, list):
+        for index, inner in enumerate(value):
+            found += _paths(inner, (*at, index))
+    return found
+
+
+def _replaced(value: object, path: tuple, new: object) -> object:
+    copy = json.loads(json.dumps(value))
+    inner = copy
+    for step in path[:-1]:
+        inner = inner[step]
+    inner[path[-1]] = new
+    return copy
+
+
+def _stored_badly(record: dict) -> str | None:
+    """What makes a stored record unsafe for the summary, or None."""
+    for name, value in record.items():
+        if isinstance(value, (dict, list)):
+            return f"{name} is a {type(value).__name__}"
+        if name == "ts" and value is not None and not rec.is_utc(value):
+            return f"ts is {value!r}"
+        if name in TOKENS and value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0):
+            return f"{name} is {value!r}"
+    return None
+
+
+def _sweep_logs(folder: Path, lines: dict[str, list[dict]]) -> None:
+    b.write_session(folder, "s1", lines["main"])
+    b.write_subagent(folder, "s1", "a1", lines["subagent"], description="Code reviewer c1 round 1")
+    calls = folder / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True, exist_ok=True)
+    (calls / "x.record").write_text("".join(json.dumps(e) + "\n" for e in lines["compaction"]))
+
+
+def test_no_damaged_value_in_any_field_raises_or_is_stored(tmp_path: Path) -> None:
+    """Five review rounds each found one more field whose wrong type got past
+    the reader, so every field of every line kind is damaged here in turn.
+    Each damaged line is either counted unreadable and leaves the records as
+    they were without it, or is read and stores only safe values."""
+    lines: dict[str, list[dict]] = {
+        "main": [b.prompt(T.format(0)),
+                 b.call(T.format(1), "m1", commands=("wfctl verify",), writes="/s/plan-review.md"),
+                 b.task_notice(T.format(2)), b.call(T.format(3), "m2"),
+                 b.prompt(T.format(6), branch="other"), b.call(T.format(7), "o1", branch="other")],
+        "subagent": [b.call(T.format(4), "r1", writes="/s/reviews/code/runs/001/c1.md",
+                            reads="/x/skills/plan-review/SKILL.md")],
+        "compaction": [{"timestamp": T.format(5), "attachment": {
+            "source": "compact", "sent": {"model": "opus"},
+            "came": {"usage": {"input_tokens": 5, "output_tokens": 1}}}}],
+    }
+    failures: list[str] = []
+    cases = 0
+    for source, entries in lines.items():
+        for index, entry in enumerate(entries):
+            without = {**lines, source: entries[:index] + entries[index + 1:]}
+            _sweep_logs(tmp_path / f"{source}-{index}-without", without)
+            baseline = read(tmp_path / f"{source}-{index}-without")
+            for path in _paths(entry):
+                for new in WRONG:
+                    case = f"{source}[{index}] {'.'.join(map(str, path))} = {new!r}"
+                    cases += 1
+                    folder = tmp_path / f"case-{cases}"
+                    damaged = {**lines, source: [*entries[:index], _replaced(entry, path, new),
+                                                 *entries[index + 1:]]}
+                    _sweep_logs(folder, damaged)
+                    try:
+                        found = read(folder)
+                        _summary.summarize(found)
+                    except Exception as exc:
+                        failures.append(f"{case}: raised {type(exc).__name__}: {exc}")
+                        continue
+                    if found.skipped.get("unreadable lines", 0) > baseline.skipped.get("unreadable lines", 0):
+                        if entry.get("gitBranch") == "other" and path != ("gitBranch",):
+                            failures.append(f"{case}: another branch's line counted against this one")
+                        elif found.by_id != baseline.by_id:
+                            failures.append(f"{case}: unreadable, but its records were kept")
+                        continue
+                    for record in found.by_id.values():
+                        problem = _stored_badly(record)
+                        if problem:
+                            failures.append(f"{case}: stored {record['kind']} with {problem}")
+                            break
+
+    assert failures == []
+
+
 def test_a_subagents_details_keep_only_text(tmp_path: Path) -> None:
     """A model named as a list was stored as the one requested, and counting
     the requested models then raised on this collection and every later one."""
