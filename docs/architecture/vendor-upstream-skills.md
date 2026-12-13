@@ -58,8 +58,6 @@ Derived today:
 | `brainstorming` | `obra/superpowers` |
 | `finishing-a-development-branch` | `obra/superpowers` |
 | `idea-refine` | `addyosmani/agent-skills` |
-| `receiving-code-review` | `obra/superpowers` |
-| `requesting-code-review` | `obra/superpowers` |
 | `security-and-hardening` | `addyosmani/agent-skills` |
 | `speckit-analyze` | `github/spec-kit` |
 | `speckit-checklist` | `github/spec-kit` |
@@ -372,3 +370,8 @@ Finding an undeclared arrival is a diff against upstream, done by hand.
 - 2026-11-03  amended     — `using-superpowers` and `verification-before-completion`
   removed from the table and from `NOTICES.md`, since wfctl no longer ships
   them. No session loaded either one in five weeks (#698)
+- 2026-12-13  amended     — `receiving-code-review` and `requesting-code-review`
+  removed from the table and from `NOTICES.md`, since wfctl no longer ships
+  them (`findings-resolved-by-shared-method`). `resolving-engineering-findings`
+  is wfctl's own text, and its `references/sources.md` cites what it was built
+  from, on `clean-code`'s grounds (#1167)

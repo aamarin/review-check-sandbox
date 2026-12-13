@@ -115,8 +115,8 @@ sign-off, so the user runs it in their own terminal.
 `review start` refuses at the cap and its second line says auto-approve is on,
 don't ask the user. If that line names `wfctl review start <group>`, another
 group still has rounds left: run that group's next round and file nothing yet.
-In every round before the cap, don't defer a blocker or a security finding:
-fix it on this branch. If the fix doesn't belong on this branch, stop and ask
+In every round before the cap, don't defer a blocker, a security finding, or
+a material finding: fix it on this branch. If the fix doesn't belong on this branch, stop and ask
 the user, who decides whether to fix it first in a separate worktree. Once the
 line names `wfctl review agent-sign-off`, do these steps instead:
 
@@ -128,7 +128,9 @@ line names `wfctl review agent-sign-off`, do these steps instead:
    since the round before, and a deferred finding doesn't show up in the last
    one. An issue on a public tracker can describe an exploit before its fix
    ships, so a security finding is never filed on this path. Stop the same way
-   when `test-plan.md` or `testing-review.md` holds a question only a person
+   when a material finding wasn't fixed or couldn't be checked in any round
+   since the user's last sign-off, since an issue doesn't resolve it. Stop the
+   same way when `test-plan.md` or `testing-review.md` holds a question only a person
    answers, whatever its priority. That's each open question Step 4 asks the
    body to name and no `answered:` line closes: an open `Escalations` entry, an
    `escalated:` row or a `not written:` row under `Implementation`, a
@@ -147,7 +149,7 @@ line names `wfctl review agent-sign-off`, do these steps instead:
    would let the change merge with the question still open. For an open
    question, ask the person who decides it for their answer, since a sign-off
    doesn't answer it.
-2. File an issue for each other finding you accepted and didn't fix, outside
+2. File an issue for each other nonmaterial finding you didn't fix, outside
    the security group, through the `writing-an-issue` skill as
    agent-initiated. A finding you rejected isn't filed. The skill drafts the
    body from the repository's issue template or the shared format. Link each

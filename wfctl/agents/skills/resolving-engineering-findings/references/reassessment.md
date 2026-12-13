@@ -1,0 +1,35 @@
+# Reassessing after a second correction
+
+Two commits on the branch already corrected this rule, and it needs a third.
+Patching case by case isn't converging, so look at the approach before you
+change the code again.
+
+## Write these five
+
+1. The intended outcome and the decisions that bind it: what the rule is for,
+   and the records or requirements it has to satisfy.
+2. The failure mechanism, or what remains uncertain: why cases keep turning
+   up.
+3. The earlier corrections and the assumptions they made. Read each commit
+   the count listed.
+4. The alternatives and why you chose one, including keeping the approach.
+5. The verification obligations the choice affects, and the tests that change.
+
+## Choose one
+
+- **Continue.** The approach is right and the cases were gaps in it. Say why
+  the next fix closes the class and not just the case.
+- **Redesign.** The approach can't cover the class. A redesign that moves a
+  boundary, changes an accepted record, or changes a control's threat model
+  goes through `design-levels` and the records route before any fix commit.
+- **Escalate.** The maintainer decides. A security risk, or a material finding
+  you can't fix on this branch, escalates.
+
+A reassessment never accepts a risk. It chooses an approach, and what stays
+unfixed stays open.
+
+## Record it
+
+Put the five answers and the choice in the body of the commit that carries it
+out, with `Reassessed: <rule>` and `Corrects: <rule>` trailers. If you
+escalate and commit nothing, report it as `SKILL.md` step 8 says.

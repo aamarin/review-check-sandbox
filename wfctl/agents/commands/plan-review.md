@@ -214,7 +214,11 @@ Reached only when section 1 chose it.
 
 1. Read `FEATURE_DIR/plan-review.md`, and take each finding under `## Findings`
    whose priority is BLOCKER and whose status is `open`.
-2. Edit `FEATURE_DIR/plan.md` so that each such finding's evidence no longer
+2. Check each such finding before editing, by
+   `.agents/skills/resolving-engineering-findings/SKILL.md`. Its checking,
+   materiality, and disposition steps apply here, and its commit trailers
+   don't. Report a BLOCKER the check doesn't bear out to the user, and edit
+   `FEATURE_DIR/plan.md` so that each other finding's evidence no longer
    holds, following its suggested response where it gives one.
 3. Edit `plan.md` and nothing else. Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan

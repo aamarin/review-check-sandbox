@@ -955,7 +955,9 @@ def test_no_shipped_file_points_at_a_dropped_skill() -> None:
     stale = sorted(
         str(md.relative_to(_AGENTS))
         for md in _AGENTS.rglob("*.md")
-        if _DROPPED.search(md.read_text())
+        # A link to an upstream's copy cites a source; it sends no agent to a
+        # skill that ships here.
+        if _DROPPED.search(re.sub(r"https://github\.com/\S+", "", md.read_text()))
     )
 
     assert stale == []

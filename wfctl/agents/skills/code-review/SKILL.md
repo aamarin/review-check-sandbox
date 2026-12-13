@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Comprehensive adversarial code review across eight lenses — correctness, security, architecture, readability, performance, over-engineering, input trace, and sibling paths. Reviews any target (working changes, a specific commit, a commit range, or a PR) with fresh context and severity-classified findings (BLOCKER / WARNING / NIT). Use before merging, after a feature or bug fix, when asked to "review this commit / PR / diff", or to check code another agent produced. For acting on review feedback already *received*, use receiving-code-review instead.
+description: Comprehensive adversarial code review across eight lenses — correctness, security, architecture, readability, performance, over-engineering, input trace, and sibling paths. Reviews any target (working changes, a specific commit, a commit range, or a PR) with fresh context and severity-classified findings (BLOCKER / WARNING / NIT). Use before merging, after a feature or bug fix, when asked to "review this commit / PR / diff", or to check code another agent produced. For acting on findings already received, use resolving-engineering-findings instead.
 ---
 
 # Code Review
@@ -220,10 +220,12 @@ The trail follows these rules:
 
 ## Step 6 — Act, then verify
 
-- **BLOCKER** → fix before proceeding. **WARNING** → fix, or defer only with written
-  justification (file a follow-up through the `writing-an-issue` skill; "clean it up
-  later" without a ticket doesn't count).
-  **NIT** → author's discretion.
+This step is for whoever acts on the findings. A reviewer someone else
+dispatched stops at Step 5.
+
+- Resolve each finding by `.agents/skills/resolving-engineering-findings/SKILL.md`.
+- **BLOCKER** → fix before proceeding. A **WARNING** or a **NIT** is deferred
+  only when that skill says the finding is nonmaterial, with a follow-up issue.
 - Re-run the target's tests + build after fixes. Confirm BLOCKERs are gone.
 - Separate refactoring from feature work — if the review surfaces cleanup beyond the
   change's scope, file it, don't smuggle it into this diff.

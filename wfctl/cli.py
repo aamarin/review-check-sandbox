@@ -5543,7 +5543,9 @@ _MIRRORED_SKILLS = frozenset({
     # `wfctl arch context` and `wfctl arch-root`, both already in
     # `speckit.implement`'s ceiling, so nothing widens.
     "python-package-layout",
-    "receiving-code-review",
+    # Its description triggers on feedback arriving or a check failing, which
+    # nobody types a command for.
+    "resolving-engineering-findings",
     # Its description triggers on a structural choice just settled in
     # conversation — a moment nobody types a command, the same reason
     # `fanning-out-code-review` is here (#124). So a typed route is not what
@@ -9528,10 +9530,11 @@ def _cap_line_under_auto_approve(
     except _review.ReviewError:
         return _ASK_FOR_SIGN_OFF
     return (
-        "  Auto-approve is on: on a blocker, any security finding, an open "
+        "  Auto-approve is on: on a blocker, any security finding, a material finding "
+        "not fixed or checked in any round since the user's last sign-off, an open "
         "test-plan question, or a testing policy departure opening-a-change Step 1 "
-        "lists, ask the user and file nothing. Otherwise file the unfixed findings, "
-        "then run "
+        "lists, ask the user and file nothing. Otherwise file the nonmaterial findings "
+        "you didn't fix, then run "
         f"wfctl review agent-sign-off --head {head[:7]}."
     )
 
