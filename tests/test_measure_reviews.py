@@ -146,6 +146,48 @@ def test_a_run_whose_start_isnt_utc_is_summarized_beside_a_sign_off(tmp_path: Pa
     assert found["code 2"]["ended"] == "open at the cutoff"
 
 
+def test_commits_after_a_run_are_unavailable_when_the_next_one_has_no_start(tmp_path: Path) -> None:
+    """The next run's start bounds the count. With none, every later commit
+    was counted against the run, including ones the next run reviewed."""
+    run_folder(tmp_path, "code", 1, 0, completed=4)
+    b.write_run(tmp_path, "code", 2, head="f00", base="b00", commits=["f00"],
+                reviewers=[{"id": "c1", "model": "claude", "state": "expected"}],
+                started_at="2026-12-10T01:10:00+00:00", completed_at=T.format(15))
+    commits = [{"kind": "commit", "id": sha, "ts": T.format(minute), "source": "git", "sha": sha}
+               for sha, minute in (("a1", 5), ("a2", 20))]
+
+    found = reviews(*_sources.run_records(tmp_path), *commits)
+
+    assert found["code 1"]["commits_after"] == "unavailable"
+
+
+def test_a_completed_run_with_no_start_leaves_review_time_partial(tmp_path: Path) -> None:
+    """Such a run can't be placed in an enrollment interval, so it was left out
+    of the total, which still read measured, and the run's own time said it
+    never completed."""
+    run_folder(tmp_path, "code", 1, 0, completed=4)
+    b.write_run(tmp_path, "code", 2, head="f00", base="b00", commits=["f00"],
+                reviewers=[{"id": "c1", "model": "claude", "state": "expected"}],
+                started_at="2026-12-10T01:10:00+00:00", completed_at=T.format(15))
+    records = rec.merge(rec.Records(), [enrolled(), *_sources.run_records(tmp_path)])
+
+    summary = _summary.summarize(records)
+
+    assert (summary["values"]["review_time"]["value"],
+            summary["values"]["review_time"]["availability"]) == (240, "partial")
+    second = {r["name"]: r for r in summary["reviews"]}["code 2"]["seconds"]
+    assert (second["availability"], second["reason"]) == ("unavailable", "start-not-utc")
+
+
+def test_a_scan_heading_that_names_no_real_time_is_skipped() -> None:
+    """The heading pattern checks only the digits' shape, and the method lookup
+    parses the time, so a heading such as February 30 stopped every collection
+    on the branch until someone edited the scan."""
+    text = "## Review 2026-02-30T01:05Z\n\n- Verdict: satisfied\n\n## Review 2026-12-10T24:05Z\n"
+
+    assert _sources.scan_sections(text) == []
+
+
 def test_a_plan_review_headed_to_the_minute_is_stored_with_its_seconds() -> None:
     """plan-review heads a section to the minute, and a pass no write took kept
     that time, a shape every other stored time is refused for."""
