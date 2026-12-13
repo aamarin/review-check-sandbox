@@ -52,6 +52,10 @@ produces.
 - A refresh always changes the file's bytes. A step 4 that writes the same
   bytes back would read as stale. That can't happen with the template, since
   step 4 writes a new `End time` line each time.
+- Sessions refresh the handoff after `wfctl end`, as `/end-session` orders
+  it. A session that rewrites the handoff first and runs `end` afterward gets
+  a warning it doesn't need. The warning says the handoff "may" be old for
+  this reason.
 - Nothing else appends to the handoff after `end`. If a second writer starts
   doing that, its section has to be left out of the hash the same way the
   restart's section is, or a stale handoff reads as refreshed.
