@@ -128,6 +128,9 @@ class _Reader:
              guessed: bool, branches: list[tuple[str, str]]) -> None:
         turn = 0
         last_assistant: str | None = None
+        # The latest time this log has read, which a switch whose own time can't
+        # be read takes instead.
+        last_time: str | None = None
         with path.open(encoding="utf-8", errors="replace") as lines:
             for line in lines:
                 try:
@@ -148,13 +151,18 @@ class _Reader:
                     if on != self.branch:
                         # Another branch's line only places this one's records in
                         # time, so its damage isn't counted against this branch.
+                        # The switch is kept even when the message, the branch, or
+                        # the time can't be read, or a compaction after it would
+                        # count for this branch. A switch whose time can't be read
+                        # is placed at the last time read before it, so a
+                        # compaction between the two counts for no branch.
                         try:
                             _time(ts)
                         except (AttributeError, TypeError, KeyError, ValueError):
+                            if last_time is not None:
+                                branches.append((last_time, ""))
                             continue
-                        # The switch is kept even when the message or the branch
-                        # can't be read, or a compaction after it would count for
-                        # this branch.
+                        last_time = ts
                         branches.append((ts, on if isinstance(on, str) else ""))
                         try:
                             sent = subagent is None and entry.get("type") == "user" and _sender(entry) is not None
@@ -165,6 +173,7 @@ class _Reader:
                         turn += sent
                         continue
                     _time(ts)
+                    last_time = ts
                     branches.append((ts, on))
                     _check(entry)
                     if entry.get("version"):

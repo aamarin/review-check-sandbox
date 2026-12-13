@@ -155,22 +155,27 @@ def instant(ts: str) -> datetime:
     return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
+# The one shape every source wfctl reads writes: Claude Code to the
+# millisecond, git to the second.
+_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z", re.ASCII)
+
+
 def is_utc(ts: object) -> bool:
-    """Whether a time can be stored: UTC, ending in Z, as every source wfctl
-    reads writes it. Most times are compared as text, so any other offset would
-    sort out of place, and the records file keeps every record it is given. A
-    date with no time, such as `2026-12-10Z`, parses as midnight with no zone,
-    which can't be compared with a UTC time, so it isn't one. Where order decides
-    a branch, times are compared as instants, and Python drops every fractional
-    digit past the sixth, so a finer time can't be ordered and isn't one either."""
-    if not isinstance(ts, str) or not ts.endswith("Z") or "T" not in ts:
-        return False
-    if re.search(r"\.\d{7,}Z$", ts):
+    """Whether a time can be stored: UTC, in the one shape every source wfctl
+    reads writes. Most times are compared as text, and the records file keeps
+    every record it is given, so a time in any other shape that Python still
+    reads would sort out of place: another offset, the basic form
+    `20261210T010200Z`, a time with no seconds, or a comma before the fraction.
+    Where order decides a branch, times are compared as instants, and Python
+    drops every fractional digit past the sixth, so a finer time can't be
+    ordered either."""
+    if not isinstance(ts, str) or not _UTC.fullmatch(ts):
         return False
     try:
-        return instant(ts).tzinfo is not None
+        instant(ts)
     except ValueError:
         return False
+    return True
 
 
 def _object(line: str) -> dict | None:
