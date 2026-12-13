@@ -80,7 +80,10 @@ when `end` kept an existing file and the file's hash still matches.
 Both hashes leave out the restart's `## Recorded After This Summary Was
 Written` sections at the end of the file, so a restart's own note doesn't
 count as a refresh. A note an earlier session left higher up stays in the
-hash, so a refresh written below it still counts.
+hash, so a refresh written below it still counts. The hash reads the note
+one line at a time, so the restart writes each entry on one line. A line
+break or other control character in an action is written escaped, since
+`wfctl report-action` accepts any text.
 
 When `end` wrote the scaffold, the check says nothing. An unfilled scaffold
 holds no old prose to act on, and the existing checks already report it: the
@@ -180,3 +183,4 @@ records a session that never stopped.
 
 - 2026-12-13  proposed  — written for #354, when the warning moved from `end` to `start`
 - 2026-12-13  amended  — named the two quiet cases, the notes the hash leaves out, and a session that never runs `end`, after the code review of #354
+- 2026-12-13  amended  — the restart writes each note entry on one line, after the second code review of #354
