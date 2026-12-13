@@ -24,16 +24,14 @@ Corrects: guard/notes-write
 Left-open: a notes write through a shell function the session sourced
 ```
 
-Before making a correction, the agent counts the earlier ones with one command:
-
-```bash
-git log "$(git merge-base origin/main HEAD)"..HEAD --format='%(trailers:key=Corrects,valueonly)'
-```
-
-If the branch already has two commits naming the same rule, the agent
-reassesses the approach before making a third (M2). The count covers every
-session and every review group, because each of them reads the same branch
-history.
+Before making a correction, the agent counts the earlier ones with `git log`,
+matching the `Corrects` line for the rule between the branch's merge base and
+`HEAD`. If the branch already has two commits naming the same rule, the agent
+reassesses the approach before making a third (M2). The commit that records the
+reassessment carries a `Reassessed` trailer, and the count restarts from it. If
+git can't find the merge base, the count has not run, and the agent doesn't
+treat it as zero. The count covers every session and every review group,
+because each of them reads the same branch history.
 
 ## Boundary
 
@@ -132,4 +130,6 @@ it can arrive at a different count than the session that made the fix.
 ## Log
 
 - 2026-12-13  proposed    — #1167, giving M2's count a place that lasts across sessions
+- 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — the count restarts at a Reassessed trailer and fails rather than reading zero without a merge base (plan review PR-004, PR-017)
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
