@@ -1243,7 +1243,7 @@ def override_write(command: str) -> str | None:
         if _STORE.search(plain):
             return "file"
         return "command" if _CONFIG_REVIEW.literal.search(plain) else None
-    joined = _JOINED_OPERATOR.sub("", text)
+    joined = _JOINED_OPERATOR.sub("", _DUPLICATION.sub("", text))
     if _writes_store(commands) or (joined != text and _writes_store(_commands(joined))):
         return "file"
     # The split ends a command at the `&` of `2>&1` and the `|` of `>|`, which
@@ -1256,6 +1256,10 @@ def override_write(command: str) -> str | None:
 
 # The `&` or `|` that belongs to a redirection, as in `2>&1`, `&>`, and `>|`.
 _JOINED_OPERATOR = re.compile(r"(?<=[<>])[&|]|&(?=[<>])")
+# A duplication such as `2>&1` or `>&-`, which writes no file. It goes from
+# the second reading whole, since dropping only its `&` would read `2>1`, a
+# write to a file named `1`.
+_DUPLICATION = re.compile(r"\d*[<>]&(?:\d+|-)(?=[\s;&|)]|\Z)")
 
 
 # Programs whose `-c` or `-e` value is code that can run a command or write a
@@ -1330,7 +1334,9 @@ _LOG_OPTION = re.compile(r"-\d+|-n|--oneline|--stat|--(?:format|pretty)=.*")
 # the grep and two words that run nothing.
 _LEADING_KEYWORDS = frozenset({"do", "then", "else"})
 _CLOSING_KEYWORDS = frozenset({"done", "fi"})
-_SUBSTITUTIONS = ("`", "$(", "<(", ">(")
+# zsh's `=(…)` runs a command the way `<(…)` does, writing its output to a
+# temporary file instead of a pipe.
+_SUBSTITUTIONS = ("`", "$(", "<(", ">(", "=(")
 
 
 def _stays_text(commands: list[list[str]], words: list[str]) -> bool:
@@ -1346,10 +1352,30 @@ def _stays_text(commands: list[list[str]], words: list[str]) -> bool:
     run without being named again, as a hook in `.git/hooks` is by the
     commit beside it.
     """
-    others = [c for c in commands if c is not words]
+    others = [
+        c for i, c in enumerate(commands)
+        if c is not words and not _cut_descriptor(commands, i)
+    ]
     if others and any(True for _ in _output_targets(words)):
         return False
     return all(_runs_nothing(c) for c in others)
+
+
+def _cut_descriptor(commands: list[list[str]], i: int) -> bool:
+    """Whether `commands[i]` is the descriptor of a duplication such as `2>&1`
+    or `>&-`, which the split cut off at its `&`, so it runs nothing.
+
+    The command before it has to end in the `>` or `<` the split left
+    behind. Where the `&` sends that command to the background instead, the
+    lone word runs a program named with digits, which only a planted file
+    on `PATH` provides.
+    """
+    words = commands[i]
+    before = commands[i - 1][-1:] if i else []
+    return (
+        len(words) == 1 and (words[0].isdigit() or words[0] == "-")
+        and bool(before) and before[0].endswith((">", "<"))
+    )
 
 
 def _runs_nothing(words: list[str]) -> bool:
@@ -1373,7 +1399,9 @@ def _runs_nothing(words: list[str]) -> bool:
         return False
     program, rest = words[0], words[1:]
     if program == "for":
-        return rest[1:2] == ["in"] and not any("$" in w for w in rest)
+        # A list word that opens with `-` is an option the loop body hands to
+        # a listed tool, as `--pre=sh` is to rg.
+        return rest[1:2] == ["in"] and not any("$" in w or w.startswith("-") for w in rest)
     if program in _LISTED_TOOLS:
         return not any(_runs_a_program(w) for w in rest)
     if program != "git" or any("$" in w for w in rest):
@@ -1725,7 +1753,7 @@ def _runnable(text: str) -> str:
 
 
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_OPENS_COMMAND = ("$(", "`", "(", "<(", ">(")
+_OPENS_COMMAND = ("$(", "`", "(", "<(", ">(", "=(")
 
 
 def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
