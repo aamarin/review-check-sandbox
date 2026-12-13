@@ -10,6 +10,7 @@ import pytest
 
 from wfctl import cli
 from wfctl.evidence._measure import READERS, _records as rec
+from wfctl.evidence._measure._summary import summarize
 
 
 def a_call(message_id: str, output: int = 5, **more: object) -> dict:
@@ -75,6 +76,33 @@ def test_a_damaged_line_is_kept_and_reported(tmp_path: Path) -> None:
     assert sorted(after.by_id) == [("call", "m1"), ("call", "m2")]
     assert after.warnings() == ["1 records line couldn't be read; it's kept, and totals are partial"]
     assert rec.usage_gap(after) == ("partial", "damaged-records")
+
+
+@pytest.mark.parametrize("field, bad", [
+    ("ts", "2026-12-10 01:00"), ("ts", 5), ("started", "yesterday"),
+    ("completed", "2026-12-10T01:05:00+02:00"), ("start", "20261210T010000Z"),
+    ("end", "2026-12-10T01:05"), ("cutoff", "soon"),
+])
+def test_a_stored_time_in_a_shape_wfctl_never_writes_is_a_damaged_line(
+        field: str, bad: object, tmp_path: Path) -> None:
+    """The summary compares stored times as instants, and only the readers
+    check a time's shape, so a hand-edited records file holding a time Python
+    can't parse stopped `wfctl measure` with a traceback. A damaged line is
+    kept and reported, and the totals read as partial rather than as a crash."""
+    path = tmp_path / "measurement-records.jsonl"
+    full = {"session": "s1", "turn": 1, "subagent": None, "role": "main", "model": "m",
+            "input": 1, "cache_write": 2, "cache_read": 3}
+    step = {"kind": "event", "id": "e1", "ts": "2026-12-10T00:00:00Z", "source": "wfctl",
+            "event": "start", "step": "plan"}
+    collected(path, a_call("m1", **full), step)
+    with path.open("a") as f:
+        f.write(json.dumps(a_call("m2", **full, **{field: bad})) + "\n")
+
+    after = rec.read_records(path)
+
+    assert sorted(after.by_id) == [("call", "m1"), ("event", "e1")]
+    assert rec.usage_gap(after) == ("partial", "damaged-records")
+    summarize(after)
 
 
 def test_a_records_file_of_a_newer_format_is_left_alone(tmp_path: Path) -> None:
