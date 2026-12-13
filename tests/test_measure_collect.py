@@ -437,6 +437,21 @@ def test_a_tag_named_like_the_branchs_full_ref_is_not_measured_once_the_branch_i
     assert own in {r["sha"] for r in found}
 
 
+def test_the_head_is_origins_once_the_local_branch_is_deleted(branch: Branch) -> None:
+    """A branch is measured after its worktree is removed, and the local branch
+    usually goes with it, so the head comes from `origin/<branch>`."""
+    from wfctl.evidence._measure import _sources
+    own = commit(branch.repo, "own")
+    for args in (["update-ref", f"refs/remotes/origin/{BRANCH}", "HEAD"], ["checkout", "-q", "main"],
+                 ["branch", "-q", "-D", BRANCH]):
+        subprocess.run(["git", "-C", str(branch.repo), *args], check=True, capture_output=True)
+
+    found = _sources.extraction_record(branch.repo, None, branch=BRANCH, cutoff="2026-12-10T01:00:00Z",
+                                       extractor="wfctl", trunk_ref=None)
+
+    assert found["head"] == own
+
+
 def test_a_commit_id_is_not_measured_as_a_branch(branch: Branch) -> None:
     """A short commit ID passes the ref format check, and git reads it as that commit."""
     from wfctl.evidence._measure import _sources
