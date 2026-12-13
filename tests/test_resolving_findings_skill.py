@@ -711,3 +711,15 @@ def test_the_core_separates_a_code_health_regression_from_a_preference() -> None
         "with no named effect is a preference",
     )
 
+
+
+def test_the_core_keeps_corrects_in_the_same_paragraph_as_the_other_trailers() -> None:
+    """In the behavioral check, one agent wrote `Corrects` in its own paragraph
+    above `Co-Authored-By`, so `git interpret-trailers` didn't read it as a
+    trailer, and another had to amend to fix the same thing (scenarios B and C
+    of the #1174 review's check)."""
+    _says(
+        _CORE,
+        "in the same paragraph as any other trailers, such as `co-authored-by`",
+        "git interpret-trailers --parse",
+    )
