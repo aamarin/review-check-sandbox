@@ -148,3 +148,4 @@ before the work the decision governs.
 - 2026-12-13  amended     — #1078 code review round 2: `plan` reads the full decisions too, and the no-spec route is named
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — #1078 code review round 3: the reload lives in reading-design-records, which tasks also follows
+- 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
