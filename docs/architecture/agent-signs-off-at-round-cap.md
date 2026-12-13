@@ -337,3 +337,4 @@ lists, since it would be grading its own change.
 - 2026-12-10  amended     — #1109's security review runs 005 - 007: `check-body` reads only the text GitHub shows outside comments and `<details>` blocks, so a sign-off inside one is caught (R3), a sign-off GitHub hides another way is accepted (R4), and the check's known false refusals are named under Accepts.
 - 2026-12-10  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
 - 2026-12-13  amended     — #1167: only nonmaterial findings are filed at the cap, and an unfixed or unchecked material finding stops for the user.
+- 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790

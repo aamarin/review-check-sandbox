@@ -1,5 +1,6 @@
 ---
 status: accepted
+diagram: component
 ---
 
 # Upstream-derived files are attributed, and layered rather than forked
@@ -284,6 +285,28 @@ record's own attribution lines were added to them,
 `specify/templates/constitution-template.md` is all of it; both are listed. A
 file carrying a line is not evidence that editing it was fine.
 
+## Boundary
+
+```mermaid
+flowchart LR
+    subgraph upstream["upstream project"]
+        U["skill or script<br>at a pinned commit"]
+    end
+    subgraph derived["wfctl/agents: derived file"]
+        D["the copied file<br>its last line names source, licence, holder"]
+    end
+    subgraph layer["wfctl/agents: wfctl's layer"]
+        W["command wrapper or reference<br>wfctl's own rules"]
+    end
+    U -->|"a pull replaces it"| D
+    W -->|"reads it by path and adds rules"| D
+    W --x|"never edits it in place"| D
+```
+
+The crossed edge is the decision. wfctl's rules for a derived file live in the
+layer above it, because a pull replaces the derived file and any edit inside it
+is lost with no conflict to notice.
+
 ## Owns truth
 
 Upstream owns the derived file's copyright, whatever the local edits. The
@@ -375,3 +398,5 @@ Finding an undeclared arrival is a diff against upstream, done by hand.
   them (`findings-resolved-by-shared-method`). `resolving-engineering-findings`
   is wfctl's own text, and its `references/sources.md` cites what it was built
   from, on `clean-code`'s grounds (#1167)
+- 2026-12-13  amended     — added the boundary drawing and its `diagram` kind,
+  which the record predated, so the amendment above could be accepted (#1167)
