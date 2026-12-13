@@ -192,8 +192,8 @@ plan, or issue, and the
 project's rules. Never give it your session history, and never another
 reviewer's findings. A reviewer primed with your reasoning or with the first
 reviewer's report is not a second opinion. If your host can't start a
-reviewer with a clean context, run the group's skill yourself as a deliberate
-cold pass.
+reviewer with a clean context, write no report under its id, tell the person
+you're working for, and leave the run incomplete for them to decide.
 
 Every dispatch instruction carries these six:
 
