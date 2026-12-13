@@ -31,5 +31,6 @@ unfixed stays open.
 ## Record it
 
 Put the five answers and the choice in the body of the commit that carries it
-out, with `Reassessed: <rule>` and `Corrects: <rule>` trailers. If you
+out, with `Reassessed: <rule>` and `Corrects: <rule>` trailers. A commit is public,
+so leave an unfixed security case out of that body (`SKILL.md` step 6). If you
 escalate and commit nothing, report it as `SKILL.md` step 8 says.
