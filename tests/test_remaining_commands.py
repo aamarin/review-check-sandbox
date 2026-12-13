@@ -932,6 +932,25 @@ def test_arch_context_index_prints_both_lead_lines_over_both_groups(
     assert index_at < lines.index("session-only (session-continuity)")
 
 
+def test_arch_context_index_with_all_names_all_in_its_lead_line(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under `--all`, the index lists records for contexts the branch doesn't
+    list, and the default form leaves those out. A lead line that sent the agent
+    to plain `wfctl arch context` would send it to a command that can't print
+    the decision it was told to read."""
+    root = _arch_root(agent_dir, monkeypatch)
+    monkeypatch.setenv("COLUMNS", "200")
+    _narrowing_set(root)
+    _design(agent_dir, monkeypatch, "Contexts: install-and-drift")
+
+    every = runner.invoke(app, ["arch", "context", "--index", "--all"]).output
+    branch = runner.invoke(app, ["arch", "context", "--index"]).output
+
+    assert "run `wfctl arch context --all` and read" in every
+    assert "run `wfctl arch context` and read" in branch
+
+
 def test_arch_context_index_lists_a_record_with_no_title_and_prints_brackets_literally(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
