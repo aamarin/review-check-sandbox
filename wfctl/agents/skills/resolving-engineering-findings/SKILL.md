@@ -29,7 +29,8 @@ Read the whole finding, and the rest of the set, before changing anything.
   If the reviewer was wrong because the code didn't show why, make the code or
   a comment show it, or the next round raises it again.
 - For a comment on an open PR, reply in the comment's thread with the
-  disposition and its evidence.
+  disposition and its evidence. A reply is public, so leave an unfixed
+  security case out of it, as step 6 says.
 
 ## 2. Decide whether it's material
 
