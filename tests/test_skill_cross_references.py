@@ -1838,16 +1838,20 @@ def test_the_tracker_scaffold_documents_attach_and_what_it_relies_on() -> None:
     assert "blank line" in text
 
 
-def test_implement_reads_the_full_decisions_before_its_first_task() -> None:
+@pytest.mark.parametrize("command", ["speckit.plan", "speckit.implement"])
+def test_plan_and_implement_read_the_full_decisions_before_their_work(command: str) -> None:
     """#1078. The session start loads only an index entry for a record that
     governs some contexts, and the steps that apply records read the decisions
-    themselves. Implement is the step that writes the code, and a restart in the
-    middle of it starts a session that has only the index, so the wrapper has to
-    run the full form before the first task, not leave it to the lead line."""
-    text = " ".join((_AGENTS / "commands" / "speckit.implement.md").read_text().split())
+    themselves. Plan writes the structure and implement writes the code, and a
+    session that starts at either one has only the index, so each wrapper runs
+    the full form before its work and grants the command, rather than leaving
+    the read to the lead line."""
+    raw = (_AGENTS / "commands" / f"{command}.md").read_text()
+    front = raw.split("---")[1]
+    text = " ".join(raw.split())
     section = text[text.index("## Read the decisions in force") :]
     section = section[: section.index(" ## ")]
 
-    assert "wfctl arch context" in section
+    assert "Bash(wfctl arch context*)" in front
+    assert "run `wfctl arch context`" in section
     assert "--index" in section
-    assert "Before executing the first task" in section
