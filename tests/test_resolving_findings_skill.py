@@ -336,6 +336,7 @@ def test_the_implement_command_grants_the_escalation_s_read() -> None:
         "skills/testing-review/SKILL.md",
         "commands/plan-review.md",
         "commands/speckit.implement.md",
+        "skills/design-passes/SKILL.md",
     ],
 )
 def test_each_caller_names_the_core_by_path(caller: str) -> None:
@@ -376,3 +377,27 @@ def test_the_round_cap_stops_on_an_unfixed_material_finding(skill: Path) -> None
         "nonmaterial finding you didn't fix",
     )
     assert "accepted and didn't fix" not in _prose(skill)
+
+
+@pytest.mark.parametrize(
+    "writer", [_OPENING, _REASSESSMENT], ids=["pr-body", "reassessment-commit"]
+)
+def test_each_place_that_writes_public_text_leaves_out_an_open_security_case(
+    writer: Path,
+) -> None:
+    """The core bars an open security case from anything public, and these two
+    tell the agent to write a PR body and a commit body without reading that
+    step (code review c2 and c3 on #1167)."""
+    _says(writer, "leave an unfixed security case out")
+
+
+def test_nothing_still_says_the_old_rules() -> None:
+    """The panel kept "three dispositions" beside a list of five, testing-review
+    kept `accepted` for a risk the core says it never means, and the README kept
+    crediting two skills that no longer ship (code review on #1167)."""
+    assert "three dispositions" not in _prose(_PANEL)
+    testing = _prose(_SKILLS / "testing-review" / "SKILL.md")
+    assert "disposition `accepted`" not in testing
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    assert "requesting and receiving code" not in _prose(readme)
+
