@@ -606,11 +606,55 @@ def test_a_write_behind_a_runner_inside_a_substitution_is_refused(
     "rg -n 'wfctl config review --unset$' docs/",
     "rg -n 'wfctl config review {code,security}' docs/",
 ])
-def test_a_pattern_with_an_anchor_or_a_brace_that_names_a_write_passes(
+def test_a_pattern_with_an_anchor_or_a_brace_that_names_a_write_is_refused(
     cwd: Path, command: str,
 ) -> None:
-    """The check for a word the shell builds read every `$` and brace list,
-    so a grep for the write with a regex anchor or a literal brace was
-    refused. A `$` before nothing a shell expands stays a `$`, and a brace
-    list after other text can't turn the word into an option."""
-    assert passes(hook(cwd, command))
+    """A false refusal, kept on purpose. 9a441fa let a `$` before nothing the
+    shell expands, and a brace list after other text, count as literal. The
+    next code round found that this let `$_x{--pre=sh,-uu}` and zsh's
+    `--pre$=_x=sh` build rg's `--pre=sh` beside a message. The guard reads
+    words after the shell's quotes are gone, so it can't tell a quoted `$`
+    from an expanded one, and #1128 replaces that reading with a parser."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    _COMMIT + "rg $_x{--pre=sh,-uu} . .git/COMMIT_EDITMSG",
+    _COMMIT + "rg --pre$=_x=sh -uu . .git/COMMIT_EDITMSG",
+    _COMMIT + "rg $=_x--pre=sh -uu . .git/COMMIT_EDITMSG",
+])
+def test_an_option_built_after_a_variable_or_by_a_zsh_flag_is_refused(
+    cwd: Path, command: str,
+) -> None:
+    """Both were refused at 01f4937 and let through by 9a441fa, which read a
+    brace list after a variable, and a `$` before `=`, as literal text."""
+    assert refused(hook(cwd, command))
+
+
+# --- gaps left to #1128 ------------------------------------------------------------
+
+
+@pytest.mark.xfail(strict=True, reason="#1128: the guard can't read these without a shell parser")
+@pytest.mark.parametrize("command", [
+    _COMMIT + "rg $_x--pre=sh -uu . .git/COMMIT_EDITMSG",
+    _COMMIT + "rg $1--pre=sh -uu . .git/COMMIT_EDITMSG",
+    _COMMIT + "git status -- --pre=sh && rg $_ -uu . .git/COMMIT_EDITMSG",
+    'echo "x$(env wfctl config review code -c 1)"',
+    "echo x$(wfctl config review code -c 1)",
+    "echo \"$(xargs wfctl config review code <<< '-c 1')\"",
+    'echo "$(eval wfctl config review code -c 1)"',
+    'echo "$(sudo -u root wfctl config review code -c 1)"',
+    'echo "$(uv run --frozen wfctl config review code -c 1)"',
+    'echo "$(/usr/bin/env wfctl config review code -c 1)"',
+    'sh -c "sudo -u root wfctl config review code -c 1"',
+])
+def test_a_write_the_guard_leaves_to_the_shell_parser_is_refused(
+    cwd: Path, command: str,
+) -> None:
+    """The tenth review round found these, and the user chose to stop fixing
+    one form at a time. Each round's fix let the next round find more, which
+    is the pattern #1128 replaces with a shell parser. An unset variable or
+    `$_` in front of an option, and a runner inside a substitution the guard
+    can't step past, each still pass. The test fails loudly once #1128 makes
+    one of them refused, so its marker comes off with the fix."""
+    assert refused(hook(cwd, command))
