@@ -391,6 +391,39 @@ def test_another_branchs_line_whose_time_cant_be_read_still_moves_the_session_of
     assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
 
 
+@pytest.mark.parametrize("time", ["missing", None, "", 0])
+def test_another_branchs_line_with_no_time_still_moves_the_session_off_this_branch(
+        tmp_path: Path, time: object) -> None:
+    """A line with no time was skipped before its branch was read, so a switch
+    with no time was dropped and the compaction after it counted for this branch."""
+    switch = b.prompt(T.format(2), branch="8-other")
+    if time == "missing":
+        del switch["timestamp"]
+    else:
+        switch["timestamp"] = time
+
+    assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
+
+
+def test_this_branchs_line_with_no_time_is_counted_unreadable(tmp_path: Path) -> None:
+    """A call on this branch with no time was dropped with nothing counted, so
+    the usage it carried was missing and the summary still called usage measured."""
+    bad = b.call(T.format(2), "m2")
+    del bad["timestamp"]
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"), bad])
+
+    assert read(tmp_path).skipped["unreadable lines"] == 1
+
+
+def test_a_line_with_no_time_and_no_branch_is_skipped_without_counting(tmp_path: Path) -> None:
+    """Claude Code writes thousands of lines with neither, such as its title and
+    mode lines, and none of them is damage."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), {"type": "ai-title", "title": "x"},
+                                     b.call(T.format(1), "m1")])
+
+    assert "unreadable lines" not in read(tmp_path).skipped
+
+
 def test_a_compaction_a_moment_after_a_switch_takes_the_new_branch(tmp_path: Path) -> None:
     """Times were compared as text, and `.100Z` sorts before `Z`, so a
     compaction 100 ms after a switch took the branch before it."""

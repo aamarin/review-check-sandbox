@@ -130,6 +130,31 @@ def test_a_signed_off_run_says_who_signed_off(tmp_path: Path) -> None:
     assert reviews(*_sources.run_records(tmp_path), *events)["code 1"]["ended"] == "signed off by the agent"
 
 
+def test_a_run_whose_start_isnt_utc_is_summarized_beside_a_sign_off(tmp_path: Path) -> None:
+    """A run whose start isn't UTC keeps no time, and matching it against a
+    sign-off compared None with text. The records file keeps the run, so every
+    later summary on the branch raised TypeError."""
+    run_folder(tmp_path, "code", 1, 0, completed=4)
+    b.write_run(tmp_path, "code", 2, head="f00", base="b00", commits=["f00"],
+                reviewers=[{"id": "c1", "model": "claude", "state": "expected"}],
+                started_at="2026-12-10T01:10:00+00:00", completed_at=None)
+    events = _sources.event_records([{"ts": T.format(20), "event": "review-sign-off", "sha": "f00"}])
+
+    found = reviews(*_sources.run_records(tmp_path), *events)
+
+    assert found["code 2"]["due"] == "unavailable"
+    assert found["code 2"]["ended"] == "open at the cutoff"
+
+
+def test_a_plan_review_headed_to_the_minute_is_stored_with_its_seconds() -> None:
+    """plan-review heads a section to the minute, and a pass no write took kept
+    that time, a shape every other stored time is refused for."""
+    [section] = _sources.scan_sections("## Review 2026-12-10T01:05Z\n\n- Verdict: satisfied\n")
+
+    assert section["ts"] == "2026-12-10T01:05:00Z"
+    assert rec.is_utc(section["ts"])
+
+
 def test_findings_are_counted_by_severity_for_each_report(tmp_path: Path) -> None:
     """C41 and C43. A relayed report counts, and nothing says whether a finding
     is new or repeated."""
