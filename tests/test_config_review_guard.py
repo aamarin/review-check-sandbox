@@ -567,3 +567,50 @@ def test_a_message_beside_a_discarded_output_or_an_if_passes(cwd: Path, command:
     nothing. The list held `then`, `else`, and `fi` but not the `if` that
     opens them, so those three let nothing through."""
     assert passes(hook(cwd, command))
+
+
+# --- forms the ninth security round found ----------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    _COMMIT + "rg $?:s/0/--pre=sh/ -uu . .git/COMMIT_EDITMSG",
+    _COMMIT + "for f in x; do rg $f:s/x/--pre=sh/ -uu . .git/COMMIT_EDITMSG; done",
+])
+def test_a_zsh_modifier_that_builds_an_option_is_refused(cwd: Path, command: str) -> None:
+    """A variable opening a word was taken as one the text tool only reads,
+    but zsh's `:s` modifier rewrites the value in place, so `$?:s/0/--pre=sh/`
+    hands rg `--pre=sh` with no earlier call setting anything."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    'echo "$(env wfctl config review code -c 1)"',
+    "printf '%s\\n' \"$(uv run wfctl config review --unset)\"",
+    'cat "$(nice wfctl config review code -c 1)"',
+    "echo $(env wfctl config review code -c 1)",
+    "cat <(env wfctl config review code -c 1)",
+    "wc -l =(nice wfctl config review --unset)",
+    "head <(uv run wfctl config review --unset)",
+])
+def test_a_write_behind_a_runner_inside_a_substitution_is_refused(
+    cwd: Path, command: str,
+) -> None:
+    """A substitution handed to a text tool runs its own command, and the
+    guard looked for the write only in the word that opened it. A runner
+    such as `env`, `nice`, or `uv run` right after the `$(` or `<(` moved
+    the name one word along, out of sight."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    "rg -n 'wfctl config review --unset$' docs/",
+    "rg -n 'wfctl config review {code,security}' docs/",
+])
+def test_a_pattern_with_an_anchor_or_a_brace_that_names_a_write_passes(
+    cwd: Path, command: str,
+) -> None:
+    """The check for a word the shell builds read every `$` and brace list,
+    so a grep for the write with a regex anchor or a literal brace was
+    refused. A `$` before nothing a shell expands stays a `$`, and a brace
+    list after other text can't turn the word into an option."""
+    assert passes(hook(cwd, command))
