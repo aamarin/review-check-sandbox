@@ -150,14 +150,11 @@ def test_the_panel_skill_names_every_skill_it_layers_over() -> None:
     """The whole layering is carried by these three references and nothing else.
 
     Drop one and the panel quietly becomes a second account of what that skill
-    owns — the reviewer hand-off, the rubric, or verify-before-implementing —
-    which is the duplication `knowledge-placement` and #50 are about. Not
-    `vendor-upstream-skills`: it lists two of the three as superpowers-derived
-    and not the third, so it explains why two of them are layered over rather
-    than edited — not why the panel defers to all three.
+    owns — the rubric, or how a finding is resolved —
+    which is the duplication `knowledge-placement` and #50 are about.
     """
     named = set(_REFERENCE.findall(_SKILL.read_text()))
-    for skill in ("requesting-code-review", "code-review", "receiving-code-review"):
+    for skill in ("code-review", "resolving-engineering-findings"):
         assert skill in named, skill
 
 
@@ -346,3 +343,28 @@ def test_the_skills_file_no_blocker_deferred_from_an_earlier_round(skill: Path) 
     at_cap = prose[prose.index("auto-approve"):]
 
     assert "a blocker or a security finding you didn't fix in any round" in at_cap
+
+
+def _step(start: str, end: str) -> str:
+    return " ".join(_SKILL.read_text().split(start)[1].split(end)[0].split())
+
+
+def test_a_rejected_row_names_the_check_that_settled_it() -> None:
+    """#951. Step 5 asked for a reason, and in #945 a reason without a check
+    let a real defect through."""
+    step = _step("## Step 5", "## Step 6")
+
+    assert "names the check that settled it" in step
+    assert "can't check" in step and "**unverified**" in step
+    rows = [r for r in step.split("|") if r.strip().startswith("rejected —")]
+    assert rows, "the example table has no rejected row"
+    assert all(re.search(r"test_\w+|\w+\.py:\d+", r) for r in rows), rows
+
+
+def test_the_hand_off_rules_are_the_panel_s_own() -> None:
+    step = _step("## Step 2", "## Step 3")
+
+    assert "what the change is supposed to do" in step
+    assert "Never give it your session history" in step
+    assert "never another reviewer's findings" in step
+    assert "requesting-code-review" not in _SKILL.read_text()

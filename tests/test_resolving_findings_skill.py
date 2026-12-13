@@ -1,0 +1,351 @@
+"""The shared method for resolving findings, and the callers that point at it.
+
+Whether an agent following the skill decides well is checked by the replays in
+`docs/architecture/scans/1167-evaluation.md`. What these tests check is that
+each instruction is there to follow, that the count commands count what they
+say, and that every caller reaches the method by path
+(`findings-resolved-by-shared-method`, `fix-commit-names-corrected-rule`).
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from wfctl.arch import _records as _arch
+
+# Resolved through `files("wfctl")`, since conftest's autouse `bundle` fixture
+# repoints the install bundle at a fake tree and this file reads the real one.
+_AGENTS = Path(str(files("wfctl"))) / "agents"
+_SKILLS = _AGENTS / "skills"
+_CORE_DIR = _SKILLS / "resolving-engineering-findings"
+_CORE = _CORE_DIR / "SKILL.md"
+_REASSESSMENT = _CORE_DIR / "references" / "reassessment.md"
+_PANEL = _SKILLS / "fanning-out-code-review" / "SKILL.md"
+_OPENING = _SKILLS / "opening-a-change" / "SKILL.md"
+_CODE_REVIEW = _SKILLS / "code-review" / "SKILL.md"
+_IMPLEMENT = _AGENTS / "commands" / "speckit.implement.md"
+_PLAN_REVIEW = _AGENTS / "commands" / "plan-review.md"
+_CORE_PATH = ".agents/skills/resolving-engineering-findings/SKILL.md"
+
+_DISPOSITIONS = {"applied", "accepted", "rejected", "unverified", "deferred"}
+
+_COUNT_COMMANDS = (
+    "git merge-base origin/HEAD HEAD",
+    "git log <base>..HEAD -1 --format=%H --grep='^Reassessed: <rule>$'",
+    "git log <since>..HEAD ^<base> --oneline --grep='^Corrects: <rule>$'",
+)
+
+
+def _prose(path: Path) -> str:
+    """Whitespace collapsed and lowercased, so a rewrap can't fail an
+    unchanged instruction."""
+    return " ".join(path.read_text().split()).lower()
+
+
+def _says(path: Path, *phrases: str) -> None:
+    text = _prose(path)
+    missing = [p for p in phrases if p.lower() not in text]
+    assert missing == [], f"{path.name} is missing {missing}"
+
+
+# --- the core's instructions -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        pytest.param(
+            "a fix that changes what a reader, guard, or validator accepts or "
+            "refuses has a test for both outcomes",
+            id="M1",
+        ),
+        pytest.param(
+            "two earlier commits on the branch name this rule, don't make a third "
+            "correction",
+            id="M2",
+        ),
+        pytest.param(
+            "name each case it didn't handle in its own `left-open` trailer", id="M3"
+        ),
+        pytest.param(
+            "when an obligation lists several items, check that a test can fail for "
+            "each one",
+            id="M4",
+        ),
+        pytest.param(
+            "a `rejected` finding names the check that settled it: the file and line "
+            "you read, or the test you ran and its result",
+            id="rejection",
+        ),
+    ],
+)
+def test_the_core_states_each_practice_as_its_own_instruction(phrase: str) -> None:
+    _says(_CORE, phrase)
+
+
+def test_the_core_gives_the_count_commands_and_stops_before_a_third() -> None:
+    """A second correction that nobody counts is how #1128 ran 8 to 12 rounds."""
+    text = _CORE.read_text()
+    assert [c for c in _COUNT_COMMANDS if c not in text] == []
+    stop = next(
+        s for s in text.split("\n## ") if "third correction" in " ".join(s.split())
+    )
+    assert "references/reassessment.md" in stop
+
+
+def test_the_core_names_every_fix_commit_s_rule_and_reuses_names() -> None:
+    _says(
+        _CORE,
+        "every fix commit carries a `corrects:` trailer",
+        "reuse a rule name already in the branch's history",
+        "`<component>/<rule>`",
+        "`reassessed: <rule>`",
+        "the count has not run",
+        "don't treat it as zero",
+    )
+
+
+def test_the_core_says_what_can_t_be_deferred_and_what_material_means() -> None:
+    _says(
+        _CORE,
+        "a material finding, an unverified material finding, and any security "
+        "finding can't be deferred, accepted as a risk, or covered by an agent "
+        "sign-off",
+        "a nonmaterial finding can be deferred with a follow-up issue",
+        "breaks a requirement",
+        "leaves a security weakness",
+        "contradicts an accepted record",
+        "breaks supported behavior",
+        "leaves a verification obligation without evidence",
+    )
+
+
+def test_the_core_keeps_the_practices_taken_from_the_copied_skill() -> None:
+    _says(
+        _CORE,
+        "verify before you implement",
+        "ask about every unclear item before implementing any",
+        "check that a suggested feature is used",
+        "push back with code or a test",
+        "reply in the comment's thread",
+        "`accepted` means you agree and fix it for a different reason than the one "
+        "given. it never means a risk you're taking",
+    )
+
+
+def test_the_core_is_model_invocable_and_names_its_moments() -> None:
+    meta = _arch._frontmatter(_CORE.read_text())
+    assert meta.get("name") == "resolving-engineering-findings"
+    assert "disable-model-invocation" not in meta
+    for moment in ("review feedback", "PR comment", "failing check", "plan-review finding"):
+        assert moment in meta.get("description", ""), moment
+
+
+def _dispositions(text: str) -> set[str]:
+    return set(re.findall(r"^\|\s*`([a-z]+)`\s*\|", text, re.MULTILINE))
+
+
+def test_the_core_and_the_panel_list_the_same_five_dispositions() -> None:
+    assert _dispositions(_CORE.read_text()) == _DISPOSITIONS
+    step = _PANEL.read_text().split("## Step 5")[1].split("## Step 6")[0]
+    named = set(re.findall(r"\*\*(applied|accepted|rejected|unverified|deferred)\*\*", step))
+    assert named == _DISPOSITIONS
+
+
+# --- the count commands ----------------------------------------------------------
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def _commit(repo: Path, message: str) -> str:
+    _git(repo, "commit", "--allow-empty", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _fix(repo: Path, *rules: str, reassessed: str | None = None) -> str:
+    trailers = [f"Corrects: {r}" for r in rules]
+    if reassessed:
+        trailers.insert(0, f"Reassessed: {reassessed}")
+    trailers.append("Co-Authored-By: Someone <s@example.com>")
+    return _commit(repo, "fix: something\n\n" + "\n".join(trailers))
+
+
+@pytest.fixture
+def branch(tmp_path: Path) -> Path:
+    """A repo whose branch starts at `origin/HEAD`, so the commands run as an
+    agent would run them in a clone."""
+    repo = tmp_path / "count"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    base = _commit(repo, "base")
+    _git(repo, "update-ref", "refs/remotes/origin/main", base)
+    _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _git(repo, "checkout", "-q", "-b", "work")
+    return repo
+
+
+def _count(repo: Path, rule: str) -> int:
+    """Run the core's commands the way it says to, substitutions and all."""
+    fence = next(
+        f
+        for f in re.findall(r"```bash\n(.*?)```", _CORE.read_text(), re.DOTALL)
+        if "merge-base" in f
+    )
+    merge_base, reassessed, listing = [
+        line for line in fence.splitlines() if line.strip()
+    ]
+
+    def run(command: str) -> str:
+        done = subprocess.run(
+            command, shell=True, cwd=repo, check=True, capture_output=True, text=True
+        )
+        return done.stdout.strip()
+
+    base = run(merge_base)
+    last = run(reassessed.replace("<base>", base).replace("<rule>", rule))
+    since = f"{last}^" if last else base
+    out = run(
+        listing.replace("<since>", since).replace("<base>", base).replace("<rule>", rule)
+    )
+    return len(out.splitlines())
+
+
+def test_the_count_lists_each_earlier_correction_of_one_rule(branch: Path) -> None:
+    _commit(branch, "chore: no trailer")
+    _fix(branch, "guard/notes-write", "guard/push-mirror")
+    _fix(branch, "guard/notes-write")
+    _fix(branch, "guard/notes-write-alias")
+
+    assert _count(branch, "guard/notes-write") == 2
+    assert _count(branch, "guard/push-mirror") == 1
+
+
+def test_the_count_restarts_at_a_reassessment(branch: Path) -> None:
+    _fix(branch, "guard/notes-write")
+    _fix(branch, "guard/notes-write")
+    _fix(branch, "guard/notes-write", reassessed="guard/notes-write")
+    _fix(branch, "guard/notes-write")
+
+    assert _count(branch, "guard/notes-write") == 2
+    _fix(branch, "guard/notes-write")
+    assert _count(branch, "guard/notes-write") == 3
+
+
+def test_the_count_leaves_out_trunk_commits_merged_after_a_reassessment(
+    branch: Path,
+) -> None:
+    _fix(branch, "guard/notes-write", reassessed="guard/notes-write")
+    _git(branch, "checkout", "-q", "main")
+    _fix(branch, "guard/notes-write")
+    _fix(branch, "guard/notes-write")
+    _git(branch, "update-ref", "refs/remotes/origin/main", "main")
+    _git(branch, "checkout", "-q", "work")
+    _git(branch, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+
+    assert _count(branch, "guard/notes-write") == 1
+
+
+def test_the_first_count_command_fails_without_an_origin_head(tmp_path: Path) -> None:
+    """A count that can't run must not read as zero."""
+    repo = tmp_path / "bare"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    done = subprocess.run(
+        _COUNT_COMMANDS[0], shell=True, cwd=repo, capture_output=True, text=True
+    )
+
+    assert done.returncode != 0
+
+
+# --- the reassessment ------------------------------------------------------------
+
+
+def test_the_reassessment_requires_each_part_and_outcome() -> None:
+    _says(
+        _REASSESSMENT,
+        "the intended outcome and the decisions that bind it",
+        "the failure mechanism, or what remains uncertain",
+        "the earlier corrections and the assumptions they made",
+        "the alternatives and why you chose",
+        "the verification obligations the choice affects",
+        "continue",
+        "redesign",
+        "escalate",
+        "never accepts a risk",
+        "a security risk, or a material finding you can't fix on this branch, "
+        "escalates",
+        "moves a boundary, changes an accepted record, or changes a control's "
+        "threat model goes through `design-levels`",
+    )
+
+
+def test_an_escalation_with_no_commit_reaches_in_flight() -> None:
+    _says(_CORE, "`## In Flight`", "session-summary.md")
+
+
+def test_the_implement_command_grants_the_escalation_s_read() -> None:
+    assert "Bash(wfctl state-dir*)" in _IMPLEMENT.read_text()
+
+
+# --- the callers -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        "skills/fanning-out-code-review/SKILL.md",
+        "skills/code-review/SKILL.md",
+        "skills/testing-review/SKILL.md",
+        "commands/plan-review.md",
+        "commands/speckit.implement.md",
+    ],
+)
+def test_each_caller_names_the_core_by_path(caller: str) -> None:
+    assert _CORE_PATH in (_AGENTS / caller).read_text()
+
+
+def test_the_security_rubric_does_not_point_at_the_core() -> None:
+    """A reviewer that reads the disposition rules judges its findings the way
+    the coordinator would (`findings-resolved-by-shared-method`)."""
+    text = (_SKILLS / "reviewing-security" / "SKILL.md").read_text()
+    assert "resolving-engineering-findings" not in text
+
+
+def test_plan_revise_uses_the_core_without_trailers() -> None:
+    revise = _PLAN_REVIEW.read_text().split("## 3. The revise mode")[1].split("\n## 4.")[0]
+    assert _CORE_PATH in revise
+    assert "Corrects:" not in revise
+
+
+def test_code_review_no_longer_defers_a_warning_by_justification() -> None:
+    assert "defer only with written justification" not in " ".join(
+        _CODE_REVIEW.read_text().split()
+    )
+
+
+def test_the_coordinator_checks_each_corrects_name() -> None:
+    step = _PANEL.read_text().split("## Step 4")[1].split("## Step 5")[0]
+    assert "Corrects" in step
+
+
+@pytest.mark.parametrize("skill", [_PANEL, _OPENING], ids=["panel", "opening"])
+def test_the_round_cap_stops_on_an_unfixed_material_finding(skill: Path) -> None:
+    """An issue filed for a material finding, then a sign-off, merges it."""
+    _says(
+        skill,
+        "a material finding wasn't fixed or couldn't be checked in any round since "
+        "the user's last sign-off",
+        "nonmaterial finding you didn't fix",
+    )
+    assert "accepted and didn't fix" not in _prose(skill)

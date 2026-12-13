@@ -1888,3 +1888,12 @@ def test_implement_names_its_blockers_by_id() -> None:
     implement = _flat(_IMPLEMENT.read_text())
     assert "pass it the ID of each open BLOCKER in `testing-review.md`, so the refinement fixes them too and no other finding" in implement
     assert "pass it each open BLOCKER" not in implement
+
+
+def test_reconciliation_keeps_escalated_and_points_at_the_shared_method() -> None:
+    """Testing's own authority rules stay beside the pointer
+    (`findings-resolved-by-shared-method`)."""
+    section = _SKILL.read_text().split("### Reconciling post-code findings")[1]
+
+    assert ".agents/skills/resolving-engineering-findings/SKILL.md" in section
+    assert "`escalated`" in section

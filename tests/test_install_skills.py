@@ -287,7 +287,6 @@ _SUPPRESSED_ON_A_MIRRORING_LAYER = frozenset({
     "opening-a-change",
     "pattern-selection",
     "python-package-layout",
-    "receiving-code-review",
     "software-design-decisions",
     "start-session",
     "threat-baseline",
@@ -5150,3 +5149,139 @@ def test_uninstall_warns_about_a_retired_record_whose_backup_is_not_a_path(
     assert result.exit_code == 0, result.output
     assert occupied.read_text() == "# ours\n"
     assert "was left in place" in result.output
+
+
+# --- the shared correction method replaces the two copied review skills (#1167) ---
+
+_RETIRED_SKILLS = ("requesting-code-review", "receiving-code-review")
+_CORE_SKILL = "resolving-engineering-findings"
+_LAYERS = ("base", "claude", "codex", "bob", "copilot")
+
+
+def _shipped_bundle() -> Path:
+    import wfctl
+
+    return Path(wfctl.__file__).parent
+
+
+def _bundle_with_the_retired_skills(tmp: Path) -> Path:
+    """The current bundle plus the two retired skills and their wrappers, which
+    is what an earlier wfctl installed."""
+    old = tmp / "old-bundle"
+    shutil.copytree(_shipped_bundle() / "agents", old / "agents")
+    shutil.copytree(_shipped_bundle() / "specify", old / "specify")
+    for name in _RETIRED_SKILLS:
+        skill = old / "agents" / "skills" / name
+        skill.mkdir(exist_ok=True)
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\n---\nBody.\n")
+        (old / "agents" / "commands" / f"{name}.md").write_text(f"# {name}\n")
+    return old
+
+
+def _install_layer(layer: str, *extra: str) -> None:
+    agent = [] if layer == "base" else ["--agent", layer]
+    result = runner.invoke(app, ["install-skills", *agent, "--yes", *extra])
+    assert result.exit_code == 0, result.output
+
+
+def _installed_files(repo_root: Path) -> set[str]:
+    """Every skill and command file an install left, across every layer's folder."""
+    return {
+        str(path.relative_to(repo_root))
+        for folder in (".agents", ".claude", ".codex", ".bob", ".github")
+        for path in (repo_root / folder).rglob("*")
+        if path.is_file()
+    }
+
+
+def _old_then_new(
+    monkeypatch: pytest.MonkeyPatch, tmp: Path, layer: str
+) -> None:
+    """Install what an earlier wfctl shipped, its mirror set included, then
+    point back at the current bundle."""
+    monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _bundle_with_the_retired_skills(tmp))
+    monkeypatch.setattr(
+        "wfctl.cli._MIRRORED_SKILLS", _MIRRORED_SKILLS | {"receiving-code-review"}
+    )
+    _install_layer(layer)
+    monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
+    monkeypatch.setattr("wfctl.cli._MIRRORED_SKILLS", _MIRRORED_SKILLS)
+
+
+def test_the_claude_layer_mirrors_the_shared_method(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
+    _install_layer("claude")
+
+    repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
+    assert (repo_root / ".claude" / "skills" / _CORE_SKILL / "SKILL.md").is_file()
+    assert "receiving-code-review" not in _MIRRORED_SKILLS
+
+
+@pytest.mark.parametrize("layer", _LAYERS)
+def test_a_fresh_install_has_the_shared_method_and_neither_retired_skill(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, layer: str
+) -> None:
+    monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
+    _install_layer(layer)
+
+    installed = _installed_files(Path(os.environ["WFCTL_REPO_ROOT"]))
+    assert f".agents/skills/{_CORE_SKILL}/SKILL.md" in installed
+    assert [f for f in installed if any(r in f for r in _RETIRED_SKILLS)] == []
+
+
+@pytest.mark.parametrize("layer", _LAYERS)
+def test_an_upgrade_with_prune_matches_a_fresh_install(
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+    layer: str,
+) -> None:
+    repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
+    _old_then_new(monkeypatch, tmp_path_factory.mktemp("upgrade"), layer)
+    _install_layer(layer, "--prune")
+    upgraded = _installed_files(repo_root)
+
+    for folder in (".agents", ".claude", ".codex", ".bob", ".github"):
+        shutil.rmtree(repo_root / folder, ignore_errors=True)
+    (repo_root / ".wf-skills-manifest.json").unlink()
+    _install_layer(layer)
+
+    assert upgraded == _installed_files(repo_root)
+
+
+def test_the_prune_removes_the_retired_skills_and_their_wrappers(
+    agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
+    _old_then_new(monkeypatch, tmp_path_factory.mktemp("prune"), "claude")
+    gone = [
+        repo_root / ".agents" / "skills" / "requesting-code-review",
+        repo_root / ".agents" / "skills" / "receiving-code-review",
+        repo_root / ".agents" / "commands" / "receiving-code-review.md",
+        repo_root / ".claude" / "commands" / "requesting-code-review.md",
+        repo_root / ".claude" / "skills" / "receiving-code-review",
+    ]
+    assert all(p.exists() for p in gone), "the old install must have all of them"
+
+    _install_layer("claude", "--prune")
+
+    assert [p for p in gone if p.exists()] == []
+
+
+def test_the_prune_keeps_a_users_own_skill_at_a_retired_name(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
+    _install_layer("claude")
+    repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
+    own = repo_root / ".claude" / "skills" / "receiving-code-review"
+    own.mkdir(parents=True, exist_ok=True)
+    (own / "SKILL.md").write_text("# mine\n")
+
+    _install_layer("claude", "--prune")
+
+    assert (own / "SKILL.md").read_text() == "# mine\n"

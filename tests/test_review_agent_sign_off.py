@@ -482,9 +482,11 @@ def test_review_start_at_the_cap_names_the_agent_path_under_auto_approve(
 
     assert result.exit_code == 1
     assert result.output.splitlines()[1] == (
-        "  Auto-approve is on: on a blocker, any security finding, an open "
+        "  Auto-approve is on: on a blocker, any security finding, a material finding "
+        "not fixed or checked in any round since the user's last sign-off, an open "
         "test-plan question, or a testing policy departure opening-a-change Step 1 "
-        "lists, ask the user and file nothing. Otherwise file the unfixed findings, "
+        "lists, ask the user and file nothing. Otherwise file the nonmaterial findings "
+        "you didn't fix, "
         "then run "
         f"wfctl review agent-sign-off --head {tip[:7]}."
     )
@@ -598,9 +600,11 @@ def test_review_start_at_the_cap_ignores_an_open_run_in_a_group_that_owes_nothin
 
     assert result.exit_code == 1
     assert result.output.splitlines()[1] == (
-        "  Auto-approve is on: on a blocker, any security finding, an open "
+        "  Auto-approve is on: on a blocker, any security finding, a material finding "
+        "not fixed or checked in any round since the user's last sign-off, an open "
         "test-plan question, or a testing policy departure opening-a-change Step 1 "
-        "lists, ask the user and file nothing. Otherwise file the unfixed findings, "
+        "lists, ask the user and file nothing. Otherwise file the nonmaterial findings "
+        "you didn't fix, "
         "then run "
         f"wfctl review agent-sign-off --head {tip[:7]}."
     )
