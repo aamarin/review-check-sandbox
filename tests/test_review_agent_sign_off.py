@@ -112,7 +112,7 @@ def test_at_the_cap_it_signs_off_writes_its_note_and_sends_it(
     assert result.output.splitlines()[:2] == [
         f"✓ signed off through {tip[:7]} as auto-approve",
         f"  Name this sign-off and {tip[:7]} in the PR body, with the issues filed "
-        "for unfixed findings.",
+        "for unfixed nonmaterial findings.",
     ]
     recorded = json.loads((state(tmp_path) / "reviews" / "agent-sign-off.json").read_text())
     assert (recorded["sha"], recorded["after"]) == (tip, None)

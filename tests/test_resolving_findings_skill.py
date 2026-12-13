@@ -443,6 +443,6 @@ def test_no_reader_still_has_the_old_round_cap_or_accepted() -> None:
     root = Path(__file__).resolve().parents[1]
     record = _prose(root / "docs" / "architecture" / "agent-signs-off-at-round-cap.md")
     assert "files the unfixed findings with the repository's issue" not in record
-    assert "issues filed for unfixed findings" not in _prose(root / "wfctl" / "cli.py")
+    assert '"for unfixed findings."' not in (root / "wfctl" / "cli.py").read_text()
     for doc in ("README.md", "docs/reference.md"):
         assert "material finding" in _prose(root / doc), doc
