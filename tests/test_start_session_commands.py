@@ -59,7 +59,9 @@ def test_step_two_loads_the_record_index() -> None:
     say what its two parts mean and which command prints the rest, or an agent
     reads a one-line entry as the whole of the record."""
     body = _body()
-    step = body[body.index("2. **Load the architectural contract:**") : body.index("3. **")]
+    step = " ".join(
+        body[body.index("2. **Load the architectural contract:**") : body.index("3. **")].split()
+    )
 
     assert "wfctl arch context --index" in step
     assert "binds every change" in step

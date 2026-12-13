@@ -59,13 +59,23 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
 
 2. **Load the architectural contract:**
    ```bash
-   wfctl arch context   # the decisions this repo is built under
+   wfctl arch context --index   # the decisions this repo is built under
    ```
    These bind the work you are about to do; they are not background reading. A
    record is in force because someone accepted it, and the projection shows only
    those. Proposed, superseded, rejected and retired records are counted but
    never listed, because a superseded decision read as live is the confusion the
    status field exists to prevent.
+
+   **`--index`, because the session start repeats.** Every session on a branch
+   runs this step, including each automatic restart, and the full form printed
+   about 7,100 tokens on a branch with no `design.md` (#1078). Most of it was read
+   before the agent knew what its work changes. The index prints the same
+   records, so none drops out. Each record that binds every change keeps its
+   decision, since a restarted agent partway through `implement` runs no step
+   that would reload it. Every other record is one entry, and the steps that
+   apply those records run `wfctl arch context` when they start
+   (`session-start-loads-record-index`).
 
    An empty set is normal: a repo has no records until it writes its first one.
    Carry the set into the report as slugs, one line each.
