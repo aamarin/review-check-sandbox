@@ -1838,20 +1838,32 @@ def test_the_tracker_scaffold_documents_attach_and_what_it_relies_on() -> None:
     assert "blank line" in text
 
 
-@pytest.mark.parametrize("command", ["speckit.plan", "speckit.implement"])
-def test_plan_and_implement_read_the_full_decisions_before_their_work(command: str) -> None:
+def test_reading_design_records_also_reads_the_decisions_in_force() -> None:
     """#1078. The session start loads only an index entry for a record that
-    governs some contexts, and the steps that apply records read the decisions
-    themselves. Plan writes the structure and implement writes the code, and a
-    session that starts at either one has only the index, so each wrapper runs
-    the full form before its work and grants the command, rather than leaving
-    the read to the lead line."""
-    raw = (_AGENTS / "commands" / f"{command}.md").read_text()
-    front = raw.split("---")[1]
-    text = " ".join(raw.split())
-    section = text[text.index("## Read the decisions in force") :]
+    governs some contexts. Three review rounds each found another step that
+    never reloaded the decisions: implement, then plan, then tasks. Every one
+    of those steps already follows `reading-design-records` before its own
+    work, so the reload lives there once, and a step that starts in a fresh
+    session reads the decisions it is about to write against."""
+    text = " ".join((_AGENTS / "skills" / "reading-design-records" / "SKILL.md").read_text().split())
+    section = text[text.index("## Read the decisions in force too") :]
     section = section[: section.index(" ## ")]
 
-    assert "Bash(wfctl arch context*)" in front
     assert "run `wfctl arch context`" in section
     assert "--index" in section
+
+
+def test_every_step_that_reads_design_records_can_run_arch_context() -> None:
+    """The section above tells each step that follows the skill to run
+    `wfctl arch context`. A wrapper without the grant would stop on a
+    permission prompt that nobody answers in an unattended run, which is how
+    the step would end up working from titles."""
+    wrappers = [
+        path for path in sorted((_AGENTS / "commands").glob("*.md"))
+        if "reading-design-records/SKILL.md" in path.read_text()
+    ]
+    assert len(wrappers) >= 5, [p.name for p in wrappers]
+
+    for path in wrappers:
+        front = path.read_text().split("---")[1]
+        assert "Bash(wfctl arch context*)" in front, path.name
