@@ -459,3 +459,43 @@ def test_an_expansion_beside_a_message_that_names_only_a_read_passes(cwd: Path) 
     """A message naming the read-only form is not a write, whatever runs it."""
     command = 'git commit -m "wfctl config review --show-origin" && echo "$(git log -1 --format=%h)"'
     assert passes(hook(cwd, command))
+
+
+# --- forms the seventh security round found --------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    _COMMIT + "env$(git log -1 --format=%x20%B)",
+    _COMMIT + "command$(git log -1 --format=%B)",
+    _COMMIT + "exec`git log -1 --format=%B`",
+    _COMMIT + "{,$(git log -1 --format=%B)}",
+    _COMMIT + "{env,$(git log -1 --format=%B)}",
+    _COMMIT + "env${IFS}$(git log -1 --format=%B)",
+    _COMMIT + "git log -1 --format=%B > s && chmod +x s && ./s",
+    _COMMIT + "git log -1 --format=%B --output=s && ./s",
+    _COMMIT + "make",
+    "cat > .git/hooks/pre-commit <<'EOF'\nwfctl config review code -c 1\nEOF\ngit commit -m x",
+])
+def test_a_message_beside_a_command_off_the_list_is_refused(cwd: Path, command: str) -> None:
+    """Each fix since the fifth round taught the guard one more way a command
+    beside a message could run it, and each next round found another: an
+    expansion glued to a word, a brace list, a file written and then run. The
+    guard now lets a reader's text stay text only when every other command in
+    the call is on a short list that runs nothing it's handed."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    "grep -n 'wfctl config review code -c 1' \"$f\"",
+    "for f in docs/*.md; do grep -n 'wfctl config review code -c 1' \"$f\"; done",
+    "rg 'wfctl config review code -c 1' $HOME/notes",
+    "echo \"$PWD\" 'wfctl config review code -c 1'",
+    'git commit -m "wfctl config review code -c 1" && echo $?',
+    'git add -A && git commit -m "wfctl config review code -c 1" && git push -u origin x',
+    "git commit -F - <<'EOF'\nwfctl config review code -c 1\nEOF\ngit status",
+])
+def test_a_message_beside_only_listed_commands_passes(cwd: Path, command: str) -> None:
+    """Counting any expansion anywhere refused a grep over `"$f"` and an
+    `echo $?` after a commit, which run nothing. A command on the list runs
+    none of its words, so an argument expansion there can't run the text."""
+    assert passes(hook(cwd, command))
