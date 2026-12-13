@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import click
 import pytest
 from typer.testing import CliRunner, Result
 
@@ -107,7 +108,9 @@ def test_show_origin_names_where_each_value_comes_from(repo: Path, flag: str) ->
 def test_help_names_every_option_and_what_is_refused(repo: Path) -> None:
     result = run("config", "review", "--help")
 
-    out = " ".join(result.output.split())
+    # Under `GITHUB_ACTIONS` typer forces a styled terminal whatever NO_COLOR
+    # says, and the escape codes between `--` and a name hide every option.
+    out = " ".join(click.unstyle(result.output).split())
     for flag in ("--model", "--agent", "--count", "--rounds", "--local", "--branch",
                  "--unset", "--show-origin"):
         assert flag in out
