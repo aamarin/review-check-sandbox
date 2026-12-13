@@ -244,3 +244,21 @@ def test_a_reread_of_the_same_log_still_updates_a_stored_call(tmp_path: Path) ->
     after = collected(path, a_call("m1", output=800, session="s1", turn=1))
 
     assert after.by_id[("call", "m1")]["output"] == 800
+
+
+@pytest.mark.parametrize("count", [None, "8", -1, True])
+def test_a_host_line_whose_count_was_edited_is_a_damaged_line(count: object, tmp_path: Path) -> None:
+    """A collection keeps the larger of a host's stored and new line counts, so
+    a stored line with no count, or one that isn't a count, ended every later
+    collection."""
+    path = tmp_path / "measurement-records.jsonl"
+    host = {"kind": "host", "id": "2.1.341", "ts": None, "source": "agent", "version": "2.1.341", "records": 8}
+    collected(path, host)
+    rows = path.read_text().splitlines()
+    edited = {**host, "records": count} if count is not None else {k: v for k, v in host.items() if k != "records"}
+    path.write_text("\n".join([rows[0], json.dumps(edited, sort_keys=True)]) + "\n")
+
+    after = collected(path, {**host, "records": 4})
+
+    assert after.by_id[("host", "2.1.341")]["records"] == 4
+    assert len(after.damaged) == 1
