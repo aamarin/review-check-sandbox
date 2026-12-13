@@ -381,6 +381,16 @@ def test_another_branchs_line_with_a_branch_that_isnt_text_still_moves_the_sessi
     assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
 
 
+def test_another_branchs_line_whose_time_cant_be_read_still_moves_the_session_off_this_branch(
+        tmp_path: Path) -> None:
+    """A line whose time failed the UTC check was skipped before its switch was
+    kept, so a compaction a second later still counted for this branch."""
+    switch = b.prompt(T.format(2), branch="8-other")
+    switch["timestamp"] = "2026-12-10T01:02:00.1234561Z"
+
+    assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
+
+
 def test_a_compaction_a_moment_after_a_switch_takes_the_new_branch(tmp_path: Path) -> None:
     """Times were compared as text, and `.100Z` sorts before `Z`, so a
     compaction 100 ms after a switch took the branch before it."""
@@ -393,7 +403,8 @@ def test_a_compaction_a_moment_after_a_switch_takes_the_new_branch(tmp_path: Pat
                                     "time as a number", "compaction count as text",
                                     "compaction time as text", "model as a list",
                                     "time not in UTC", "negative count", "date with no time",
-                                    "time finer than a microsecond"])
+                                    "time finer than a microsecond", "fraction after a comma",
+                                    "time in basic form", "time with no seconds"])
 def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damage: str) -> None:
     """The records file keeps every record it reads, so a stored time or count
     of the wrong type would end this collection and every later one in the
@@ -428,6 +439,14 @@ def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damag
         # Python drops the seventh digit, so .1234561 and .1234569 compare equal
         # and a compaction just before a switch could take the branch after it.
         bad["timestamp"] = "2026-12-10T01:02:00.1234561Z"
+    elif damage == "fraction after a comma":
+        # Python reads the comma too and drops the seventh digit the same way.
+        bad["timestamp"] = "2026-12-10T01:02:00,1234561Z"
+    elif damage == "time in basic form":
+        # Python reads it, but it sorts out of place as text.
+        bad["timestamp"] = "20261210T010200Z"
+    elif damage == "time with no seconds":
+        bad["timestamp"] = "2026-12-10T01:02Z"
     b.write_session(tmp_path, "s1", [*entries, bad])
     calls = tmp_path / "s1" / "subagents" / "model-calls"
     calls.mkdir(parents=True)
