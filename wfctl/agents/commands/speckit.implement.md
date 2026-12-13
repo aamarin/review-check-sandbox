@@ -30,18 +30,6 @@ job; reading it is what keeps a task's implementation faithful to the shape that
 was chosen. Do not add work because a record mentions it and `tasks.md` does not
 — that is a finding for `/speckit.analyze`, not a licence to widen the change.
 
-## Read the decisions in force
-
-**Before executing the first task this run executes**, run `wfctl arch
-context` and read the decision of each record that governs a context this
-branch changes. When it prints every record because the branch lists no
-contexts, read every decision.
-
-The session start runs `wfctl arch context --index`, which prints only the slug
-and title of a record that governs some contexts. A session restarted partway
-through `implement` loaded only the index, so it has no other copy of the
-decisions it is about to write code against (`session-start-loads-record-index`).
-
 ## Check the test plan before the first task
 
 Read `FEATURE_DIR/test-plan.md` before executing the first task, and recompute

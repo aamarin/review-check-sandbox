@@ -72,9 +72,9 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    about 7,100 tokens on a branch with no `design.md` (#1078). Most of it was read
    before the agent knew what its work changes. The index prints the same
    records, so none drops out. Each record that binds every change keeps its
-   decision, since a restarted agent partway through `implement` runs no step
-   that would reload it. Every other record is one entry, and the steps that
-   apply those records run `wfctl arch context` when they start
+   decision, since work outside a pipeline step, such as a quick fix after a
+   restart, reads no other copy of it. Every other record is one entry, and the
+   steps that apply those records run `wfctl arch context` when they start
    (`session-start-loads-record-index`).
 
    An empty set is normal: a repo has no records until it writes its first one.

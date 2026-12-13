@@ -132,6 +132,21 @@ argument that `design-md-indexes-the-records` rejects for `design.md`.
 Report paths, never a summary. A digest of a record is a second copy of it, and
 the copy is what drifts — `design.md`'s own rule, one step downstream.
 
+## Read the decisions in force too
+
+The design records are this feature's own, and the accepted records bind it
+too. Once the list is resolved, run `wfctl arch context` and read the decision
+of each record that governs a context this branch changes. When it prints
+every record because the branch lists no contexts, read every decision.
+
+The session start runs `wfctl arch context --index`, which prints only the slug
+and title of a record that governs some contexts. A step that starts in a new
+session, such as one restarted partway through, has no other copy of the
+decisions it is about to write or check against
+(`session-start-loads-record-index`). Reading them here covers every step that
+sends you to this skill, at the point its wrapper names, so a wrapper doesn't
+repeat the instruction.
+
 ## Verification
 
 - [ ] The list came from `design.md`'s bullet entries, not from a glob and not

@@ -1706,8 +1706,8 @@ agent-accepts-own-records (architecture-records, evidence-and-derivation)
 ```
 
 Before work in one of those contexts, run `wfctl arch context` and read the
-decision of each entry naming it. The design, plan, test planning, implement,
-and review steps run it when they start. Both forms print the same records, so
+decision of each entry naming it. Each pipeline step that writes or checks
+against the records runs it when it starts. Both forms print the same records, so
 `--index` leaves none out, and it combines with `--all`. Under `--all`, the
 index lead line names `wfctl arch context --all` instead. In a repo whose
 domain page has no name list, every record binds every change, so `--index`
