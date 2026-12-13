@@ -486,3 +486,45 @@ def test_every_copy_of_the_round_cap_stop_says_it_the_same_way(copy: str) -> Non
     assert _ROUND_CAP_STOP in text
     assert "not fixed or checked" not in text
     assert "wasn't fixed or checked" not in text
+
+
+def test_the_core_carries_what_the_upstream_evaluation_adopted() -> None:
+    """#1167's upstream evaluation found four practices the method lacked: a
+    check made to pass by weakening it, a fix whose test never failed first, a
+    wrong finding that comes back because the code didn't show why, and a pure
+    preference with no honest disposition (research rows A1 - A4, B2 - B5)."""
+    _says(
+        _CORE,
+        "don't clear a finding by weakening its check",
+        "see the named case's test fail before the fix",
+        "make the code or a comment show it",
+        "reply in the comment's thread with the disposition and its evidence",
+        "say whether the finding is also true in the base",
+        "a finding that's only a preference",
+    )
+
+
+def test_the_reassessment_reproduces_the_failure_and_tests_the_shared_assumption() -> None:
+    """`sources.md` credited the SRE book for reproduction and competing
+    explanations, and the reassessment asked for neither (research row B1)."""
+    _says(
+        _REASSESSMENT,
+        "reproduce the failure",
+        "name the assumption the earlier fixes shared",
+        "run one check whose result would differ if it were false",
+    )
+
+
+def test_a_rule_fixed_under_two_names_is_counted_under_both() -> None:
+    """This branch corrected one rule under two names, and the count read one
+    correction instead of two (code run 003, c1, c2 and c3)."""
+    _says(_CORE, "also name the earlier name in its own `Corrects` trailer")
+
+
+def test_the_sources_pin_every_evaluated_upstream() -> None:
+    """The issue asks for each evaluated source at a named revision, adopted or
+    not, and a version raised when the rules change."""
+    sources = _prose(_CORE_DIR / "references" / "sources.md")
+    for pin in ("5abf5c3", "950e1bf", "1ae374f", "097dce04", "57d90c8b"):
+        assert pin in sources, pin
+    assert "Version 1.1" in sources
