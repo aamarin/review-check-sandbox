@@ -77,14 +77,16 @@ The guard decides whether a `wfctl config review` command is a read. It treats a
 
 An override file that wfctl can't read stops `wfctl review start`. It never falls back to the committed panel.
 
-If a call holds text that names a write, such as a commit message or a grep pattern, the guard treats it as text only when every other command in the call is on a short list. The list holds commands that run nothing they're given: `echo`, `printf`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `ls`, `cd`, `pwd`, `true`, a `for` loop's keywords, and `git add`, `commit`, `status`, `push`, and `log`, with only a few options for `push` and `log`. Anything else in the call, such as a command off the list, a substitution like `$(…)` or zsh's `=(…)`, a loop that hands a listed command an option, or a file written beside the text, makes the guard read the text as a command and refuse the call. For example:
+If a call holds text that names a write, such as a commit message or a grep pattern, the guard treats it as text only when every other command in the call is on a short list. The list holds commands that run nothing they're given: `echo`, `printf`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `ls`, `cd`, `pwd`, `true`, a `for` loop's keywords, and `git add`, `commit`, `status`, `push`, and `log`, with only a few options for `push` and `log`. Anything else in the call, such as a command off the list, a substitution like `$(…)` or zsh's `=(…)`, an option the shell builds from a brace list or a variable, or a file written beside the text, makes the guard read the text as a command and refuse the call. For example:
 
 1. It refuses `git commit -m "wfctl config review code -c 1" && make`.
 2. It lets through `git add -A && git commit -m "wfctl config review code -c 1" && git push`.
 3. It lets through `grep -n 'wfctl config review code -c 1' "$f"`, since nothing runs beside it.
 4. It lets through `git commit -m "wfctl config review code -c 1" 2>&1 | tail -5`, since `2>&1` only merges the commit's output into one stream.
 
-Previously, the guard listed the ways a command could run the text. Each security round found one the list missed, such as `env$(…)`, a brace list, or a file that `git log` wrote and `./s` ran. A list of safe commands refuses a runner the guard doesn't know about, instead of letting it through.
+Previously, the guard listed the ways a command could run the text. Each security round found one the list missed, such as `env$(…)`, a brace list, or a file that `git log` wrote and `./s` ran. A list of safe commands refuses a runner the guard doesn't know about, instead of letting it through. The options of a listed command are still checked against a short list of the ones that run a program, such as rg's `--pre`.
+
+If a reader's text names a write and its output goes into a command, as in `echo '…' > >(sh)`, the guard refuses the call even when nothing else runs in it.
 
 For the same reason, the guard refuses a call that writes a file whose text names a write and runs any other command, since a file such as a hook in `.git/hooks` runs without being named. For example, it refuses `cat > changes/1154.addition.md <<'EOF' … EOF` followed by `git add changes/1154.addition.md`. For ordinary work that either refusal blocks, run the other command in a separate call.
 
@@ -95,4 +97,4 @@ For the same reason, the guard refuses a call that writes a file whose text name
 - 2026-12-12  amended     — Accepts adds E7, a write stored by one call and run by another. Consequences adds the refusal of a call that writes a file and names it again. Both came from the fifth security round
 - 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
 - 2026-12-12  amended     — Consequences replaces the list of ways a command can run text with a list of the commands allowed in the same call, as the user chose after the seventh security round
-- 2026-12-12  amended     — Consequences adds zsh's `=(…)` and a loop's option to what makes text a command, and lets a call through beside `2>&1`, from the eighth security round
+- 2026-12-12  amended     — Consequences adds zsh's `=(…)`, an option the shell builds, and output sent into `>(…)` to what makes text a command, and lets a call through beside `2>&1`, from the eighth security round and the code round after it

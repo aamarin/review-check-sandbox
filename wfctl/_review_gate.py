@@ -1291,7 +1291,7 @@ def _reads_prose(words: list[str]) -> bool:
         rest = rest[2:]
     sub = next((w for w in rest if not w.startswith("-")), "")
     if program in _TEXT_TOOLS:
-        return not any(_runs_a_program(w) for w in rest)
+        return not any(_runs_a_program(w) or _builds_a_word(w) for w in rest)
     return (
         (program == "git" and sub in {"commit", "tag"})
         or (program == "gh" and sub in {"issue", "pr"})
@@ -1301,9 +1301,12 @@ def _reads_prose(words: list[str]) -> bool:
 
 # The long options of the text tools that run a program: ugrep's (which
 # Claude Code's grep is) `--filter`, `--pager`, `--view`, and `--config`, rg's
-# `--pre` and the `--pre-glob` that goes with it, and sort's
-# `--compress-program`, which runs once the input outgrows sort's buffer.
-_PROGRAM_OPTIONS = ("filter", "pager", "view", "config", "pre", "pre-glob", "compress-program")
+# `--pre` and the `--pre-glob` that goes with it, rg's `--hostname-bin`, and
+# sort's `--compress-program`, which runs once the input outgrows sort's
+# buffer.
+_PROGRAM_OPTIONS = (
+    "filter", "pager", "view", "config", "pre", "pre-glob", "hostname-bin", "compress-program",
+)
 _NO_FILE = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty"})
 
 
@@ -1315,6 +1318,26 @@ def _runs_a_program(word: str) -> bool:
         return False
     name = word[2:].split("=", 1)[0]
     return bool(name) and any(o.startswith(name) for o in _PROGRAM_OPTIONS)
+
+
+# A variable opening a word, such as `$f`, `$?`, or `$HOME/notes`, which a text
+# tool only prints or reads.
+_PLAIN_VARIABLE = re.compile(r"\$(?:\w+|\{\w+\}|\?)")
+
+
+def _builds_a_word(word: str) -> bool:
+    """Whether the shell builds the word into one the guard can't read, such
+    as an option: a brace list, as in `{--pre=sh,-uu}`, or a `$` anywhere but
+    a plain variable opening the word, as in `--pre${IFS}sh`.
+
+    A variable opening the word can carry an option only when an earlier
+    call set it, which `local-review-overrides` accepts as a write stored by
+    one call and run by another."""
+    if _BRACE.search(word):
+        return True
+    opening = _PLAIN_VARIABLE.match(word)
+    rest = word[opening.end():] if opening else word
+    return "$" in rest
 
 
 # The commands that may stand in a call beside a reader's text without making
@@ -1332,11 +1355,11 @@ _PUSH_OPTIONS = frozenset({"-u", "--set-upstream", "-q", "--quiet"})
 _LOG_OPTION = re.compile(r"-\d+|-n|--oneline|--stat|--(?:format|pretty)=.*")
 # A loop's keywords, so `for f in docs/*.md; do grep … "$f"; done` reads as
 # the grep and two words that run nothing.
-_LEADING_KEYWORDS = frozenset({"do", "then", "else"})
+_LEADING_KEYWORDS = frozenset({"do", "if", "then", "else"})
 _CLOSING_KEYWORDS = frozenset({"done", "fi"})
-# zsh's `=(…)` runs a command the way `<(…)` does, writing its output to a
-# temporary file instead of a pipe.
-_SUBSTITUTIONS = ("`", "$(", "<(", ">(", "=(")
+# A redirection that only discards output, which `&>/dev/null` leaves as a
+# command of its own once the split ends the command before it at the `&`.
+_DISCARDS = re.compile(r"\d*&?>+[!|]?(?:/dev/null)?|/dev/null")
 
 
 def _stays_text(commands: list[list[str]], words: list[str]) -> bool:
@@ -1356,7 +1379,10 @@ def _stays_text(commands: list[list[str]], words: list[str]) -> bool:
         c for i, c in enumerate(commands)
         if c is not words and not _cut_descriptor(commands, i)
     ]
-    if others and any(True for _ in _output_targets(words)):
+    if others and any(_output_targets(words)):
+        return False
+    # Output sent into `>(sh)` runs the text with nothing beside it.
+    if any(">(" in w for w in words):
         return False
     return all(_runs_nothing(c) for c in others)
 
@@ -1365,10 +1391,11 @@ def _cut_descriptor(commands: list[list[str]], i: int) -> bool:
     """Whether `commands[i]` is the descriptor of a duplication such as `2>&1`
     or `>&-`, which the split cut off at its `&`, so it runs nothing.
 
-    The command before it has to end in the `>` or `<` the split left
-    behind. Where the `&` sends that command to the background instead, the
-    lone word runs a program named with digits, which only a planted file
-    on `PATH` provides.
+    The check reads only that the command before it ends in a word ending
+    in `>` or `<`, and the split has removed the quotes by then, so a
+    quoted `>` counts too. Where the `&` sends that command to the
+    background instead, the lone word runs a program named with digits,
+    which only a planted file on `PATH` provides.
     """
     words = commands[i]
     before = commands[i - 1][-1:] if i else []
@@ -1381,27 +1408,35 @@ def _cut_descriptor(commands: list[list[str]], i: int) -> bool:
 def _runs_nothing(words: list[str]) -> bool:
     """Whether the command runs none of its words: a program on
     `_LISTED_TOOLS`, or `git` with a subcommand on `_LISTED_GIT`, typed as
-    itself with no runner or assignment in front, no substitution, and no
-    output written to a file. `git push` and `git log` take only the options
-    `_PUSH_OPTIONS` and `_LOG_OPTION` allow.
+    itself with no runner or assignment in front, no word the shell builds
+    into one the guard can't read, and no output written to a file. `git
+    push` and `git log` take only the options `_PUSH_OPTIONS` and
+    `_LOG_OPTION` allow.
 
-    A text tool may take a plain variable such as `"$f"`, which it only
-    prints or reads. `git` may not, since a variable there can be an option
-    that runs a program.
+    Any `(` or backtick refuses, since each opens code the shell runs: a
+    substitution, zsh's `=(…)` and `${(e)…}`, and a zsh glob qualifier
+    such as `*(e:'…':)`. A text tool may take a plain variable such as
+    `"$f"`, which it only prints or reads, but not one `printf -v` sets
+    beside it. `git` may take no variable, since a variable there can be an
+    option that runs a program.
     """
     if words[:1] and words[0] in _LEADING_KEYWORDS:
         words = words[1:]
     if not words or (len(words) == 1 and words[0] in _CLOSING_KEYWORDS):
         return True
-    if any(s in w for w in words for s in _SUBSTITUTIONS):
+    if all(_DISCARDS.fullmatch(w) for w in words):
+        return True
+    if any("(" in w or "`" in w or _builds_a_word(w) for w in words):
         return False
-    if any(True for _ in _output_targets(words)):
+    if any(_output_targets(words)):
         return False
     program, rest = words[0], words[1:]
     if program == "for":
         # A list word that opens with `-` is an option the loop body hands to
         # a listed tool, as `--pre=sh` is to rg.
         return rest[1:2] == ["in"] and not any("$" in w or w.startswith("-") for w in rest)
+    if program == "printf" and rest[:1] and rest[0].startswith("-v"):
+        return False
     if program in _LISTED_TOOLS:
         return not any(_runs_a_program(w) for w in rest)
     if program != "git" or any("$" in w for w in rest):
