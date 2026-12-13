@@ -64,8 +64,9 @@ def _says(path: Path, *phrases: str) -> None:
             id="M1",
         ),
         pytest.param(
-            "two earlier commits on the branch name this rule, don't make a third "
-            "correction",
+            "if the count reaches two earlier corrections, counting both the commits "
+            "the third command lists and those a `counted` trailer names for this "
+            "rule, don't make a third correction",
             id="M2",
         ),
         pytest.param(

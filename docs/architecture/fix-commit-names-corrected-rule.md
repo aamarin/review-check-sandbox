@@ -40,9 +40,11 @@ history.
 
 A branch that adopted the method partway has fix commits from before its
 first `Corrects` trailer. The agent lists those commits from git, reads them,
-counts each one that corrected the rule, and names them in its fix commit's
-body, so a later count takes that judgment from the body. Nothing new stores
-them, since the commits and their messages are already in the branch history.
+counts each one that corrected the rule, and records the result as a
+`Counted: <rule> <sha>` trailer on its fix commit, or `Counted: <rule> none`.
+A later count reads that trailer instead of judging the same commits again.
+Nothing new stores them, since the commits and their messages are already in
+the branch history.
 
 ## Boundary
 
@@ -138,9 +140,9 @@ it can arrive at a different count than the session that made the fix.
 - #1159 can read the trailers as one source when it builds durable finding
   records, without this change deciding that design.
 - Counting a commit from before the trailers is a judgment, so two sessions
-  can disagree about one. The fix commit's body records the first judgment for
-  later counts, and a reassessment of the rule restarts the count after those
-  commits. A commit made after the branch adopted the method always carries
+  can disagree about one. The fix commit's `Counted` trailer records the first
+  judgment for later counts, and a reassessment of the rule restarts the count
+  after those commits. A commit made after the branch adopted the method always carries
   its trailer, so the judgment never applies to it.
 - The count reads one line per commit, so two corrections squashed or amended
   into one commit count once. The method tells the agent to keep each
@@ -156,3 +158,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — a shallow clone means the count has not run, and fix commits from before a branch's first trailer are counted from git history (maintainer review of #1174)
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — the adoption judgment is a `Counted` trailer that later counts read, not a sentence in the body (code review of #1174, run 005)

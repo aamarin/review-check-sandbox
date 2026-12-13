@@ -84,8 +84,8 @@ under another name, pass a second `--grep` with the earlier name to the second
 and third commands, so a commit naming either counts once. Name both in each
 trailer from then on, `Reassessed` included.
 
-The count reads one line per commit, so make each correction its own commit,
-and don't squash or amend two corrections into one commit. It also needs the
+The count reads one line per commit, so make each correction of a rule its own
+commit, and don't squash or amend two corrections of one rule into one commit. It also needs the
 branch's whole history. Check that first:
 
 ```bash
@@ -107,8 +107,9 @@ git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>
 
 1. The first prints `<base>`. If it fails, the count has not run, so don't
    treat it as zero. It fails when the clone has no `origin/HEAD` (`git remote
-   set-head origin --auto` sets it) or no common commit with it, as in a
-   shallow clone. When the repository declares a trunk other than the remote's
+   set-head origin --auto` sets it) or no common commit with it. A shallow
+   clone can fail here or succeed with too few commits, which the check above
+   catches. When the repository declares a trunk other than the remote's
    default branch, use that trunk's ref in place of `origin/HEAD`.
 2. The second prints the latest commit that reassessed the rule, or nothing.
 3. The third prints one line for each earlier correction. `<since>` is
@@ -117,22 +118,36 @@ git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>
 
 A branch that installed this method partway, such as a worktree that took a
 snapshot mid-branch, has fix commits from before its first `Corrects` trailer.
-Those corrections count too, so list them:
+Those corrections count too. Skip this part when the second command printed a
+commit, since those commits came before the reassessment. Otherwise, first
+read whether an earlier fix commit already judged them for this rule:
 
 ```bash
-git log <base>..HEAD --format=%H --basic-regexp --grep='^Corrects: '
-git log <since>..<first> ^<base> --format='%h %s' --invert-grep --basic-regexp --grep='^Corrects: '
+git log <base>..HEAD --format='%(trailers:key=Counted,valueonly)'
+```
+
+Each line it prints is a rule and a commit, or a rule and `none`. Add each
+commit printed for this rule to the count. Run the listing only when this
+prints no line for the rule:
+
+```bash
+git log <base>..HEAD --topo-order --format=%H --basic-regexp --grep='^Corrects: '
+git log <base>..<first> --format='%h %s' --invert-grep --basic-regexp --grep='^Corrects: '
 ```
 
 The first command's last line is the branch's first commit with a trailer, and
 `<first>` is that commit, or `HEAD` when it printed nothing. Read each commit
-the second command lists with `git show`, and count each one that corrected
-this rule as an earlier correction. Then name them in the fix commit's body,
-such as `Counted without a trailer: 1a2b3c4, 5d6e7f8`, so a later count takes
-that judgment from the body instead of reading them again.
+the second command lists with `git log -1 -p <sha>`, and count each one that
+corrected this rule as an earlier correction. Record what you decided as a
+trailer on this fix commit, beside its `Corrects`: one `Counted: <rule> <sha>`
+line for each commit you counted, or `Counted: <rule> none` when none
+corrected it. A later count then reads the trailer instead of judging the
+same commits again.
 
-If two earlier commits on the branch name this rule, don't make a third
-correction yet. Read `references/reassessment.md` and do what it says first.
+If the count reaches two earlier corrections, counting both the commits the
+third command lists and those a `Counted` trailer names for this rule, don't
+make a third correction yet. Read `references/reassessment.md` and do what it
+says first.
 
 ## 5. Dispositions
 
