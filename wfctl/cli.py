@@ -2488,8 +2488,8 @@ def arch_context_cmd(
     read the decisions with the default form when their work starts. The name
     list comes from the domain page here rather than from the selection, since
     `--all` selects with no names and every record would then print in full.
-    With no index entry to print, the output is the default form's, lead lines
-    included, so a repo with no name list sees no difference.
+    With no index entry to print, neither lead line prints and the output is the
+    default form's, so a repo with no name list sees no difference.
 
     Falsification test (`plan.md`): this exists instead of a seeded
     `grep -l "^status: accepted"` because `install-config` is seed-once, so a

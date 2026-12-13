@@ -737,7 +737,7 @@ it and only the implementation ships.
 | `feature-paths` | Print the active feature's `spec.md`/`plan.md`/`tasks.md` paths (used by the installed speckit scripts) |
 | `spec-root` | Show, set, or clear the directory this repo's spec dirs live under |
 | `arch-root` | Show the directory this repo's architecture records live under |
-| `arch context` | Print the in-force architectural contract — accepted records only |
+| `arch context` | Print the in-force architectural contract — accepted records only (`--index` for the shorter form a session start loads) |
 | `arch none` | Declare that a change draws no new architectural boundary |
 | `arch accept` | Promote a `proposed` record to `accepted`, citing where a human agreed |
 | `arch check` | Check that a written record is committed and will reach a reviewer |
@@ -1659,6 +1659,7 @@ rather than a number so two worktrees never collide.
 ```bash
 wfctl arch-root              # where this repo's records live
 wfctl arch context           # the in-force set, for an agent to load
+wfctl arch context --index   # the same set as an index, for a session start
 ```
 
 `arch context` is the one an agent reads. It prints only records whose
@@ -1692,6 +1693,24 @@ records out, the output ends with how many, and `wfctl arch context --all`
 prints all of them. When wfctl can't tell which records apply, such as on a
 branch with no `design.md`, it prints them all
 (`branch-contexts-select-records.md`).
+
+`wfctl arch context --index` prints the same records in a shorter form, and it's
+what `/start-session` runs. Each record that binds every change prints its
+decision in full, as above. A record binds every change when it has no `governs`
+field, or when its field names something off the domain page. Every other record
+prints one entry, with its slug, its contexts, and its title:
+
+```
+agent-accepts-own-records (architecture-records, evidence-and-derivation)
+  The agent accepts its own records under auto-approve
+```
+
+Before work in one of those contexts, run `wfctl arch context` and read the
+decision of each entry naming it. The design, test planning, and review steps
+run it when they start. Both forms print the same records, so `--index` leaves
+none out, and it combines with `--all`. In a repo whose domain page has no name
+list, every record binds every change, so `--index` prints the same output as
+the default form (`session-start-loads-record-index.md`).
 
 Resolution is the same four steps as `spec-root`: `WFCTL_ARCH_DIR`, then
 `arch_root` in this repo's manifest, then the main checkout's manifest, then

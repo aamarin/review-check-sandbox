@@ -893,8 +893,8 @@ def test_arch_context_index_prints_a_lead_line_only_over_a_group_it_names(
 ) -> None:
     """The second lead line is the agent's instruction for reading an entry's
     decision, so it names the command. A lead line over nothing would describe
-    records that aren't there, and with no index entries at all the output is
-    the default form's, lead lines included."""
+    records that aren't there, so with no index entries neither lead line
+    prints and the output is the default form's."""
     root = _arch_root(agent_dir, monkeypatch)
     _domain(root)
     _record(root, "session-only", "accepted", "About sessions.", governs="session-continuity")
