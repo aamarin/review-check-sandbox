@@ -297,7 +297,8 @@ def test_a_log_value_of_the_wrong_shape_is_skipped_not_raised(tmp_path: Path) ->
     assert found.skipped["unreadable lines"] == 3
 
 
-@pytest.mark.parametrize("damage", ["user message", "usage", "tool input", "attachment came"])
+@pytest.mark.parametrize("damage", ["user message", "usage", "tool input", "attachment came",
+                                    "message id", "version"])
 def test_any_value_of_the_wrong_shape_skips_its_line(tmp_path: Path, damage: str) -> None:
     """Checking one field at a time left others to raise, so a line that
     can't be read in any field is counted and skipped as a whole."""
@@ -312,6 +313,10 @@ def test_any_value_of_the_wrong_shape_skips_its_line(tmp_path: Path, damage: str
         for block in bad["message"]["content"]:
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 block["input"] = "ls"
+    elif damage == "message id":
+        bad["message"]["id"] = "see /Users/someone/notes"
+    elif damage == "version":
+        bad["version"] = "/Users/someone/bin/claude"
     b.write_session(tmp_path, "s1", [*entries, bad])
     if damage == "attachment came":
         calls = tmp_path / "s1" / "subagents" / "model-calls"

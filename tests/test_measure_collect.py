@@ -515,3 +515,14 @@ def test_a_scan_path_that_is_a_pipe_does_not_stall_a_collection(branch: Branch) 
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
+
+
+def test_a_scan_that_cant_be_read_does_not_end_a_collection(branch: Branch) -> None:
+    scan = branch.folder / "scans" / "plan-review.md"
+    scan.parent.mkdir(parents=True)
+    scan.write_text("## Review 2026-12-10T01:00Z\n\n- Verdict: satisfied\n")
+    scan.chmod(0)
+    try:
+        _collect.collect(branch.repo, BRANCH)
+    finally:
+        scan.chmod(0o644)

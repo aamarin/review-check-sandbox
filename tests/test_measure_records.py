@@ -207,3 +207,15 @@ def test_a_report_of_a_run_with_no_start_time_is_not_damage(tmp_path: Path) -> N
 
     assert after.damaged == []
     assert list(after.by_id) == [("review-report", "code/1/c1")]
+
+
+def test_a_copied_compaction_keeps_the_session_of_a_deleted_log(tmp_path: Path) -> None:
+    """A fork copies a compaction. With the original log deleted, the later read
+    moved it to the fork, and the original session's own record counted again."""
+    path = tmp_path / "measurement-records.jsonl"
+    compaction = {"kind": "compaction", "id": "u1", "ts": "2026-12-10T01:00:00Z", "source": "agent"}
+    collected(path, {**compaction, "session": "s1"})
+
+    after = collected(path, {**compaction, "session": "s2"})
+
+    assert after.by_id[("compaction", "u1")]["sessions"] == ["s1", "s2"]

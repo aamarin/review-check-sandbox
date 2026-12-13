@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 from pathlib import Path
 
 import pytest
@@ -582,3 +584,35 @@ def test_plan_sections_headed_alike_get_short_distinct_ids() -> None:
 
     assert len(set(ids)) == 40
     assert max(map(len, ids)) < 60
+
+
+@pytest.mark.parametrize("pipe", ["run.json", "c1.md"])
+def test_a_review_file_that_is_a_pipe_does_not_stall_the_read(pipe: str, tmp_path: Path) -> None:
+    """Opening a pipe with no writer waits forever, and no error is raised."""
+    folder = tmp_path / "reviews" / "code" / "runs" / "001"
+    folder.mkdir(parents=True)
+    if pipe != "run.json":
+        (folder / "run.json").write_text(json.dumps({"run": 1, "group": "code", "reviewers": [{"id": "c1"}]}))
+    os.mkfifo(folder / pipe)
+
+    def stalled(*_: object) -> None:
+        raise AssertionError("the read waited on the pipe")
+
+    previous = signal.signal(signal.SIGALRM, stalled)
+    signal.alarm(20)
+    try:
+        _sources.run_records(tmp_path)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def test_a_count_too_long_to_read_is_left_out() -> None:
+    """`int` raises past 4300 digits, which ended the collection."""
+    huge = "9" * 5000
+    text = f"## Review 2026-12-10T01:05Z\n\n- From fixes: {huge}\n- Open: BLOCKER {huge} · MAJOR 2\n"
+
+    [section] = _sources.scan_sections(text)
+
+    assert section["from_fixes"] is None
+    assert section["severities"] == {"major": 2}
