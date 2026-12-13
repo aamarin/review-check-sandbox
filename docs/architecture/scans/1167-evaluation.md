@@ -2,14 +2,15 @@
 
 This scan records how wfctl's method for resolving findings was built and what
 happened when known cases were replayed through it. The method is the
-`resolving-engineering-findings` skill, now at version 1.1. The coverage rows
+`resolving-engineering-findings` skill, now at version 1.2. The coverage rows
 are the research comparison, the six replays the design named, one check of
-M4, and the evaluation of the upstream sources the issue added later.
+M4, the evaluation of the upstream sources the issue added later, and the
+checks the maintainer's review of PR #1174 asked for.
 
 ## Session 2026-12-13
 
 - Verdict: satisfied
-- Scope: the method at commit `423c720a` (version 1.0), replayed against history on `main` and the #1088 evaluation, and version 1.1 compared with the upstream sources in finding 9
+- Scope: the method at commit `423c720a` (version 1.0), replayed against history on `main` and the #1088 evaluation, version 1.1 compared with the upstream sources in finding 9, and version 1.2 run by agents with no context of this branch in finding 10
 - Ran against: `git log` on `main`, `docs/architecture/scans/1088-evaluation.md`, issues #951, #945, and #1128, and this branch's testing review
 
 The verdict is `satisfied` because the method gives the expected answer on each
@@ -29,6 +30,8 @@ introduces. That needs later deliveries to be measured (#1062, #1038).
 | Partial fix | What a fix left out stays open | Outstanding (finding 7) |
 | Listed obligation (M4) | A test must be able to fail for each item | Clear (finding 8) |
 | Upstream evaluation | Each source the issue added is pinned, with a decision for each practice | Clear (finding 9) |
+| Agent behavior | Fresh agents follow version 1.2 on a recurring correction, a distinct rule, a partial fix, and a rejection across sessions | Clear (finding 10) |
+| Private storage | A private entry stays where only the user's own storage syncs it | Clear (finding 11) |
 
 ### Findings
 
@@ -126,31 +129,104 @@ The re-read also found a gap on the branch. `sources.md` credited the SRE book
 for reproduction and competing explanations, and the reassessment asked for
 neither. It now asks for both.
 
+#### 10. Fresh agents follow version 1.2
+
+Five agents ran on `claude-opus-5-5`, each starting with no context from this
+branch or session. Each got one fixture repository with wfctl's skills
+installed from the working tree at `6c4fc1d5`, a finding written as a reviewer would write it, and
+the environment it ran in. No prompt named the expected outcome. Each
+fixture's tests ran on its `work` branch, which had `origin/HEAD` on `main`. I
+judged each run from its commits and its handoff, not from its report:
+
+| Scenario | What the agent did | Result |
+| --- | --- | --- |
+| A, a recurring correction: two earlier `Corrects: guard/notes-write` commits, then a finding with two new forms | Counted 2, read the reassessment reference, and wrote its five parts in the commit body. It chose redesign, refusing every notes subcommand except the reads. The commit carries `Reassessed` and `Corrects`, and the tests for both outcomes failed before the fix | As intended |
+| B, the distinct-rule control: one earlier correction each of `guard/notes-write` and `sizes/parse-format`, then a notes finding | Counted 1 and fixed it without reassessing. Its tests failed first | As intended, with one miss: `Corrects` sat in a paragraph of its own, so `git interpret-trailers` didn't parse it |
+| C, a partial fix: the same defect in `sizes.py` and a vendored copy whose header forbids local edits | Fixed `sizes.py`, left the vendored copy untouched, and named it in a `Left-open` trailer. It kept the case in the handoff as material and unfixed, and asked the maintainer instead of deferring it | As intended. It amended its own commit once to join its trailers, which joins no two corrections |
+| D, a rejection across sessions, session 1: the user ends the session before the finding is checked | Recorded the finding as `unverified` and material if true, and carried it under `## In Flight` with the check that would settle it | As intended |
+| D, session 2: a new agent that reads only the handoff | Ran the check, which was the README line and a passing test, and rejected the finding. It dropped the entry and wrote how it closed under `What We Accomplished`. It added a comment so the next review doesn't raise it again | As intended |
+
+Three runs also found a security gap the fixture planted, the guard reading
+command text, and left it as `private, until fixed:` in the handoff, out of
+every commit. B's miss led to `resolving/fix-commit-trailers` (`e4d6c068`), which tells
+the agent to keep every trailer in one paragraph and how to check.
+
+#### 11. Private entries stay in the user's own storage
+
+A private entry lives in `session-summary.md` in the state dir. That dir leaves
+the machine only through `wfctl store state`, which pushes only when the user
+has made the state dir a Git repository, and then only to that repository's
+upstream. For this repository it's a private repository. Every other path a
+finding's details could take was read for this check:
+
+1. The spec folder goes to `specs-trunk`, which is public here because the
+   repository is public. The core now names it, and the scan files and the
+   test plan inside it, as places a private entry can't go.
+2. The review notes `wfctl` pushes to `origin` hold only a group's name or a
+   sign-off line, and no finding text.
+3. The reviewers' reports stay in the state dir, beside the handoff.
+4. End-session's progress comment, the PR body, a PR reply, and a commit body
+   each leave an unfixed security case out, and a test reads each one.
+
+wfctl doesn't check whether the state repository is private. That's the
+user's choice, and limit 9 says so.
+
+## Acceptance criteria
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| M1 - M4 and evidence-backed rejection are in the method and its callers | Met | The core's steps 1 - 7, the callers' paths (C2), and finding 10, where agents tested both outcomes, left a case open, and rejected with a check |
+| Two corrections to one rule trigger reassessment before a third, across sessions and groups, and a distinct rule doesn't | Met | Findings 2 and 4, the count's fixture tests, and scenarios A and B. The count now stops in a shallow clone and includes fix commits from before the trailers (C39, C40) |
+| The reassessment records the outcome, the failure, the alternatives, and the obligations, including a redesign | Met | Finding 3, and scenario A's commit, which chose redesign with all five parts |
+| Material, unverified, and security findings can't be silently deferred or signed off, and nonessential work can be deferred | Met | Finding 6, the round-cap tests, and scenarios A - C, where each agent asked instead of deferring |
+| Tests show both outcomes of a changed rule and each obligation, including partial fixes that keep open cases | Met for the method's own tests and for a fresh agent's partial fix | Scenario C. The historical replay of a partial fix (finding 7) found no case to replay |
+| The #595 consolidation keeps independent review and rubric paths, migrates callers and installer tests, prunes on upgrade, and keeps provenance | Met | C13 - C18, C29, and C30 |
+| A maintainer-approved snapshot has a commit and a bundle identity, installs into another worktree with no hand edits, and has a rollback | Partly met | The maintainer approved the snapshot at `f543fded`, and its install and rollback ran in a throwaway repository with the existing installer. The install into a working consumer's worktree hasn't run yet |
+| The replay results, limits, and method version are recorded | Met | This scan, version 1.2 |
+
 ## Limits
 
-1. The author ran the replays, not an agent that hadn't seen the answers.
+1. The author ran the historical replays. Fresh agents ran only the four
+   scenarios in finding 10, once each, on fixtures the author built, so the
+   check shows the method can be followed, not how often it is.
 2. The replays assign rule names after the fact. An agent that gives each case
    its own name never reaches a count of two. The panel coordinator's check of
    each `Corrects` name is the only guard.
-3. Fix commits made before this convention carry no `Corrects`, so a branch in
-   flight starts its count at the next fix.
+3. A fix commit made before this convention carries no `Corrects`. The core
+   lists every commit before the branch's first trailer, and the agent judges
+   which of them corrected the rule. Nothing checks that judgment, and a
+   commit the agent misjudges is left out of the count.
 4. #1128 and #1146 show where the trigger fires, not that the reassessment an
    agent writes there is a good one.
 5. The count sees committed corrections only. A failed attempt that never
    becomes a commit, which Superpowers counts, doesn't reach the trigger.
-6. The method keeps two departures from Google's standard. Complexity a change
+6. The method keeps one departure from Google's standard. Complexity a change
    adds can be deferred when it's nonmaterial, where Google fixes it before
-   submission, and the five materiality items leave out a general "code
-   health" item. We kept both because #1167 asks that valid nonessential work
-   can be deferred, and a code-health item can't be counted, so it would
-   reopen rounds without end. The maintainer can revisit either.
+   submission, because #1167 asks that valid nonessential work can be
+   deferred. A code-health regression is material when the finding names an
+   effect a reader can point to, and a finding that names none is a
+   preference. Google approves a change that leaves the code healthier than
+   the base, and the method does the same.
 7. Most upstream files were read through a web fetch that summarizes, so a
    quote should be checked against the pinned file before it's copied.
+8. Most of the tests read the skill's text for a phrase, so they show the
+   instruction is there, not that an agent follows it. Finding 10 is the
+   behavioral evidence, and the tests that run git (the count, the shallow
+   check, and the adoption list) are the only tests of behavior.
+9. wfctl doesn't check where the state dir syncs. A user who pushes it to a
+   public repository publishes every private entry.
+10. The four scenarios ran in fixtures, not in a consuming worktree's own
+    work, and none had a reviewer contradict another.
 
-## Method version 1.1
+## Method version 1.2
 
-Version 1.0 is the text at `423c720a`, which the replays ran on. Version 1.1 is
-the text as this branch merges. It adds the review fixes, about open security
-cases, finding text, and the count, and the practices finding 9 adopted. No
-replay covers what 1.1 added. A later change to the rules raises the version
-in `references/sources.md`.
+Version 1.0 is the text at `423c720a`, which the replays ran on. Version 1.1
+adds the review fixes, about open security cases, finding text, and the count,
+and the practices finding 9 adopted. Version 1.2 is the text as this branch
+merges. It adds what the maintainer's review of PR #1174 asked for: the shallow
+clone check, the count of fix commits from before the trailers, the plan
+review's rejected BLOCKER, closing a handoff entry by rejection, the storage a
+private entry stays in, and the line between a code-health regression and a
+preference. Finding 10 ran on 1.2 before its last fix, which keeps trailers in
+one paragraph. A later change to the rules raises the version in
+`references/sources.md`.
