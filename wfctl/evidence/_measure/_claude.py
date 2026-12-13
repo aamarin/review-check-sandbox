@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from ._records import instant, is_utc
@@ -110,7 +112,8 @@ class _Reader:
         session = main.stem
         # Each main-log line's branch, for records that carry none of their own.
         branches: list[tuple[str, str]] = []
-        self._log(main, session, None, {}, guessed, branches)
+        with self._opening():
+            self._log(main, session, None, {}, guessed, branches)
         for sub in sorted((folder / session / "subagents").glob("agent-*.jsonl")):
             meta: dict = {}
             try:
@@ -119,10 +122,21 @@ class _Reader:
                 meta = {k: v for k, v in found.items() if isinstance(v, str)} if isinstance(found, dict) else {}
             except (OSError, ValueError):
                 pass
-            self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
+            with self._opening():
+                self._log(sub, session, sub.stem[len("agent-"):], meta, guessed, [])
         for record in sorted((folder / session / "subagents" / "model-calls").glob("*.record")):
             # By instant, since `.100Z` sorts before `Z` as text.
-            self._compactions(record, session, sorted(branches, key=lambda b: instant(b[0])))
+            with self._opening():
+                self._compactions(record, session, sorted(branches, key=lambda b: instant(b[0])))
+
+    @contextmanager
+    def _opening(self) -> Iterator[None]:
+        """Count a log that can't be opened or read, so one file doesn't end the
+        collection of all the others."""
+        try:
+            yield
+        except OSError:
+            self.skipped["unreadable logs"] += 1
 
     def _log(self, path: Path, session: str, subagent: str | None, meta: dict,
              guessed: bool, branches: list[tuple[str, str]]) -> None:

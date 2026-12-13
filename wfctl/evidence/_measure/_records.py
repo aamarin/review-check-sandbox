@@ -51,6 +51,8 @@ def usage_gap(records: Records) -> tuple[str, str | None]:
         return "unavailable", "no-log-of-branch"
     if records.damaged:
         return "partial", "damaged-records"
+    if records.skipped.get("unreadable logs"):
+        return "partial", "unreadable-logs"
     if records.skipped.get("unreadable lines"):
         return "partial", "unreadable-lines"
     if records.skipped.get("lines without a branch"):
@@ -90,7 +92,9 @@ def read_records(path: Path) -> Records:
             continue
         record = _object(line)
         if (record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str)
-                or any(record.get(name) is not None and not is_utc(record[name]) for name in _TIMES)):
+                or any(record.get(name) is not None and not is_utc(record[name]) for name in _TIMES)
+                # The review passes are rebuilt from these by time.
+                or (record["kind"] == "scan-section" and record.get("ts") is None)):
             records.damaged.append(line)
         else:
             records.by_id[(record["kind"], record["id"])] = record
