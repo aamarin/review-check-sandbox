@@ -193,14 +193,14 @@ class _Reader:
                         self._call(entry, path, session, subagent, meta, turn, guessed)
                     elif entry.get("type") == "user" and subagent is None:
                         if entry.get("isCompactSummary"):
-                            self.other.append(_compaction(session, ts, None, None))
+                            self.other.append(_compaction(session, ts, None, None, entry.get("uuid")))
                             continue
                         sender = _sender(entry)
                         if sender is None:
                             continue
                         turn += 1
                         wait = (instant(ts) - instant(last_assistant)).total_seconds() if last_assistant else None
-                        self.other.append({"kind": "prompt", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
+                        self.other.append({"kind": "prompt", "id": entry.get("uuid") or f"{session}/{ts}", "ts": ts, "source": "agent",
                                            "session": session, "sender": sender[0], "origin": sender[1],
                                            "wait_s": wait, "turn": turn})
                 except (AttributeError, TypeError, KeyError, ValueError):
@@ -235,7 +235,7 @@ class _Reader:
                 given = block.get("input") or {}
                 if block.get("name") == "Bash":
                     commands.append(str(given.get("command", "")))
-                self._reviewing(str(block.get("name")), given, entry["timestamp"], session, subagent)
+                self._reviewing(str(block.get("name")), given, entry, session, subagent)
         usage = message.get("usage") or {}
         call = {
             "kind": "call", "id": key, "ts": entry["timestamp"], "source": "agent", "session": session,
@@ -264,7 +264,8 @@ class _Reader:
             if call["ts"] < prior["ts"]:
                 self.calls[key], self.files[key] = call, path
 
-    def _reviewing(self, tool: str, given: dict, ts: str, session: str, subagent: str | None) -> None:
+    def _reviewing(self, tool: str, given: dict, entry: dict, session: str,
+                   subagent: str | None) -> None:
         """What a tool call shows about a review: the slot a report was written
         for, a plan or testing review's write, or a review skill that was read.
 
@@ -274,6 +275,7 @@ class _Reader:
         text = str(given.get("command", "")) if tool == "Bash" else str(given.get("file_path", ""))
         writing = tool in WRITERS or (tool == "Bash" and ">" in text)
         who = f"{session}/{subagent or ''}"
+        ts = entry["timestamp"]
         if subagent:
             for found in _RUN_REPORT.finditer(text if writing else ""):
                 self.slots.setdefault((session, subagent), set()).add(
@@ -289,7 +291,7 @@ class _Reader:
             else:
                 wrote = tool == "Bash" and re.search(rf">\s*\S*/{re.escape(name)}\b", text) is not None
             if wrote:
-                self.other.append({"kind": "report-write", "id": f"{who}/{name}/{ts}", "ts": ts,
+                self.other.append({"kind": "report-write", "id": f"{entry.get('uuid') or who}/{name}/{ts}", "ts": ts,
                                    "source": "agent", "session": session, "subagent": subagent,
                                    "name": name})
 
@@ -331,7 +333,12 @@ class _Reader:
                 call["measurement"] = True
         hosts = [{"kind": "host", "id": version, "ts": None, "source": "agent", "version": version,
                   "records": count} for version, count in sorted(self.hosts.items())]
-        return [*self.calls.values(), *self.other, *hosts]
+        # A fork's log repeats the history. The copy read first is kept, as
+        # for a call, so a prompt stays in the session its turn's calls are in.
+        other: dict[tuple[str, str], dict] = {}
+        for record in self.other:
+            other.setdefault((record["kind"], record["id"]), record)
+        return [*self.calls.values(), *other.values(), *hosts]
 
 
 def _check(entry: dict) -> None:
@@ -346,6 +353,7 @@ def _check(entry: dict) -> None:
     _time(entry["timestamp"])
     _text(entry.get("gitBranch"))
     _text(entry.get("version") or None)
+    _text(entry.get("uuid"))
     message = entry.get("message") or {}
     if entry.get("type") == "user":
         _sender(entry)
@@ -378,8 +386,9 @@ def _counts(usage: dict) -> None:
             raise TypeError("not a count")
 
 
-def _compaction(session: str, ts: str, model: str | None, usage: dict | None) -> dict:
-    return {"kind": "compaction", "id": f"{session}/{ts}", "ts": ts, "source": "agent",
+def _compaction(session: str, ts: str, model: str | None, usage: dict | None,
+                entry_id: str | None = None) -> dict:
+    return {"kind": "compaction", "id": entry_id or f"{session}/{ts}", "ts": ts, "source": "agent",
             "session": session, "recorded": usage is not None, "model": model,
             **{name: None if usage is None else usage.get(field) or 0
                for name, field in CC_TOKENS.items()}}

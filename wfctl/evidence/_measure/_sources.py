@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -228,6 +229,17 @@ def scan_sections(text: str) -> list[dict]:
                            _OPEN_COUNT.findall(lines.get("Open", ""))} or None,
         })
     return sections
+
+
+def section_records(text: str) -> list[dict]:
+    """The scan's sections as records, so a pass survives its scan file."""
+    seen: Counter[str] = Counter()
+    records = []
+    for section in scan_sections(text):
+        seen[section["ts"]] += 1
+        records.append({"kind": "scan-section", "id": f"{section['ts']}/{seen[section['ts']]}",
+                        "source": "review", **section})
+    return records
 
 
 def _digest(text: str) -> str | None:

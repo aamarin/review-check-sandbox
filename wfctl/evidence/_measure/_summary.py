@@ -322,13 +322,16 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
     found: list[dict] = []
     for group, runs in sorted(groups.items()):
         runs.sort(key=lambda r: r["run"])
+        # A first group's own approval covers that group and no other.
+        covering = [s for s in sign_offs
+                    if s["event"] != "review-first-sign-off" or s.get("group") == group]
         for previous, run, following in zip([None, *runs], runs, [*runs[1:], None]):
             until = following["ts"] if following else None
             own = [c for c in calls if c.get("group") == group and c.get("run") == run["run"]]
             listed = reports[(group, run["run"])]
             found.append(_entry(
                 group, run["run"],
-                due=_due(previous, run, sign_offs),
+                due=_due(previous, run, covering),
                 reason=run.get("reason") or "unavailable",
                 method=run.get("method") or "unavailable",
                 reviewers=[{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
@@ -344,7 +347,7 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
                 commits_after="unavailable" if following and until is None else
                 sum(1 for c in commits if run.get("completed") and c["ts"] > run["completed"]
                     and (until is None or c["ts"] <= until)),
-                ended=_ended(run, following, sign_offs),
+                ended=_ended(run, following, covering),
             ))
     return found
 

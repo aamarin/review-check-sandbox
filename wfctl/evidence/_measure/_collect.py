@@ -84,6 +84,7 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
         *logged,
         *_sources.event_records(read_events(state)),
         *_sources.run_records(state),
+        *_sources.section_records(_scan_text(branch, repo_root)),
         *_sources.commit_records(repo_root, branch, trunk),
         *_sources.pr_records(repo_root, branch, cutoff),
         _sources.extraction_record(repo_root, own, branch=branch, cutoff=cutoff,
@@ -111,9 +112,7 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     # rather than kept, and a pass an older rule inferred is not published.
     for key in [k for k in records.by_id if k[0] == "review-pass"]:
         del records.by_id[key]
-    scan = feature_dir(branch, repo_root) / "scans" / "plan-review.md"
-    sections = (_sources.scan_sections(scan.read_text(encoding="utf-8", errors="replace"))
-                if scan.is_file() else [])
+    sections = [r for (kind, _), r in records.by_id.items() if kind == "scan-section"]
     # Built from the merged records, so a pass whose log is gone still shows.
     records = _records.merge(records, _sources.pass_records(
         list(records.by_id.values()), sections,
@@ -128,6 +127,11 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     if history.intervals is None:
         warnings.append(f"couldn't read #{history.issue}'s label history; using the intervals already stored")
     return Collected(folder, summary, warnings)
+
+
+def _scan_text(branch: str, repo_root: Path) -> str:
+    scan = feature_dir(branch, repo_root) / "scans" / "plan-review.md"
+    return scan.read_text(encoding="utf-8", errors="replace") if scan.is_file() else ""
 
 
 def _projects() -> Path:
