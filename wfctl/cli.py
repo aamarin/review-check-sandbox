@@ -413,13 +413,17 @@ def _report_stale_handoff(agent_dir: Path, branch: str) -> None:
     that rewrote the handoff before running `end` leaves the same state.
     `soft_wrap`, so the timestamp and the sentence stay on one line.
     """
+    from rich.markup import escape
+
     from wfctl.session import stale_handoff_since
 
     since = stale_handoff_since(agent_dir, branch)
     if since is not None:
+        # The timestamp comes from a file a person can edit, and an unmatched
+        # closing tag in it would raise instead of printing.
         console.print(
             f"  [yellow]⚠[/yellow] the handoff hasn't changed since the last stop "
-            f"at {since}, so it may be from before that session.",
+            f"at {escape(since)}, so it may be from before that session.",
             soft_wrap=True,
         )
 
