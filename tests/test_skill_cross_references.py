@@ -1853,6 +1853,20 @@ def test_reading_design_records_also_reads_the_decisions_in_force() -> None:
     assert "--index" in section
 
 
+def test_a_restarted_implement_run_reads_the_records_before_it_goes_on() -> None:
+    """#1078 code review round 4. Implement reads the records at the point its
+    wrapper names. "Before the first task" reads as already past to a run
+    restarted after its first task, which then works from the index alone, so
+    the wrapper names the first task this run executes. The skill's checklist
+    lists the reload too, since a step checks its work against that list."""
+    implement = " ".join((_AGENTS / "commands" / "speckit.implement.md").read_text().split())
+    skill = " ".join((_AGENTS / "skills" / "reading-design-records" / "SKILL.md").read_text().split())
+    checklist = skill[skill.index("## Verification") :]
+
+    assert "Before executing the first task this run executes" in implement
+    assert "`wfctl arch context` ran" in checklist
+
+
 def test_every_step_that_reads_design_records_can_run_arch_context() -> None:
     """The section above tells each step that follows the skill to run
     `wfctl arch context`. A wrapper without the grant would stop on a
