@@ -522,7 +522,7 @@ also appears in that column but isn't a disposition, since it disposes of no
 finding and carries no reason.
 
 A group whose skill is `testing-review` reconciles by that skill's
-`### Reconciling post-code findings`, not by the three dispositions alone. A
+`### Reconciling post-code findings`, not by the five dispositions alone. A
 testing finding can also take `escalated`, a disposition for testing
 findings only, when an obligation needs a person to close it. Read that
 section before giving any testing finding a disposition, since it rules out

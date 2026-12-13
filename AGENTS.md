@@ -482,8 +482,9 @@ value.
 
 Under auto-approve, the cap ends the review instead of the run. Once every
 group that owes commits has used its rounds, the agent files an issue for each
-finding it didn't fix and signs off itself (using `wfctl review agent-sign-off
---head <sha>`). The command refuses when a group's last run didn't complete,
+nonmaterial finding it didn't fix and signs off itself (using `wfctl review
+agent-sign-off --head <sha>`). If a material finding wasn't fixed or checked,
+the run stops for the user instead. The command refuses when a group's last run didn't complete,
 when a group's last completed run reports a blocker or any security finding,
 and when the agent already signed off since the user's last sign-off. It
 stores its sign-off in `reviews/agent-sign-off.json`, apart from the user's,

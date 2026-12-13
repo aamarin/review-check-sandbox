@@ -116,5 +116,7 @@ was fixed before code. This is a review of a test plan, not of finished tests.
 
 ## Method version 1.0
 
-The text at this commit of `wfctl/agents/skills/resolving-engineering-findings/`.
+The text of `wfctl/agents/skills/resolving-engineering-findings/` as this
+branch merges. The replays ran on `423c720a`. The review fixes after it added
+rules about open security cases and finding text, which no replay covers.
 A later change to its rules raises the version in `references/sources.md`.

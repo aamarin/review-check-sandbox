@@ -145,7 +145,7 @@ wfctl rests on four ideas.
 | Who | What it owns |
 |-----|--------------|
 | Spec Kit | The steps from specify to analyze, plus implement, and the templates behind them. wfctl wraps them and doesn't fork them. |
-| Upstream skills | Superpowers' brainstorming, finishing a branch, and requesting and receiving code review, with a few skills from other projects. Each is credited in [NOTICES.md](wfctl/agents/skills/NOTICES.md). |
+| Upstream skills | Superpowers' brainstorming and finishing a branch, with a few skills from other projects. Each is credited in [NOTICES.md](wfctl/agents/skills/NOTICES.md). |
 | workmux and tmux | Creating and removing worktrees, and the tmux session for each one. |
 | Your agent | Running the work, and deciding which commands may run through its own permission layer. |
 | wfctl | The design method, the pipeline's step order, the checks on what each step left behind, the review panel, and the handoff between sessions. |
