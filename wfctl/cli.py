@@ -419,11 +419,14 @@ def _report_stale_handoff(agent_dir: Path, branch: str) -> None:
 
     since = stale_handoff_since(agent_dir, branch)
     if since is not None:
-        # The timestamp comes from a file a person can edit, and an unmatched
-        # closing tag in it would raise instead of printing.
+        # The timestamp comes from a file a person can edit. An unmatched
+        # closing tag in it would raise instead of printing, and a newline
+        # would split the warning, so both are printed as written.
+        shown = escape("".join(c if c.isprintable() else repr(c)[1:-1]
+                               for c in since))
         console.print(
             f"  [yellow]⚠[/yellow] the handoff hasn't changed since the last stop "
-            f"at {escape(since)}, so it may be from before that session.",
+            f"at {shown}, so it may be from before that session.",
             soft_wrap=True,
         )
 

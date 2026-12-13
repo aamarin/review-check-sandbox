@@ -13,6 +13,7 @@ handoff, and which host variable carries the caller's identity.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -280,18 +281,33 @@ def end(
 RESTART_NOTE_HEADING = "## Recorded After This Summary Was Written"
 
 
-def _handoff_body(text: str) -> str:
-    """The handoff without the restart's note, and without trailing newlines.
+def _is_note_line(line: str) -> bool:
+    """A line the restart's amend writes: its heading, a blank, or an entry."""
+    return (line == RESTART_NOTE_HEADING or not line.strip()
+            or _NOTE_ENTRY.match(line) is not None)
 
-    The trailing newlines go too because the amend rewrites them: it writes
-    `body.rstrip("\\n") + "\\n"` before its section.
+
+# The amend writes each entry as `- <ts> — <action>`.
+_NOTE_ENTRY = re.compile(r"- \S+ — ")
+
+
+def _handoff_body(text: str) -> str:
+    """The handoff without the restart's notes, and without trailing newlines.
+
+    Only the notes at the end of the file go, from the earliest heading that
+    nothing but note lines follows. A note left by an earlier session stays put
+    until someone rewrites the file, and a refresh appended below it has to
+    change the digest. The trailing newlines go too because the amend rewrites
+    them: it writes `body.rstrip("\\n") + "\\n"` before its section.
     """
-    lines = text.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if line.rstrip("\r\n") == RESTART_NOTE_HEADING:
-            lines = lines[:i]
+    lines = text.splitlines()
+    cut = len(lines)
+    for i in range(len(lines) - 1, -1, -1):
+        if not _is_note_line(lines[i]):
             break
-    return "".join(lines).rstrip("\n")
+        if lines[i] == RESTART_NOTE_HEADING:
+            cut = i
+    return "\n".join(lines[:cut]).rstrip("\n")
 
 
 def handoff_digest(text: str) -> str:

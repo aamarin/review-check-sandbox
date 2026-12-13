@@ -166,8 +166,9 @@ def last_stop_event(agent_dir: Path, branch: str) -> dict | None:
     """The branch's most recent `end` line, parsed, or None.
 
     `last_stop` reads its kind from this, and the stale-handoff check in `wfctl
-    start` reads the handoff digest from the same line (#354). One scan for both,
-    so the routing and the warning can't name different stops as the last one.
+    start` reads the handoff digest from the same line (#354). One reader for
+    both, so the routing and the warning can't name different stops as the last
+    one.
     """
     events = agent_dir / "events.jsonl"
     try:
