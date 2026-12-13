@@ -387,8 +387,8 @@ def test_the_round_cap_stops_on_an_unfixed_material_finding(skill: Path) -> None
 
 @pytest.mark.parametrize(
     "writer",
-    [_OPENING, _REASSESSMENT, _SKILLS / "end-session" / "SKILL.md"],
-    ids=["pr-body", "reassessment-commit", "progress-comment"],
+    [_OPENING, _REASSESSMENT, _SKILLS / "end-session" / "SKILL.md", _CORE],
+    ids=["pr-body", "reassessment-commit", "progress-comment", "pr-comment-reply"],
 )
 def test_each_place_that_writes_public_text_leaves_out_an_open_security_case(
     writer: Path,
@@ -483,7 +483,8 @@ def test_every_copy_of_the_round_cap_stop_says_it_the_same_way(copy: str) -> Non
     sign-off (code run 003, c2 and c3). One phrase everywhere, so a copy can't
     drift weaker."""
     text = _prose(Path(__file__).resolve().parents[1] / copy)
-    assert _ROUND_CAP_STOP in text
+    expected = 2 if copy in ("README.md", "docs/architecture/agent-signs-off-at-round-cap.md") else 1
+    assert text.count(_ROUND_CAP_STOP) == expected
     assert "not fixed or checked" not in text
     assert "wasn't fixed or checked" not in text
 
@@ -528,3 +529,43 @@ def test_the_sources_pin_every_evaluated_upstream() -> None:
     for pin in ("5abf5c3", "950e1bf", "1ae374f", "097dce04", "57d90c8b"):
         assert pin in sources, pin
     assert "version 1.1" in sources
+
+
+def test_a_reassessment_restarts_the_count_for_both_names(branch: Path) -> None:
+    """With one `Reassessed` trailer, the name it didn't carry never restarted,
+    so every fix after the reassessment triggered another (code run 004, c1)."""
+    _says(_CORE, "pass a second `--grep` with the earlier name")
+    _fix(branch, "x/old")
+    _fix(branch, "x/new")
+    _commit(
+        branch,
+        "fix: reassessed\n\nReassessed: x/new\nReassessed: x/old\n"
+        "Corrects: x/new\nCorrects: x/old",
+    )
+    base = _git(branch, "merge-base", "origin/HEAD", "HEAD")
+    names = ["--basic-regexp", "--grep=^Reassessed: x/new$", "--grep=^Reassessed: x/old$"]
+    last = _git(branch, "log", f"{base}..HEAD", "-1", "--format=%H", *names)
+    since = f"{last}^" if last else base
+    listed = _git(
+        branch, "log", f"{since}..HEAD", f"^{base}", "--oneline", "--basic-regexp",
+        "--grep=^Corrects: x/new$", "--grep=^Corrects: x/old$",
+    )
+    assert len(listed.splitlines()) == 1
+
+
+def test_the_core_and_its_callers_agree_on_a_defect_already_in_the_base() -> None:
+    """The core made fixing one the maintainer's call while the panel and
+    opening-a-change said fix it here (code run 004, c1, c2 and c3)."""
+    _says(
+        _CORE,
+        "a material one is still fixed on this branch",
+        "the row says it's in the base",
+    )
+    assert "the maintainer's call" not in _prose(_CORE).split("## 3.")[0]
+
+
+def test_code_review_lets_a_pure_preference_be_rejected() -> None:
+    """The core rejects a pure preference, and code-review's NIT row allowed
+    only a fix or an issue (code run 004, c1, c2 and c3)."""
+    _says(_SKILLS / "code-review" / "SKILL.md", "or reject a pure preference")
+
