@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: architecture-records, session-continuity
 ---
@@ -134,3 +134,4 @@ before the work the decision governs.
 ## Log
 
 - 2026-12-13  proposed    — #1078 level 2, from the measured cost of the session start
+- 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
