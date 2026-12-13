@@ -65,6 +65,12 @@ def in_intervals(ts: str, intervals: list[tuple[str | None, str | None]]) -> boo
                for start, end in intervals)
 
 
+# Every field a record stores a time in. The readers check each time's shape
+# before storing it, but the summary parses these fields again from the file,
+# so a line edited by hand is checked here too and kept as damaged.
+_TIMES = ("ts", "started", "completed", "start", "end", "cutoff")
+
+
 def read_records(path: Path) -> Records:
     """The records file's content. A missing file holds no records."""
     records = Records()
@@ -83,7 +89,8 @@ def read_records(path: Path) -> Records:
         if not line.strip():
             continue
         record = _object(line)
-        if record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str):
+        if (record is None or not isinstance(record.get("kind"), str) or not isinstance(record.get("id"), str)
+                or any(record.get(name) is not None and not is_utc(record[name]) for name in _TIMES)):
             records.damaged.append(line)
         else:
             records.by_id[(record["kind"], record["id"])] = record
