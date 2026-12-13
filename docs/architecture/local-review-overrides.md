@@ -98,3 +98,4 @@ For the same reason, the guard refuses a call that writes a file whose text name
 - 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
 - 2026-12-12  amended     — Consequences replaces the list of ways a command can run text with a list of the commands allowed in the same call, as the user chose after the seventh security round
 - 2026-12-12  amended     — Consequences adds zsh's `=(…)`, an option the shell builds, and output sent into `>(…)` to what makes text a command, and lets a call through beside `2>&1`, from the eighth security round and the code round after it
+- 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
