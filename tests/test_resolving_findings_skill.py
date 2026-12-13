@@ -460,3 +460,29 @@ def test_the_handoff_keeps_each_open_finding_an_earlier_session_carried() -> Non
         "word for word",
     )
 
+
+
+_ROUND_CAP_STOP = "a material finding that wasn't fixed or couldn't be checked"
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        "AGENTS.md",
+        "README.md",
+        "docs/reference.md",
+        "docs/architecture/agent-signs-off-at-round-cap.md",
+        "changes/1167.change.md",
+        "wfctl/agents/skills/fanning-out-code-review/SKILL.md",
+        "wfctl/agents/skills/opening-a-change/SKILL.md",
+    ],
+)
+def test_every_copy_of_the_round_cap_stop_says_it_the_same_way(copy: str) -> None:
+    """Each copy paraphrased the stop, and "not fixed or checked" reads as
+    neither, which lets a checked finding left unfixed through to the agent's
+    sign-off (code run 003, c2 and c3). One phrase everywhere, so a copy can't
+    drift weaker."""
+    text = _prose(Path(__file__).resolve().parents[1] / copy)
+    assert _ROUND_CAP_STOP in text
+    assert "not fixed or checked" not in text
+    assert "wasn't fixed or checked" not in text
