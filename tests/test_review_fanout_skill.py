@@ -368,3 +368,13 @@ def test_the_hand_off_rules_are_the_panel_s_own() -> None:
     assert "Never give it your session history" in step
     assert "never another reviewer's findings" in step
     assert "requesting-code-review" not in _SKILL.read_text()
+
+
+def test_the_panel_never_counts_the_author_as_a_reviewer() -> None:
+    """A report the coordinator wrote under an expected id counts like any
+    other, so the guard would pass a change nobody else read (security review
+    s1 on #1167)."""
+    prose = " ".join(_SKILL.read_text().split())
+
+    assert "write no report under its id" in prose
+    assert "cold pass" not in prose
