@@ -49,7 +49,9 @@ The #937 branch corrected how the worktree guard treats a `$(wfctl …)`
 substitution: `2304d3e7`, `1bd6ccdd`, `0d865f5b`, `694810c8`, `0fdf564a`, then
 the revert `077d7e33`. Named as one rule, `guard/wfctl-substitution`, the count
 reads 2 before `0d865f5b`, so the agent reassesses there, three fix commits and
-one revert earlier than the branch did. The alternatives at that point include
+one revert earlier than the branch did. It may fire sooner, since I counted only
+fixes whose subject line names the substitution, and several review-gap fixes
+before them may correct the same rule. The alternatives at that point include
 the one the branch ended on, leaving the form to #1128.
 
 #### 3. The #1146 reader fixes reach reassessment 13 commits before the redesign
