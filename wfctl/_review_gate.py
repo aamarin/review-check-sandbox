@@ -1323,38 +1323,27 @@ def _runs_a_program(word: str) -> bool:
 # A variable opening a word, such as `$f`, `$?`, or `$HOME/notes`, which a text
 # tool only prints or reads.
 _PLAIN_VARIABLE = re.compile(r"\$(?:\w+|\{\w+\}|\?)")
-# A `$` the shell expands: one before a name, a brace, a parenthesis, or a
-# special parameter. Before anything else, as in a regex's `review$`, it
-# stays a `$`.
-_EXPANSION = re.compile(r"\$[\w{(?!#@*$\-\[]")
 
 
 def _builds_a_word(word: str) -> bool:
     """Whether the shell builds the word into one the guard can't read, such
-    as an option: a brace list where the word opens, as in `{--pre=sh,-uu}`,
-    or an expansion anywhere but a plain variable opening the word, as in
-    `--pre${IFS}sh`.
+    as an option: a brace list, as in `{--pre=sh,-uu}`, or a `$` anywhere but
+    a plain variable opening the word, as in `--pre${IFS}sh`.
 
-    A brace list after other text gives each word that text as its start, so
-    `review {code,security}` can't become an option. Only a start of `-`,
-    `--`, or more after `--` can.
+    A zsh modifier after a plain variable's name counts too, since
+    `$?:s/0/--pre=sh/` rewrites the value in the same word.
 
-    A variable opening the word can carry an option only when an earlier
-    call set it, which `local-review-overrides` accepts as a write stored by
-    one call and run by another. A zsh modifier after its name is the
-    exception, since `$?:s/0/--pre=sh/` rewrites the value in the same word.
-
-    The split has removed the quotes, so a quoted `$name` or brace list still
-    counts."""
+    The split has removed the quotes, so a quoted `$` or brace list counts,
+    and a grep pattern such as `'… --unset$'` is refused when it names a
+    write. Telling a quoted `$` from an expanded one needs the shell parser
+    #1128 brings, and a narrower reading here let options through."""
     if _BRACE.search(word):
-        start = word.split("{", 1)[0]
-        if start in ("", "-") or start.startswith("--"):
-            return True
+        return True
     opening = _PLAIN_VARIABLE.match(word)
     if opening and not opening.group().startswith("${") and word[opening.end():][:1] == ":":
         return True
     rest = word[opening.end():] if opening else word
-    return bool(_EXPANSION.search(rest))
+    return "$" in rest
 
 
 # The commands that may stand in a call beside a reader's text without making
