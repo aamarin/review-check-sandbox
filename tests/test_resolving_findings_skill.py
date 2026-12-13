@@ -378,7 +378,7 @@ def test_the_round_cap_stops_on_an_unfixed_material_finding(skill: Path) -> None
     """An issue filed for a material finding, then a sign-off, merges it."""
     _says(
         skill,
-        "a material finding wasn't fixed or couldn't be checked in any round since "
+        "a material finding that wasn't fixed or couldn't be checked in any round since "
         "the user's last sign-off",
         "nonmaterial finding you didn't fix",
     )

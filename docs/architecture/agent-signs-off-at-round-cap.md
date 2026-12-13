@@ -13,7 +13,7 @@ Under auto-approve, the round cap ends the review, not the run. Once every
 review group that still owes commits has used the trunk's cap, the agent files
 an issue for each verified nonmaterial finding it didn't fix, and wfctl signs
 off on the branch's HEAD so the run goes on to open the PR. The default cap is
-now 4. If a material finding wasn't fixed or couldn't be checked in any round
+now 4. If there's a material finding that wasn't fixed or couldn't be checked in any round
 since the user's last sign-off, the run stops for the user and nothing is filed
 for it. wfctl can't tell whether a finding is material, so this stop relies on
 the agent.
@@ -295,7 +295,7 @@ lists, since it would be grading its own change.
 - The review skill files each unfixed nonmaterial finding with the
   repository's issue template once the review ends, and links each issue in
   the disposition table. It runs the sign-off only after filing. A blocker,
-  any security finding, or a material finding that wasn't fixed or checked
+  any security finding, or a material finding that wasn't fixed or couldn't be checked
   stops the run instead. wfctl checks the first two, and only the agent can
   tell the third.
 - `wfctl check-body` reports a PR body with no line naming the agent's

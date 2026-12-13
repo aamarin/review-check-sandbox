@@ -147,8 +147,8 @@ user to sign off, stop and ask. Once the line names `wfctl review
 agent-sign-off`, read each group's last round. If a
 group's last round has a blocker, or a group reported a blocker or a security
 finding you didn't fix in any round since the user's last sign-off, stop and
-ask the user, without filing anything. Do the same when a material finding
-wasn't fixed or couldn't be checked in any round since the user's last
+ask the user, without filing anything. Do the same for a material finding
+that wasn't fixed or couldn't be checked in any round since the user's last
 sign-off. An issue on a public tracker can
 describe an exploit before its fix ships, and a PR signed off over a blocker
 is one the user shouldn't merge. Each round reviews only the commits since

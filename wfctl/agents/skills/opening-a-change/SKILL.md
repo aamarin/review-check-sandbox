@@ -128,7 +128,7 @@ line names `wfctl review agent-sign-off`, do these steps instead:
    since the round before, and a deferred finding doesn't show up in the last
    one. An issue on a public tracker can describe an exploit before its fix
    ships, so a security finding is never filed on this path. Stop the same way
-   when a material finding wasn't fixed or couldn't be checked in any round
+   for a material finding that wasn't fixed or couldn't be checked in any round
    since the user's last sign-off, since an issue doesn't resolve it. Stop the
    same way when `test-plan.md` or `testing-review.md` holds a question only a person
    answers, whatever its priority. That's each open question Step 4 asks the

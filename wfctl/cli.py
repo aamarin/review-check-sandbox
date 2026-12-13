@@ -9531,7 +9531,8 @@ def _cap_line_under_auto_approve(
         return _ASK_FOR_SIGN_OFF
     return (
         "  Auto-approve is on: on a blocker, any security finding, a material finding "
-        "not fixed or checked in any round since the user's last sign-off, an open "
+        "that wasn't fixed or couldn't be checked in any round since the user's last "
+        "sign-off, an open "
         "test-plan question, or a testing policy departure opening-a-change Step 1 "
         "lists, ask the user and file nothing. Otherwise file the nonmaterial findings "
         "you didn't fix, then run "
