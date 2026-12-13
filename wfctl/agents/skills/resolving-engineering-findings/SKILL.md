@@ -200,7 +200,8 @@ commit, a pull request, a comment, an issue, or a file you push, unless the
 maintainer says where to put it. Tell the maintainer in the conversation and
 append it under `## In Flight` (step 8 says where). Start the entry with
 `private, until fixed:`, so a later session that reads only the handoff
-doesn't publish it, and carry it into each later handoff until it's fixed.
+doesn't publish it, and carry it into each later handoff until it's fixed,
+rejected with the check that settled it, or filed where the maintainer said.
 
 The handoff is private because it stays in the state dir, which stays on this
 machine or syncs only to the state repository the user set up (`wfctl store
