@@ -12,7 +12,9 @@ Every commit that fixes a finding carries a `Corrects` trailer naming the rule
 it changes. A rule is one thing the code accepts, refuses, or guarantees, such
 as the worktree guard's handling of `git notes` writes. When the fix handles
 only some of the forms or cases the finding named, the commit also carries one
-`Left-open` trailer for each case it didn't handle.
+`Left-open` trailer for each case it didn't handle. An unfixed security case
+is the exception. A pushed commit is public, so the agent tells the maintainer
+and keeps it in the handoff instead.
 
 ```
 fix(guard): refuse a git notes write through an alias (#1128)
@@ -21,7 +23,7 @@ The guard matched `git notes add` and missed the same write through a
 git alias.
 
 Corrects: guard/notes-write
-Left-open: a notes write through a shell function the session sourced
+Left-open: the same refusal in the `doctor` report
 ```
 
 Before making a correction, the agent counts the earlier ones with `git log`,
@@ -132,4 +134,6 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-13  proposed    — #1167, giving M2's count a place that lasts across sessions
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — the count restarts at a Reassessed trailer and fails rather than reading zero without a merge base (plan review PR-004, PR-017)
+- 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — an unfixed security case stays out of commit messages and trailers (security review on #1167)
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked

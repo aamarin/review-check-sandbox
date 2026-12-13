@@ -107,9 +107,11 @@ named, name each case it didn't handle in its own `Left-open` trailer. The
 next round reads those as open.
 
 A left-open case of a material or security finding is still that finding,
-unfixed, so step 3 applies and its row doesn't read `applied`. Don't describe
-an unfixed security case in a commit message or trailer, since a pushed commit
-is public. Report it to the maintainer instead.
+unfixed, so step 3 applies. Its row stays open and says what's left, rather
+than `applied`. Don't describe an unfixed security case in a commit message or
+trailer, since a pushed commit is public. Tell the maintainer instead, and
+append it under `## In Flight`, so a restarted session still has it (step 8
+says where).
 
 **Trailers.** Every fix commit carries a `Corrects:` trailer for each rule it
 changes, in the commit's last paragraph:
