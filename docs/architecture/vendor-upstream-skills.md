@@ -400,3 +400,4 @@ Finding an undeclared arrival is a diff against upstream, done by hand.
   from, on `clean-code`'s grounds (#1167)
 - 2026-12-13  amended     — added the boundary drawing and its `diagram` kind,
   which the record predated, so the amendment above could be accepted (#1167)
+- 2026-12-13  accepted    — approved at the permission prompt
