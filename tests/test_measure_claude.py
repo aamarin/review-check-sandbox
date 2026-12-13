@@ -651,3 +651,17 @@ def test_a_forked_sessions_copy_of_a_prompt_or_a_write_is_counted_once(tmp_path:
     # Each prompt stays with the session its turn's calls are credited to.
     calls = {(r["session"], r["turn"]) for (kind, _), r in found.items() if kind == "call"}
     assert {(p["session"], p["turn"]) for p in prompts} == calls
+
+
+def test_a_log_that_cant_be_opened_leaves_the_others_read_and_the_total_partial(
+        tmp_path: Path) -> None:
+    """One log that vanished or couldn't be opened ended the whole collection,
+    so the readable logs and every other source went unrecorded."""
+    b.write_session(tmp_path, "s1", [b.call(T.format(1), "m1")])
+    # A folder where a log is expected fails to open on every platform.
+    (tmp_path / "s0.jsonl").mkdir()
+
+    records = read(tmp_path)
+
+    assert [key for key in records.by_id if key[0] == "call"] == [("call", "m1")]
+    assert rec.usage_gap(records) == ("partial", "unreadable-logs")

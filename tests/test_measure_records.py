@@ -163,3 +163,19 @@ def test_every_installable_agent_has_a_reader_entry() -> None:
     """C34. An agent added to the install list without one would be measured as
     if it had used nothing."""
     assert set(READERS) == set(cli._AGENT_TARGETS) - {"none"}
+
+
+@pytest.mark.parametrize("stamp", [{}, {"ts": None}])
+def test_a_stored_scan_section_with_no_time_is_a_damaged_line(
+        stamp: dict, tmp_path: Path) -> None:
+    """The passes are rebuilt from stored scan sections by their times, so one
+    with no time stopped every later collection once its scan file was gone."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1"))
+    with path.open("a") as f:
+        f.write(json.dumps({"kind": "scan-section", "id": "plan/1", "source": "agent", **stamp}) + "\n")
+
+    after = rec.read_records(path)
+
+    assert sorted(after.by_id) == [("call", "m1")]
+    assert len(after.damaged) == 1
