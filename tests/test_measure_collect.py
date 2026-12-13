@@ -421,6 +421,22 @@ def test_a_tag_of_the_same_name_is_not_measured_as_the_branch(branch: Branch) ->
     assert own in {r["sha"] for r in found}
 
 
+def test_a_tag_named_like_the_branchs_full_ref_is_not_measured_once_the_branch_is_deleted(
+        branch: Branch) -> None:
+    """`rev-parse` reads `refs/heads/<branch>` as `refs/tags/refs/heads/<branch>`
+    when the branch is gone, so a tag of that name was measured in place of
+    `origin/<branch>`."""
+    from wfctl.evidence._measure import _sources
+    own = commit(branch.repo, "own")
+    for args in (["update-ref", f"refs/remotes/origin/{BRANCH}", "HEAD"], ["checkout", "-q", "main"],
+                 ["branch", "-q", "-D", BRANCH], ["tag", f"refs/heads/{BRANCH}", "main"]):
+        subprocess.run(["git", "-C", str(branch.repo), *args], check=True, capture_output=True)
+
+    found = _sources.commit_records(branch.repo, BRANCH, "main")
+
+    assert own in {r["sha"] for r in found}
+
+
 def test_a_commit_id_is_not_measured_as_a_branch(branch: Branch) -> None:
     """A short commit ID passes the ref format check, and git reads it as that commit."""
     from wfctl.evidence._measure import _sources

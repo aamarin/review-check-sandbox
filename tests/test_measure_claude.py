@@ -349,10 +349,39 @@ def test_a_compaction_whose_usage_is_the_wrong_shape_skips_its_line(tmp_path: Pa
     assert found.skipped["unreadable lines"] == 1
 
 
+def compactions_after_a_switch(tmp_path: Path, switch: dict, at: str) -> list[dict]:
+    """The measured branch's compactions, for a session that switched to
+    another branch with `switch` and then compacted at `at`."""
+    b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"), switch])
+    calls = tmp_path / "s1" / "subagents" / "model-calls"
+    calls.mkdir(parents=True)
+    (calls / "x.record").write_text(json.dumps(
+        {"timestamp": at, "attachment": {"source": "compact", "came": {"usage": {"input_tokens": 5}}}}) + "\n")
+    return [r for r in read(tmp_path).by_id.values() if r["kind"] == "compaction"]
+
+
+def test_another_branchs_damaged_message_still_moves_the_session_off_this_branch(tmp_path: Path) -> None:
+    """The switch was recorded only once the line's message was read, so a
+    message of the wrong shape dropped it, and the other branch's compaction
+    was published as this one's."""
+    switch = b.prompt(T.format(2), branch="8-other")
+    switch["message"] = "not a message"
+
+    assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
+
+
+def test_a_compaction_a_moment_after_a_switch_takes_the_new_branch(tmp_path: Path) -> None:
+    """Times were compared as text, and `.100Z` sorts before `Z`, so a
+    compaction 100 ms after a switch took the branch before it."""
+    switch = b.prompt(T.format(2), branch="8-other")
+
+    assert compactions_after_a_switch(tmp_path, switch, "2026-12-10T01:02:00.100Z") == []
+
+
 @pytest.mark.parametrize("damage", ["count as text", "time as text", "time without a zone",
                                     "time as a number", "compaction count as text",
                                     "compaction time as text", "model as a list",
-                                    "time not in UTC", "negative count"])
+                                    "time not in UTC", "negative count", "date with no time"])
 def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damage: str) -> None:
     """The records file keeps every record it reads, so a stored time or count
     of the wrong type would end this collection and every later one in the
@@ -380,6 +409,9 @@ def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damag
         bad["timestamp"] = "2026-12-10T06:02:00+05:00"
     elif damage == "negative count":
         bad["message"]["usage"]["output_tokens"] = -4
+    elif damage == "date with no time":
+        # Read as midnight with no zone, which can't be compared with a UTC time.
+        bad["timestamp"] = "2026-12-10Z"
     b.write_session(tmp_path, "s1", [*entries, bad])
     calls = tmp_path / "s1" / "subagents" / "model-calls"
     calls.mkdir(parents=True)
