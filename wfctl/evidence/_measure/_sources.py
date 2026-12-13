@@ -148,7 +148,7 @@ _SECTION = re.compile(r"^## Review (\S+)\s*$", re.M)
 _SECTION_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z")
 _VERDICTS = ("satisfied", "unsatisfied", "inconclusive")
 # A section's `Open` line, such as "BLOCKER 2 · MAJOR 5 · MINOR 0 · Fixed since ...".
-_OPEN_COUNT = re.compile(r"\b(BLOCKER|MAJOR|MINOR)\s+(\d+)\b")
+_OPEN_COUNT = re.compile(r"\b(BLOCKER|MAJOR|MINOR)\s+(\d{1,6})\b")
 
 
 def run_records(agent_dir: Path) -> list[dict]:
@@ -158,6 +158,9 @@ def run_records(agent_dir: Path) -> list[dict]:
     """
     records: list[dict] = []
     for path in sorted(agent_dir.glob("reviews/*/runs/*/run.json")):
+        # Opening a pipe waits for a writer and raises nothing.
+        if not path.is_file():
+            continue
         try:
             run = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -180,8 +183,11 @@ def run_records(agent_dir: Path) -> list[dict]:
             "reviewers": reviewers,
         })
         for reviewer in reviewers:
+            report = path.parent / f"{reviewer['id']}.md"
+            if not report.is_file():
+                continue
             try:
-                text = (path.parent / f"{reviewer['id']}.md").read_text(encoding="utf-8", errors="replace")
+                text = report.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
             counts: dict[str, int] = {}
@@ -221,7 +227,7 @@ def scan_sections(text: str) -> list[dict]:
             "ts": at,
             "verdict": verdict[0] if verdict and verdict[0] in _VERDICTS else None,
             "reason": reason if reason in REASONS else None,
-            "from_fixes": int(fixes) if fixes.isdecimal() else None,
+            "from_fixes": int(fixes) if fixes.isdecimal() and len(fixes) <= 6 else None,
             # The line is typed text, and a pass is only ever compared with
             # the one before it, so a digest is all the record needs.
             "inputs": _digest(lines.get("Reviewed", "").strip()),

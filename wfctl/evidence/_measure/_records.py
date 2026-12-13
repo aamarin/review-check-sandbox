@@ -120,7 +120,13 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
     for record in new:
         key = (record["kind"], record["id"])
         known = {name: v for name, v in record.items() if v is not None}
-        by_id[key] = {**record, **by_id.get(key, {}), **known}
+        old = by_id.get(key)
+        by_id[key] = {**record, **(old or {}), **known}
+        if old and key[0] == "compaction":
+            # Each fork that holds a copy, so one whose log is deleted still matches.
+            held = {s for r in (old, record) for s in r.get("sessions") or [r.get("session")] if s}
+            if len(held) > 1:
+                by_id[key]["sessions"] = sorted(held)
     return Records(by_id, counts, list(stored.damaged))
 
 

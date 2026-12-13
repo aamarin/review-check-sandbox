@@ -365,6 +365,12 @@ class _Reader:
 _ENTRY_ID = re.compile(r"[\w.:-]{1,64}")
 
 
+def _id(value: object) -> None:
+    """An ID or version is stored and published, so it can't be free text."""
+    if value is not None and not (isinstance(value, str) and _ENTRY_ID.fullmatch(value)):
+        raise TypeError("not an ID")
+
+
 def _check(entry: dict) -> None:
     """Raise AttributeError, TypeError or ValueError for a line of this branch
     with a value of the wrong type.
@@ -376,17 +382,14 @@ def _check(entry: dict) -> None:
     """
     _time(entry["timestamp"])
     _text(entry.get("gitBranch"))
-    _text(entry.get("version") or None)
-    # Stored as part of a record's identity, so it can't be free text.
-    uuid = entry.get("uuid")
-    if uuid is not None and not (isinstance(uuid, str) and _ENTRY_ID.fullmatch(uuid)):
-        raise TypeError("not an ID")
+    _id(entry.get("version") or None)
+    _id(entry.get("uuid"))
     message = entry.get("message") or {}
     if entry.get("type") == "user":
         _sender(entry)
     if entry.get("type") != "assistant":
         return
-    _text(message.get("id"))
+    _id(message.get("id"))
     _text(message.get("model"))
     _counts(message.get("usage") or {})
     for block in message.get("content") or []:
