@@ -472,3 +472,25 @@ def test_a_timestamp_with_a_line_break_stays_on_one_line(
     assert len(warning) == 1
     assert "forged" in warning[0]
     assert not any(line.startswith("forged") for line in out.splitlines())
+
+
+def test_a_new_restart_note_below_an_old_one_and_a_refresh_is_no_refresh(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """The stop records a handoff holding an old note with a refresh below it,
+    and the restart then appends a new note. A digest that cut at the first
+    heading whenever the file ends in a note would drop the refresh too, so the
+    two digests would differ and a restarted session would get no warning."""
+    old_note = (f"\n{_session.RESTART_NOTE_HEADING}\n\n"
+                "- 2026-12-13T18:00:00Z — push\n")
+    refresh = "\n## Session 2\n\n- [ ] the new first action\n"
+    _stop_over(storyctl_dir, HANDOFF + old_note + refresh)
+    _append(storyctl_dir, {"ts": "2026-12-13T21:00:00Z",
+                           "event": "notify-action", "action": "push"})
+    events = _events(storyctl_dir)
+    end_pos = max(i for i, e in enumerate(events) if e.get("event") == "end")
+    _restart.amend_summary_for_late_events(storyctl_dir.agent_dir, events, end_pos)
+    assert _summary(storyctl_dir).read_text().count(
+        _session.RESTART_NOTE_HEADING) == 2
+
+    assert STALE in _start(storyctl_dir)
