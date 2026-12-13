@@ -216,7 +216,8 @@ user's choice, and limit 9 says so.
 9. wfctl doesn't check where the state dir syncs. A user who pushes it to a
    public repository publishes every private entry.
 10. The four scenarios ran in fixtures, not in a consuming worktree's own
-    work, and none had a reviewer contradict another.
+    work, and none had a reviewer contradict another. None ran plan review's
+    rejected BLOCKER, which only the tests that read its text cover.
 
 ## Method version 1.2
 

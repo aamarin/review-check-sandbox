@@ -88,15 +88,18 @@ pointer through `commands/speckit.implement.md`, the wrapper wfctl owns.
 Two kinds of handoff line carry a finding's state between sessions, and both
 sit under `## In Flight` in the state dir's `session-summary.md`:
 
-1. A line starting `private, until fixed:` or `private:` holds an unfixed
-   security case. It stays in the state dir and out of everything that syncs
-   elsewhere, as the core's step 6 lists.
+1. A line starting `private, until fixed:` holds an unfixed security case. It
+   stays in the state dir and out of everything that syncs elsewhere, as the
+   core's step 6 lists. When it closes, `end-session` writes the closing line
+   under `What We Accomplished` starting with `private:`.
 2. A line starting `rejected: plan review <ID> at plan.md <identity>:` records
    a BLOCKER the revise mode rejected with its check. `commands/plan-review.md`
    reads it to choose the mode that stops for the maintainer instead of
-   revising the same plan again. It counts only while `<identity>` matches
-   `cat plan.md | git hash-object --stdin`. `end-session` step 4 carries it
-   until the maintainer signs off the plan or says the BLOCKER stands.
+   revising the same plan again. If the maintainer says the BLOCKER stands,
+   the line becomes `stands: plan review <ID> at plan.md <identity>:`, and a
+   revise run edits for it without rejecting it again. Either line counts
+   only while `<identity>` matches `cat plan.md | git hash-object --stdin`,
+   and `end-session` step 4 drops it once the identity changes.
 
 We chose the handoff because it already holds judgment that can't be
 re-derived from the artifacts (`session-state-is-re-derived`). The plan
@@ -173,3 +176,4 @@ decision, and in the baseline it shares a file with the method.
 
 - 2026-12-13  proposed  — #1167: level 3 of the shared correction method's layout
 - 2026-12-13  amended  — the handoff lines that carry a private case and a rejected plan BLOCKER (security review of #1174)
+- 2026-12-13  amended  — the stands: line, and where private: is written (code review of #1174, run 005)
