@@ -527,4 +527,4 @@ def test_the_sources_pin_every_evaluated_upstream() -> None:
     sources = _prose(_CORE_DIR / "references" / "sources.md")
     for pin in ("5abf5c3", "950e1bf", "1ae374f", "097dce04", "57d90c8b"):
         assert pin in sources, pin
-    assert "Version 1.1" in sources
+    assert "version 1.1" in sources

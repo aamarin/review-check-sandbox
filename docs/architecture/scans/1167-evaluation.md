@@ -1,9 +1,10 @@
 # Evaluation scan for #1167
 
-This scan records how wfctl's method for resolving findings, version 1.0, was
-built and what happened when known cases were replayed through it. The method is
-the `resolving-engineering-findings` skill. The coverage rows are the research
-comparison and the six replays the design named, plus one check of M4.
+This scan records how wfctl's method for resolving findings was built and what
+happened when known cases were replayed through it. The method is the
+`resolving-engineering-findings` skill, now at version 1.1. The coverage rows
+are the research comparison, the six replays the design named, one check of
+M4, and the evaluation of the upstream sources the issue added later.
 
 ## Session 2026-12-13
 
@@ -27,6 +28,7 @@ introduces. That needs later deliveries to be measured (#1062, #1038).
 | Round cap | A material unverified finding isn't deferred or signed off | Clear (finding 6) |
 | Partial fix | What a fix left out stays open | Outstanding (finding 7) |
 | Listed obligation (M4) | A test must be able to fail for each item | Clear (finding 8) |
+| Upstream evaluation | Each source the issue added is pinned, with a decision for each practice | Clear (finding 9) |
 
 ### Findings
 
@@ -103,6 +105,27 @@ In this branch's own pre-code testing review, TR-006 reported that one test
 covered `code-review` when the obligation named three rubrics. The obligation
 was fixed before code. This is a review of a test plan, not of finished tests.
 
+#### 9. The upstream sources the issue added
+
+The issue later named five more sources to evaluate before the method was
+final, and asked for Google's engineering practices to be read again for
+quality without perfection, evidence over preference, and review scope. Each
+was read at a pinned commit. No source argues for removing a rule, and none has
+M1, M3, the per-rule count, or dispositions that carry evidence.
+
+| Source | Adopted | Left |
+| --- | --- | --- |
+| hoyoungsohn/code-review-google at `5abf5c3`, CC-BY-3.0 | See the named case's test fail before the fix, and make the code show why when a reviewer misread it | Its rationalization list and the human-team process. A one-off repository with nothing since 2026-05-27, so Google is cited directly instead |
+| agentara/skills at `950e1bf`, MIT adapting CC-BY-3.0 | Reply in the comment's thread with the disposition and its evidence | Its comment categories, which don't decide what blocks, and closing an important item with a written reason, which step 3 forbids |
+| google-gemini/gemini-cli at `1ae374f`, Apache-2.0 | Don't clear a finding by weakening its check or rerunning it until it passes | Reverting a failed fix with `git reset --hard`, which discards unrelated work, and posting only high-severity findings, which step 8 forbids |
+| magnus919/agent-skills at `097dce04`, MIT | Name the assumption two failed fixes shared, and run one check that would differ if it were false | Its verdict records and scripts, which are a second rubric and a finding store |
+| addyosmani/agent-skills at `57d90c8b`, MIT | Say whether a defect is already in the base | Doubt-driven development's "valid trade-off", which accepts a material finding as a risk. The panel already covers the rest, since it reviews a decision before it stands rather than a failure |
+| Google engineering practices at `deaff2f9`, read again | A pure preference is `rejected` with the rule or code read, since facts overrule preference | See limit 6 |
+
+The re-read also found a gap on the branch. `sources.md` credited the SRE book
+for reproduction and competing explanations, and the reassessment asked for
+neither. It now asks for both.
+
 ## Limits
 
 1. The author ran the replays, not an agent that hadn't seen the answers.
@@ -113,10 +136,21 @@ was fixed before code. This is a review of a test plan, not of finished tests.
    flight starts its count at the next fix.
 4. #1128 and #1146 show where the trigger fires, not that the reassessment an
    agent writes there is a good one.
+5. The count sees committed corrections only. A failed attempt that never
+   becomes a commit, which Superpowers counts, doesn't reach the trigger.
+6. The method keeps two departures from Google's standard. Complexity a change
+   adds can be deferred when it's nonmaterial, where Google fixes it before
+   submission, and the five materiality items leave out a general "code
+   health" item. We kept both because #1167 asks that valid nonessential work
+   can be deferred, and a code-health item can't be counted, so it would
+   reopen rounds without end. The maintainer can revisit either.
+7. Most upstream files were read through a web fetch that summarizes, so a
+   quote should be checked against the pinned file before it's copied.
 
-## Method version 1.0
+## Method version 1.1
 
-The text of `wfctl/agents/skills/resolving-engineering-findings/` as this
-branch merges. The replays ran on `423c720a`. The review fixes after it added
-rules about open security cases and finding text, which no replay covers.
-A later change to its rules raises the version in `references/sources.md`.
+Version 1.0 is the text at `423c720a`, which the replays ran on. Version 1.1 is
+the text as this branch merges. It adds the review fixes, about open security
+cases, finding text, and the count, and the practices finding 9 adopted. No
+replay covers what 1.1 added. A later change to the rules raises the version
+in `references/sources.md`.

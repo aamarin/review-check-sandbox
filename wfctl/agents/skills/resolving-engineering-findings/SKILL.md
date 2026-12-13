@@ -26,7 +26,10 @@ Read the whole finding, and the rest of the set, before changing anything.
   feature is used before building it. If nothing calls it, say so and propose
   removing it.
 - When the finding is wrong, push back with code or a test, not an argument.
-- For a comment on an open PR, reply in the comment's thread.
+  If the reviewer was wrong because the code didn't show why, make the code or
+  a comment show it, or the next round raises it again.
+- For a comment on an open PR, reply in the comment's thread with the
+  disposition and its evidence.
 
 ## 2. Decide whether it's material
 
@@ -39,6 +42,10 @@ A finding is material when leaving it unresolved does any of these:
 5. Leaves a verification obligation without evidence.
 
 A reviewer's severity is evidence about this, not the answer.
+
+Also say whether the finding is also true in the base, before this change. A
+material one still can't be dropped, but whether to fix it on this branch is
+the maintainer's call.
 
 ## 3. What you can't decide
 
@@ -54,11 +61,13 @@ says where): a deferred one waiting to be filed, and a material one that's
 unfixed or unverified. A restarted session reads only the handoff, so carry it
 into each later handoff until it's fixed or filed.
 
-## 4. Count the rule before you fix it
+## 4. Count the rule before you fix it (M2)
 
 Name the rule the fix changes as `<component>/<rule>`, lowercase with hyphens,
 such as `guard/notes-write`. Reuse a rule name already in the branch's history
-when the finding is about the same rule. Then count the earlier corrections of
+when the finding is about the same rule. If an earlier commit fixed this rule
+under another name, count both, and also name the earlier name in its own
+`Corrects` trailer. Then count the earlier corrections of
 it on the branch, one command at a time:
 
 ```bash
@@ -94,6 +103,11 @@ A `rejected` finding names the check that settled it: the file and line you
 read, or the test you ran and its result. Reasoning alone leaves it
 `unverified`.
 
+A finding that's only a preference, with no rule, record, requirement, or
+effect behind it, is `rejected`, and the row names the style rule or the code
+you read. A design point is rarely only a preference, so judge it by its
+effect.
+
 `accepted` means you agree and fix it for a different reason than the one
 given. It never means a risk you're taking.
 
@@ -104,7 +118,12 @@ disposition and limit these.
 
 **Both outcomes (M1).** A fix that changes what a reader, guard, or validator
 accepts or refuses has a test for both outcomes: the case the finding named,
-and a case the rule must still treat the old way.
+and a case the rule must still treat the old way. When you can run it, see the
+named case's test fail before the fix.
+
+Don't clear a finding by weakening its check. A changed or deleted assertion,
+a new skip, or a lowered threshold names its reason in the row. A check that
+passes on a rerun with nothing changed is `unverified`.
 
 **What's left (M3).** When a fix handles only some of the cases a finding
 named, name each case it didn't handle in its own `Left-open` trailer. The

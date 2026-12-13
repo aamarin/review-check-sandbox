@@ -9,9 +9,11 @@ change the code again.
 1. The intended outcome and the decisions that bind it: what the rule is for,
    and the records or requirements it has to satisfy.
 2. The failure mechanism, or what remains uncertain: why cases keep turning
-   up.
+   up. Reproduce the failure before you explain it.
 3. The earlier corrections and the assumptions they made. Read each commit
-   the count listed.
+   the count listed, name the assumption the earlier fixes shared, and run one
+   check whose result would differ if it were false. If that check can't tell
+   the explanations apart, say so under item 2.
 4. The alternatives and why you chose one, including keeping the approach.
 5. The verification obligations the choice affects, and the tests that change.
 
