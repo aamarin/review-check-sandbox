@@ -35,8 +35,8 @@ _DISPOSITIONS = {"applied", "accepted", "rejected", "unverified", "deferred"}
 
 _COUNT_COMMANDS = (
     "git merge-base origin/HEAD HEAD",
-    "git log <base>..HEAD -1 --format=%H --grep='^Reassessed: <rule>$'",
-    "git log <since>..HEAD ^<base> --oneline --grep='^Corrects: <rule>$'",
+    "git log <base>..HEAD -1 --format=%H --basic-regexp --grep='^Reassessed: <rule>$'",
+    "git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>$'",
 )
 
 
@@ -284,10 +284,14 @@ def test_the_count_leaves_out_trunk_commits_merged_after_a_reassessment(
 
 
 def test_the_first_count_command_fails_without_an_origin_head(tmp_path: Path) -> None:
-    """A count that can't run must not read as zero."""
+    """A count that can't run must not read as zero. The repo has a commit, so
+    the missing `origin/HEAD` is the only reason it can fail (code run 002, c3)."""
     repo = tmp_path / "bare"
     repo.mkdir()
     _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    _commit(repo, "base")
     done = subprocess.run(
         _COUNT_COMMANDS[0], shell=True, cwd=repo, capture_output=True, text=True
     )
@@ -337,6 +341,8 @@ def test_the_implement_command_grants_the_escalation_s_read() -> None:
         "commands/plan-review.md",
         "commands/speckit.implement.md",
         "skills/design-passes/SKILL.md",
+        "commands/full-verify.md",
+        "skills/pre-open/SKILL.md",
     ],
 )
 def test_each_caller_names_the_core_by_path(caller: str) -> None:
@@ -401,3 +407,42 @@ def test_nothing_still_says_the_old_rules() -> None:
     readme = Path(__file__).resolve().parents[1] / "README.md"
     assert "requesting and receiving code" not in _prose(readme)
 
+
+
+def test_the_count_holds_when_git_greps_fixed_strings(branch: Path) -> None:
+    """With `grep.patternType=fixed` in a user's git config, `^` and `$` are
+    literal and the count read zero with no error (code run 002, c2 and c3)."""
+    _git(branch, "config", "grep.patternType", "fixed")
+    _fix(branch, "guard/notes-write")
+    _fix(branch, "guard/notes-write")
+
+    assert _count(branch, "guard/notes-write") == 2
+
+
+def test_an_open_finding_outlives_the_session_that_left_it() -> None:
+    """The round cap stops on a material finding left open in any round, and a
+    nonmaterial one is filed at review, but a restarted session saw neither
+    unless it was written down (code run 002, c1 and c3)."""
+    _says(
+        _CORE,
+        "append each finding you leave open under `## In Flight`",
+        "carry it into each later handoff until it's fixed or filed",
+    )
+
+
+def test_no_reader_still_has_the_old_round_cap_or_accepted() -> None:
+    """Round two found the old round-cap rule and the old `accepted` in the
+    places round one didn't cite (code run 002)."""
+    panel = _prose(_PANEL)
+    assert "every acceptance a person didn't make" not in panel
+    assert "never accepted and left for later" not in panel
+    assert "limit its `rejected` and `accepted`" not in _prose(
+        _SKILLS / "testing-review" / "SKILL.md"
+    )
+    assert "author's call" not in _prose(_SKILLS / "code-review" / "SKILL.md")
+    root = Path(__file__).resolve().parents[1]
+    record = _prose(root / "docs" / "architecture" / "agent-signs-off-at-round-cap.md")
+    assert "files the unfixed findings with the repository's issue" not in record
+    assert "issues filed for unfixed findings" not in _prose(root / "wfctl" / "cli.py")
+    for doc in ("README.md", "docs/reference.md"):
+        assert "material finding" in _prose(root / doc), doc
