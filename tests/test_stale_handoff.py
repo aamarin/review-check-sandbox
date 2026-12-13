@@ -494,3 +494,28 @@ def test_a_new_restart_note_below_an_old_one_and_a_refresh_is_no_refresh(
         _session.RESTART_NOTE_HEADING) == 2
 
     assert STALE in _start(storyctl_dir)
+
+
+def test_a_restart_note_with_a_multi_line_action_is_still_no_refresh(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """`report-action` takes free text, and the amend wrote it verbatim, so an
+    action with a newline left a line the digest couldn't read as the note's.
+    The note then counted as a refresh and the warning went quiet (code run
+    002, c1, c2 and c3)."""
+    stop = _stop_over(storyctl_dir, HANDOFF)
+    _append(storyctl_dir, {"ts": "2026-12-13T23:59:59Z", "event": "notify-action",
+                           "action": "push\nto origin"})
+    events = _events(storyctl_dir)
+    end_pos = max(i for i, e in enumerate(events) if e.get("event") == "end")
+    _restart.amend_summary_for_late_events(storyctl_dir.agent_dir, events, end_pos)
+
+    assert _line(stop["ts"]) in _start(storyctl_dir)
+
+
+def test_the_amend_writes_each_entry_on_one_line() -> None:
+    """The reader parses the note a line at a time, so the writer is the side
+    that has to keep an entry on one line, whatever the action holds."""
+    entry = _session.restart_note_entry("2026-12-13T23:59:59Z", "push\r\nto\x1borigin")
+    assert "\n" not in entry and "\r" not in entry and "\x1b" not in entry
+    assert _session._is_note_line(entry)
