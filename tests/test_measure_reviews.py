@@ -616,3 +616,11 @@ def test_a_count_too_long_to_read_is_left_out() -> None:
 
     assert section["from_fixes"] is None
     assert section["severities"] == {"major": 2}
+
+
+def test_commits_after_a_run_are_unavailable_when_no_commit_was_read(tmp_path: Path) -> None:
+    """A reviewed branch has commits, so none on record means they couldn't be
+    read, such as with no known trunk. 0 would claim nothing followed."""
+    run = {"kind": "review-run", "id": "code/1", "ts": "2026-12-10T01:00:00Z", "source": "review",
+           "group": "code", "run": 1, "completed": "2026-12-10T01:05:00Z", "reviewers": []}
+    assert reviews(run)["code 1"]["commits_after"] == "unavailable"

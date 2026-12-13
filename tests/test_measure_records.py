@@ -262,3 +262,45 @@ def test_a_host_line_whose_count_was_edited_is_a_damaged_line(count: object, tmp
 
     assert after.by_id[("host", "2.1.341")]["records"] == 4
     assert len(after.damaged) == 1
+
+
+def test_a_forks_final_usage_replaces_a_call_stored_mid_stream(tmp_path: Path) -> None:
+    """A call collected while still streaming holds partial usage. With the
+    original log deleted, only a fork's copy has the final figure."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1", output=5, session="original"))
+
+    after = collected(path, a_call("m1", output=800, session="fork"))
+
+    call = after.by_id[("call", "m1")]
+    assert (call["output"], call["session"]) == (800, "original")
+
+
+def test_an_earlier_copy_with_partial_usage_doesnt_lower_a_stored_call(tmp_path: Path) -> None:
+    """The earlier copy says where the call happened, but usage only grows while
+    a message streams, so the larger count is the complete one."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1", output=800, ts="2026-12-10T01:05:00Z", session="fork"))
+
+    after = collected(path, a_call("m1", output=5, session="original"))
+
+    call = after.by_id[("call", "m1")]
+    assert (call["output"], call["session"]) == (800, "original")
+
+
+@pytest.mark.parametrize("sessions", [8, "s1", [8], [["s1"]]])
+def test_a_compaction_line_whose_sessions_were_edited_is_a_damaged_line(
+        sessions: object, tmp_path: Path) -> None:
+    """A collection reads the stored sessions to merge them, so `sessions: 8`
+    ended every later collection with a TypeError."""
+    path = tmp_path / "measurement-records.jsonl"
+    compaction = {"kind": "compaction", "id": "u1", "ts": "2026-12-10T01:00:00Z",
+                  "source": "agent", "session": "s1"}
+    collected(path, compaction)
+    header = path.read_text().splitlines()[0]
+    path.write_text(header + "\n" + json.dumps({**compaction, "sessions": sessions}) + "\n")
+
+    after = collected(path, compaction)
+
+    assert len(after.damaged) == 1
+    assert ("compaction", "u1") in after.by_id

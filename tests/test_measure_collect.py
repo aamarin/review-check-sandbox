@@ -526,3 +526,42 @@ def test_a_scan_that_cant_be_read_does_not_end_a_collection(branch: Branch) -> N
         _collect.collect(branch.repo, BRANCH)
     finally:
         scan.chmod(0o644)
+
+
+def test_an_unknown_trunk_counts_no_commits(branch: Branch) -> None:
+    """With no trunk to exclude, the whole history was stored as this branch's
+    work, and the records file never drops a record."""
+    from wfctl.evidence._measure import _sources
+
+    assert _sources.commit_records(branch.repo, BRANCH, None) == []
+
+
+@pytest.mark.parametrize("committed", [True, False])
+def test_measuring_specs_kept_in_the_repo_leaves_the_tree_clean(
+        committed: bool, branch: Branch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """pre-open collects after it records its result, so files the collection
+    wrote made the result stale, and every rerun wrote them again."""
+    from wfctl import _verify
+    monkeypatch.setenv("WFCTL_SPEC_DIR", str(branch.repo / "specs"))
+    if committed:
+        (branch.repo / "specs" / BRANCH).mkdir(parents=True)
+        (branch.repo / "specs" / BRANCH / "spec.md").write_text("spec\n")
+        git(branch.repo, "add", "specs")
+        git(branch.repo, "commit", "-qm", "spec")
+
+    result = runner.invoke(app, ["measure"])
+
+    assert result.exit_code == 0, result.output
+    assert (branch.repo / "specs" / BRANCH / "measurement.json").is_file()
+    assert _verify.code_identity(branch.repo)[1] is False
+
+
+def test_a_measurement_file_name_outside_the_spec_folder_still_dirties_the_tree(
+        branch: Branch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only wfctl's own output is ignored. A project's `measurement.json`
+    elsewhere is its code."""
+    from wfctl import _verify
+    monkeypatch.setenv("WFCTL_SPEC_DIR", str(branch.repo / "specs"))
+    (branch.repo / "measurement.json").write_text("{}\n")
+
+    assert _verify.code_identity(branch.repo)[1] is True
