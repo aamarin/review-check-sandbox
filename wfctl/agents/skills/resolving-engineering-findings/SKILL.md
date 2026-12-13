@@ -111,9 +111,11 @@ unfixed, so step 3 applies. Its row reads `unverified` and names the case
 left.
 
 Until it's fixed, write an unfixed security case nowhere public: not in a
-commit, a pull request, a comment, an issue, or a file you push. Tell the
-maintainer in the conversation, append it under `## In Flight` (step 8 says
-where), and carry it into each later handoff until it's fixed.
+commit, a pull request, a comment, an issue, or a file you push, unless the
+maintainer says where to put it. Tell the maintainer in the conversation and
+append it under `## In Flight` (step 8 says where). Start the entry with
+`private, until fixed:`, so a later session that reads only the handoff
+doesn't publish it, and carry it into each later handoff until it's fixed.
 
 **Trailers.** Every fix commit carries a `Corrects:` trailer for each rule it
 changes, in the commit's last paragraph:
