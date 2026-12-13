@@ -195,7 +195,10 @@ so a scan file, the test plan, and every other file there are out, and so is
 any file in the worktree.
 
 **Trailers.** Every fix commit carries a `Corrects:` trailer for each rule it
-changes, in the commit's last paragraph:
+changes, in the commit's last paragraph. Put it in the same paragraph as any
+other trailers, such as `Co-Authored-By`, with no blank line between them,
+since git reads only the last paragraph as trailers. `git log -1 --format=%B |
+git interpret-trailers --parse` shows what git read.
 
 ```text
 Corrects: guard/notes-write
