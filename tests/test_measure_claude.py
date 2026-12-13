@@ -631,3 +631,23 @@ def test_a_subagents_details_keep_only_text(tmp_path: Path) -> None:
     _summary.summarize(found)
 
     assert [r["requested"] for r in found.by_id.values() if r["kind"] == "call"] == [None]
+
+
+def test_a_forked_sessions_copy_of_a_prompt_or_a_write_is_counted_once(tmp_path: Path) -> None:
+    """A fork copies the history into a new log, and a record named after the
+    log file counted each copied prompt and report write again, so a fork
+    doubled the waiting time before it."""
+    history = [b.prompt(T.format(0)), b.call(T.format(1), "m1", writes="/s/testing-review.md"),
+               b.prompt(T.format(3)), b.call(T.format(4), "m2")]
+    b.write_session(tmp_path, "s1", history)
+    b.write_session(tmp_path, "s2", [*history, b.prompt(T.format(6)), b.call(T.format(7), "m3")])
+
+    found = read(tmp_path).by_id
+
+    prompts = [r for (kind, _), r in found.items() if kind == "prompt"]
+    assert len(prompts) == 3
+    assert sum(p["wait_s"] or 0 for p in prompts) == 240
+    assert len([r for (kind, _), r in found.items() if kind == "report-write"]) == 1
+    # Each prompt stays with the session its turn's calls are credited to.
+    calls = {(r["session"], r["turn"]) for (kind, _), r in found.items() if kind == "call"}
+    assert {(p["session"], p["turn"]) for p in prompts} == calls

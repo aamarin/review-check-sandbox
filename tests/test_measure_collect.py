@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from tests.fixtures.measure import builders as b
 from tests.test_review import commit, git, report, review_repo
 from wfctl.cli import app
+from wfctl.evidence._measure import _collect
 from wfctl.tracker import _tracker
 
 runner = CliRunner()
@@ -479,3 +480,19 @@ def test_the_head_is_the_branchs_not_a_tags_of_the_same_name(branch: Branch) -> 
                                        extractor="wfctl", trunk_ref=None)
 
     assert found["head"] == own
+
+
+def test_a_plan_review_section_stays_after_its_scan_is_gone(branch: Branch) -> None:
+    """Passes are rebuilt on every collection, so a section that was never kept
+    as a record lost its verdict and counts when the scan file went away."""
+    scan = branch.folder / "scans" / "plan-review.md"
+    scan.parent.mkdir(parents=True)
+    scan.write_text("## Review 2026-12-10T01:00Z\n\n- Verdict: satisfied\n- Open: BLOCKER 0 · MAJOR 2\n")
+    _collect.collect(branch.repo, BRANCH)
+    before = [r for r in _collect.collect(branch.repo, BRANCH).summary["reviews"] if r["type"] == "plan"]
+    scan.unlink()
+
+    after = [r for r in _collect.collect(branch.repo, BRANCH).summary["reviews"] if r["type"] == "plan"]
+
+    assert [(r["ended"], r["findings"]) for r in after] == [("satisfied", {"blocker": 0, "major": 2})]
+    assert after == before

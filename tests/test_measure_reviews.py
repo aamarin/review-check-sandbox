@@ -525,3 +525,20 @@ def test_a_pass_in_the_same_second_as_an_install_ran_with_that_install() -> None
     found = _sources._method_at(records, "2026-12-10T01:02:00.500Z", lambda ts: None)
 
     assert found["wfctl"] == "2.0"
+
+
+@pytest.mark.parametrize(("group", "ended"), [
+    ("rabbit", "signed off by a person"), ("code", "open at the cutoff")])
+def test_a_first_group_sign_off_covers_that_group_only(group: str, ended: str, tmp_path: Path) -> None:
+    """Reading every sign-off as covering every group reported an approval of
+    a code run that the person never gave."""
+    run_folder(tmp_path, group, 1, 0)
+    run_folder(tmp_path, "other", 1, 0, completed=4)
+    run_folder(tmp_path, "other", 2, 40)
+    events = _sources.event_records(
+        [{"ts": T.format(20), "event": "review-first-sign-off", "group": "rabbit", "head": "f00"}])
+
+    found = reviews(*_sources.run_records(tmp_path), *events)
+
+    assert found[f"{group} 1"]["ended"] == ended
+    assert found["other 2"]["due"] == "new commits"
