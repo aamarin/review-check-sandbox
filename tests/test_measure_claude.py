@@ -370,6 +370,17 @@ def test_another_branchs_damaged_message_still_moves_the_session_off_this_branch
     assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
 
 
+def test_another_branchs_line_with_a_branch_that_isnt_text_still_moves_the_session_off_this_branch(
+        tmp_path: Path) -> None:
+    """A branch field that isn't text made the line unreadable before the
+    switch was kept, so the session stayed on this branch and the compaction
+    after it was published as this one's."""
+    switch = b.prompt(T.format(2), branch="8-other")
+    switch["gitBranch"] = 42
+
+    assert compactions_after_a_switch(tmp_path, switch, T.format(3)) == []
+
+
 def test_a_compaction_a_moment_after_a_switch_takes_the_new_branch(tmp_path: Path) -> None:
     """Times were compared as text, and `.100Z` sorts before `Z`, so a
     compaction 100 ms after a switch took the branch before it."""
@@ -381,7 +392,8 @@ def test_a_compaction_a_moment_after_a_switch_takes_the_new_branch(tmp_path: Pat
 @pytest.mark.parametrize("damage", ["count as text", "time as text", "time without a zone",
                                     "time as a number", "compaction count as text",
                                     "compaction time as text", "model as a list",
-                                    "time not in UTC", "negative count", "date with no time"])
+                                    "time not in UTC", "negative count", "date with no time",
+                                    "time finer than a microsecond"])
 def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damage: str) -> None:
     """The records file keeps every record it reads, so a stored time or count
     of the wrong type would end this collection and every later one in the
@@ -412,6 +424,10 @@ def test_a_time_or_count_of_the_wrong_type_is_never_stored(tmp_path: Path, damag
     elif damage == "date with no time":
         # Read as midnight with no zone, which can't be compared with a UTC time.
         bad["timestamp"] = "2026-12-10Z"
+    elif damage == "time finer than a microsecond":
+        # Python drops the seventh digit, so .1234561 and .1234569 compare equal
+        # and a compaction just before a switch could take the branch after it.
+        bad["timestamp"] = "2026-12-10T01:02:00.1234561Z"
     b.write_session(tmp_path, "s1", [*entries, bad])
     calls = tmp_path / "s1" / "subagents" / "model-calls"
     calls.mkdir(parents=True)
