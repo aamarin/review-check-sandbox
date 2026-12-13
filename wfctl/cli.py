@@ -9462,7 +9462,7 @@ def review_agent_sign_off_cmd(
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
         f"  Name this sign-off and {short} in the PR body, with the issues filed "
-        "for unfixed findings."
+        "for unfixed nonmaterial findings."
     )
     if _record_review_note(
         repo_root, head, _review_notes.AGENT_SIGN_OFF_LINE, again,

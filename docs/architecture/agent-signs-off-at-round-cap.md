@@ -292,10 +292,12 @@ lists, since it would be grading its own change.
 - `wfctl review agent-sign-off` is a new command with no `ask` rule, and the
   worktree guard leaves it alone. Its refusals say why and name the person's
   sign-off as the way forward.
-- The review skill files the unfixed findings with the repository's issue
-  template once the review ends, and links each issue in the disposition table.
-  It runs the sign-off only after filing. A blocker, or any security finding,
-  stops the run instead.
+- The review skill files each unfixed nonmaterial finding with the
+  repository's issue template once the review ends, and links each issue in
+  the disposition table. It runs the sign-off only after filing. A blocker,
+  any security finding, or a material finding that wasn't fixed or checked
+  stops the run instead. wfctl checks the first two, and only the agent can
+  tell the third.
 - `wfctl check-body` reports a PR body with no line naming the agent's
   sign-off and the commit it covers, as it does for an agent's accept. It
   can't tell which issues the agent filed, so the review skill names them in

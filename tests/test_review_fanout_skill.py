@@ -331,7 +331,7 @@ def test_the_panel_applies_a_blocker_or_security_finding_in_the_same_round() -> 
     prose = " ".join(_SKILL.read_text().split())
     step5 = prose[prose.index("A finding gets one of the five dispositions"):]
 
-    assert "applied in the same round, never accepted and left for later" in step5
+    assert "applied in the same round, never deferred or left for later" in step5
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])

@@ -393,7 +393,7 @@ reconciles the testing group's findings at `fanning-out-code-review` Step 5,
 by `.agents/skills/resolving-engineering-findings/SKILL.md` and the rules
 below. A testing finding has one more disposition than that skill lists,
 `escalated`, since some obligations only a person can close, and the rules
-below limit its `rejected` and `accepted`.
+below limit its `rejected` and say who accepts a risk.
 
 Before starting the testing group, run `wfctl verify --light`, or
 `wfctl verify` if the repository declares no light list, at the head. The

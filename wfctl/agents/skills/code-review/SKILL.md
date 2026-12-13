@@ -171,7 +171,7 @@ Every finding carries a severity and a concrete fix. Order most-severe first.
 |----------|---------|---------------|
 | **BLOCKER** | Incorrect behavior, security hole, data-loss risk, or a license the project can't ship under | Must fix before merge |
 | **WARNING** | Degrades quality, maintainability, or robustness | Should fix |
-| **NIT** | Style/naming/formatting preference | Optional — author's call |
+| **NIT** | Style/naming/formatting preference | Fix, or defer with an issue |
 
 A value one layer accepts and the next refuses is at least a WARNING, whatever
 error the user sees, because the user can never save that value.

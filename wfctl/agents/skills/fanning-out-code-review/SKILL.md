@@ -526,10 +526,11 @@ A group whose skill is `testing-review` reconciles by that skill's
 testing finding can also take `escalated`, a disposition for testing
 findings only, when an obligation needs a person to close it. Read that
 section before giving any testing finding a disposition, since it rules out
-some rejections and every acceptance a person didn't make.
+some rejections and bars recording a risk as accepted unless a person
+accepted it.
 
 Under auto-approve, a blocker or a security finding you verified is applied
-in the same round, never accepted and left for later. wfctl reads only each
+in the same round, never deferred or left for later. wfctl reads only each
 group's last round, so a finding left in an earlier round isn't caught by
 anything but you. If the fix doesn't belong on this branch, stop and ask the
 user, as Step 1 says. A material finding is the same: apply it or ask.

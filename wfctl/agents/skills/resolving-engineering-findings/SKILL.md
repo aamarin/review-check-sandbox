@@ -47,8 +47,12 @@ can't be deferred, accepted as a risk, or covered by an agent sign-off. Apply
 it, or ask the maintainer. An unverified finding is open, not rejected.
 
 A nonmaterial finding can be deferred with a follow-up issue, filed through
-the `writing-an-issue` skill. During implementation, list it and file it at
-review.
+the `writing-an-issue` skill. During implementation, file it at review.
+
+Until then, append each finding you leave open under `## In Flight` (step 8
+says where): a deferred one waiting to be filed, and a material one that's
+unfixed or unverified. A restarted session reads only the handoff, so carry it
+into each later handoff until it's fixed or filed.
 
 ## 4. Count the rule before you fix it
 
@@ -59,8 +63,8 @@ it on the branch, one command at a time:
 
 ```bash
 git merge-base origin/HEAD HEAD
-git log <base>..HEAD -1 --format=%H --grep='^Reassessed: <rule>$'
-git log <since>..HEAD ^<base> --oneline --grep='^Corrects: <rule>$'
+git log <base>..HEAD -1 --format=%H --basic-regexp --grep='^Reassessed: <rule>$'
+git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>$'
 ```
 
 1. The first prints `<base>`. If it fails, the count has not run, so don't
