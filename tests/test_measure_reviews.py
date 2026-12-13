@@ -571,3 +571,14 @@ def test_an_unfinished_runs_commits_after_are_unavailable(tmp_path: Path) -> Non
     found = reviews(*_sources.run_records(tmp_path), commit)
 
     assert found["code 1"]["commits_after"] == "unavailable"
+
+
+def test_plan_sections_headed_alike_get_short_distinct_ids() -> None:
+    """Each clash appended the time again, so the records file grew with the
+    square of the number of sections sharing a heading."""
+    sections = _sources.scan_sections("## Review 2026-12-10T01:05Z\n\n- Verdict: satisfied\n\n" * 40)
+
+    ids = [p["id"] for p in _sources.pass_records([], sections)]
+
+    assert len(set(ids)) == 40
+    assert max(map(len, ids)) < 60

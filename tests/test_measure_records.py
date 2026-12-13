@@ -194,3 +194,16 @@ def test_a_stored_record_with_no_time_is_a_damaged_line(kind: str, tmp_path: Pat
 
     assert sorted(after.by_id) == [("call", "m1")]
     assert len(after.damaged) == 1
+
+
+def test_a_report_of_a_run_with_no_start_time_is_not_damage(tmp_path: Path) -> None:
+    """A report takes its run's start as its time. Read back as damaged, it
+    added a damaged line on every collection and left totals partial."""
+    path = tmp_path / "measurement-records.jsonl"
+    report = {"kind": "review-report", "id": "code/1/c1", "ts": None, "source": "review"}
+    collected(path, report)
+
+    after = collected(path, report)
+
+    assert after.damaged == []
+    assert list(after.by_id) == [("review-report", "code/1/c1")]

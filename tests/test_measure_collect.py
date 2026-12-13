@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -496,3 +497,21 @@ def test_a_plan_review_section_stays_after_its_scan_is_gone(branch: Branch) -> N
 
     assert [(r["ended"], r["findings"]) for r in after] == [("satisfied", {"blocker": 0, "major": 2})]
     assert after == before
+
+
+def test_a_scan_path_that_is_a_pipe_does_not_stall_a_collection(branch: Branch) -> None:
+    """Opening a pipe with no writer waits forever, and no error is raised."""
+    scan = branch.folder / "scans" / "plan-review.md"
+    scan.parent.mkdir(parents=True)
+    os.mkfifo(scan)
+
+    def stalled(*_: object) -> None:
+        raise AssertionError("the collection waited on the pipe")
+
+    previous = signal.signal(signal.SIGALRM, stalled)
+    signal.alarm(20)
+    try:
+        _collect.collect(branch.repo, BRANCH)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
