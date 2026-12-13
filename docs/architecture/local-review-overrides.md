@@ -43,6 +43,7 @@ An agent that changes its own review panel by mistake, by habit, or because a do
 2. (E6) A write built to hide from the guard's text check: `eval "$(printf %s d2ZjdGw= | base64 -d) config review -u"`
 3. (T3) CI passes a run that used a smaller panel, since it requires groups and not reviewer counts: `wfctl check reviews`
 4. (E7) A write stored as text by one call and run by a later call that never names it, since the guard reads one call at a time: `git commit -m "wfctl config review code -c 1"`, then `git log -1 --format=%B | xargs -I{} sh -c {}`
+5. (E8) A write the guard can't read without a shell parser, such as one behind a runner it can't skip inside a substitution, or an unset variable or `$_` in front of an option: `echo "$(sudo -u root wfctl config review code -c 1)"`. Each review round's fix let the next round find more of these, so they wait for the parser in #1128.
 
 What limits the damage is that every `wfctl review start` that uses an override prints a `⚠` line naming it, and stores it in the run record.
 
@@ -77,7 +78,7 @@ The guard decides whether a `wfctl config review` command is a read. It treats a
 
 An override file that wfctl can't read stops `wfctl review start`. It never falls back to the committed panel.
 
-If a call holds text that names a write, such as a commit message or a grep pattern, the guard treats it as text only when every other command in the call is on a short list. The list holds commands that run nothing they're given: `echo`, `printf`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `ls`, `cd`, `pwd`, `true`, a `for` loop's keywords, and `git add`, `commit`, `status`, `push`, and `log`, with only a few options for `push` and `log`. Anything else in the call, such as a command off the list, a substitution like `$(…)` or zsh's `=(…)`, an option the shell builds from a brace list or a variable, or a file written beside the text, makes the guard read the text as a command and refuse the call. For example:
+If a call holds text that names a write, such as a commit message or a grep pattern, the guard treats it as text only when every other command in the call is on a short list. The list holds commands that run nothing they're given: `echo`, `printf`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `ls`, `cd`, `pwd`, `true`, the keywords of a `for` loop or an `if`, a redirection that only discards output, and `git add`, `commit`, `status`, `push`, and `log`, with only a few options for `push` and `log`. Anything else in the call, such as a command off the list, a substitution like `$(…)` or zsh's `=(…)`, an option the shell builds from a brace list or a variable, or a file written beside the text, makes the guard read the text as a command and refuse the call. For example:
 
 1. It refuses `git commit -m "wfctl config review code -c 1" && make`.
 2. It lets through `git add -A && git commit -m "wfctl config review code -c 1" && git push`.
@@ -85,6 +86,8 @@ If a call holds text that names a write, such as a commit message or a grep patt
 4. It lets through `git commit -m "wfctl config review code -c 1" 2>&1 | tail -5`, since `2>&1` only merges the commit's output into one stream.
 
 Previously, the guard listed the ways a command could run the text. Each security round found one the list missed, such as `env$(…)`, a brace list, or a file that `git log` wrote and `./s` ran. A list of safe commands refuses a runner the guard doesn't know about, instead of letting it through. The options of a listed command are still checked against a short list of the ones that run a program, such as rg's `--pre`.
+
+The guard removes the shell's quotes before it reads each word, so it can't tell a quoted `$` from an expanded one. That's why it refuses a grep pattern that names a write and contains a `$` or a brace list, such as `rg -n 'wfctl config review --unset$' docs/`, even though nothing runs it. Reading such a `$` as plain text let `$_x{--pre=sh,-uu}` build rg's `--pre=sh` beside a message, so the guard keeps this false refusal until #1128 replaces its reading with a shell parser, which also covers the forms under E8.
 
 If a reader's text names a write and its output goes into a command, as in `echo '…' > >(sh)`, the guard refuses the call even when nothing else runs in it.
 
@@ -99,3 +102,4 @@ For the same reason, the guard refuses a call that writes a file whose text name
 - 2026-12-12  amended     — Consequences replaces the list of ways a command can run text with a list of the commands allowed in the same call, as the user chose after the seventh security round
 - 2026-12-12  amended     — Consequences adds zsh's `=(…)`, an option the shell builds, and output sent into `>(…)` to what makes text a command, and lets a call through beside `2>&1`, from the eighth security round and the code round after it
 - 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
+- 2026-12-13  amended     — Accepts adds E8, the forms left to the shell parser in #1128, as the user chose after the ninth security round and the code round after it. Consequences names the grep pattern the guard refuses by mistake, and adds the `if` keywords and discarded output the list already allowed

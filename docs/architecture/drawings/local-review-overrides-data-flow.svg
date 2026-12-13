@@ -65,6 +65,8 @@
   <text x="345" y="166" text-anchor="middle" class="threat-code">E6</text>
   <circle cx="371" cy="162" r="11" class="threat-accepted"/>
   <text x="371" y="166" text-anchor="middle" class="threat-code">E7</text>
+  <circle cx="397" cy="162" r="11" class="threat-accepted"/>
+  <text x="397" y="166" text-anchor="middle" class="threat-code">E8</text>
   <path d="M470,140 V66" class="edge" marker-end="url(#arrow)"/>
   <text x="462" y="106" text-anchor="end" class="label">asks first</text>
   <path d="M560,64 V138" class="edge" marker-end="url(#arrow)"/>
