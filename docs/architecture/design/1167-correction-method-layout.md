@@ -85,6 +85,24 @@ keeps its own reconciliation and points at the core for everything else. Plan
 review's revise mode gets a one-line pointer. `speckit-implement` gets its
 pointer through `commands/speckit.implement.md`, the wrapper wfctl owns.
 
+Two kinds of handoff line carry a finding's state between sessions, and both
+sit under `## In Flight` in the state dir's `session-summary.md`:
+
+1. A line starting `private, until fixed:` or `private:` holds an unfixed
+   security case. It stays in the state dir and out of everything that syncs
+   elsewhere, as the core's step 6 lists.
+2. A line starting `rejected: plan review <ID> at plan.md <identity>:` records
+   a BLOCKER the revise mode rejected with its check. `commands/plan-review.md`
+   reads it to choose the mode that stops for the maintainer instead of
+   revising the same plan again. It counts only while `<identity>` matches
+   `cat plan.md | git hash-object --stdin`. `end-session` step 4 carries it
+   until the maintainer signs off the plan or says the BLOCKER stands.
+
+We chose the handoff because it already holds judgment that can't be
+re-derived from the artifacts (`session-state-is-re-derived`). The plan
+review report is the reviewer's, and a revise run doesn't edit it, so the
+rejection can't go there.
+
 ## Diagram
 
 ```
@@ -137,6 +155,10 @@ decision, and in the baseline it shares a file with the method.
 - The method has one owner, so a change to it lands in one file.
 - The failure this introduces is an agent that skips the reference. The core
   names the trigger, the count command, and the file in one step to reduce it.
+- `wfctl status` doesn't read the handoff, so it still names `/plan-review`
+  while a rejected BLOCKER waits on the maintainer. Under auto-approve, the
+  auto-continue hook sends the agent back up to three times. Each run stops
+  without editing the plan, and then the hook lets the stop through.
 
 ## Verification
 
@@ -150,3 +172,4 @@ decision, and in the baseline it shares a file with the method.
 ## Log
 
 - 2026-12-13  proposed  — #1167: level 3 of the shared correction method's layout
+- 2026-12-13  amended  — the handoff lines that carry a private case and a rejected plan BLOCKER (security review of #1174)
