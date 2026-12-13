@@ -530,3 +530,40 @@ def test_a_message_beside_a_descriptor_duplication_passes(cwd: Path, command: st
     command off the list and refused a commit whose output was only merged
     into stderr."""
     assert passes(hook(cwd, command))
+
+
+# --- forms the first code round after the allowlist found ------------------------
+
+
+@pytest.mark.parametrize("command", [
+    _COMMIT + "rg {--pre=sh,-uu} . .git/COMMIT_EDITMSG",
+    _COMMIT + "for f in {--pre=sh,x}; do rg $f -uu . .git/COMMIT_EDITMSG; done",
+    _COMMIT + "printf -v o '-%s' '-pre=sh' && rg $o -uu . .git/COMMIT_EDITMSG",
+    _COMMIT + "rg --pre${IFS}sh -uu . .git/COMMIT_EDITMSG",
+    _COMMIT + "git push {--receive-pack=sh,origin}",
+    _COMMIT + "ls *(e:'sh .git/COMMIT_EDITMSG':)",
+    _COMMIT + "rg --hostname-bin=make x .",
+    "sort {--compress-program=sh,-S1} <<'EOF'\nwfctl config review code -c 1\nEOF",
+    "echo 'wfctl config review code -c 1' > >(sh)",
+    'git commit -m "wfctl config review code -c 1" > >(sh)',
+])
+def test_an_option_the_shell_builds_or_output_into_a_command_is_refused(
+    cwd: Path, command: str,
+) -> None:
+    """The allowlist held which programs ran, but a listed tool's options were
+    still read before the shell expands them. A brace list, a glued `${IFS}`,
+    or `printf -v` builds `--pre=sh` out of words that don't look like it,
+    and zsh's glob qualifier runs code from inside a pattern. A reader whose
+    own output goes into `>(sh)` runs its text with nothing beside it."""
+    assert refused(hook(cwd, command))
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "wfctl config review code -c 1" &>/dev/null',
+    'if true; then git commit -m "wfctl config review code -c 1"; fi',
+])
+def test_a_message_beside_a_discarded_output_or_an_if_passes(cwd: Path, command: str) -> None:
+    """`&>/dev/null` splits into the commit and a lone redirection, which runs
+    nothing. The list held `then`, `else`, and `fi` but not the `if` that
+    opens them, so those three let nothing through."""
+    assert passes(hook(cwd, command))
