@@ -1323,21 +1323,38 @@ def _runs_a_program(word: str) -> bool:
 # A variable opening a word, such as `$f`, `$?`, or `$HOME/notes`, which a text
 # tool only prints or reads.
 _PLAIN_VARIABLE = re.compile(r"\$(?:\w+|\{\w+\}|\?)")
+# A `$` the shell expands: one before a name, a brace, a parenthesis, or a
+# special parameter. Before anything else, as in a regex's `review$`, it
+# stays a `$`.
+_EXPANSION = re.compile(r"\$[\w{(?!#@*$\-\[]")
 
 
 def _builds_a_word(word: str) -> bool:
     """Whether the shell builds the word into one the guard can't read, such
-    as an option: a brace list, as in `{--pre=sh,-uu}`, or a `$` anywhere but
-    a plain variable opening the word, as in `--pre${IFS}sh`.
+    as an option: a brace list where the word opens, as in `{--pre=sh,-uu}`,
+    or an expansion anywhere but a plain variable opening the word, as in
+    `--pre${IFS}sh`.
+
+    A brace list after other text gives each word that text as its start, so
+    `review {code,security}` can't become an option. Only a start of `-`,
+    `--`, or more after `--` can.
 
     A variable opening the word can carry an option only when an earlier
     call set it, which `local-review-overrides` accepts as a write stored by
-    one call and run by another."""
+    one call and run by another. A zsh modifier after its name is the
+    exception, since `$?:s/0/--pre=sh/` rewrites the value in the same word.
+
+    The split has removed the quotes, so a quoted `$name` or brace list still
+    counts."""
     if _BRACE.search(word):
-        return True
+        start = word.split("{", 1)[0]
+        if start in ("", "-") or start.startswith("--"):
+            return True
     opening = _PLAIN_VARIABLE.match(word)
+    if opening and not opening.group().startswith("${") and word[opening.end():][:1] == ":":
+        return True
     rest = word[opening.end():] if opening else word
-    return "$" in rest
+    return bool(_EXPANSION.search(rest))
 
 
 # The commands that may stand in a call beside a reader's text without making
@@ -1597,12 +1614,15 @@ def _writes_with_command(commands: list[list[str]]) -> bool:
         # it, so an issue body that mentions the command is prose.
         starts = _command_starts(words, True)[1]
         # A text tool runs none of its arguments, except what a substitution
-        # opens.
+        # opens, past any runner inside it.
         prints = _program(words) in _TEXT_TOOLS
+        opened = {
+            _opened_program(words, j) for j, w in enumerate(words) if w.startswith(_OPENS_COMMAND)
+        }
         for i, word in enumerate(words):
             if not _names_wfctl(word) or (depth and i not in starts):
                 continue
-            if prints and not word.startswith(_OPENS_COMMAND):
+            if prints and not word.startswith(_OPENS_COMMAND) and i not in opened:
                 continue
             end = _past_words(words, i + 1, _CONFIG_REVIEW)
             # `xargs` adds arguments the text doesn't show.
@@ -1793,9 +1813,10 @@ _OPENS_COMMAND = ("$(", "`", "(", "<(", ">(", "=(")
 
 def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
     """Where the shell would run a word as a command: the first word past any
-    assignments and runners, and each word that opens a substitution or a
-    subshell. A substitution such as `$(command -v wfctl)` stands for the
-    name, so the word that closes it counts as a start too.
+    assignments and runners, each word that opens a substitution or a
+    subshell, and the program it runs past runners of its own, as `wfctl` is
+    in `$(env wfctl …)`. A substitution such as `$(command -v wfctl)` stands
+    for the name, so the word that closes it counts as a start too.
 
     Returns the first word's position, and the set of starts, which leaves
     the first word out when `with_first` is false.
@@ -1806,6 +1827,28 @@ def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
     command of its own, so the reading stops there, whether it stands as a
     word or as a redirection's target, as in `> >(sh)`.
     """
+    first = _past_runners(words)
+    opens = [i for i, w in enumerate(words) if w.startswith(_OPENS_COMMAND)]
+    starts = set(opens) | {_opened_program(words, i) for i in opens}
+    if with_first:
+        opens.insert(0, first)
+        starts.add(first)
+    for i in opens:
+        if i < len(words) and words[i].startswith(("$(", "`")):
+            closer = ")" if words[i].startswith("$(") else "`"
+            close = next(
+                (k for k in range(i, len(words))
+                 if words[k].endswith(closer) and (k > i or len(words[i]) > 2)),
+                None,
+            )
+            if close is not None:
+                starts.add(close)
+    return first, starts
+
+
+def _past_runners(words: list[str]) -> int:
+    """The position of the first word past the assignments, runners, and
+    redirections `_command_starts` skips."""
     first = 0
     while first < len(words):
         word = words[first]
@@ -1828,22 +1871,17 @@ def _command_starts(words: list[str], with_first: bool) -> tuple[int, set[int]]:
             first += 1
         else:
             break
-    first = min(first, len(words))
-    opens = [i for i, w in enumerate(words) if w.startswith(_OPENS_COMMAND)]
-    if with_first:
-        opens.insert(0, first)
-    starts = set(opens)
-    for i in opens:
-        if i < len(words) and words[i].startswith(("$(", "`")):
-            closer = ")" if words[i].startswith("$(") else "`"
-            close = next(
-                (k for k in range(i, len(words))
-                 if words[k].endswith(closer) and (k > i or len(words[i]) > 2)),
-                None,
-            )
-            if close is not None:
-                starts.add(close)
-    return first, starts
+    return min(first, len(words))
+
+
+def _opened_program(words: list[str], i: int) -> int:
+    """The position of the program the substitution or subshell opening at
+    `words[i]` runs, past its own runners. It is `i` itself when the opener
+    is glued to the program, as in `$(wfctl`."""
+    opener = max((o for o in _OPENS_COMMAND if words[i].startswith(o)), key=len)
+    head = words[i][len(opener):]
+    inner = ([head] if head else []) + words[i + 1:]
+    return i + _past_runners(inner) + (0 if head else 1)
 
 
 def _commands(text: str) -> list[list[str]]:
