@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, consumer-repo, agent-host
 ---
@@ -49,3 +49,4 @@ The records hold the time of every model call and every prompt the user sent, an
 
 - 2026-12-12  proposed    — #1143: the maintainer asked for the storage and measurement contract before implementation
 - 2026-12-12  proposed    — #1143: collection publishes nothing, on the maintainer's condition
+- 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/measurement-evidence-kept-with-specs-data-flow.svg sha256:c22a07b1a8e8
