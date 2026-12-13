@@ -276,14 +276,14 @@ def test_only_the_last_stop_on_the_branch_counts(
     """C19. Stops pile up on a long-lived branch; the one before the last says
     nothing about the session that just ended."""
     _stop_over(storyctl_dir, HANDOFF)
+    assert STALE in _start(storyctl_dir)
     _summary(storyctl_dir).write_text(HANDOFF + "- refreshed\n")
-    runner.invoke(app, ["end"])
     assert STALE not in _start(storyctl_dir)
 
     runner.invoke(app, ["end"])
-    third = _stops(storyctl_dir)[-1]
+    second = _stops(storyctl_dir)[-1]
 
-    assert _line(third["ts"]) in _start(storyctl_dir)
+    assert _line(second["ts"]) in _start(storyctl_dir)
 
 
 # --- the quiet states ------------------------------------------------------
