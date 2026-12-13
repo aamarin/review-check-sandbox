@@ -8,7 +8,7 @@ handoffs:
   - label: Create Checklist
     agent: speckit.checklist
     prompt: Create a checklist for the following domain...
-allowed-tools: Read Glob Write Bash(.specify/scripts/bash/setup-plan.sh*) Bash(wfctl feature-paths*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*)
+allowed-tools: Read Glob Write Bash(.specify/scripts/bash/setup-plan.sh*) Bash(wfctl feature-paths*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
 ---
 
 ## User Input
@@ -35,6 +35,18 @@ hold the structural decisions this feature's design pass argued out, and they ar
 what Phase 1's `data-model.md` and `contracts/` are supposed to be written
 against. The skill's Outline step 2 loads `FEATURE_SPEC` and the constitution;
 this is a third input.
+
+## Read the decisions in force
+
+**Before the workflow's Outline step 3**, run `wfctl arch context` and read the
+decision of each record that governs a context this branch changes. When it
+prints every record because the branch lists no contexts, read every decision.
+
+The design records above are this feature's own. The accepted records bind it
+too, and the session start runs `wfctl arch context --index`, which prints only
+the slug and title of a record that governs some contexts. A session that
+starts at this step has no other copy of the decisions the plan is written
+against (`session-start-loads-record-index`).
 
 ## Refine the test plan
 

@@ -128,8 +128,11 @@ before the work the decision governs.
   user accepts, which is the next saving and outside this change.
 - A new step that applies records has to run `wfctl arch context` itself, since
   the session start no longer leaves every decision in the agent's context.
-  `implement` runs it before its first task, because a session restarted
-  partway through `implement` loaded only the index.
+  `plan` runs it before it writes the plan, and `implement` before the first
+  task each run executes, because a session that starts at either step loaded
+  only the index. A change that skips the spec pipeline reads the decisions in
+  step 2 of the design passes. A session restarted after that step has only the
+  lead line, which names the command to run.
 - The `start-session` skill says what the two forms mean. A full entry binds
   every change. A one-line entry binds the work in its contexts, and the agent
   reads its decision before that work.
@@ -140,3 +143,4 @@ before the work the decision governs.
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — #1078 code review: `implement` reads the full decisions before its first task
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — #1078 code review round 2: `plan` reads the full decisions too, and the no-spec route is named

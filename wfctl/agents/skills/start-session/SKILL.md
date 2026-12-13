@@ -42,8 +42,8 @@ session, so leave it unopened unless you are changing this skill.
       these in every edit.
    2. Every other record prints one entry: its slug, the contexts it governs,
       and its title. Before work in one of those contexts, run `wfctl arch
-      context` and read the decision of each entry naming it. The design, test
-      planning, implement, and review steps run it when they start.
+      context` and read the decision of each entry naming it. The design, plan,
+      test planning, implement, and review steps run it when they start.
 
    When the branch's `design.md` lists the contexts it changes, only the
    records for those contexts print, plus every record that binds every change.
