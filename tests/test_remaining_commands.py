@@ -774,6 +774,198 @@ def test_arch_context_all_prints_every_record_with_no_branch_line(
     assert "--all" not in out
 
 
+# --- arch context --index ------------------------------------------------------
+
+_FULL_LEAD = "Every record that binds every change prints in full:"
+_INDEX_LEAD = (
+    "Every other record that applies prints as an index entry. Before work in a "
+    "context, run `wfctl arch context` and read the decision of each entry naming "
+    "that context:"
+)
+
+
+def _titled(root: Path, slug: str, title: str, decision: str, governs: str = "") -> None:
+    """A record whose title differs from its slug, which `_record` can't write."""
+    _record(root, slug, "accepted", decision, governs=governs)
+    path = root / f"{slug}.md"
+    path.write_text(path.read_text().replace(f"# {slug}\n", f"# {title}\n", 1))
+
+
+def _slug_lines(out: str) -> list[str]:
+    """The slugs in the order they print. Each entry, full or index, starts at
+    column 0 with the slug, and no other line in the record entries does."""
+    import re
+
+    return [m.group(1) for m in re.finditer(r"^([a-z0-9][a-z0-9-]*)(?: \(|$)", out, re.M)]
+
+
+def _outside_the_entries(out: str) -> tuple[str, str]:
+    """The header line, and every line from the footer down to the end."""
+    import re
+
+    lines = out.splitlines()
+    start = next(
+        i for i, line in enumerate(lines)
+        if re.match(r"^(\d|⚠|Every accepted|Views$)", line)
+    )
+    return lines[0], "\n".join(lines[start:])
+
+
+def test_arch_context_index_prints_a_governed_record_as_one_entry(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saving #1078 is for: a record that binds only some contexts prints its
+    slug, its contexts, and its title, and not its decision. A record that binds
+    every change, and one whose `governs` field names something off the domain
+    page, still print their decisions, since nobody can tell from a title alone
+    which context the second one meant."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _domain(root)
+    _titled(root, "everywhere", "Every change", "Binds every change.")
+    _titled(root, "session-only", "Sessions restart cleanly", "About sessions.",
+            governs="session-continuity, workmux")
+    _titled(root, "typo", "A misplaced rule", "Placed nowhere.", governs="sesion-continuity")
+    _design(agent_dir, monkeypatch, "Contexts: session-continuity")
+
+    out = runner.invoke(app, ["arch", "context", "--index"]).output
+
+    assert "Binds every change." in out
+    assert "Placed nowhere." in out
+    assert "\nsession-only (session-continuity, workmux)\n  Sessions restart cleanly\n" in out
+    assert "About sessions." not in out
+
+
+@pytest.mark.parametrize(
+    "header, extra",
+    [
+        (None, []),
+        ("Contexts: install-and-drift", []),
+        ("Contexts: install-and-drift, sesion-continuity", []),
+        ("Contexts: install-and-drift", ["--all"]),
+    ],
+    ids=["no-design", "listed", "unknown-context", "all"],
+)
+def test_arch_context_index_prints_the_records_the_default_form_prints(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, header: str | None, extra: list[str]
+) -> None:
+    """No record that binds the branch may drop out of the index, which is the
+    decision #1078's handoff put first. So for every branch state, the slugs
+    `--index` prints are the default form's, and the header and footer are the
+    same, including the line that says records were left out and `--all`.
+    Compared as sequences, so a regrouped order fails too: only the split into
+    two groups may move a record."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _narrowing_set(root)
+    _record(root, "also-everywhere", "accepted", "Binds every change too.")
+    _record(root, "install-only", "accepted", "About installs only.",
+            governs="install-and-drift")
+    _record(root, "replaced", "superseded")
+    _design(agent_dir, monkeypatch, header)
+
+    full = runner.invoke(app, ["arch", "context", *extra]).output
+    index = runner.invoke(app, ["arch", "context", "--index", *extra]).output
+
+    binding = ["also-everywhere", "everywhere"]
+    assert sorted(_slug_lines(full)) == sorted(_slug_lines(index))
+    assert _slug_lines(index) == binding + [s for s in _slug_lines(full) if s not in binding]
+    assert _outside_the_entries(index) == _outside_the_entries(full)
+
+
+def test_arch_context_index_without_a_name_list_prints_the_default_form(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no name list, wfctl can't tell whether a `governs` field names a real
+    context, so every record binds every change and `--index` changes nothing.
+    A repo that never adopted contexts gets every decision either way."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _record(root, "everywhere", "accepted", "Binds every change.")
+    _record(root, "session-only", "accepted", "About sessions.", governs="session-continuity")
+
+    full = runner.invoke(app, ["arch", "context"]).output
+    index = runner.invoke(app, ["arch", "context", "--index"]).output
+
+    assert index == full
+    assert "About sessions." in index
+
+
+def test_arch_context_index_prints_a_lead_line_only_over_a_group_it_names(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second lead line is the agent's instruction for reading an entry's
+    decision, so it names the command. A lead line over nothing would describe
+    records that aren't there, and with no index entries at all the output is
+    the default form's, lead lines included."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _domain(root)
+    _record(root, "session-only", "accepted", "About sessions.", governs="session-continuity")
+    _design(agent_dir, monkeypatch, "Contexts: session-continuity")
+
+    governed_only = runner.invoke(app, ["arch", "context", "--index"]).output
+
+    assert _FULL_LEAD not in governed_only
+    assert _INDEX_LEAD in governed_only.replace("\n", " ")
+
+    (root / "session-only.md").unlink()
+    _record(root, "everywhere", "accepted", "Binds every change.")
+
+    binding_only = runner.invoke(app, ["arch", "context", "--index"]).output
+
+    assert binding_only == runner.invoke(app, ["arch", "context"]).output
+    assert _FULL_LEAD not in binding_only and "index entry" not in binding_only
+
+
+def test_arch_context_index_prints_both_lead_lines_over_both_groups(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each group opens with its lead line, the full entries first. The second
+    lead line prints as one line and the terminal wraps it, so a narrow pane
+    doesn't split the command it names across two lines."""
+    root = _arch_root(agent_dir, monkeypatch)
+    monkeypatch.setenv("COLUMNS", "200")
+    _narrowing_set(root)
+    _design(agent_dir, monkeypatch, None)
+
+    lines = runner.invoke(app, ["arch", "context", "--index"]).output.splitlines()
+
+    full_at, index_at = lines.index(_FULL_LEAD), lines.index(_INDEX_LEAD)
+    assert full_at < lines.index("everywhere") < index_at
+    assert index_at < lines.index("session-only (session-continuity)")
+
+
+def test_arch_context_index_lists_a_record_with_no_title_and_prints_brackets_literally(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hand-written record can skip its heading, and it still has to be listed.
+    A title or a context can carry brackets, which rich would read as markup and
+    drop, so every value from a record prints as written."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _domain(root)
+    _record(root, "untitled", "accepted", governs="session-continuity")
+    path = root / "untitled.md"
+    path.write_text(path.read_text().replace("# untitled\n", "", 1))
+    _titled(root, "bracketed", "Reads [bold]config[/bold] once", "x", governs="workmux")
+    _design(agent_dir, monkeypatch, "Contexts: session-continuity, workmux")
+
+    out = runner.invoke(app, ["arch", "context", "--index"]).output
+
+    assert "\nuntitled (session-continuity)\n\n" in out
+    assert "  Reads [bold]config[/bold] once\n" in out
+
+
+def test_arch_context_index_with_no_accepted_records_prints_the_empty_text(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty arch root is normal, and `--index` says so the same way."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _domain(root)
+
+    index = runner.invoke(app, ["arch", "context", "--index"])
+
+    assert index.exit_code == 0
+    assert index.output == runner.invoke(app, ["arch", "context"]).output
+    assert "no accepted decisions" in index.output
+
+
 def test_doctor_reports_a_malformed_definition_of_done(agent_dir: Path) -> None:
     """A broken `wfctl.json` is drift, and drift fails the build (#41's contract).
 
