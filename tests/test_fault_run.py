@@ -1004,12 +1004,14 @@ class TestCodeRun007:
 
     def test_a_start_failure_names_the_path_to_clear(self, env: Env) -> None:
         """A folder a test command left at `orphans.json` refused every later
-        run with only "Is a directory", which didn't say what to remove."""
+        run with only "Is a directory", which didn't say what to remove. macOS
+        reports the same folder as "Operation not permitted"."""
         orphans = env.faults / "orphans.json"
         orphans.mkdir(parents=True)
         code, out = fault_cmd("run", str(env.patch("a", "src/mod.py", "return x * 2", "return x * 3")))
         assert code == 1, out
-        assert out == [f"✗ Couldn't start the fault run (Is a directory: {orphans})."]
+        assert out in ([f"✗ Couldn't start the fault run ({reason}: {orphans})."]
+                       for reason in ("Is a directory", "Operation not permitted"))
 
 
 def alive(pid: int) -> bool:
