@@ -406,3 +406,21 @@ def test_status_session_does_not_repeat_the_warning(
     result = runner.invoke(app, ["status", "--session"])
 
     assert STALE not in result.output
+
+
+def test_a_timestamp_carrying_markup_prints_as_written(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """The log is a file a person can edit, and the timestamp goes into a rich
+    markup string. Unescaped, a `[/bold]` in it raised MarkupError and stopped
+    the command that opens every session."""
+    runner.invoke(app, ["start"])
+    _summary(storyctl_dir).write_text(HANDOFF)
+    _append(storyctl_dir, {"ts": "[/bold]2026", "event": "end", "branch": BRANCH,
+                           "summary_written": False,
+                           "summary_sha256": _session.handoff_digest(HANDOFF)})
+
+    result = runner.invoke(app, ["start"])
+
+    assert result.exit_code == 0, result.output
+    assert _line("[/bold]2026") in result.output
