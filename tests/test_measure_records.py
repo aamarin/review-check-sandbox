@@ -219,3 +219,28 @@ def test_a_copied_compaction_keeps_the_session_of_a_deleted_log(tmp_path: Path) 
     after = collected(path, {**compaction, "session": "s2"})
 
     assert after.by_id[("compaction", "u1")]["sessions"] == ["s1", "s2"]
+
+
+def test_an_earlier_copy_of_a_stored_call_moves_it_to_where_it_happened(tmp_path: Path) -> None:
+    """A fork's copy can be stored before the log it was copied from is found.
+    The earlier record is better evidence of where the call happened, so it
+    corrects the stored one, and a later copy never undoes that."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1", ts="2026-12-10T01:05:00Z", session="fork", turn=4))
+
+    collected(path, a_call("m1", session="original", turn=2))
+    after = collected(path, a_call("m1", ts="2026-12-10T01:05:00Z", session="fork", turn=4))
+
+    call = after.by_id[("call", "m1")]
+    assert (call["ts"], call["session"], call["turn"]) == ("2026-12-10T01:00:00Z", "original", 2)
+
+
+def test_a_reread_of_the_same_log_still_updates_a_stored_call(tmp_path: Path) -> None:
+    """A message collected while it was still being written has its final usage
+    in the next read of the same log, which is a correction, not a copy."""
+    path = tmp_path / "measurement-records.jsonl"
+    collected(path, a_call("m1", output=5, session="s1", turn=1))
+
+    after = collected(path, a_call("m1", output=800, session="s1", turn=1))
+
+    assert after.by_id[("call", "m1")]["output"] == 800

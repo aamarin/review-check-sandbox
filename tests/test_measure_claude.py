@@ -718,3 +718,39 @@ def test_a_continued_subagent_keeps_its_latest_final_context(tmp_path: Path) -> 
     [final] = [r for r in read(tmp_path).by_id.values() if r["kind"] == "final-context"]
 
     assert final["tokens"] == 90000
+
+
+def _subagent_done(minute: int, tokens: int) -> dict:
+    notice = b.task_notice(T.format(minute))
+    notice["message"]["content"] = (f"<task-id>ab12</task-id><status>completed</status>"
+                                    f"<subagent_tokens>{tokens}</subagent_tokens>")
+    return notice
+
+
+@pytest.mark.parametrize("original, fork", [("s1", "s2"), ("s2", "s1")])
+def test_deleting_the_original_of_a_forked_log_changes_nothing_stored(
+        original: str, fork: str, tmp_path: Path) -> None:
+    """Once the original log was deleted, a collection laid the fork's copies
+    over what was stored: a call and a prompt moved to the fork's session and
+    turn, and a continued subagent's final context went back from 90000 to the
+    20000 the fork had copied before it continued."""
+    logs, path = tmp_path / "logs", tmp_path / "measurement-records.jsonl"
+
+    def collect() -> None:
+        stored = rec.read_records(path)
+        rec.write_records(path, rec.merge(stored, *_claude.read_logs([(logs, False)], b.BRANCH)))
+
+    history = [b.prompt(T.format(1)), b.call(T.format(2), "m1"), _subagent_done(3, 20000)]
+    b.write_session(logs, fork, [b.prompt(T.format(0), text="earlier"), *history])
+    b.write_session(logs, original, history)
+    collect()
+    b.write_session(logs, original, [*history, _subagent_done(5, 90000)])
+    collect()
+    before = path.read_text()
+
+    (logs / f"{original}.jsonl").unlink()
+    collect()
+
+    assert path.read_text() == before
+    [final] = [r for (kind, _), r in rec.read_records(path).by_id.items() if kind == "final-context"]
+    assert final["tokens"] == 90000
