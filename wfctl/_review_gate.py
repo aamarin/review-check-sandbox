@@ -1246,13 +1246,12 @@ def override_write(command: str) -> str | None:
     joined = _JOINED_OPERATOR.sub("", text)
     if _writes_store(commands) or (joined != text and _writes_store(_commands(joined))):
         return "file"
-    piped = _pipes_into_non_reader(text) or _pipes_into_non_reader(joined)
     # The split ends a command at the `&` of `2>&1` and the `|` of `>|`, which
     # would hide the flags after them, so the text is read a second time with
     # each one joined to its redirection.
-    if joined != text and _writes_with_command(_commands(joined), piped):
+    if joined != text and _writes_with_command(_commands(joined)):
         return "command"
-    return "command" if _writes_with_command(commands, piped) else None
+    return "command" if _writes_with_command(commands) else None
 
 
 # The `&` or `|` that belongs to a redirection, as in `2>&1`, `&>`, and `>|`.
@@ -1302,9 +1301,6 @@ def _reads_prose(words: list[str]) -> bool:
 # `--compress-program`, which runs once the input outgrows sort's buffer.
 _PROGRAM_OPTIONS = ("filter", "pager", "view", "config", "pre", "pre-glob", "compress-program")
 _NO_FILE = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty"})
-# The shell builtins that run a file, or another command's output through
-# `<(…)`, as a script.
-_SOURCES = frozenset({".", "source"})
 
 
 def _runs_a_program(word: str) -> bool:
@@ -1317,34 +1313,81 @@ def _runs_a_program(word: str) -> bool:
     return bool(name) and any(o.startswith(name) for o in _PROGRAM_OPTIONS)
 
 
-def _runs_input(commands: list[list[str]], piped: bool) -> bool:
-    """Whether anything in the text could run another command's output: a
-    pipe into a command that isn't a reader, a shell or an interpreter named
-    anywhere, `.` or `source` where a command starts, or an expansion
-    anywhere.
+# The commands that may stand in a call beside a reader's text without making
+# it a script. Each one runs none of the words it's handed. `git` is held to
+# the subcommands in `_LISTED_GIT`, since its `-c` and options such as push's
+# `--receive-pack` run a program.
+_LISTED_TOOLS = frozenset({
+    "echo", "printf", "cat", "head", "tail", "wc", "ls", "grep", "rg", "cd", "pwd", "true",
+})
+_LISTED_GIT = frozenset({"add", "commit", "status", "push", "log"})
+_PUSH_OPTIONS = frozenset({"-u", "--set-upstream", "-q", "--quiet"})
+# `git log` takes only options that print, since `--output` writes a file and
+# `--ext-diff` and `--textconv` run a program, and git takes any prefix of a
+# long option.
+_LOG_OPTION = re.compile(r"-\d+|-n|--oneline|--stat|--(?:format|pretty)=.*")
+# A loop's keywords, so `for f in docs/*.md; do grep … "$f"; done` reads as
+# the grep and two words that run nothing.
+_LEADING_KEYWORDS = frozenset({"do", "then", "else"})
+_CLOSING_KEYWORDS = frozenset({"done", "fi"})
+_SUBSTITUTIONS = ("`", "$(", "<(", ">(")
 
-    An expansion in the program's place runs whatever it prints, as
-    `$(git log -1 --format=%B)` and `$c` do after a commit whose message
-    names a write. Any expansion counts, not only one where the program
-    goes, since a runner can stand in front of it that `_command_starts`
-    doesn't skip: one it doesn't list, such as `setsid`, or an option that
-    takes a value, as in `env -u X`. A subshell with no space, as in
-    `($(…))`, glues its paren onto the word, so a leading `(` or `{` is
-    dropped first. A `.` elsewhere is a path, as in `git add .`.
+
+def _stays_text(commands: list[list[str]], words: list[str]) -> bool:
+    """Whether a reader's text in `words` stays text: every other command in
+    the call is one `_runs_nothing` accepts, and the reader writes no file
+    when anything else runs beside it.
+
+    The list names what is safe rather than what runs text, since each list
+    of runners missed one. The fifth to seventh security rounds found
+    `$(git log -1 --format=%B)` as the program, the same glued to a word as
+    in `env$(…)`, inside a brace list, behind runners the list didn't name,
+    and written to a file that `./s` runs. A file the reader writes can be
+    run without being named again, as a hook in `.git/hooks` is by the
+    commit beside it.
     """
-    def opens(word: str) -> str:
-        return word.lstrip("({")
+    others = [c for c in commands if c is not words]
+    if others and any(True for _ in _output_targets(words)):
+        return False
+    return all(_runs_nothing(c) for c in others)
 
-    return piped or any(
-        w.rsplit("/", 1)[-1] in _SHELLS | _INTERPRETERS
-        or opens(w).startswith(("$", "`"))
-        for words in commands for w in words
-    ) or any(
-        opens(words[first]) in _SOURCES
-        for words in commands
-        for first in [_command_starts(words, True)[0]]
-        if first < len(words)
-    )
+
+def _runs_nothing(words: list[str]) -> bool:
+    """Whether the command runs none of its words: a program on
+    `_LISTED_TOOLS`, or `git` with a subcommand on `_LISTED_GIT`, typed as
+    itself with no runner or assignment in front, no substitution, and no
+    output written to a file. `git push` and `git log` take only the options
+    `_PUSH_OPTIONS` and `_LOG_OPTION` allow.
+
+    A text tool may take a plain variable such as `"$f"`, which it only
+    prints or reads. `git` may not, since a variable there can be an option
+    that runs a program.
+    """
+    if words[:1] and words[0] in _LEADING_KEYWORDS:
+        words = words[1:]
+    if not words or (len(words) == 1 and words[0] in _CLOSING_KEYWORDS):
+        return True
+    if any(s in w for w in words for s in _SUBSTITUTIONS):
+        return False
+    if any(True for _ in _output_targets(words)):
+        return False
+    program, rest = words[0], words[1:]
+    if program == "for":
+        return rest[1:2] == ["in"] and not any("$" in w for w in rest)
+    if program in _LISTED_TOOLS:
+        return not any(_runs_a_program(w) for w in rest)
+    if program != "git" or any("$" in w for w in rest):
+        return False
+    if rest[:1] == ["-C"]:
+        rest = rest[2:]
+    if not rest or rest[0] not in _LISTED_GIT:
+        return False
+    options = [w for w in rest[1:] if w.startswith("-")]
+    if rest[0] == "push":
+        return all(w in _PUSH_OPTIONS for w in options)
+    if rest[0] == "log":
+        return all(_LOG_OPTION.fullmatch(w) for w in options)
+    return True
 
 
 def _written_files(words: list[str]) -> list[str]:
@@ -1364,28 +1407,6 @@ def _runs_what_it_writes(words: list[str], elsewhere: str) -> bool:
     return any(name in elsewhere for name in _written_files(words))
 
 
-def _others(commands: list[list[str]], words: list[str]) -> str:
-    """Every command but `words`, as text `_runs_what_it_writes` can search."""
-    return "\n".join(" ".join(c) for c in commands if c is not words)
-
-
-def _pipes_into_non_reader(text: str) -> bool:
-    """Whether a `|` hands output to a command `_reads_prose` doesn't list.
-
-    Any such command may run what it reads, as `source /dev/stdin`, `tcsh`,
-    `at`, `crontab -`, and `while read l; do $l; done` do, so the text
-    before the pipe is a script. Naming the readers rather than the runners
-    is what keeps a runner the list doesn't know from getting through.
-    """
-    try:
-        return any(
-            "|" in sep and "||" not in sep and not _reads_prose(words)
-            for sep, words in _separated_commands(text)
-        )
-    except ValueError:
-        return True
-
-
 def _without_quoted_heredocs(text: str) -> str:
     """The text with the body of each quoted heredoc taken out, when the
     command it feeds only reads it, as `git commit -F -` does.
@@ -1401,8 +1422,8 @@ def _without_quoted_heredocs(text: str) -> str:
     that the rest of the text names, as `cat > s.sh <<'EOF'` followed by
     `bash s.sh` does.
 
-    Every body stays when anything else in the text could run a reader's
-    output, by `_runs_input`, even on a later line, as in
+    Every body stays when a reader's text in the call isn't one
+    `_stays_text` keeps as text, even because of a later line, as in
     `{ cat <<'EOF' … EOF\\n} | sh` or `. <(git log -1 --format=%B)`. That is
     the check `_override_commands` makes, read here with every body taken out,
     since a body is text and not commands.
@@ -1413,8 +1434,8 @@ def _without_quoted_heredocs(text: str) -> str:
     bare = _cut(text, [(start, end) for start, end, _ in spans])
     try:
         commands = _commands(bare)
-        runs = _runs_input(commands, _pipes_into_non_reader(bare)) or any(
-            _runs_what_it_writes(words, _others(commands, words)) for words in commands
+        runs = not all(
+            _stays_text(commands, words) for words in commands if _reads_prose(words)
         )
     except ValueError:
         runs = True
@@ -1449,7 +1470,9 @@ def _quoted_heredoc_bodies(text: str) -> list[tuple[int, int, bool]] | None:
             prose = False
         continued = line_start > 1 and text[line_start - 2] == "\\"
         spans.append((
-            line_end + 1, end.start(),
+            # The closing delimiter goes with the body, since left behind it
+            # reads as a command of its own beside the reader.
+            line_end + 1, end.end(),
             prose and not continued and not text[m.end():line_end].strip(),
         ))
         at = end.end()
@@ -1465,22 +1488,16 @@ def _cut(text: str, spans: list[tuple[int, int]]) -> str:
     return "".join(kept) + text[at:]
 
 
-def _override_commands(
-    commands: list[list[str]], piped: bool,
-) -> list[tuple[int, list[str]]]:
+def _override_commands(commands: list[list[str]]) -> list[tuple[int, list[str]]]:
     """Each command with its depth, as `_commands_within` reads them, except
     that a nested word of a command `_reads_prose` lists is prose, such as a
     multi-line commit message, and only the substitutions in it run.
 
-    Every other nested word is a script. So is every word when `_runs_input`
-    finds something that can run another command's output, as in
-    `echo '…' | sh`, with `piped` saying whether a pipe feeds a command that
-    isn't a reader. A reader's word is a script too when it
-    writes a file the rest of the text names. The split has lost its quotes,
-    so a `$(` that was single-quoted counts too, and a backtick makes a word a
-    script.
+    Every other nested word is a script. So is a reader's word when
+    `_stays_text` finds a command beside it off the list, as in
+    `echo '…' | sh`. The split has lost its quotes, so a `$(` that was
+    single-quoted counts too, and a backtick makes a word a script.
     """
-    runs_input = _runs_input(commands, piped)
     found = [(0, words) for words in commands]
     k = 0
     while k < len(found):
@@ -1493,11 +1510,7 @@ def _override_commands(
             )
         if depth >= 3:
             continue
-        prose = (
-            not runs_input
-            and _reads_prose(words)
-            and not _runs_what_it_writes(words, _others(commands, words))
-        )
+        prose = _reads_prose(words) and _stays_text(commands, words)
         for i, word in enumerate(words):
             if not any(c in word for c in " \t\n;&|"):
                 continue
@@ -1510,9 +1523,9 @@ def _override_commands(
     return found
 
 
-def _writes_with_command(commands: list[list[str]], piped: bool) -> bool:
+def _writes_with_command(commands: list[list[str]]) -> bool:
     """Whether a command runs `wfctl config review` with anything but a read."""
-    for depth, words in _override_commands(commands, piped):
+    for depth, words in _override_commands(commands):
         if depth == _UNREADABLE_DEPTH:
             if _CONFIG_REVIEW.literal.search(_QUOTING.sub("", words[0])):
                 return True
