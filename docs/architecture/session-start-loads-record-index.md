@@ -139,3 +139,4 @@ before the work the decision governs.
 - 2026-12-13  proposed    — #1078 level 2, from the measured cost of the session start
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — #1078 code review: `implement` reads the full decisions before its first task
+- 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
