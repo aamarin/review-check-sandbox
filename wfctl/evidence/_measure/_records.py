@@ -166,7 +166,9 @@ def is_utc(ts: object) -> bool:
     every record it is given, so a time in any other shape that Python still
     reads would sort out of place: another offset, the basic form
     `20261210T010200Z`, a time with no seconds, or a comma before the fraction.
-    Where order decides a branch, times are compared as instants, and Python
+    Within one second, a time with a fraction still sorts before one without,
+    so where a Claude Code time meets a wfctl or git one, such as a call's
+    stage or a compaction's branch, times are compared as instants, and Python
     drops every fractional digit past the sixth, so a finer time can't be
     ordered either."""
     if not isinstance(ts, str) or not _UTC.fullmatch(ts):

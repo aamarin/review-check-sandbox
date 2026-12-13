@@ -165,12 +165,15 @@ def _stage(call: dict, events: list[dict], review_began: str | None) -> str:
         return "review"
     if call.get("verify"):
         return "verification"
-    if review_began and call["ts"] >= review_began:
+    # By instant, since a call's milliseconds sort before an event's whole
+    # second as text.
+    at = instant(call["ts"])
+    if review_began and at >= instant(review_began):
         if call["role"] == "subagent" or call.get("writes") or call.get("commit"):
             return "correction"
         return "review"
     steps = [e["step"] for e in events
-             if e["event"] in ("start", "resume") and e.get("step") and e["ts"] <= call["ts"]]
+             if e["event"] in ("start", "resume") and e.get("step") and instant(e["ts"]) <= at]
     if not steps:
         return "unattributed"
     return "planning" if steps[-1] in _PLANNING_STEPS else "implementation"
@@ -372,6 +375,10 @@ def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dic
 def _due(previous: dict | None, run: dict, sign_offs: list[dict]) -> str:
     if previous is None:
         return "first"
+    # A run whose start wasn't UTC keeps no time, so no sign-off can be placed
+    # between it and the one before.
+    if previous["ts"] is None or run["ts"] is None:
+        return "unavailable"
     if any(previous["ts"] <= s["ts"] <= run["ts"] for s in sign_offs):
         return "after a sign-off"
     return "new commits" if previous.get("completed") else "last run unfinished"
@@ -390,7 +397,10 @@ def _pass_due(previous: dict | None, this: dict) -> str:
 def _ended(run: dict, following: dict | None, sign_offs: list[dict]) -> str:
     if run.get("completed"):
         return "completed"
-    for sign_off in sign_offs:
+    # With no start time, or a next run with none, no sign-off can be placed in
+    # this run's span.
+    placeable = run["ts"] is not None and (following is None or following["ts"] is not None)
+    for sign_off in sign_offs if placeable else []:
         if sign_off["ts"] >= run["ts"] and (following is None or sign_off["ts"] <= following["ts"]):
             who = "the agent" if sign_off["event"] in _AGENT_SIGN_OFFS else "a person"
             return f"signed off by {who}"

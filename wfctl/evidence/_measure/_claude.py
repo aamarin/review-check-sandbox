@@ -145,7 +145,10 @@ class _Reader:
                 # makes the line unreadable rather than ending the run.
                 try:
                     ts = entry.get("timestamp")
-                    if not ts:
+                    # Claude Code writes thousands of lines with neither a time
+                    # nor a branch, such as its title and mode lines. A line that
+                    # names a branch and has no time is read on, as damage.
+                    if not ts and "gitBranch" not in entry:
                         continue
                     on = entry.get("gitBranch")
                     if on != self.branch:
@@ -157,7 +160,7 @@ class _Reader:
                         # is placed at the last time read before it, so a
                         # compaction between the two counts for no branch.
                         try:
-                            _time(ts)
+                            ts = _time(ts)
                         except (AttributeError, TypeError, KeyError, ValueError):
                             if last_time is not None:
                                 branches.append((last_time, ""))
@@ -172,7 +175,7 @@ class _Reader:
                             self.skipped["lines without a branch"] += 1
                         turn += sent
                         continue
-                    _time(ts)
+                    ts = _time(ts)
                     last_time = ts
                     branches.append((ts, on))
                     _check(entry)
@@ -357,9 +360,10 @@ def _check(entry: dict) -> None:
                 raise TypeError("not a tool input")
 
 
-def _time(ts: object) -> None:
-    if not is_utc(ts):
-        raise TypeError("not a UTC time")
+def _time(ts: object) -> str:
+    if is_utc(ts) and isinstance(ts, str):
+        return ts
+    raise TypeError("not a UTC time")
 
 
 def _text(value: object) -> None:

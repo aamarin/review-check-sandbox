@@ -19,7 +19,7 @@ from wfctl._review import REASONS, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
-from ._records import is_utc
+from ._records import instant, is_utc
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
 
@@ -208,8 +208,11 @@ def scan_sections(text: str) -> list[dict]:
         lines = dict(re.findall(r"^- ([A-Z][\w ]*?):[ \t]*(.*)$", text[head.end():end], re.M))
         reason, fixes = lines.get("Reason", "").strip(), lines.get("From fixes", "").strip()
         verdict = lines.get("Verdict", "").split()
+        at = head.group(1)
         sections.append({
-            "ts": head.group(1),
+            # plan-review heads a section to the minute, and every stored time
+            # carries its seconds.
+            "ts": at if len(at) > len("2026-12-10T01:05Z") else f"{at[:-1]}:00Z",
             "verdict": verdict[0] if verdict and verdict[0] in _VERDICTS else None,
             "reason": reason if reason in REASONS else None,
             "from_fixes": int(fixes) if fixes.isdigit() else None,
@@ -309,8 +312,11 @@ def pass_records(records: list[dict], sections: list[dict], *,
 
 def _method_at(records: list[dict], ts: str, config_at: Callable[[str], str | None]) -> dict:
     """The method as it stood at `ts`: the latest install or collection before it."""
-    before = sorted((r for r in records if r["kind"] in ("extraction", "install") and r["ts"] <= ts),
-                    key=lambda r: r["ts"])
+    # By instant, since a pass's milliseconds sort before an install's whole
+    # second as text.
+    at = instant(ts)
+    before = sorted((r for r in records if r["kind"] in ("extraction", "install") and instant(r["ts"]) <= at),
+                    key=lambda r: instant(r["ts"]))
     wfctl_version = bundle = None
     for record in before:
         if record["kind"] == "install":
