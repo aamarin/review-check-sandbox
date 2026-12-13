@@ -77,7 +77,15 @@ The guard decides whether a `wfctl config review` command is a read. It treats a
 
 An override file that wfctl can't read stops `wfctl review start`. It never falls back to the committed panel.
 
-If one call writes a file whose text names a write, and then names that file again, the guard refuses the whole call. For example, it refuses `cat > changes/1154.addition.md <<'EOF' … EOF` followed by `git add changes/1154.addition.md`. The guard can't tell whether the later command runs the file or only reads it. Allowing only the commands that read it would let `at -f s.sh` and `crontab s.sh` run a script the agent just wrote. For ordinary work like this, write the file in one call and run the later command in another.
+If a call holds text that names a write, such as a commit message or a grep pattern, the guard treats it as text only when every other command in the call is on a short list. The list holds commands that run nothing they're given: `echo`, `printf`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `ls`, `cd`, `pwd`, `true`, a `for` loop's keywords, and `git add`, `commit`, `status`, `push`, and `log`, with only a few options for `push` and `log`. Anything else in the call, such as a command off the list, a substitution like `$(…)`, or a file written beside the text, makes the guard read the text as a command and refuse the call. For example:
+
+1. It refuses `git commit -m "wfctl config review code -c 1" && make`.
+2. It lets through `git add -A && git commit -m "wfctl config review code -c 1" && git push`.
+3. It lets through `grep -n 'wfctl config review code -c 1' "$f"`, since nothing runs beside it.
+
+Previously, the guard listed the ways a command could run the text. Each security round found one the list missed, such as `env$(…)`, a brace list, or a file that `git log` wrote and `./s` ran. A list of safe commands doesn't have that gap.
+
+For the same reason, the guard refuses a call that writes a file whose text names a write and runs any other command, since a file such as a hook in `.git/hooks` runs without being named. For example, it refuses `cat > changes/1154.addition.md <<'EOF' … EOF` followed by `git add changes/1154.addition.md`. For ordinary work that either refusal blocks, run the other command in a separate call.
 
 ## Log
 
@@ -85,3 +93,4 @@ If one call writes a file whose text names a write, and then names that file aga
 - 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:9234cd324c64
 - 2026-12-12  amended     — Accepts adds E7, a write stored by one call and run by another. Consequences adds the refusal of a call that writes a file and names it again. Both came from the fifth security round
 - 2026-12-12  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
+- 2026-12-12  amended     — Consequences replaces the list of ways a command can run text with a list of the commands allowed in the same call, as the user chose after the seventh security round
