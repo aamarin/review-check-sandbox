@@ -103,3 +103,4 @@ For the same reason, the guard refuses a call that writes a file whose text name
 - 2026-12-12  amended     — Consequences adds zsh's `=(…)`, an option the shell builds, and output sent into `>(…)` to what makes text a command, and lets a call through beside `2>&1`, from the eighth security round and the code round after it
 - 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:16b2b047ce8a
 - 2026-12-13  amended     — Accepts adds E8, the forms left to the shell parser in #1128, as the user chose after the ninth security round and the code round after it. Consequences names the grep pattern the guard refuses by mistake, and adds the `if` keywords and discarded output the list already allowed
+- 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/local-review-overrides-data-flow.svg sha256:9984b8413a0e
