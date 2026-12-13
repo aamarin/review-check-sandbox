@@ -183,6 +183,13 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    carries the context a one-line TODO cannot hold; the TODO carries the
    instruction.
 
+   Then copy each open finding the last handoff carried under `## In Flight`,
+   word for word, below this session's lines, including any entry that starts
+   with `private, until fixed:`. `resolving-engineering-findings` keeps an
+   open finding there until it's fixed or filed, and rewriting the section from
+   this session alone drops it. Leave an entry out only once its finding is
+   fixed or filed, and say which in `What We Accomplished`.
+
    "Nothing; between tasks" is a real answer and the common one. A session that
    ends at a clean stopping point had nothing in flight, and saying so is not
    the same as leaving the section unfilled.
@@ -261,6 +268,10 @@ same close as the hook; nothing here can tell the two apart, and it does not try
 
    # Reconcile any secondary issues noted in step 2 the same way.
    ```
+
+   An issue comment is public, so leave an unfixed security case out of it,
+   including every `private, until fixed:` entry in the handoff, as
+   `resolving-engineering-findings` step 6 says.
 
    **A progress comment follows the `writing-an-issue` skill's section
    "Commenting on an existing issue".** When the comment changes the issue's
