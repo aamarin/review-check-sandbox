@@ -32,8 +32,17 @@ matching the `Corrects` line for the rule between the branch's merge base and
 reassesses the approach before making a third (M2). The commit that records the
 reassessment carries a `Reassessed` trailer, and the count restarts from it. If
 git can't find the merge base, the count has not run, and the agent doesn't
-treat it as zero. The count covers every session and every review group,
-because each of them reads the same branch history.
+treat it as zero. A shallow clone is the same case. It can drop an earlier
+correction while every command still succeeds, so the agent checks for one
+first and fetches the full history before it counts. The count covers every
+session and every review group, because each of them reads the same branch
+history.
+
+A branch that adopted the method partway has fix commits from before its
+first `Corrects` trailer. The agent lists those commits from git, reads them,
+counts each one that corrected the rule, and names them in its fix commit's
+body, so a later count takes that judgment from the body. Nothing new stores
+them, since the commits and their messages are already in the branch history.
 
 ## Boundary
 
@@ -128,6 +137,14 @@ it can arrive at a different count than the session that made the fix.
   the maintainer to schedule.
 - #1159 can read the trailers as one source when it builds durable finding
   records, without this change deciding that design.
+- Counting a commit from before the trailers is a judgment, so two sessions
+  can disagree about one. The fix commit's body records the first judgment for
+  later counts, and a reassessment of the rule restarts the count after those
+  commits. A commit made after the branch adopted the method always carries
+  its trailer, so the judgment never applies to it.
+- The count reads one line per commit, so two corrections squashed or amended
+  into one commit count once. The method tells the agent to keep each
+  correction in its own commit.
 
 ## Log
 
@@ -137,3 +154,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — an unfixed security case stays out of commit messages and trailers (security review on #1167)
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-13  amended     — a shallow clone means the count has not run, and fix commits from before a branch's first trailer are counted from git history (maintainer review of #1174)

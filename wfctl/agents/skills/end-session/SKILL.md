@@ -186,9 +186,15 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    Then copy each open finding the last handoff carried under `## In Flight`,
    word for word, below this session's lines, including any entry that starts
    with `private, until fixed:`. `resolving-engineering-findings` keeps an
-   open finding there until it's fixed or filed, and rewriting the section from
-   this session alone drops it. Leave an entry out only once its finding is
-   fixed or filed, and say which in `What We Accomplished`.
+   open finding there until it's fixed, filed, or rejected with the check that
+   settled it, and rewriting the section from this session alone drops it.
+   Leave an entry out only once its finding is fixed, filed, or rejected with
+   the check that settled it. Then say how it closed in `What We Accomplished`:
+   the commit, the issue, or the check and its result. For an entry that
+   started with `private, until fixed:`, start that line with `private:` too,
+   and keep it out of the progress comment in step 7. A `rejected: plan review`
+   entry is the exception. It waits on the maintainer, so carry it until the
+   maintainer signs off the plan or says the BLOCKER stands.
 
    "Nothing; between tasks" is a real answer and the common one. A session that
    ends at a clean stopping point had nothing in flight, and saying so is not

@@ -41,6 +41,16 @@ A finding is material when leaving it unresolved does any of these:
 3. Contradicts an accepted record.
 4. Breaks supported behavior.
 5. Leaves a verification obligation without evidence.
+6. Makes the code's health worse than the base in a way you can point to,
+   such as logic copied where both copies have to change together, a function
+   a reader can't follow, a test that can't fail, or a structure that makes the
+   next likely change harder.
+
+A change doesn't have to be perfect. Google's code review standard approves a
+change once it improves the overall health of the code, even when it could be
+better. So when the change leaves the code healthier than the base, a finding
+that says it could be better still isn't material. Defer it, or reject it as a
+preference (step 5).
 
 A reviewer's severity is evidence about this, not the answer.
 
@@ -60,7 +70,10 @@ the `writing-an-issue` skill. During implementation, file it at review.
 Until then, append each finding you leave open under `## In Flight` (step 8
 says where): a deferred one waiting to be filed, and a material one that's
 unfixed or unverified. A restarted session reads only the handoff, so carry it
-into each later handoff until it's fixed or filed.
+into each later handoff until it's fixed, filed, or rejected with the check that
+settled it. A later session that checks it and finds it wrong rejects it the
+same way, and the handoff it writes says how the entry closed (`end-session`
+step 4).
 
 ## 4. Count the rule before you fix it (M2)
 
@@ -69,8 +82,22 @@ such as `guard/notes-write`. Reuse a rule name already in the branch's history
 when the finding is about the same rule. If an earlier commit fixed this rule
 under another name, pass a second `--grep` with the earlier name to the second
 and third commands, so a commit naming either counts once. Name both in each
-trailer from then on, `Reassessed` included. Then count the earlier corrections of
-it on the branch, one command at a time:
+trailer from then on, `Reassessed` included.
+
+The count reads one line per commit, so make each correction its own commit,
+and don't squash or amend two corrections into one commit. It also needs the
+branch's whole history. Check that first:
+
+```bash
+git rev-parse --is-shallow-repository
+```
+
+If it prints `true`, the clone is shallow, and a shallow clone can drop an
+earlier correction while the commands below still succeed. The count has not
+run, so don't treat it as zero. Run `git fetch --unshallow` and count again.
+
+Then count the earlier corrections of the rule on the branch, one command at a
+time:
 
 ```bash
 git merge-base origin/HEAD HEAD
@@ -87,6 +114,22 @@ git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>
 3. The third prints one line for each earlier correction. `<since>` is
    `<that commit>^` when the second command printed one, and `<base>`
    otherwise.
+
+A branch that installed this method partway, such as a worktree that took a
+snapshot mid-branch, has fix commits from before its first `Corrects` trailer.
+Those corrections count too, so list them:
+
+```bash
+git log <base>..HEAD --format=%H --basic-regexp --grep='^Corrects: '
+git log <since>..<first> ^<base> --format='%h %s' --invert-grep --basic-regexp --grep='^Corrects: '
+```
+
+The first command's last line is the branch's first commit with a trailer, and
+`<first>` is that commit, or `HEAD` when it printed nothing. Read each commit
+the second command lists with `git show`, and count each one that corrected
+this rule as an earlier correction. Then name them in the fix commit's body,
+such as `Counted without a trailer: 1a2b3c4, 5d6e7f8`, so a later count takes
+that judgment from the body instead of reading them again.
 
 If two earlier commits on the branch name this rule, don't make a third
 correction yet. Read `references/reassessment.md` and do what it says first.
@@ -107,8 +150,10 @@ read, or the test you ran and its result. Reasoning alone leaves it
 
 A finding that's only a preference, with no rule, record, requirement, or
 effect behind it, is `rejected`, and the row names the style guide or the code
-you read that doesn't require the change. A design point is rarely only a preference, so judge it by its
-effect.
+you read that doesn't require the change. A design point is rarely only a
+preference, so judge it by its effect. An effect is something in the code a
+reader can point to, of the kind step 2 item 6 lists. "Hard to maintain" with
+no named effect is a preference.
 
 `accepted` means you agree and fix it for a different reason than the one
 given. It never means a risk you're taking.
@@ -141,6 +186,13 @@ maintainer says where to put it. Tell the maintainer in the conversation and
 append it under `## In Flight` (step 8 says where). Start the entry with
 `private, until fixed:`, so a later session that reads only the handoff
 doesn't publish it, and carry it into each later handoff until it's fixed.
+
+The handoff is private because it stays in the state dir, which stays on this
+machine or syncs only to the state repository the user set up (`wfctl store
+state`). Don't copy a private entry anywhere that syncs somewhere else. That
+includes the spec folder, which `wfctl store specs` pushes to the spec store,
+so a scan file, the test plan, and every other file there are out, and so is
+any file in the worktree.
 
 **Trailers.** Every fix commit carries a `Corrects:` trailer for each rule it
 changes, in the commit's last paragraph:
