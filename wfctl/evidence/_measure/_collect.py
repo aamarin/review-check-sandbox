@@ -132,7 +132,8 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
 def _scan_text(branch: str, repo_root: Path) -> str:
     scan = feature_dir(branch, repo_root) / "scans" / "plan-review.md"
     try:
-        return scan.read_text(encoding="utf-8", errors="replace")
+        # Opening a pipe waits for a writer and raises nothing.
+        return scan.read_text(encoding="utf-8", errors="replace") if scan.is_file() else ""
     except OSError:
         # The sections already stored are kept, so their passes survive.
         return ""

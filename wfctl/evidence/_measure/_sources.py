@@ -257,14 +257,14 @@ def pass_records(records: list[dict], sections: list[dict], *,
     """
     writes = sorted((r for r in records if r["kind"] == "report-write"), key=lambda r: r["ts"])
     passes: list[dict] = []
-    seen: set[str] = set()
+    seen: Counter[str] = Counter()
 
     def add(kind: str, ts: str, session: str | None, writer: str | None, recorded: bool,
             section: dict | None = None) -> None:
         identity = f"{kind}/{session}/{writer}" if writer else f"{kind}/{ts}"
-        while identity in seen:
-            identity = f"{identity}/{ts}"
-        seen.add(identity)
+        seen[identity] += 1
+        if seen[identity] > 1:
+            identity = f"{identity}/{seen[identity]}"
         found = section or {}
         passes.append({
             "kind": "review-pass", "id": identity, "ts": ts, "source": "agent", "type": kind,

@@ -75,7 +75,7 @@ _TIMES = ("ts", "started", "completed", "start", "end", "cutoff")
 
 # The kinds wfctl stores without a time. Every other kind is looked up or
 # ordered by it.
-_UNTIMED = ("enrollment", "host", "review-run")
+_UNTIMED = ("enrollment", "host", "review-run", "review-report")
 
 
 def read_records(path: Path) -> Records:
