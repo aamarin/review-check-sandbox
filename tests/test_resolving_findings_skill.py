@@ -329,6 +329,22 @@ def test_the_implement_command_grants_the_escalation_s_read() -> None:
     assert "Bash(wfctl state-dir*)" in _IMPLEMENT.read_text()
 
 
+def test_the_core_reads_a_listed_commit_with_a_command_implement_grants() -> None:
+    """The core had the agent `git show` each pre-trailer commit, and the
+    implement command grants `git log` but not `git show` (code review of
+    #1174, run 005)."""
+    _says(_CORE, "read each commit the second command lists with `git log -1 -p <sha>`")
+    assert "Bash(git log*)" in _IMPLEMENT.read_text()
+
+
+def test_the_plan_review_command_grants_the_handoff_read() -> None:
+    """Plan review chooses its mode from a `rejected:` line in the handoff and
+    writes that line, but its `allowed-tools` had no way to find the state dir,
+    so an unattended run stopped at a prompt or revised the unchanged plan
+    again (code review of #1174, run 005)."""
+    assert "Bash(wfctl state-dir*)" in _PLAN_REVIEW.read_text().split("---")[1]
+
+
 # --- the callers -----------------------------------------------------------------
 
 
@@ -651,14 +667,46 @@ def test_the_count_lists_the_commits_from_before_the_branch_adopted_trailers(
     _says(
         _CORE,
         "count each one that corrected this rule as an earlier correction",
-        "name them in the fix commit's body",
+        "`counted: <rule> none`",
     )
+
+
+def test_a_later_count_reads_the_adoption_judgment_from_the_trailers(
+    branch: Path,
+) -> None:
+    """The fix commit named its pre-trailer corrections in a body sentence that
+    no command read, so every later count judged the same commits again. In the
+    trailer paragraph the sentence's spaced key also stopped git parsing any
+    trailer there, `Corrects` included (code review of #1174, run 005)."""
+    early_fix = _commit(branch, "fix: refuse git notes add")
+    (branch / "f.txt").write_text("fix\n")
+    _git(branch, "add", "-A")
+    message = (
+        "fix(guard): refuse git notes copy\n\n"
+        "Corrects: guard/notes-write\n"
+        f"Counted: guard/notes-write {early_fix[:7]}\n"
+        "Co-Authored-By: someone <s@example.com>\n"
+    )
+    _git(branch, "commit", "-q", "-m", message)
+    parsed = _sh(branch, "git log -1 --format=%B | git interpret-trailers --parse")
+    assert f"Counted: guard/notes-write {early_fix[:7]}" in parsed
+    assert "Corrects: guard/notes-write" in parsed
+
+    base = _git(branch, "merge-base", "origin/HEAD", "HEAD")
+    (read,) = _fence("trailers:key=Counted")
+    assert _sh(branch, read.replace("<base>", base)) == f"guard/notes-write {early_fix[:7]}"
+    _says(
+        _CORE,
+        "run the listing only when this prints no line for the rule",
+        "if the count reaches two earlier corrections",
+    )
+    assert "Counted without a trailer" not in _CORE.read_text()
 
 
 def test_squashing_two_corrections_is_ruled_out() -> None:
     """The count reads one line per commit, so two corrections folded into one
     commit read as one (maintainer review of #1174, gap 1)."""
-    _says(_CORE, "don't squash or amend two corrections into one commit")
+    _says(_CORE, "don't squash or amend two corrections of one rule into one commit")
 
 
 def test_a_rejected_plan_blocker_is_not_revised_again_on_an_unchanged_plan() -> None:
@@ -671,6 +719,33 @@ def test_a_rejected_plan_blocker_is_not_revised_again_on_an_unchanged_plan() -> 
         "a `rejected` entry for every open blocker at the current `plan.md` identity",
         "don't run `wfctl step sign-off` for it",
         "stops instead of handing back",
+    )
+
+
+def test_a_revise_run_may_write_the_rejection_and_keeps_the_maintainers_ruling() -> None:
+    """Revise mode said to edit `plan.md` and nothing else, which forbade the
+    `rejected:` line its own step 2 writes. When the maintainer said a BLOCKER
+    stands, the line was removed, and the next run rejected the BLOCKER again
+    with the same check (code review of #1174, run 005)."""
+    _says(
+        _PLAN_REVIEW,
+        "edit `plan.md`, and the handoff's `## in flight` for a rejected blocker",
+        "`stands: plan review <id> at plan.md <identity>`",
+        "without rejecting it again",
+    )
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "drop a `rejected: plan review` or `stands: plan review` entry once its `plan.md` identity no longer matches",
+    )
+
+
+def test_a_private_case_closes_on_the_same_terms_as_any_handoff_finding() -> None:
+    """The private rule kept a security case until it was fixed, where the core
+    and end-session close any finding once it's rejected with its check (code
+    review of #1174, run 005)."""
+    _says(
+        _CORE,
+        "carry it into each later handoff until it's fixed, rejected with the check that settled it, or filed where the maintainer said",
     )
 
 
