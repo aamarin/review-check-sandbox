@@ -7,16 +7,21 @@ import json
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.fixtures.measure import builders as b
 from tests.test_review import commit, git, push_to_main, review_repo
 from wfctl import _review
+from wfctl.cli import app
+from wfctl.core import resolve_agent_dir
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence import _findings
 from wfctl.evidence._measure import _sources
 
 # The report texts the measure tests use, and the severity counts measure gave
 # for each before the parser moved out of `_sources.py`.
+runner = CliRunner()
+
 REPORTS = {
     "rubric-bullets": (
         "Reviewed: f00\n\n### A\n- Severity: MAJOR\n\n- MINOR: b\n\nVerdict: Request changes\n",
@@ -703,3 +708,41 @@ def test_recording_is_not_part_of_completing_a_run(repo: Path, state: Path) -> N
 
     assert _review.last_run_blocker(state, CODE) == before
     assert _review.check(state, "code").complete
+
+
+# --- the command ---------------------------------------------------------------
+
+
+def command(repo: Path, table: object, *args: str) -> tuple[int, str]:
+    path = repo.parent / "table.json"
+    path.write_text(table if isinstance(table, str) else json.dumps(table))
+    result = runner.invoke(app, ["review", "findings", "code", "--file", str(path), *args])
+    return result.exit_code, result.output
+
+
+def test_the_command_records_a_table_and_says_where(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """contracts/review-findings.md."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.chdir(repo)
+    run = run_of(repo, resolve_agent_dir(repo, "637-x"))
+
+    code, out = command(repo, three())
+
+    assert code == 0, out
+    assert "✓ recorded 3 findings for code run 001" in out
+    assert "findings.json" in out and (run.path / "findings.json").exists()
+
+
+@pytest.mark.parametrize("table", ["not json", three()[:1]], ids=["not-json", "short"])
+def test_the_command_refuses_with_a_line_for_each_problem(
+    table: object, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C39. A traceback would leave the agent with nothing to fix."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.chdir(repo)
+    run_of(repo, resolve_agent_dir(repo, "637-x"))
+
+    code, out = command(repo, table)
+
+    assert code == 1
+    assert "✗ " in out and "Traceback" not in out
