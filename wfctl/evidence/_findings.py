@@ -90,6 +90,7 @@ class _Context:
     agent_dir: Path
     group: str
     run: int
+    skill: str
     reports: dict[str, _Report]
 
     def finding_id(self, slot: str, n: int) -> str:
@@ -133,7 +134,8 @@ def record_findings(
     run = _completed_run(agent_dir, group, number)
     reports = _counted_reports(run)
     _check_formats(run, reports)
-    context = _Context(repo_root, agent_dir, group, run.number, reports)
+    context = _Context(
+        repo_root, agent_dir, group, run.number, str(run.record.get("skill", "")), reports)
     entries = _validate(context, _read_table(table))
     record = {
         "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review.utc_now(),
@@ -419,8 +421,9 @@ def _group_rules(context: _Context) -> _GroupRules:
     listed = [g for g in (*trunk, *branch) if g.name == context.group]
     return _GroupRules(
         escalation=any(g.name == context.group and g.skill == "testing-review" for g in trunk),
-        security=(bool(trunk_problems or branch_problems) or context.group == "security"
-                  or any(_review.is_security_group(g) for g in listed)),
+        security=(bool(trunk_problems or branch_problems)
+                  or any(_review.is_security_group(g)
+                         for g in (*listed, _review_config.Group(context.group, context.skill, ())))),
     )
 
 

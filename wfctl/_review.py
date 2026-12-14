@@ -1377,6 +1377,9 @@ def start(
                 number += 1
         record: dict[str, object] = {
             "group": group.name,
+            # The rubric the reviewers follow. It can come from the working
+            # tree, which nothing can read back once the run is over.
+            "skill": group.skill,
             "run": number,
             "base": found.base,
             "head": head,
