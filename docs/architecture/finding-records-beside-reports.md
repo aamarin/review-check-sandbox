@@ -33,7 +33,7 @@ flowchart LR
   W1 --> W2 --> W3
   W3 -.->|"read later"| M1 --> M2
   A3 --x|"a finding wfctl didn't number"| W2
-  W3 --x|"summaries and reasons"| M1
+  W3 --x|"typed text"| M1
   W3 -. "no findings.json" .-> M3["dispositions read as unavailable"]
 ```
 
@@ -65,7 +65,9 @@ The agent decides what each finding is worth: whether it holds, which dispositio
 
 `fanning-out-code-review` Step 5 gains one step: after the table is reported, the agent records it. A run with no `findings.json` stays complete, and `wfctl measure` reports its dispositions as unavailable rather than zero.
 
-A security group's records, and any record marked security, hold no summary and no evidence text, only the disposition, the evidence's kind, and the commits. Until #1175 decides where security findings may be stored, their details stay in the conversation, as `resolving-engineering-findings` already says. The run folder is in the state directory, which `wfctl store state` pushes, so a summary in an ordinary finding record has the same exposure as the report it came from, and #1175 covers both.
+A security finding is a finding in the `security` group or one marked `security`, and it uses the same record. Not every security finding is a vulnerability, so an entry can carry `vulnerability`, which is `confirmed`, `weakness`, or `not-security`, and reads as unknown when absent. The agent sets it, and wfctl stores it without judging it.
+
+Until #1175 decides where security findings may be stored, a security finding's record keeps only metadata that discloses nothing. wfctl refuses its summary, evidence ref, and rule name, checks its commits are on the branch, and stores their count instead of the SHAs, since a SHA beside "security finding" names the fix before it ships. The entry lists each field wfctl withheld, so `wfctl measure` reports it as withheld rather than missing. One function picks the withheld fields, so #1175 replaces it with the project's policy without changing the format. The details stay in the conversation, as `resolving-engineering-findings` already says. The run folder is in the state directory, which `wfctl store state` pushes, so a summary in an ordinary finding record has the same exposure as the report it came from, and #1175 covers both.
 
 Plan-review findings and PR comments don't have a run folder, so they get no finding record here. They are counted as today, by severity only.
 

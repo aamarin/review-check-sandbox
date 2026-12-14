@@ -21,7 +21,7 @@ Two readers depend on the answer. `wfctl measure` counts distinct, duplicate, an
 ## Assumed
 
 - Each finding in a report starts with one severity line. A report that puts two findings under one severity line, or one finding under two, numbers them wrong. The coverage check makes that visible, since the agent's table won't line up with wfctl's numbering, and the agent then reports the mismatch instead of recording.
-- A report isn't edited after its run completes. If one is, the digest stored in `findings.json` no longer matches, and `wfctl measure` marks that run's findings partial.
+- A report isn't edited after its table is recorded. A format correction happens before the table is recorded, so the stored digest is the corrected report's. If a report is edited later, the digest stored in `findings.json` no longer matches, and `wfctl measure` marks that run's findings partial.
 
 ## Direct baseline
 
@@ -67,7 +67,7 @@ The two graphs differ by one component and one arrow. In the baseline, the IDs i
 
 ## Consequences
 
-A report a reviewer formats without severity lines has no numbered findings, so its findings can't be recorded. The agent says so in the table, and the run's dispositions read as partial. That gap is the same one measurement has today.
+A finding the reviewer didn't write in the recognized format can't be numbered, so wfctl refuses the table when a report holds a line that opens like a finding in another form, or ends in `Verdict: Request changes` with no recognized finding. The agent then asks the reviewer to correct the format, and no review reruns. The severity words and forms stay the ones the parser already reads. wfctl can't check that a reviewer wrote every concern as a finding, and a concern written only in prose stays unnumbered.
 
 Moving the parser changes no count, so `measurement.json` from before the move still compares with one after it.
 
