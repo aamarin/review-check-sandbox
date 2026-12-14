@@ -194,7 +194,7 @@ def test_a_commit_beside_an_unrecorded_run_has_no_recorded_finding() -> None:
 def test_text_from_a_finding_record_stays_on_one_line() -> None:
     """Every field comes from text the coordinating agent wrote. A line break
     in one could start a heading that reads as wfctl's own (FR-013, R-008)."""
-    breaks = "x\ny\rz\x0bw\x0cv\x85u\u2028t\u2029s"
+    breaks = " x\ny\rz\x0bw\x0cv\x85u\u2028t\u2029s"
     hostile = Finding(f"F-1\n## Runs{breaks}", 1, f"p\n## Findings{breaks}", None,
                       f'say "hi" \\ there\n## This run\'s commits{breaks}',
                       f"high\n# x{breaks}", "rejected", f"r\n## y{breaks}", (), None)

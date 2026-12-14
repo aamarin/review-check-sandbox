@@ -3990,7 +3990,7 @@ def test_a_correcting_commit_is_marked_by_where_it_is_now(repo: Path, state: Pat
     from wfctl.evidence._brief import Finding, RunFindings
 
     earlier_fix = commit(repo, "a")
-    start_runs(repo, state, 1)
+    complete(repo, state)
     git(repo, "checkout", "-q", "-b", "side")
     dropped = commit(repo, "side")
     git(repo, "checkout", "-q", "637-x")
