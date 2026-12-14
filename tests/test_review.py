@@ -4103,6 +4103,27 @@ def test_an_unreadable_run_is_never_handed_to_the_reader(repo: Path, state: Path
     ]
 
 
+def test_a_correcting_commit_that_reads_as_an_option_is_rewritten(
+    repo: Path, state: Path,
+) -> None:
+    """A finding record is the coordinating agent's text, and a value starting
+    with `-` reaches git as an option, which exits 129. The brief refuses
+    nothing, so the start goes on and marks the value rewritten (FR-011,
+    security review s1 on #696)."""
+    from wfctl.evidence._brief import Finding, RunFindings
+
+    commit(repo, "a")
+    start_runs(repo, state, 1)
+    reader = reader_for({1: RunFindings((Finding(
+        "F-0001", 1, "x.py", None, "s", "nit", "applied", "r", ("--help",),
+    ),))})
+
+    started = _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+
+    assert started.brief is not None
+    assert "  corrected by --help (rewritten)" in started.brief.text.splitlines()
+
+
 def test_a_brief_line_above_the_verdict_still_counts() -> None:
     """The dispatch bullet puts `Brief:` above `Reviewed:` because `judge`
     counts a report only when it ends on its verdict. This pins `judge` as it
