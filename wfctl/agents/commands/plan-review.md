@@ -312,9 +312,9 @@ section 8 after a review run.
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
    file, `spec.md`, `design.md`, the design records, and every other planning
    artifact exactly as they are.
-   A BLOCKER that cites both `plan.md` and `test-plan.md` is the one exception:
-   edit `plan.md` for its `plan.md` half, and run `/test-planning` with that
-   finding's ID for the test plan's half. An undecided MAJOR that cites
+   A BLOCKER, or a MAJOR this run fixes, that cites both `plan.md` and
+   `test-plan.md` is the one exception: edit `plan.md` for its `plan.md` half,
+   and run `/test-planning` with that finding's ID for the test plan's half. An undecided MAJOR that cites
    `test-plan.md` and not `plan.md` goes to `/test-planning` with that
    finding's ID, and this run edits `plan.md` for none of it.
 4. Do not run `setup-plan.sh`, and do not run `/speckit.plan`. `setup-plan.sh`
