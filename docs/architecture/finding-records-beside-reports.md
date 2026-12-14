@@ -65,11 +65,39 @@ The agent decides what each finding is worth: whether it holds, which dispositio
 
 `fanning-out-code-review` Step 5 gains one step: after the table is reported, the agent records it. A run with no `findings.json` stays complete, and `wfctl measure` reports its dispositions as unavailable rather than zero.
 
-A security finding is a finding in the `security` group or one marked `security`, and it uses the same record. Not every security finding is a vulnerability, so an entry can carry `vulnerability`, which is `confirmed`, `weakness`, or `not-security`, and reads as unknown when absent. The agent sets it, and wfctl stores it without judging it.
+A security finding is a finding in the `security` group, one marked `security`, or one whose `vulnerability` is `confirmed` or `weakness`, and it uses the same record. Not every security finding is a vulnerability, so an entry can carry `vulnerability`, which is `confirmed`, `weakness`, or `not-security`, and reads as unknown when absent. The agent sets it, and wfctl stores it without judging it.
 
 Until #1175 decides where security findings may be stored, a security finding's record keeps only metadata that discloses nothing. wfctl refuses its summary, evidence ref, and rule name, checks its commits are on the branch, and stores their count instead of the SHAs, since a SHA beside "security finding" names the fix before it ships. The entry lists each field wfctl withheld, so `wfctl measure` reports it as withheld rather than missing. One function picks the withheld fields, so #1175 replaces it with the project's policy without changing the format. The details stay in the conversation, as `resolving-engineering-findings` already says. The run folder is in the state directory, which `wfctl store state` pushes, so a summary in an ordinary finding record has the same exposure as the report it came from, and #1175 covers both.
 
 Plan-review findings and PR comments don't have a run folder, so they get no finding record here. They are counted as today, by severity only.
+
+## Threat model
+
+### Defends against
+
+The withholding rule stops an unfixed vulnerability's details from reaching someone who reads files wfctl can push, before the fix ships. Those readers are anyone with read access to the repository's spec store, since `wfctl store specs` pushes the measurement records, and anyone who can read the state directory once `wfctl store state` pushes it. The agent writing the table isn't trying to leak anything. It might paste a summary or a commit out of habit, since the table for every other finding carries both, or because the disposition table in the conversation does.
+
+The rule doesn't defend against the reports themselves. A security report in the run folder already names the defect, and #1175 decides where those may be stored.
+
+### Must keep catching
+
+1. (W1) A summary on a security group entry: `{"slot": "s1", "n": 1, "summary": "the guard lets a notes push through"}`
+2. (W2) An evidence ref on a security finding: `"evidence": {"kind": "test", "ref": "tests/test_guard.py::test_notes_push"}`
+3. (W3) A rule name on a security finding: `"rule": "guard/notes-write"`
+4. (W4) A correcting commit SHA in the stored record of a security finding: `"commits": ["3f2a9c1"]` stored as given
+5. (W5) A finding marked `security: true` in another group: `a code entry with "security": true and a summary`
+6. (W6) A finding the agent calls a vulnerability in another group without marking it security: `a code entry with "vulnerability": "confirmed" and a rule`
+7. (W7) A custom group that runs the security rubric: `a group named audit whose skill is reviewing-security`
+8. (W8) Measurement copying a summary or evidence ref from any finding record into the published records: `a code entry's summary in measurement-records.jsonl`
+
+### Accepts
+
+9. (A1) A security finding's severity, slot, disposition, evidence kind, and commit count, which show that a security finding exists and how serious it was: `security/002/s1/1 high applied commit_count 1`
+10. (A2) An agent that leaves `security` and `vulnerability` off a security concern raised in another group: `a code entry describing an injection with no security marker`
+11. (A3) A filed finding's issue number, which the withheld `ref` would have held, since the issue is public once filed: `Left-open: #1234 in a commit trailer`
+12. (A4) The details in the security reports in the run folder, which #1175 decides: `s1.md naming the defect`
+
+wfctl can't catch A2, since deciding whether a code finding is a security concern takes reading it, and that's the agent's part. The reviewing skills ask the reviewer to mark it, and the user reads the disposition table in the conversation.
 
 ## Log
 
