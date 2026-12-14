@@ -505,14 +505,25 @@ def test_implement_reopened_after_a_review_needs_an_incomplete_task(
     assert found["e1"] == expected
 
 
-def test_an_incomplete_task_loses_to_evidence_of_correction() -> None:
-    """A review that found something, or a fix commit, says what the calls did.
-    A task left open doesn't."""
-    found = label(IMPLEMENT, *REVIEWED, reopened("10:20:00", 2), call("c1", "10:30:00"),
-                  event("review-sign-off", "11:00:00"),
-                  call("c2", "11:10:00", commit=True), commit("abc", "11:10:01", corrects=True))
-    assert found["c1"] == ("correction", "inferred", None)
+def test_an_open_task_in_a_correction_window_is_a_conflict_and_a_fix_commit_still_wins() -> None:
+    """A review that found something doesn't make all later work correction:
+    new tasks can open while its window does. The findings say fixing and the
+    task count says new work, so neither label is supported. A `Corrects`
+    commit names the fix itself, so it isn't in doubt."""
+    conflict = ("unattributed", "unattributed", "conflicting-evidence")
+    found = label(IMPLEMENT, *REVIEWED, call("c0", "10:15:00"), reopened("10:20:00", 2),
+                  call("c1", "10:30:00"), call("s1", "10:31:00", subagent="x"),
+                  call("c2", "10:40:00", commit=True), commit("abc", "10:40:01", corrects=True))
+    assert found["c0"] == ("correction", "inferred", None)
+    assert found["c1"] == conflict
+    assert found["s1"] == conflict
     assert found["c2"] == ("correction", "inferred", None)
+
+
+def test_a_reopening_with_every_task_done_keeps_correction() -> None:
+    """A session restart in a fix loop resumes `implement` with nothing left to do."""
+    found = label(IMPLEMENT, *REVIEWED, reopened("10:20:00", 0), call("c1", "10:30:00"))
+    assert found["c1"] == ("correction", "inferred", None)
 
 
 def test_counts_from_before_a_review_or_left_stale_by_a_later_one_decide_nothing() -> None:
@@ -525,3 +536,39 @@ def test_counts_from_before_a_review_or_left_stale_by_a_later_one_decide_nothing
         stale = label(IMPLEMENT, *CLEAN, reopened("10:20:00", 2),
                       event(closer, "10:25:00"), call("c1", "10:30:00"))
         assert stale["c1"] == nothing
+
+
+@pytest.mark.parametrize("closer", [
+    event("review-start", "08:50:00", group="code"),
+    event("review-sign-off", "08:50:00"),
+    event("review-first-sign-off", "08:50:00"),
+    event("review-agent-sign-off", "08:50:00"),
+    event("resume", "08:50:00", step="tasks"),
+], ids=lambda e: f"{e['event']}-{e.get('step', '')}")
+@pytest.mark.parametrize("kind", ["plan", "testing"])
+def test_a_pass_window_ends_at_each_closer(kind: str, closer: dict) -> None:
+    """TR-033. Only the next pass was shown closing a pass window, so a window
+    that ran past a sign-off or a step change would have passed."""
+    found = label(PLANNING, plan_pass("p1", "08:30:00", kind=kind, severities=(
+        {"major": 1} if kind == "plan" else None)),
+        call("c1", "08:40:00"), closer, call("c2", "09:00:00"))
+    assert found["c1"][0] in ("correction", "unattributed")
+    assert found["c2"][2] != "pass-findings-not-recorded"
+    assert found["c2"][0] != "correction"
+
+
+def test_a_plan_pass_with_no_recorded_counts_is_not_a_clean_one() -> None:
+    """TR-034. A scan section with no `Open:` line says nothing about findings,
+    and silence read as zero would report a clean review nobody recorded."""
+    found = label(PLANNING, plan_pass("p1", "08:30:00", severities=None),
+                  call("c1", "08:40:00", writes=True))
+    assert found["c1"] == ("unattributed", "unattributed", "pass-findings-not-recorded")
+
+
+def test_two_sessions_overlapping_in_a_plan_pass_window_are_concurrent() -> None:
+    """TR-037. A pass window holds overlapping sessions to the same rule a run window does."""
+    found = label(PLANNING, plan_pass("p1", "08:30:00", severities={"major": 1}),
+                  call("a1", "08:40:00", session="a"), call("b1", "08:45:00", session="b"),
+                  call("a2", "08:50:00", session="a"), call("b2", "08:55:00", session="b"))
+    for cid in ("a1", "b1", "a2", "b2"):
+        assert found[cid] == ("unattributed", "unattributed", "concurrent-sessions")
