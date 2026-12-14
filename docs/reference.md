@@ -352,7 +352,10 @@ A run has three steps, and `/fanning-out-code-review` drives them:
 1. `wfctl review start <group>` starts the group's next run. It prints the
    reviewers, how many commits the run covers, and the run's reports folder.
    It writes the commits to `run.json` in that folder. They're every commit
-   since the group's last review, or since the branch left the trunk.
+   since the group's last review, or since the branch left the trunk. A run
+   after the group's first also writes `brief.md` there, a history of the
+   group's earlier runs that every reviewer reads, and prints an `earlier`
+   line naming it.
 2. The agent dispatches one reviewer per ID, each with a fresh context. Each
    reviewer writes a report.
 3. `wfctl review check <group>` completes the run when it expects at least one

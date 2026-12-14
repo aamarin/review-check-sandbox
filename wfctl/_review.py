@@ -40,7 +40,8 @@ from pathlib import Path
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
-from wfctl.evidence._brief import Brief, EarlierRun, FindingReader
+from wfctl.evidence._brief import FILE as BRIEF_FILE
+from wfctl.evidence._brief import Brief, EarlierRun, FindingReader, build_brief
 
 TRUNK_MESSAGE = "can't find the trunk branch; set trunk in wfctl.json"
 
@@ -1132,7 +1133,36 @@ def latest_run(agent_dir: Path, group: str) -> Run | None:
 
 
 def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
-    return []
+    """Every run of `group` on this branch, lowest first, for the brief.
+
+    Lenient where `latest_run` is strict. The brief refuses nothing
+    (`review-brief-from-records`), so a record that won't parse, or parses to
+    the wrong shape, reads as unreadable rather than stopping the start.
+    `start` still reads the latest run through `latest_run`, since it numbers
+    the next run from it, and that refusal stays.
+    """
+    found: list[EarlierRun] = []
+    for number in _run_numbers(agent_dir, group):
+        path = group_dir(agent_dir, group) / "runs" / f"{number:03d}" / "run.json"
+        try:
+            record = _read_json(path)
+        except ReviewError:
+            found.append(EarlierRun(number, False))
+            continue
+        commits, reviewers = record.get("commits"), record.get("reviewers")
+        if (
+            not isinstance(commits, list) or not all(isinstance(c, str) for c in commits)
+            or not isinstance(reviewers, list) or not all(isinstance(r, dict) for r in reviewers)
+        ):
+            found.append(EarlierRun(number, False))
+            continue
+        expected = tuple(
+            str(r.get("id")) for r in reviewers if r.get("state", "expected") == "expected"
+        )
+        found.append(EarlierRun(
+            number, True, len(commits), expected, bool(record.get("completed_at")),
+        ))
+    return found
 
 
 def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
@@ -1379,6 +1409,9 @@ def start(
                 break
             except FileExistsError:
                 number += 1
+        # Read before this run's `run.json` exists, so this run isn't among them.
+        earlier = earlier_runs(agent_dir, group.name)
+        brief = build_brief(group.name, branch, earlier, found.commits) if earlier else None
         record: dict[str, object] = {
             "group": group.name,
             "run": number,
@@ -1394,10 +1427,17 @@ def start(
         }
         if overrides:
             record["overrides"] = list(overrides)
+        if brief is not None:
+            # The brief goes first. A folder with no `run.json` is no run to
+            # any reader, so a start that stops between the two writes leaves
+            # nothing behind, where the other order would leave a `brief`
+            # field naming a file that was never written (R-002).
+            write_atomic(path / BRIEF_FILE, brief.text)
+            record["brief"] = brief.record()
         write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
     started = Started(
         group.name, found.base, head, found.commits, Run(number, path, record),
-        tuple(reviewers), unavailable, rounds, (), since,
+        tuple(reviewers), unavailable, rounds, (), since, brief,
     )
     append_event(
         agent_dir, "review-start", group=group.name, run=number, head=head,

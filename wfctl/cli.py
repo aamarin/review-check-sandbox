@@ -9060,6 +9060,8 @@ def review_start_cmd(
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
     _say(f"reports: {started.run.path}/")
+    if started.brief is not None:
+        _say(f"earlier: {started.brief.line}")
     id_width = max(len(r["id"]) for r in started.reviewers)
     width = max(len(r["model"]) for r in started.reviewers)
     for r in started.reviewers:
