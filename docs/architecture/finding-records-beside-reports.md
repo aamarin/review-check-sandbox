@@ -8,7 +8,7 @@ governs: evidence-and-derivation, design-method
 
 ## Decision
 
-After the agent reconciles a review run, it hands its disposition table to wfctl (using `wfctl review findings`), and wfctl writes one finding record per finding into the run's folder, as `findings.json` beside the reports. wfctl gives each finding its identity, checks that every finding in the counted reports has a record, and checks that each correcting commit is on the branch. The agent decides each disposition, and wfctl never judges whether a finding is right. `wfctl measure` copies the structured fields into its own records and leaves the typed text where it is.
+After the agent reconciles a review run, it hands its disposition table to wfctl (using `wfctl review findings`), and wfctl writes one finding record per finding into the run's folder, as `findings.json` beside the reports. wfctl gives each finding its identity, checks that every finding in the counted reports has a record, and checks that each correcting commit is on the branch. The agent decides each disposition, and wfctl never judges whether a finding is right. `wfctl measure` copies the structured fields into its own records and leaves the typed text where it is. Plan review and testing review findings use the same record, stored in the spec folder beside their reports, as Consequences describes.
 
 ## Boundary
 
@@ -71,7 +71,15 @@ By default, a security finding's record keeps only metadata that discloses nothi
 
 When wfctl withholds, it refuses the finding's summary, evidence ref, and rule name, checks its commits are on the branch, and stores their count instead of the SHAs, since a SHA beside "security finding" names the fix before it ships. The entry lists each field wfctl withheld, so `wfctl measure` reports it as withheld rather than missing. One function picks the withheld fields from the setting, so #1175 replaces it with the project's policy without changing the format. The details stay in the conversation, as `resolving-engineering-findings` already says. The run folder is in the state directory, which `wfctl store state` pushes, so a summary in an ordinary finding record has the same exposure as the report it came from, and #1175 covers both.
 
-Plan-review findings and PR comments don't have a run folder, so they get no finding record here. They are counted as today, by severity only.
+Plan review and testing review findings use the same finding record, at every priority. Today, a MAJOR or MINOR finding that no step fixes is carried from round to round with nothing showing it was never decided. On #434, 14 testing findings stayed open through four plan review rounds this way. The record differs from a code review's in three places:
+
+1. A finding's identity is the ID the reviewer already gives it, such as `PR-043` or `TR-022`. The review skills keep that ID when a re-review carries the finding, so a finding raised again in a later round links to the earlier one without `same_as`. `same_as` is still used for a finding raised again under a new ID.
+2. These reviews have no run folder. Each report is one file in the spec folder that the next round overwrites. As a result, wfctl writes one record file per round in the spec folder, beside the report. Each file lists every finding in that round's report with its priority and status, and the disposition the agent recorded for it. The spec folder already holds the report's text, so the record adds no new exposure. A security finding follows the same withholding rule as in a run folder.
+3. A correction to the plan or the test plan has no commit. Its evidence is the plan's new identity, under evidence kind `doc`.
+
+A finding with no recorded disposition reads as undecided, never as resolved. This holds when a re-review carries the finding unchanged, too. The record doesn't change any gate. Whether an undecided finding holds the pipeline is decided by #1039, which owns plan review progression. PR comments still get no finding record.
+
+The same file shape serves all three review types, so `wfctl measure` reads them with one reader. Code review records ship first. Plan review and testing review records ship in a later PR built on the same shape, since they need two report parsers, a record file per round, and changes to both review skills.
 
 ## Threat model
 
@@ -109,3 +117,4 @@ wfctl can't catch A2, since deciding whether a code finding is a security concer
 - 2026-12-14  proposed    — #1159: the record format is the maintainer's decision, written for them to choose
 - 2026-12-14  proposed    — #1159: the maintainer asked that a repository opted in to filing security findings keep the full record, so withholding now follows `file_security_findings` on the trunk
 - 2026-12-14  accepted    — approved at the permission prompt
+- 2026-12-14  amended     — #1159: the maintainer added plan review and testing review findings to the issue's acceptance criteria, so those reviews use the same record, identified by the reviewer's own ID and stored one file per round in the spec folder, and ship in a later PR
