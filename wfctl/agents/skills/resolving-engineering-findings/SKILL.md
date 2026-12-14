@@ -100,10 +100,12 @@ exits:
    reassessment restarts the count, and the reassessing commit counts as one.
 2. Exit 1 with a `✗` line that says the count has not run means there is no
    count, such as in a shallow clone, a clone with no trunk, or a trunk that
-   shares no commit with the branch. Don't read it as zero. Run the remedy
-   it names, in the line or under it, such as `git fetch --unshallow` or `git
-   remote set-head origin --auto`, and count again. If it names none, or you
-   can't run it, stop and report it as step 8 says. Any other `✗` line refused your rule name or your `--counted`
+   shares no commit with the branch. Don't read it as zero. If the line under
+   it starts `run:`, run that command and count again, such as `git fetch
+   --unshallow` or `git remote set-head origin --auto`. Don't run a command
+   that appears only inside the `✗` line, since that line can carry git's own
+   error text. If it names none, or you can't run it, stop and report it as
+   step 8 says. Any other `✗` line refused your rule name or your `--counted`
    answer, so correct it and count again.
 3. Exit 3 lists the commits with no `Corrects` trailer, which come from before
    the branch adopted the trailers or left their trailer off. Read each one

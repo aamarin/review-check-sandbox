@@ -35,6 +35,8 @@ _FORMAT = _FIELD.join([
     "%(trailers:key=Counted,valueonly,unfold,separator=%x1e)",
 ])
 _NONE = "none"
+_SET_HEAD = "git remote set-head origin --auto"
+_SET_HEAD_HINT = f"; run {_SET_HEAD}"
 
 
 class CountNotRun(Exception):
@@ -150,7 +152,14 @@ def _trunk_refs(repo_root: Path) -> list[str]:
     try:
         return _review.trunk_refs(repo_root)
     except _review.ReviewError as e:
-        raise CountNotRun(f"wfctl can't find the trunk: {e}") from e
+        # A stale `origin/HEAD` names its fix at the end of the message. It
+        # moves to the remedy, so the agent runs a command wfctl wrote on its
+        # own `run:` line and never one taken from the `✗` line, which can
+        # carry git's error text.
+        message, remedy = str(e), None
+        if message.endswith(_SET_HEAD_HINT):
+            message, remedy = message.removesuffix(_SET_HEAD_HINT), _SET_HEAD
+        raise CountNotRun(f"wfctl can't find the trunk: {message}", remedy) from e
 
 
 def _refuse_unrelated(repo_root: Path, refs: Sequence[str]) -> None:
