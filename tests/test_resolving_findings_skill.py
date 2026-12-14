@@ -64,9 +64,7 @@ def _says(path: Path, *phrases: str) -> None:
             id="M1",
         ),
         pytest.param(
-            "if the count reaches two earlier corrections, counting both the commits "
-            "the third command lists and those a `counted` trailer names for this "
-            "rule, don't make a third correction",
+            "if the count reaches two, don't make a third correction",
             id="M2",
         ),
         pytest.param(
@@ -731,13 +729,48 @@ def test_a_revise_run_may_write_the_rejection_and_keeps_the_maintainers_ruling()
     _says(
         _PLAN_REVIEW,
         "edit `plan.md`, and the handoff's `## in flight` for a rejected blocker",
-        "`stands: plan review <id> at plan.md <identity>:",
         "without rejecting it again",
     )
     _says(
         _SKILLS / "end-session" / "SKILL.md",
-        "drop a `rejected: plan review` or `stands: plan review` entry once its `plan.md` identity no longer matches",
+        "drop a `rejected: plan review` entry once its `plan.md` identity no longer matches",
     )
+
+
+def test_the_maintainers_ruling_that_a_blocker_stands_outlives_the_edit_it_causes() -> None:
+    """A `stands:` line counted only at the plan identity it named, so the
+    revise run that edited for it made it stale and end-session dropped it
+    before a review saw the fix. Only revise mode wrote it, so a ruling given in
+    any other session was lost and the BLOCKER was rejected again (code review
+    of #1174, run 006)."""
+    _says(
+        _PLAN_REVIEW,
+        "`stands: plan review <id>: <who said so, and where>`",
+        "a `stands` entry counts whatever the `plan.md` identity",
+        "if the maintainer has said a rejected blocker stands, replace its line with the `stands` line before choosing",
+    )
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "carry the `stands: plan review` line in its place",
+        "drop a `stands: plan review` entry once a plan review marks that blocker fixed or the maintainer signs off the plan",
+    )
+
+
+def test_the_count_has_one_definition_every_reader_points_to() -> None:
+    """The count was restated in the trigger, the rename rule, the reassessment
+    reference, and the record, and each new input reached some of them. The
+    agent also left the reassessing commit out of its own count, which the
+    commands include, and made a third correction with no reassessment (code
+    review of #1174, run 006)."""
+    _says(
+        _CORE,
+        "the third command lists the commit that reassessed the rule, and it counts",
+        "read `counted` lines under either name",
+        "`reassessed` and `counted` included",
+    )
+    _says(_REASSESSMENT, "read each commit the count includes")
+    record = (Path(__file__).parents[1] / "docs" / "architecture" / "fix-commit-names-corrected-rule.md").read_text()
+    assert "two commits naming the same rule" not in record
 
 
 def test_a_private_case_closes_on_the_same_terms_as_any_handoff_finding() -> None:
