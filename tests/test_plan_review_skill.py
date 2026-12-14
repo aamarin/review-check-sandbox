@@ -823,3 +823,52 @@ def test_the_tasks_command_sends_an_undecided_major_back_to_plan_review() -> Non
     assert "counting `deferred` or `rejected` line" in step
     assert "run `/plan-review` first and generate no tasks" in step
     assert "Bash(wfctl state-dir*)" in allowed
+
+
+def _approval() -> str:
+    revise = _revise()
+    return revise[revise.index("### Approving MAJOR dispositions") : revise.index("### A decision only the maintainer makes")]
+
+
+def test_the_command_reads_auto_approve_and_treats_silence_as_off() -> None:
+    """C5 (O5). An agent that read a missing key or a failed command as
+    auto-approve on would set dispositions an attended user expected to
+    approve, the way brainstorm guards against."""
+    section1 = _section1()
+    allowed = _arch._frontmatter(_wrapper()).get("allowed-tools", "")
+
+    assert "read `auto_approve`" in section1
+    assert "Anything other than `true`, including an absent key or a failed command, means auto-approve is off" in section1
+    assert "Run `wfctl status --json`" in section1
+    assert "Bash(wfctl status*)" in allowed
+
+
+def test_with_auto_approve_off_the_agent_shows_the_table_and_waits() -> None:
+    """C6 (O6, O32). The maintainer asked for this split on 2026-12-14: an
+    attended run that set MAJOR dispositions itself would make decisions the
+    user expects to make."""
+    approval = _approval()
+
+    assert "If auto-approve is off, show the user one table before acting" in approval
+    assert "the finding, the proposed disposition, and the reason or check behind it" in approval
+    assert "Act on no row until the user answers" in approval
+    assert "BLOCKERs stay out of the table" in approval
+    assert "Accept: act on the row as proposed" in approval
+    assert "A different disposition: act on that one instead" in approval
+    assert "\"Stands\": treat the finding as material, and fix it or ask how" in approval
+    assert "follow the approval step below" in _revise()
+
+
+def test_with_auto_approve_on_each_disposition_stays_traceable() -> None:
+    """C21 (O22). An unattended run's dispositions end with the session unless
+    each one sits in something that outlasts it, and the PR body can't carry
+    them until #1159's finding record exists, so naming it would promise a
+    channel nobody built."""
+    approval = _approval()
+
+    assert "If auto-approve is on, set each disposition without asking, except a decision only the maintainer makes" in approval
+    assert "the finding stays in `plan-review.md` under its ID" in approval
+    assert "a deferral is a filed issue" in approval
+    assert "`## Reassessment` section of `plan.md`" in approval
+    assert "The PR body doesn't list dispositions until #1159's finding record exists" in approval
+    assert "the PR body lists" not in approval
