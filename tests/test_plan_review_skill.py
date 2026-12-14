@@ -1124,3 +1124,15 @@ def test_the_reassessment_count_includes_this_runs_own_fixes() -> None:
 
     assert "add each finding of the family that this run has already fixed, or will fix ahead of this one" in step
     assert "When the count reaches two, write the reassessment before the third fix" in step
+
+
+def test_a_full_review_keeps_earlier_findings_so_repeat_counts_survive() -> None:
+    """#1190 item 1. A full review that dropped the earlier `fixed` findings
+    left each `Repeats` link naming an absent ID, so a defect fixed twice
+    counted zero and skipped its reassessment. The skill already carries the
+    findings forward in a full review, and this keeps it doing so."""
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+    full = skill[skill.index("Run a full review of the whole of `spec.md` and `plan.md`") : skill.index("### 4. Run the deterministic checks first")]
+
+    assert "When an earlier report exists, still carry its findings forward under their earlier IDs and titles" in full
+    assert "mark each one `fixed` or `open`" in full
