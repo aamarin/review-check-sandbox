@@ -479,3 +479,49 @@ def test_a_testing_review_on_the_no_spec_route_leaves_the_build_as_implementatio
     assert found["c1"] == ("implementation", "inferred", None)
     assert found["c2"] == ("implementation", "inferred", None)
     assert found["c3"] == ("implementation", "inferred", None)
+
+
+CLEAN = (run("security", 1, "10:00:00", "10:10:00"), report("security", 1, "s1"))
+
+
+def reopened(clock: str, incomplete: int) -> dict:
+    return event("resume", clock, step="implement", tasks_total=5, tasks_incomplete=incomplete)
+
+
+@pytest.mark.parametrize(("incomplete", "expected"), [
+    (2, ("implementation", "inferred", None)),
+    (0, ("unattributed", "unattributed", "no-evidence-after-review")),
+], ids=["open task", "every task done"])
+def test_implement_reopened_after_a_review_needs_an_incomplete_task(
+    incomplete: int, expected: tuple,
+) -> None:
+    """Rule 8. #1180's first criterion: a second wave of tasks after a clean
+    review read as unattributed. With every task done, the reopening came from
+    uncommitted fixes, so the counts decide nothing."""
+    found = label(IMPLEMENT, *CLEAN, reopened("10:20:00", incomplete),
+                  call("c1", "10:30:00", writes=True),
+                  call("e1", "10:31:00", subagent="explore"))
+    assert found["c1"] == expected
+    assert found["e1"] == expected
+
+
+def test_an_incomplete_task_loses_to_evidence_of_correction() -> None:
+    """A review that found something, or a fix commit, says what the calls did.
+    A task left open doesn't."""
+    found = label(IMPLEMENT, *REVIEWED, reopened("10:20:00", 2), call("c1", "10:30:00"),
+                  event("review-sign-off", "11:00:00"),
+                  call("c2", "11:10:00", commit=True), commit("abc", "11:10:01", corrects=True))
+    assert found["c1"] == ("correction", "inferred", None)
+    assert found["c2"] == ("correction", "inferred", None)
+
+
+def test_counts_from_before_a_review_or_left_stale_by_a_later_one_decide_nothing() -> None:
+    """Rule 8 reads a reopening. Counts from before the review finished aren't
+    one, and a later review start or sign-off leaves them stale."""
+    nothing = ("unattributed", "unattributed", "no-evidence-after-review")
+    before = label(IMPLEMENT, reopened("09:30:00", 2), *CLEAN, call("c1", "10:30:00"))
+    assert before["c1"] == nothing
+    for closer in ("review-start", "review-sign-off"):
+        stale = label(IMPLEMENT, *CLEAN, reopened("10:20:00", 2),
+                      event(closer, "10:25:00"), call("c1", "10:30:00"))
+        assert stale["c1"] == nothing

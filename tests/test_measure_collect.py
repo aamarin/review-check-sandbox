@@ -652,3 +652,17 @@ def test_an_event_keeps_the_id_the_collector_gave_it_before_this_change(tmp_path
 
     assert [r["id"] for r in found] == OLD_IDS
     assert sorted(id_ for kind, id_ in again.by_id if kind == "event") == OLD_IDS
+
+
+def test_a_step_event_keeps_its_task_counts() -> None:
+    """Rule 8 reads the two counts. Anything that isn't a count is dropped, and
+    both stay out of the ID so a stored event matches its re-read."""
+    from wfctl.evidence._measure import _sources
+    base = {"ts": "2026-12-10T01:01:00Z", "event": "resume", "step": "implement"}
+    (kept,) = _sources.event_records([{**base, "tasks_total": 5, "tasks_incomplete": 2}])
+    (bad,) = _sources.event_records([{**base, "tasks_total": "5", "tasks_incomplete": True}])
+    (old,) = _sources.event_records([base])
+
+    assert (kept["tasks_total"], kept["tasks_incomplete"]) == (5, 2)
+    assert "tasks_total" not in bad and "tasks_incomplete" not in bad
+    assert kept["id"] == old["id"]
