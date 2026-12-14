@@ -44,7 +44,10 @@ resolve outside the working tree.
 
 Run `wfctl status --json`. Take the entry in `steps` whose `name` is `plan`, then
 the entry in its `sub_steps` whose `name` is `plan-review`, and read that entry's
-`state` and `annotation`. Choose the mode from this table:
+`state` and `annotation`. From the same payload, read `auto_approve`. Anything
+other than `true`, including an absent key or a failed command, means
+auto-approve is off, and section 3's approval step reads it. Choose the mode
+from this table:
 
 | The pass reads | Mode |
 | --- | --- |
@@ -273,7 +276,8 @@ section 8 after a review run.
       never defers or rejects one alone.
 
    A rejected MAJOR doesn't make the run stop instead of handing back. Only
-   rejected BLOCKERs do that.
+   rejected BLOCKERs do that. Before acting on any MAJOR, follow the approval
+   step below.
 
    A BLOCKER the check doesn't bear out is `rejected` with the check that
    settled it, and this run's first edits leave it out. Don't clear it
@@ -326,6 +330,28 @@ section 8 after a review run.
    deferred or rejected MAJORs leaves `plan.md` unchanged, so the pass reads
    `done` and the plan goes on to tasks with no extra round.
 7. Go to section 8.
+
+### Approving MAJOR dispositions
+
+If auto-approve is off, show the user one table before acting, with a row for
+each undecided MAJOR: the finding, the proposed disposition, and the reason or
+check behind it. BLOCKERs stay out of the table, since the steps above edit
+for them without asking. Act on no row until the user answers. The user
+answers each row in one of three ways:
+
+1. Accept: act on the row as proposed.
+2. A different disposition: act on that one instead.
+3. "Stands": treat the finding as material, and fix it or ask how.
+
+If auto-approve is on, set each disposition without asking, except a decision
+only the maintainer makes, which the next step reserves. The PR body doesn't
+list dispositions until #1159's finding record exists. Until then, each one
+stays traceable in an artifact that outlasts the session: the finding stays
+in `plan-review.md` under its ID, a deferral is a filed issue, and a
+reassessment is the `## Reassessment` section of `plan.md`. `wfctl store
+specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is the
+exception, since it stays only in the handoff line, which `wfctl store specs`
+doesn't push.
 
 ### A decision only the maintainer makes
 
