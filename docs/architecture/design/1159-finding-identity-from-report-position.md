@@ -21,7 +21,7 @@ Two readers depend on the answer. `wfctl measure` counts distinct, duplicate, an
 ## Assumed
 
 - Each finding in a report starts with one severity line. A report that puts two findings under one severity line, or one finding under two, numbers them wrong. The coverage check makes that visible, since the agent's table won't line up with wfctl's numbering, and the agent then reports the mismatch instead of recording.
-- A report isn't edited after its table is recorded. A format correction happens before the table is recorded, so the stored digest is the corrected report's. If a report is edited later, the digest stored in `findings.json` no longer matches, and `wfctl measure` marks that run's findings partial.
+- A report isn't edited after its table is recorded. A format correction happens before the table is recorded, so the stored digest is the corrected report's. If a report is edited later, the digest stored in `findings.json` no longer matches. `wfctl measure` then marks that run's findings partial, and `wfctl review findings` refuses to record the run again, since the new numbering would give an existing ID to a different finding.
 
 ## Direct baseline
 
@@ -81,3 +81,4 @@ Moving the parser changes no count, so `measurement.json` from before the move s
 ## Log
 
 - 2026-12-14  proposed  — #1159: depends on the maintainer's choice in `finding-records-beside-reports`
+- 2026-12-14  proposed  — #1159: the PR review found that recording a run again after a report changed reassigned IDs, so that is now refused
