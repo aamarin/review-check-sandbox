@@ -96,7 +96,9 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
         first_calls.setdefault((c["session"], c.get("subagent")), _at(c))
 
     labels: dict[str, Label] = {}
-    for c in calls:
+    # Coordinators first, since rule 9 reads a coordinator's label, and a
+    # subagent can log in its coordinator's millisecond.
+    for c in sorted(calls, key=lambda c: c["role"] != "coordinator"):
         at = _at(c)
         here = position(next((s for t, s in reversed(steps) if t <= at), None))
         if c["role"] == "coordinator":
@@ -231,7 +233,8 @@ def _fix_calls(coordinators: list[dict], commits: list[dict]) -> set[str]:
     """Committing calls matched to exactly one `Corrects` commit, by time to
     the second: at or after the call, and no later than the session's next call.
 
-    A commit two sessions' calls both match goes to neither.
+    A commit two calls both match goes to neither. That covers two calls of
+    one session in the same second, since a commit's time has no fraction.
     """
     by_session: dict[str, list[dict]] = defaultdict(list)
     for c in coordinators:
@@ -243,11 +246,11 @@ def _fix_calls(coordinators: list[dict], commits: list[dict]) -> set[str]:
                 continue
             low = _at(c).replace(microsecond=0)
             high = _at(following) if following else None
-            matches[c["id"]] = [m for m in commits
-                                if low <= _at(m) and (high is None or _at(m) <= high)]
+            matches[c["id"]] = [m for m in commits if m.get("corrects")
+                                and low <= _at(m) and (high is None or _at(m) <= high)]
     claimed: dict[str, int] = defaultdict(int)
     for found in matches.values():
         for m in found:
             claimed[m["id"]] += 1
     return {cid for cid, found in matches.items()
-            if len(found) == 1 and found[0].get("corrects") and claimed[found[0]["id"]] == 1}
+            if len(found) == 1 and claimed[found[0]["id"]] == 1}
