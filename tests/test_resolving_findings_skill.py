@@ -75,6 +75,8 @@ def _says(path: Path, *phrases: str) -> None:
     ],
 )
 def test_the_core_states_each_practice_as_its_own_instruction(phrase: str) -> None:
+    """Each practice the method adopted is its own sentence, so an edit that
+    drops one, or folds it into another's clause, fails here by name."""
     _says(_CORE, phrase)
 
 
@@ -122,6 +124,8 @@ def test_implement_grants_the_count_and_its_recovery() -> None:
 
 
 def test_the_core_names_every_fix_commit_s_rule_and_reuses_names() -> None:
+    """The count reads the rule name a fix commit carries, so a fix with no
+    name, or a new name for an old rule, never reaches the trigger."""
     _says(
         _CORE,
         "every fix commit carries a `corrects:` trailer",
@@ -132,6 +136,8 @@ def test_the_core_names_every_fix_commit_s_rule_and_reuses_names() -> None:
 
 
 def test_the_core_says_what_can_t_be_deferred_and_what_material_means() -> None:
+    """Without the list, a reviewer's severity decides materiality, and a
+    material finding can be deferred with an issue at the round cap."""
     _says(
         _CORE,
         "a material finding, an unverified material finding, and any security "
@@ -172,6 +178,8 @@ def test_the_core_keeps_a_left_open_security_or_material_case_open() -> None:
 
 
 def test_the_core_keeps_the_practices_taken_from_the_copied_skill() -> None:
+    """The core replaced `receiving-code-review`, and a practice it didn't
+    carry over is one no caller teaches any more (#595)."""
     _says(
         _CORE,
         "verify before you implement",
@@ -185,6 +193,8 @@ def test_the_core_keeps_the_practices_taken_from_the_copied_skill() -> None:
 
 
 def test_the_core_is_model_invocable_and_names_its_moments() -> None:
+    """A failing check or a PR comment arrives with nobody typing a command,
+    so the model has to find the skill from its description."""
     meta = _arch._frontmatter(_CORE.read_text())
     assert meta.get("name") == "resolving-engineering-findings"
     assert "disable-model-invocation" not in meta
@@ -197,6 +207,9 @@ def _dispositions(text: str) -> set[str]:
 
 
 def test_the_core_and_the_panel_list_the_same_five_dispositions() -> None:
+    """The coordinator reports dispositions from the panel's step and the
+    fixer acts on the core's. A sixth name in one of them is a finding
+    the other doesn't know how to close."""
     assert _dispositions(_CORE.read_text()) == _DISPOSITIONS
     step = _PANEL.read_text().split("## Step 5")[1].split("## Step 6")[0]
     named = set(re.findall(r"\*\*(applied|accepted|rejected|unverified|deferred)\*\*", step))
@@ -210,6 +223,9 @@ def test_the_core_and_the_panel_list_the_same_five_dispositions() -> None:
 
 
 def test_the_reassessment_requires_each_part_and_outcome() -> None:
+    """A reassessment missing a part reads as done while it skips the
+    question that would have changed the approach, which is how the
+    #1128 guard fixes kept patching one form at a time."""
     _says(
         _REASSESSMENT,
         "the intended outcome and the decisions that bind it",
@@ -229,10 +245,14 @@ def test_the_reassessment_requires_each_part_and_outcome() -> None:
 
 
 def test_an_escalation_with_no_commit_reaches_in_flight() -> None:
+    """An escalation that commits nothing leaves no trace for a restarted
+    session except the handoff, so the core has to name it."""
     _says(_CORE, "`## In Flight`", "session-summary.md")
 
 
 def test_the_implement_command_grants_the_escalation_s_read() -> None:
+    """Implement runs inside its tool list, and an escalation it can't write
+    to the state dir stops the run instead of reaching the handoff."""
     assert "Bash(wfctl state-dir*)" in _IMPLEMENT.read_text()
 
 
@@ -269,6 +289,8 @@ def test_the_plan_review_command_grants_the_handoff_read() -> None:
     ],
 )
 def test_each_caller_names_the_core_by_path(caller: str) -> None:
+    """A caller that names the method only by name can reach a host's
+    built-in skill of that name instead of the one wfctl ships (#468)."""
     assert _CORE_PATH in (_AGENTS / caller).read_text()
 
 
@@ -280,18 +302,24 @@ def test_the_security_rubric_does_not_point_at_the_core() -> None:
 
 
 def test_plan_revise_uses_the_core_without_trailers() -> None:
+    """Plan revise edits `plan.md`, which no commit carries, so a trailer
+    instruction there would send the agent to commit spec files."""
     revise = _PLAN_REVIEW.read_text().split("## 3. The revise mode")[1].split("\n## 4.")[0]
     assert _CORE_PATH in revise
     assert "Corrects:" not in revise
 
 
 def test_code_review_no_longer_defers_a_warning_by_justification() -> None:
+    """The old rubric let any WARNING be deferred with a sentence, which is
+    the silent deferral of a material finding the issue rules out."""
     assert "defer only with written justification" not in " ".join(
         _CODE_REVIEW.read_text().split()
     )
 
 
 def test_the_coordinator_checks_each_corrects_name() -> None:
+    """Two names for one rule split its count, so the coordinator is the
+    one place that compares each fix's trailer with the finding."""
     step = _PANEL.read_text().split("## Step 4")[1].split("## Step 5")[0]
     assert "Corrects" in step
 

@@ -5211,6 +5211,9 @@ def _old_then_new(
 def test_the_claude_layer_mirrors_the_shared_method(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Claude Code reads skills only from `.claude/skills/`, so a core
+    left out of the mirror set is a method the Claude host never loads,
+    while every caller still points at it (#595)."""
     monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
     _install_layer("claude")
 
@@ -5223,6 +5226,8 @@ def test_the_claude_layer_mirrors_the_shared_method(
 def test_a_fresh_install_has_the_shared_method_and_neither_retired_skill(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch, layer: str
 ) -> None:
+    """A new project gets the one method and none of the two copied skills
+    it replaced, so no caller can reach a retired copy by name (#595)."""
     monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
     _install_layer(layer)
 
@@ -5238,6 +5243,9 @@ def test_an_upgrade_with_prune_matches_a_fresh_install(
     tmp_path_factory: pytest.TempPathFactory,
     layer: str,
 ) -> None:
+    """An upgraded project that still holds a retired file runs different
+    instructions than a fresh one, with nothing to say so. The issue's
+    criterion is that the upgrade removes them (#1167)."""
     repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
     _old_then_new(monkeypatch, tmp_path_factory.mktemp("upgrade"), layer)
     _install_layer(layer, "--prune")
@@ -5256,6 +5264,8 @@ def test_the_prune_removes_the_retired_skills_and_their_wrappers(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
+    """A retired skill whose wrapper command survives can still be invoked
+    by its slash command, so the prune has to remove both."""
     repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
     _old_then_new(monkeypatch, tmp_path_factory.mktemp("prune"), "claude")
     gone = [
@@ -5275,6 +5285,8 @@ def test_the_prune_removes_the_retired_skills_and_their_wrappers(
 def test_the_prune_keeps_a_users_own_skill_at_a_retired_name(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The prune removes only files on wfctl's record, and a user who wrote
+    their own skill under a retired name would otherwise lose it."""
     monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", _shipped_bundle())
     _install_layer("claude")
     repo_root = Path(os.environ["WFCTL_REPO_ROOT"])

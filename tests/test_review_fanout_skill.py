@@ -362,6 +362,9 @@ def test_a_rejected_row_names_the_check_that_settled_it() -> None:
 
 
 def test_the_hand_off_rules_are_the_panel_s_own() -> None:
+    """The hand-off rules lived in `requesting-code-review`, which #595
+    retired. Without them here, a reviewer could get the session's
+    history or another reviewer's findings and stop being independent."""
     step = _step("## Step 2", "## Step 3")
 
     assert "what the change is supposed to do" in step

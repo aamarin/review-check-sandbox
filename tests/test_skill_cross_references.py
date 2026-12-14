@@ -971,6 +971,9 @@ _RUBRIC_BY_NAME = re.compile(
 
 
 def test_no_shipped_file_sends_a_reviewer_to_a_rubric_by_name() -> None:
+    """A reviewer told to follow a rubric by name can load a host's
+    built-in skill of that name instead of the shipped rubric (#468),
+    so every rubric is named by its path (#595)."""
     by_name = sorted(
         str(md.relative_to(_AGENTS))
         for md in _AGENTS.rglob("*.md")
