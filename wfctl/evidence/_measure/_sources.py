@@ -26,7 +26,8 @@ from .._findings import (
 from ._records import instant, is_utc
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
-                 "layer", "wfctl_version", "content_hash", "source_kind", "source_commit")
+                 "layer", "wfctl_version", "content_hash", "source_kind", "source_commit",
+                 "inconclusive")
 
 
 def event_records(events: list[dict]) -> list[dict]:
@@ -59,10 +60,14 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     if found is None or not trunk:
         return []
     ref, _ = found
-    listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
+    listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct %P", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
-    return [{"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
-            for sha, at in (line.split() for line in listed.splitlines())]
+    commits: list[dict] = []
+    for sha, at, *parents in (line.split() for line in listed.splitlines()):
+        record = {"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
+        # The first parent, so measure can tell whether a verify's commit holds a fix.
+        commits.append({**record, "parent": parents[0]} if parents else record)
+    return commits
 
 
 def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:
@@ -398,10 +403,13 @@ def finding_records(agent_dir: Path) -> list[dict]:
                             "slots": sorted(filter(REVIEWER_ID.fullmatch, table["reports"]))})
         else:
             records.append({**record, "availability": "measured", "slots": slots})
-        for entry in table["entries"]:
-            finding = _finding(entry, group, number)
-            if finding is not None:
-                records.append({**finding, "ts": ts})
+        findings = [_finding(entry, group, number) for entry in table["entries"]]
+        if None in findings:
+            # A dropped entry would read as a finding nobody raised, and the
+            # table would replace the run's stored findings with fewer.
+            records[-1] = {**record, "availability": "unavailable", "reason": "invalid-entry"}
+            continue
+        records += [{**finding, "ts": ts} for finding in findings if finding is not None]
     return records
 
 

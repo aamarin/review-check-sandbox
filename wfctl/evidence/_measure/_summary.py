@@ -381,13 +381,29 @@ def _verified(finding: dict, findings: dict[str, dict], by_kind: dict[str, list[
 
     later = [run for run in by_kind["review-run"] if held(run)]
 
+    parent = {c["sha"]: c.get("parent") for c in by_kind["commit"]}
+
+    def holds(head: object, sha: str) -> bool:
+        """Whether `sha` is `head` or one of its first-parent ancestors on the branch."""
+        seen = set()
+        while isinstance(head, str) and head not in seen:
+            if head == sha:
+                return True
+            seen.add(head)
+            head = parent.get(head)
+        return False
+
     def checked(sha: str) -> bool:
         if any(sha in run.get("commits", []) for run in later):
             return True
-        # A light verify runs only the tests named like the changed files.
+        # A light verify runs only the tests named like the changed files. An
+        # inconclusive one ran while the tree changed, and a record with no
+        # `inconclusive` can't say it didn't.
         return sha in made and any(
             e["event"] == "verify" and e.get("verify_kind") == "full" and e.get("exit") == 0
-            and e["ts"] >= made[sha] for e in by_kind["event"])
+            and e.get("inconclusive") is False and e["ts"] >= made[sha]
+            and holds(e.get("sha"), sha)
+            for e in by_kind["event"])
 
     return all(checked(sha) for sha in finding["commits"])
 
