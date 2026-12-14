@@ -31,7 +31,7 @@ The planning agent names a rule for each plan fix, the way the shared method nam
 
 ## Decision
 
-The reviewer marks a new finding `Repeats PR-NNN` when it's the same kind of defect as an earlier finding in the report, using an #871 family name where one fits. The links group findings into a family, and the count for a finding is the number of `fixed` findings in its family, read from the report. `references/report-format.md` is the one definition of which findings form a family and how they're counted.
+The reviewer marks a new finding `Repeats PR-NNN` when it's the same kind of defect as an earlier finding in the report that a revision fixed, using an #871 family name where one fits. The links group findings into a family, and the count for a finding is the number of `fixed` findings in its family, read from the report. `references/report-format.md` is the one definition of which findings form a family and how they're counted.
 
 When the count reaches two, the agent writes the shared method's reassessment, `references/reassessment.md` unchanged, into a `## Reassessment` section of `plan.md` before the third fix. A review that carries an earlier report's findings and finds a family with three fixed findings and no reassessment for it in `plan.md` raises a MAJOR `Assumption Challenge` finding.
 

@@ -89,7 +89,10 @@ Every open MAJOR gets a decision before tasks, and a material one is fixed or ta
 
 A review run can now edit `plan.md`. The skill stays read-only, since the edit happens in the planning session after the reviewer has finished, but a reader of the command has one more path to follow.
 
-The rule is prose. A run that skips the MAJOR resolution leaves the report with an open MAJOR and no handoff line, and nothing deterministic reports that until #1159's record exists.
+The rule is prose. A run that skips the MAJOR resolution leaves the report with an open MAJOR and no handoff line, and nothing deterministic reports that until #1159's record exists. The maintainer accepted that gap until #1159, on the condition that every MAJOR is still resolved or escalated before tasks. Two prose steps meet that condition, and both read the report on disk, so they work the same after a restart or a context compaction:
+
+1. A `/plan-review` over a `done` pass with an undecided MAJOR selects the revise row. This also picks up the MAJORs an in-place review leaves behind.
+2. `/speckit.tasks` runs `/plan-review` first when the report still has an undecided MAJOR.
 
 The agent can still run `wfctl step sign-off`, which clears an open BLOCKER, and only the command text forbids it on a maintainer decision. Making that command wait for a person is #100's waiver-authority question.
 
@@ -105,3 +108,4 @@ The agent can still run `wfctl step sign-off`, which clears an open BLOCKER, and
 - 2026-12-14  proposed  — #1039 plan-review convergence design
 - 2026-12-14  revised  — the maintainer asked that, with auto-approve off, the agent asks before acting on each MAJOR
 - 2026-12-14  revised  — after plan review round 3, the maintainer approved holding maintainer decisions and material security findings as BLOCKERs, and dropping the PR body until #1159
+- 2026-12-14  revised  — after plan review round 4, the maintainer accepted the E2 gap until #1159 on the condition that every MAJOR is resolved or escalated before tasks
