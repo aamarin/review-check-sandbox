@@ -88,3 +88,4 @@ The `end` event's `step` field holds the status line, which can include a comman
 - 2026-12-14  amended     — #1180 code review round 4: a testing review at `implement` opens no window, and agent effort is a lower bound
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — #1180: new tasks can open while a correction window does, and a window alone read that build work as correction
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
