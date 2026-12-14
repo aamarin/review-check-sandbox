@@ -708,6 +708,25 @@ def test_the_core_tells_a_count_that_did_not_run_from_a_refused_input() -> None:
         _CORE,
         "a `✗` line that says the count has not run",
         "if it names none, or you can't run it, stop and report it as step 8 says",
+        "run the remedy it names, in the line or under it",
         "any other `✗` line refused your rule name or your `--counted` answer",
     )
     assert "a `✗` line with no remedy refused" not in _prose(_CORE)
+
+
+
+def test_the_count_s_remedy_is_run_wherever_the_line_names_it() -> None:
+    """The reworded exit-1 text ran a remedy only from the line under the `✗`.
+    A clone with no `origin/HEAD` names `git remote set-head origin --auto`
+    inside the `✗` line, so the agent stopped where it used to recover (code
+    run 011, c1)."""
+    _says(_CORE, "run the remedy it names, in the line or under it")
+    assert "if the line under it names a remedy" not in _prose(_CORE)
+
+
+def test_a_left_open_trailer_names_the_held_pointer_not_a_removed_file() -> None:
+    """The example named a "private entry", the heading in a file the skill no
+    longer writes (code run 011, c2)."""
+    _says(_CORE, "`left-open: private, until fixed 1167-x, 2026-12-14 1`")
+    assert "private entry 2026-12-14 1" not in _prose(_CORE)
+

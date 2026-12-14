@@ -359,7 +359,12 @@ def test_a_reassessing_commit_counts_without_a_corrects_trailer(branch: Path) ->
     _fix(branch, _RULE)
     _fix(branch, _RULE)
     _commit(branch, f"fix: rethink\n\nWhy.\n\nReassessed: {_RULE}\nCo-Authored-By: S <s@example.com>")
-    assert count_corrections(branch, _RULE).total == 1
+    found = count_corrections(branch, _RULE)
+    assert found.total == 1
+    # The reassessing commit already counts, so it never waits on a judgment
+    # of itself. Matching it by object identity across two reads of history
+    # listed it as pending (code run 011, c1 - c4).
+    assert found.pending == []
 
 
 def test_a_rule_name_with_a_space_is_refused(branch: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -396,7 +401,9 @@ def test_a_commit_with_no_trailer_after_a_judgment_waits_on_its_own_judgment(
 
     judged = count_corrections(branch, _RULE, answer=[late])
     assert judged.total == 3
-    assert judged.counted_trailers() == [f"Counted: {_RULE} {late[:8]}"]
+    assert judged.counted_trailers() == [
+        f"Counted: {_RULE} {early[:8]}", f"Counted: {_RULE} {late[:8]}",
+    ]
 
 
 def test_a_commit_with_no_trailer_merged_in_after_a_judgment_waits_on_its_judgment(
@@ -532,3 +539,47 @@ def test_an_unrelated_trunk_gives_no_count_and_no_remedy_that_cant_fix_it(
     assert "has not run" in result.output
     assert "  run: " not in result.output
     assert "set-head" not in result.output
+
+
+
+# Code review run 011 ---------------------------------------------------------
+
+
+def test_a_later_none_doesnt_cover_a_commit_a_stale_judgment_counted(
+    remote: Path, branch: Path, tmp_path: Path,
+) -> None:
+    """Each judgment covered only the commits new since the one before. After a
+    rebase, the first judgment's id went stale, and the later `none` covered
+    the commit it had counted, so the total fell from 3 to 2 with nothing
+    pending (code run 011, c1 and c2). Each judgment now restates every
+    earlier one, so the newest judgment goes stale too and asks again."""
+    early = _commit(branch, "fix(guard): an early fix with no trailer")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} {early[:8]}")
+    _commit(branch, "docs: unrelated")
+    again = count_corrections(branch, _RULE, answer=["none"])
+    assert again.counted_trailers() == [f"Counted: {_RULE} {early[:8]}"]
+    _fix(branch, _RULE, extra="\n".join(again.counted_trailers()))
+    assert count_corrections(branch, _RULE).total == 3
+
+    _push_to_trunk(remote, tmp_path, "trunk moves")
+    _git(branch, "fetch", "-q", "origin")
+    _git(branch, "rebase", "-q", "origin/main")
+
+    found = count_corrections(branch, _RULE)
+    assert found.stale is not None
+    assert "fix(guard): an early fix with no trailer" in {c.subject for c in found.pending}
+
+
+def test_a_judgment_written_by_the_count_before_this_fix_is_read_as_the_newest(
+    branch: Path,
+) -> None:
+    """A branch can already carry a `Counted: <rule> none` from the count that
+    covered only new commits. It still covers the commits behind it, and the
+    count asks only about commits after it."""
+    _commit(branch, "test: before")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} none")
+    late = _commit(branch, "test: after")
+    found = count_corrections(branch, _RULE)
+    assert [c.sha for c in found.pending] == [late]
+    assert found.total == 1
+
