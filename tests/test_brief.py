@@ -207,6 +207,50 @@ def test_text_from_a_finding_record_stays_on_one_line() -> None:
     assert '  "say \\"hi\\" \\\\ there ## This run\'s commits x y z w v u t s"' in text
 
 
+def test_no_field_of_a_finding_record_leaves_its_line() -> None:
+    """Every field reaches the brief or the `earlier` line, and the rule is
+    applied where the findings enter the builder, so a field printed in a
+    new place can't skip it. The correcting commit and the disposition were
+    the two the render sites missed (code reviews c1, c2, and c4 on #696)."""
+    hostile = Finding("F-1", 1, "p", None, "s", "nit", "applied\n- c9 claude", "r",
+                      ("\n## Ru",), "#1\n## x")
+
+    brief = build_brief("code", "b", [done(1, findings=RunFindings((hostile,)))], [A])
+
+    headings = [line for line in brief.text.splitlines() if line.startswith("#")]
+    assert headings == ["# Earlier rounds of code on b", "## Runs", "## Findings",
+                        "## This run's commits"]
+    assert "\n" not in brief.line
+    assert "  corrected by  ## Ru (rewritten)" in brief.text.splitlines()
+
+
+def test_an_abbreviated_correcting_commit_names_the_commit_it_abbreviates() -> None:
+    """A record can name a commit by a short id, and matching it only against
+    full ids labels a fix in this run as earlier and its commit as having no
+    finding, so the reviewer skips checking it (code reviews c1 and c2 on
+    #696)."""
+    recorded = RunFindings((finding("F-0001", "applied", corrected=(A[:7], C[:7])),))
+
+    text = build_brief("code", "b", [done(1, findings=recorded)], [A, B]).text
+
+    assert "  corrected by aaaaaaa (in this run), ccccccc (earlier)" in text.splitlines()
+    assert section(text, "## This run's commits") == [
+        "- aaaaaaa · corrects F-0001",
+        "- bbbbbbb · no earlier finding",
+    ]
+
+
+def test_a_finding_names_its_issue_before_the_commits_that_correct_it() -> None:
+    """contracts/brief-file.md puts `issue:` above `corrected by`, and a
+    reviewer reading two briefs shouldn't meet two orders (code review c2 on
+    #696)."""
+    recorded = RunFindings((finding("F-1", "deferred", corrected=(A,), issue="#7"),))
+
+    lines = build_brief("code", "b", [done(1, findings=recorded)], [A]).text.splitlines()
+
+    assert lines.index("  issue: #7") < lines.index("  corrected by aaaaaaa (in this run)")
+
+
 def test_a_reviewer_id_from_an_earlier_run_stays_on_one_line() -> None:
     """The ids come from an earlier `run.json`, which the coordinating agent can
     edit, so a line break in one could start a heading that reads as wfctl's

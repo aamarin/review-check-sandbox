@@ -4124,6 +4124,47 @@ def test_a_correcting_commit_that_reads_as_an_option_is_rewritten(
     assert "  corrected by --help (rewritten)" in started.brief.text.splitlines()
 
 
+def test_the_brief_on_disk_is_the_utf_8_its_hash_names(repo: Path, state: Path) -> None:
+    """The `sha256` in `run.json` hashes UTF-8, and every brief carries `·`. A
+    file written in the locale's encoding fails outright under ASCII and
+    hashes to something else under Latin-1 (code review c1 on #696). C with
+    coercion and UTF-8 mode off is the locale every machine has."""
+    import hashlib
+    import sys
+
+    commit(repo, "a")
+    start_runs(repo, state, 1)
+    env = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0",
+           "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    code = (
+        "import sys; from pathlib import Path; from wfctl import _review; "
+        "from tests.test_review import SECURITY; "
+        "_review.start(Path(sys.argv[1]), Path(sys.argv[2]), SECURITY, cap=9)"
+    )
+
+    done = subprocess.run([sys.executable, "-c", code, str(repo), str(state)],
+                          env=env, capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr.strip().splitlines()[-1:]
+    record = json.loads((run_dir(state, 2) / "run.json").read_text())
+    data = (run_dir(state, 2) / "brief.md").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == record["brief"]["sha256"]
+    assert "·".encode("utf-8") in data
+
+
+def test_an_earlier_reviewer_with_no_id_is_left_out(repo: Path, state: Path) -> None:
+    """`str(None)` would print a reviewer called `None` in the brief (code
+    review c2 on #696)."""
+    commit(repo, "a")
+    start_runs(repo, state, 1)
+    path = run_dir(state, 1) / "run.json"
+    record = json.loads(path.read_text())
+    del record["reviewers"][0]["id"]
+    path.write_text(json.dumps(record))
+
+    assert _review.earlier_runs(state, "security")[0].reviewers == ("s2", "s3")
+
+
 def test_a_brief_line_above_the_verdict_still_counts() -> None:
     """The dispatch bullet puts `Brief:` above `Reviewed:` because `judge`
     counts a report only when it ends on its verdict. This pins `judge` as it
