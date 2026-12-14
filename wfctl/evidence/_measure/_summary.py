@@ -19,7 +19,6 @@ _RESTART_MATCH = 3
 # A compaction summary this close to a recorded compaction is the same one.
 _COMPACTION_MATCH = 60
 _AGENT_SIGN_OFFS = {"review-agent-sign-off"}
-_SIGN_OFFS = SIGN_OFFS
 # The kinds the activity rules read.
 _EVIDENCE = ("call", "event", "review-run", "review-report", "review-pass", "commit")
 
@@ -317,7 +316,7 @@ def _entry(group: str, run: int, *, due: str, reason: str, method: object, revie
 
 def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
     """The code, security, and other group runs, from their run folders."""
-    sign_offs = [e for e in by_kind["event"] if e["event"] in _SIGN_OFFS - {"sign-off"}]
+    sign_offs = [e for e in by_kind["event"] if e["event"] in SIGN_OFFS - {"sign-off"}]
     commits = by_kind["commit"]
     reports: dict[tuple, list[dict]] = defaultdict(list)
     for report in by_kind["review-report"]:
@@ -448,6 +447,6 @@ def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
                       "verdict": r.get("verdict")} for r in reports],
         "sign_offs": [{"ts": e["ts"], "event": e["event"],
                        "by": "agent" if e["event"] in _AGENT_SIGN_OFFS else "person"}
-                      for e in events if e["event"] in _SIGN_OFFS],
+                      for e in events if e["event"] in SIGN_OFFS],
         "pr": {"value": pr["value"], "availability": pr["availability"]},
     }
