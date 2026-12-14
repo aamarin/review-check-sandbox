@@ -735,4 +735,3 @@ def test_a_left_open_trailer_names_the_held_pointer_not_a_removed_file() -> None
     longer writes (code run 011, c2)."""
     _says(_CORE, "`left-open: private, until fixed 1167-x, 2026-12-14 1`")
     assert "private entry 2026-12-14 1" not in _prose(_CORE)
-

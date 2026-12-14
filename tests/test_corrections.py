@@ -603,4 +603,3 @@ def test_a_stale_origin_head_gives_its_remedy_on_wfctl_s_own_run_line(
     result = runner.invoke(app, ["corrections", _RULE], env={**os.environ, "NO_COLOR": "1"})
     assert result.exit_code == 1
     assert "  run: git remote set-head origin --auto, then count again" in result.output
-
