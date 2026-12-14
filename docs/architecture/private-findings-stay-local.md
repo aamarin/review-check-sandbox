@@ -30,9 +30,11 @@ overwrite another branch's entry.
 `wfctl store state` commits only in the state dir's own repository, so the
 private folder never reaches its upstream. The store refuses to commit or push
 anything if that repository's top folder contains the private folders' parent,
-`$XDG_STATE_HOME/wfctl-private`. That happens only when `WFCTL_STATE_DIR` pins
-the state dir to `$XDG_STATE_HOME` or a folder above it, or when the private
-folder is a link into the repository.
+`$XDG_STATE_HOME/wfctl-private`, or sits inside it, or when any link below
+that folder points into the repository. That happens only when
+`WFCTL_STATE_DIR` pins the state dir to `$XDG_STATE_HOME`, a folder above it,
+or a folder inside the private folders, or when the user links a private
+folder or file into the repository.
 
 The file stays on the machine where the session ran, so a later session there
 reads it, and a session on another machine sees only the pointer.
@@ -114,8 +116,8 @@ that copies `$XDG_STATE_HOME` somewhere, since that tool runs outside wfctl.
 
 1. (I1) This branch's private file, which the store never stages: `$XDG_STATE_HOME/wfctl-private/wfctl/1167-x/security-findings.md`
 2. (I2) Another branch's private file while `WFCTL_STATE_DIR` pins one state dir for every branch: `$XDG_STATE_HOME/wfctl-private/wfctl/41-y/security-findings.md`
-3. (I3) A state dir pinned to a folder that contains the private folders, which refuses the whole store: `WFCTL_STATE_DIR=$XDG_STATE_HOME`
-4. (I4) A private folder that is a link into the state repository, which refuses the whole store: `ln -s $XDG_STATE_HOME/wfctl/x $XDG_STATE_HOME/wfctl-private`
+3. (I3) A state dir pinned to a folder that contains the private folders, or to one inside them, which refuses the whole store: `WFCTL_STATE_DIR=$XDG_STATE_HOME`, `WFCTL_STATE_DIR=$XDG_STATE_HOME/wfctl-private/wfctl`
+4. (I4) A link at the private root, or at any project, branch, or file below it, that points into the state repository, which refuses the whole store: `ln -s $XDG_STATE_HOME/wfctl/x $XDG_STATE_HOME/wfctl-private/wfctl/1167-x`
 
 ### Accepts
 
@@ -128,7 +130,7 @@ that copies `$XDG_STATE_HOME` somewhere, since that tool runs outside wfctl.
 
 1. (L1) Every other state file: `session-summary.md`
 2. (L2) A state folder or file whose name contains the word, such as a project or branch named `private`: `wfctl/private/session-summary.md`
-3. (L3) A state dir pinned outside `$XDG_STATE_HOME`, with the private folders still under it: `WFCTL_STATE_DIR=/srv/state`
+3. (L3) A state dir pinned outside `$XDG_STATE_HOME`, with the private folders still under it, or a private folder linked to another disk: `WFCTL_STATE_DIR=/srv/state`, `ln -s /mnt/disk $XDG_STATE_HOME/wfctl-private/wfctl/1167-x`
 
 ## Direct baseline
 
@@ -194,3 +196,4 @@ finding is a security finding and writes it to the right place.
 
 - 2026-12-14  proposed    — #1167, after the review of PR #1174 found the handoff synced to a public upstream
 - 2026-12-14  proposed    — Decision corrected on #1167: the private file moves out of the state repository, after the third finding against the `private` folder pathspec (code run 009)
+- 2026-12-14  proposed    — I3 and I4 widened on #1167: a pin inside the private folders and a link below the root, after security run 010
