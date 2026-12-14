@@ -302,6 +302,11 @@ def _rewrites(old: str, new: str, shape: int) -> bool:
     """Whether `new` is `old` in the recognized form. The severity word can't
     change unless the old one was outside the vocabulary, and the text after it
     can't change at all."""
+    # A corrected report replaces the one the sign-off reads, so a line that
+    # stopped the sign-off has to go on stopping it.
+    if any(_review.stops_sign_off(old, security) and not _review.stops_sign_off(new, security)
+           for security in (False, True)):
+        return False
     found = _SEVERITY_LINE.match(new)
     opened = _OPENS_LIKE.match(old) if shape == 1 else _SEVERITY_FIELD.match(old)
     if not found or not opened:

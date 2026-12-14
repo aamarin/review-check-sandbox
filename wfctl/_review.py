@@ -1737,7 +1737,10 @@ _PREFIX = r"^[\s*_`#>|\-\[(.\d)]*"
 # Both are case-blind for the same reason: a reviewer that writes `Blocker:` or
 # `severity:` and still approves has nothing else in its report that stops the
 # run. `BLOCKER\b` still leaves out `Blockers: none`.
-_BLOCKER = re.compile(_PREFIX + r"BLOCKER\b", re.IGNORECASE)
+# The optional field is there because findings are also numbered from
+# `Severity: Blocker`.
+_BLOCKER = re.compile(
+    _PREFIX + r"(?:Severity[\s*_`]*[:|][\s*_`]*)?BLOCKER\b", re.IGNORECASE)
 _SEVERITY = re.compile(_PREFIX + r"Severity[\s*_`]*[:|]", re.IGNORECASE)
 
 
@@ -1752,6 +1755,11 @@ class Blocker:
     reviewer: str
     line: str
     counted: bool = True
+
+
+def stops_sign_off(line: str, security: bool) -> bool:
+    """Whether this report line alone stops the agent's sign-off."""
+    return bool(_BLOCKER.match(line) or (security and _SEVERITY.match(line)))
 
 
 def is_security_group(group: Group) -> bool:
@@ -1808,7 +1816,7 @@ def last_run_blocker(
             if reason is not None:
                 return Blocker(number, rid, f"no report that counts: {reason}", counted=False)
             for line in text.splitlines():
-                if _BLOCKER.match(line) or (security and _SEVERITY.match(line)):
+                if stops_sign_off(line, security):
                     return Blocker(number, rid, line)
             # Every counted report ends on a verdict, read the way `judge`
             # reads it, so a security reviewer asking for changes is a finding

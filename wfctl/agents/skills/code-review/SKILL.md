@@ -170,7 +170,7 @@ Every finding carries a severity and a concrete fix. Order most-severe first.
 Start each finding you expect someone to act on with its severity, whatever your
 verdict. `wfctl review findings` numbers findings by that line, so it can't
 count a finding you raise only in prose. The line opens with `BLOCKER`,
-`WARNING`, or `NIT` in capitals, or reads `Severity: <level>`.
+`WARNING`, or `NIT` in capitals.
 
 | Severity | Meaning | Author action |
 |----------|---------|---------------|
