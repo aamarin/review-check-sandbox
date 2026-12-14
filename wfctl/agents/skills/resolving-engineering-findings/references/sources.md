@@ -1,6 +1,6 @@
 # Sources
 
-The method is wfctl's own text. These are what it was built from. Version 1.2.
+The method is wfctl's own text. These are what it was built from. Version 1.3.
 The comparison and the replay results are in wfctl's
 `docs/architecture/scans/1167-evaluation.md`.
 
