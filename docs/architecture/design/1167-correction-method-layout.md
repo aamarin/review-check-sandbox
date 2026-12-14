@@ -95,13 +95,17 @@ sit under `## In Flight` in the state dir's `session-summary.md`:
    security findings, the case is filed instead, and the line names only its
    issue. When it closes, `end-session` writes the closing line under `What
    We Accomplished` starting with `private:`.
-2. A line starting `rejected: plan review <ID> at plan.md <identity>:` records
-   a BLOCKER the revise mode rejected with its check. `commands/plan-review.md`
+2. A line starting `rejected: plan review <feature> <ID> "<title>" at plan.md
+   <identity>:` records a BLOCKER the revise mode rejected with its check. The
+   feature folder and the title keep the line on its own finding, since every
+   branch shares one handoff when `WFCTL_STATE_DIR` is set, and IDs are unique
+   only within one feature. `commands/plan-review.md`
    reads it to choose the mode that stops for the maintainer instead of
    revising the same plan again. It counts only while `<identity>` matches
    `cat plan.md | git hash-object --stdin`, and `end-session` step 4 drops it
    once the identity changes. If the maintainer says the BLOCKER stands,
-   whichever session hears it writes `stands: plan review <ID>:` in its
+   whichever session hears it writes `stands: plan review <feature> <ID>
+   "<title>":` in its
    place, and a revise run edits for it without rejecting it again. That line
    names no identity, since the edit it asks for changes the plan. It's
    dropped once a review marks the BLOCKER fixed or the maintainer signs off
@@ -185,3 +189,4 @@ decision, and in the baseline it shares a file with the method.
 - 2026-12-13  amended  — the stands: line, and where private: is written (code review of #1174, run 005)
 - 2026-12-14  amended  — the stands: line outlives the edit it asks for, and any session writes it (code review of #1174, run 006)
 - 2026-12-14  amended  — the private line is a pointer, and its details stay in a folder the state store never stages (review of PR #1174)
+- 2026-12-14  amended  — both plan review lines name the feature and the finding's title, so a ruling stays on its own finding (review of PR #1174)

@@ -199,10 +199,13 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    entry is the exception. It waits on the maintainer, so carry it until the
    maintainer signs off the plan or says the BLOCKER stands. If the maintainer
    said it stands, carry the `stands: plan review` line in its place, as
-   `commands/plan-review.md` section 3 writes it. Drop a `rejected: plan
-   review` entry once its `plan.md` identity no longer matches `cat <path> |
-   git hash-object --stdin`, with `plan.md` in the `FEATURE_DIR` that `wfctl
-   feature-paths` prints as the path, since plan review no longer counts it.
+   `commands/plan-review.md` section 3 writes it. Judge only the entries whose
+   feature is the last folder of the `FEATURE_DIR` that `wfctl feature-paths`
+   prints, and carry every other feature's entry word for word, since every
+   branch shares one handoff when `WFCTL_STATE_DIR` is set. Drop a `rejected:
+   plan review` entry once its `plan.md` identity no longer matches `cat
+   <path> | git hash-object --stdin`, with `plan.md` in that `FEATURE_DIR` as
+   the path, since plan review no longer counts it.
    The spec folder can sit outside the worktree, and a `cat` that finds no
    file still prints a hash, so read `cat`'s error before dropping an entry. Drop a
    `stands: plan review` entry once a plan review marks that BLOCKER fixed or

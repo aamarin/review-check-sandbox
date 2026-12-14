@@ -58,6 +58,13 @@ the entry in its `sub_steps` whose `name` is `plan-review`, and read that entry'
 
 The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`
 and `stands` entries are the lines under `## In Flight` that section 3 writes.
+An entry belongs to an open BLOCKER only when its feature is the last folder
+of this run's `FEATURE_DIR`, and its ID and title both match that finding in
+the report. Every branch shares one handoff when `WFCTL_STATE_DIR` is set, and
+IDs are unique only within one feature, so another feature's `PR-001` must not
+carry its ruling over to this one. An entry whose ID matches but whose title
+doesn't is about a different finding, so it doesn't count, and you tell the
+user about it instead of applying it.
 If the maintainer has said a rejected BLOCKER stands, replace its line with the
 `stands` line before choosing, as section 3 describes. Take the current
 identity from `cat plan.md | git hash-object --stdin` in `FEATURE_DIR`. A
@@ -238,15 +245,18 @@ Reached only when section 1 chose it.
    an independent review, so don't run `wfctl step sign-off` for it. Instead,
    once this run's edits are done, append one line per rejected BLOCKER under
    `## In Flight` in `$(wfctl state-dir)/session-summary.md`, as
-   `rejected: plan review <ID> at plan.md <identity>: <the check and its
-   result>`, with the identity from `cat plan.md | git hash-object --stdin`.
-   If the file or its `## In Flight` heading is missing, add it. Then tell the
-   user. The maintainer decides whether to sign off the plan with the
-   rejection as the reason (using `wfctl step sign-off plan.plan-review`), or
-   to say the BLOCKER stands. If it stands, whichever session hears the ruling
-   replaces its line with `stands: plan review <ID>: <who said so, and where>`.
-   A revise run edits `plan.md` for a BLOCKER with a `stands` entry, without
-   rejecting it again.
+   `rejected: plan review <feature> <ID> "<title>" at plan.md <identity>:
+   <the check and its result>`. `<feature>` is the last folder of the
+   `FEATURE_DIR` that `wfctl feature-paths` prints, `<title>` is the finding's
+   heading in the report after its ID, and the identity comes from `cat
+   plan.md | git hash-object --stdin`. If the file or its `## In Flight`
+   heading is missing, add it. Then tell the user. The maintainer decides
+   whether to sign off the plan with the rejection as the reason (using `wfctl
+   step sign-off plan.plan-review`), or to say the BLOCKER stands. If it
+   stands, whichever session hears the ruling replaces its line with `stands:
+   plan review <feature> <ID> "<title>": <who said so, and where>`. A revise
+   run edits `plan.md` for a BLOCKER with a `stands` entry, without rejecting
+   it again.
 3. Edit `plan.md`, and the handoff's `## In Flight` for a rejected BLOCKER, and
    nothing else. Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan

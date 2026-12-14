@@ -476,7 +476,7 @@ def test_a_rejected_plan_blocker_is_not_revised_again_on_an_unchanged_plan() -> 
     again until the stall count stopped it (maintainer review of #1174, gap 2)."""
     _says(
         _PLAN_REVIEW,
-        "`rejected: plan review <id> at plan.md <identity>:",
+        "`rejected: plan review <feature> <id> \"<title>\" at plan.md <identity>:",
         "a `rejected` entry for every open blocker at the current `plan.md` identity",
         "don't run `wfctl step sign-off` for it",
         "stops instead of handing back",
@@ -496,6 +496,7 @@ def test_a_revise_run_may_write_the_rejection_and_keeps_the_maintainers_ruling()
     _says(
         _SKILLS / "end-session" / "SKILL.md",
         "drop a `rejected: plan review` entry once its `plan.md` identity no longer matches",
+        "judge only the entries whose feature is the last folder of the `feature_dir`",
     )
 
 
@@ -507,7 +508,7 @@ def test_the_maintainers_ruling_that_a_blocker_stands_outlives_the_edit_it_cause
     of #1174, run 006)."""
     _says(
         _PLAN_REVIEW,
-        "`stands: plan review <id>: <who said so, and where>`",
+        "plan review <feature> <id> \"<title>\": <who said so, and where>`",
         "a `stands` entry counts whatever the `plan.md` identity",
         "if the maintainer has said a rejected blocker stands, replace its line with the `stands` line before choosing",
     )
@@ -599,7 +600,7 @@ def test_end_session_hashes_the_plan_in_the_feature_folder() -> None:
     folder sits outside the worktree `cat` found nothing, the hash never
     matched, and a valid rejection was dropped (code review of #1174, run 008)."""
     end_session = _AGENTS / "skills" / "end-session" / "SKILL.md"
-    _says(end_session, "`plan.md` in the `feature_dir` that `wfctl feature-paths` prints")
+    _says(end_session, "the `feature_dir` that `wfctl feature-paths` prints", "with `plan.md` in that `feature_dir` as the path")
     assert "Bash(git hash-object*)" in (_AGENTS / "commands" / "end-session.md").read_text()
 
 
@@ -610,3 +611,26 @@ def test_implement_grants_only_the_stdin_form_of_the_trailer_check() -> None:
     text = _IMPLEMENT.read_text()
     assert "Bash(git interpret-trailers --parse)" in text
     assert "Bash(git interpret-trailers --parse*)" not in text
+
+
+def test_a_maintainers_ruling_stays_on_the_finding_it_was_about() -> None:
+    """A `stands` line named only the ID, and IDs are unique only within one
+    feature. With `WFCTL_STATE_DIR` set, every branch shares one handoff, so
+    another feature's `PR-001` inherited the ruling, and a full review that
+    renumbered its findings moved it to a different BLOCKER. End-session also
+    hashed this branch's plan for every feature's rejection, which drops
+    another feature's entry (PR #1174)."""
+    _says(
+        _PLAN_REVIEW,
+        "only when its feature is the last folder of this run's `feature_dir`, "
+        "and its id and title both match that finding in the report",
+        "an entry whose id matches but whose title doesn't is about a different finding",
+    )
+    _says(
+        _SKILLS / "plan-review" / "SKILL.md",
+        "carry its findings forward under their earlier ids and titles",
+    )
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "carry every other feature's entry word for word",
+    )
