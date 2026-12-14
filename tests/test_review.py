@@ -3785,7 +3785,10 @@ def start_runs(repo: Path, state: Path, n: int) -> list[_review.Started]:
     "{",
     "[]",
     json.dumps({"head": "abc", "commits": "abc", "reviewers": [1]}),
-])
+    # The parser raises these two itself, past what a decode error covers.
+    "[" * 100_000 + "]" * 100_000,
+    '{"commits": ' + "9" * 5000 + "}",
+], ids=["unparsable", "not-an-object", "wrong-shape", "too-deep", "too-big-a-number"])
 def test_earlier_runs_reads_a_broken_record_as_unreadable(
     repo: Path, state: Path, text: str,
 ) -> None:
@@ -3798,6 +3801,9 @@ def test_earlier_runs_reads_a_broken_record_as_unreadable(
     runs = _review.earlier_runs(state, "security")
 
     assert [(r.number, r.readable) for r in runs] == [(1, False), (2, True)]
+    # The start a broken record must not stop writes the next run.
+    start_runs(repo, state, 1)
+    assert (run_dir(state, 3) / "brief.md").is_file()
 
 
 def test_a_first_run_writes_no_brief(repo: Path, state: Path) -> None:
