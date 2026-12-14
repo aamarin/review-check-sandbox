@@ -965,3 +965,15 @@ def test_lens_8_runs_on_every_review_and_files_unjustified_additions_as_major() 
     assert "`Enhancement Suggestion` only when it adds nothing to the plan" in lens8
     assert "cites no requirement, written future need, or growing cost" in major
     assert "`## Complexity Tracking`" in _flat("## 4. What this pipeline names", "## 5. Where the review writes")
+
+
+def test_every_hand_back_lists_open_blockers_and_majors_with_dispositions() -> None:
+    """C13 (O12). At the cap of 3 the user has to see why the review didn't
+    converge, and wfctl turns auto-approve off there with no table of its
+    own, so the third review's hand-back is the table. `report-block` left
+    the design in round 3, since the agent can lift its own hold."""
+    hand_back = _hand_back()
+
+    assert "Every review-mode or revise-mode hand-back that leaves an open BLOCKER or MAJOR lists each one with its disposition" in hand_back
+    assert "the third review's hand-back is the table the user reads at the cap" in hand_back
+    assert "report-block" not in _wrapper()
