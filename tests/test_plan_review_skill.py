@@ -705,13 +705,17 @@ def test_the_stop_row_needs_no_undecided_major_and_revising_ends_one_of_two_ways
 def test_the_command_may_file_an_issue_and_every_skill_it_names_ships() -> None:
     """C27 (O27). A deferral the agent isn't granted to file is a permission
     prompt nobody answers under auto-approve, and a skill path that resolves
-    nowhere is an instruction nobody can follow. `report-block` left the
-    design in round 3, so a grant for it is one nothing asks for."""
+    nowhere is an instruction nobody can follow. `writing-an-issue` records a
+    refused create with `report-block issue-create`, so without that grant an
+    unattended run could neither file nor record the refusal, and retried
+    until it stalled (#1194). Only that form is granted, since round 3 took
+    `report-block` out as a way to hold a decision."""
     text = _wrapper()
     allowed = _arch._frontmatter(text).get("allowed-tools", "")
 
     assert "Bash(wfctl issue create*)" in allowed
-    assert "report-block" not in allowed
+    assert "Bash(wfctl report-block issue-create*)" in allowed
+    assert allowed.count("report-block") == 1
     names = set(re.findall(r"\.agents/skills/([a-z0-9-]+)/", text))
     assert {"writing-an-issue", "resolving-engineering-findings"} <= names
     missing = [n for n in sorted(names) if not (_AGENTS / "skills" / n / "SKILL.md").exists()]
@@ -972,12 +976,15 @@ def test_every_hand_back_lists_open_blockers_and_majors_with_dispositions() -> N
     """C13 (O12). At the cap of 3 the user has to see why the review didn't
     converge, and wfctl turns auto-approve off there with no table of its
     own, so the third review's hand-back is the table. `report-block` left
-    the design in round 3, since the agent can lift its own hold."""
+    the design in round 3, since the agent can lift its own hold. The one
+    grant left records a refused create for `writing-an-issue`, and the
+    command's own steps name no `report-block` hold."""
     hand_back = _hand_back()
+    text = _wrapper()
 
     assert "Every review-mode or revise-mode hand-back that leaves an open BLOCKER or MAJOR lists each one with its disposition" in hand_back
     assert "the third review's hand-back is the table the user reads at the cap" in hand_back
-    assert "report-block" not in _wrapper()
+    assert "report-block" not in text[text.index("## User Input") :]
 
 
 def test_the_source_notes_record_each_convergence_technique() -> None:
