@@ -42,7 +42,10 @@ def event_records(events: list[dict]) -> list[dict]:
             kept["verify_kind"] = event["kind"]
         if name == "session-restart-send":
             kept["restart"] = event.get("text") == "/clear" and event.get("exit") == 0
-        digest = hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:8]
+        # `inconclusive` was read later than the rest, so it stays out of the
+        # identity: a verify stored without it must merge with its re-read.
+        named = {field: value for field, value in kept.items() if field != "inconclusive"}
+        digest = hashlib.sha256(json.dumps(named, sort_keys=True).encode()).hexdigest()[:8]
         records.append({"kind": "event", "id": f"{ts}/{name}/{digest}", "ts": ts, "source": "wfctl",
                         "event": name, **kept})
     return records
