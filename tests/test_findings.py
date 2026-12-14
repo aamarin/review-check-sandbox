@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,8 @@ def test_measure_counts_each_report_as_it_did_before_the_parser_moved(
     [report] = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-report"]
 
     assert report["severities"] == counts
+    # The command numbers findings by the same lines, so the two can't disagree.
+    assert Counter(severity for _, severity in _findings.finding_lines(text)) == counts
 
 
 def test_a_run_can_be_read_by_its_number(tmp_path: Path) -> None:
@@ -697,6 +700,7 @@ def test_a_second_refusal_keeps_the_first_copy_and_publishes_none_of_it(
     record(repo, state, all_entries(2))
 
     assert "seeded defect" not in (run.path / "findings.json").read_text()
+    assert "seeded defect" not in json.dumps(_sources.finding_records(state))
     assert (run.path / "c1.before-format.md").exists()
 
 
