@@ -2060,135 +2060,85 @@ def test_store_state_prints_the_line_and_exits_with_its_code(
 # An unfixed security finding (`private-findings-stay-local`) ------------------
 
 
-def test_a_private_file_is_never_staged_and_the_rest_is_stored(
-    env: types.SimpleNamespace,
+def test_a_private_file_outside_the_state_repository_never_reaches_the_upstream(
+    env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """I1, I2 and L1. A state repository's upstream can be public, and the
-    store pushed every file in it, so an unfixed security finding the handoff
-    held was published by the next backup (PR #1174). The private folder stays
-    on this machine, in this branch's state dir and in any other one, while
-    the handoff beside it is still stored."""
+    """I1, I2 and L3. A state repository's upstream can be public, and the
+    store pushes every file in it, so an unfixed security finding kept in the
+    state dir was published by the next backup (PR #1174). The private file
+    sits outside the repository, one per branch, and the handoff beside it is
+    still stored."""
+    xdg = env.tmp / "xdg"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    _write(xdg, "wfctl-private/wfctl/40-x/security-findings.md", "the exploit\n")
+    _write(xdg, "wfctl-private/wfctl/41-y/security-findings.md", "another\n")
     _write(env.state, "wfctl/40-x/session-summary.md", "pointer only\n")
-    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
-    _write(env.state, "wfctl/41-y/private/security-findings.md", "another\n")
-    _write(env.state, "private/top.md", "at the top\n")
 
     result = _run()
 
     assert result.outcome == "stored", _lines(result)
     assert result.files == 1
-    pushed = _git(env.remote, "ls-tree", "-r", "--name-only", "main")
-    assert "wfctl/40-x/session-summary.md" in pushed
-    assert "private/" not in pushed
-    assert (env.state / "wfctl/40-x/private/security-findings.md").read_text() == "the exploit\n"
+    history = _git(env.remote, "log", "--all", "-p", "--format=")
+    assert "the exploit" not in history and "another" not in history
+    assert (xdg / "wfctl-private/wfctl/40-x/security-findings.md").read_text() == "the exploit\n"
 
 
-def test_a_file_whose_name_only_contains_private_is_stored(env: types.SimpleNamespace) -> None:
-    """L2. The exclusion is a folder named exactly `private`, so a note that
-    only has the word in its name is backed up as before."""
-    _write(env.state, "wfctl/40-x/private-notes.md", "kept\n")
+def test_a_state_folder_named_private_is_stored(env: types.SimpleNamespace) -> None:
+    """L2. The first version left every folder named `private` out of the
+    store, so a project or a branch with that name silently wasn't backed up,
+    and one tracked match stopped every project's store (code run 009)."""
+    _write(env.state, "private/40-x/session-summary.md", "a project named private\n")
+    _git(env.state, "add", "-A")
+    _git(env.state, "commit", "-q", "-m", "an earlier store")
+    _write(env.state, "private/40-x/session-summary.md", "changed\n")
+    _write(env.state, "wfctl/private/session-summary.md", "a branch named private\n")
 
     result = _run()
 
     assert result.outcome == "stored", _lines(result)
-    assert "wfctl/40-x/private-notes.md" in _git(env.remote, "ls-tree", "-r", "--name-only", "main")
+    pushed = _git(env.remote, "ls-tree", "-r", "--name-only", "main")
+    assert "private/40-x/session-summary.md" in pushed
+    assert "wfctl/private/session-summary.md" in pushed
+    assert _git(env.remote, "show", "main:private/40-x/session-summary.md") == "changed\n"
 
 
-def test_a_tracked_private_file_refuses_the_whole_store(env: types.SimpleNamespace) -> None:
-    """I3. A private file an earlier commit tracks would be pushed with the
-    next commit's history whatever this run stages, so the store commits and
-    pushes nothing and names the command that stops tracking it."""
-    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
-    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
-    _git(env.state, "commit", "-q", "-m", "an old store")
-    remote_before = _git(env.remote, "rev-parse", "main")
+def test_a_state_dir_pinned_above_the_private_folders_refuses_the_whole_store(
+    env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """I3. If `WFCTL_STATE_DIR` pins the state repository to `$XDG_STATE_HOME`,
+    the private folders sit inside it and the next store would push them. So
+    the store commits and pushes nothing, whether or not a private file exists
+    yet, and says which folder is in the way."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(env.state))
     _write(env.state, "wfctl/40-x/session-summary.md", "changed\n")
+    remote_before = _git(env.remote, "rev-parse", "main")
+    local_before = _status(env.state)
 
     result = _run()
 
-    assert result.outcome == "private_tracked"
+    assert result.outcome == "private_inside", _lines(result)
     assert result.exit_code == 1
     assert _git(env.remote, "rev-parse", "main") == remote_before
+    assert _status(env.state) == local_before
     line = _lines(result)
-    assert "wfctl/40-x/private/security-findings.md" in line
-    assert "git -C" in line and "rm --cached" in line
+    assert str(env.state / "wfctl-private") in line
+    assert "WFCTL_STATE_DIR" in line
 
 
-def _printed_command(line: str) -> list[str]:
-    """The `git -C …` command a report line tells the user to run, as argv."""
-    import shlex
-
-    start = line.index("Run git -C ") + len("Run ")
-    end = line.index(", then store again", start)
-    return shlex.split(line[start:end])
-
-
-def _remote_paths(env: types.SimpleNamespace) -> str:
-    return _git(env.remote, "log", "--all", "--name-only", "--format=")
-
-
-def test_following_each_printed_remedy_never_pushes_the_private_file(
-    env: types.SimpleNamespace,
+def test_a_private_folder_linked_into_the_state_repository_refuses_the_whole_store(
+    env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """I3, unpushed. Untracking the file, as the first refusal says, left it
-    in the unpushed commit that added it, and the next store pushed that
-    commit with the finding in it (PR #1174, security run 009). Each line
-    wfctl prints is run as written, and the remote's history never holds the
-    file while the handoff still reaches it."""
-    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
-    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
-    _git(env.state, "commit", "-q", "-m", "an old store")
-    _write(env.state, "wfctl/40-x/session-summary.md", "changed\n")
-
-    first = _run()
-    assert first.outcome == "private_tracked"
-    subprocess.run(_printed_command(_lines(first)), check=True, capture_output=True)
-
-    second = _run()
-    assert second.outcome == "private_unpushed", _lines(second)
-    assert second.exit_code == 1
-    assert "private/" not in _remote_paths(env)
-    assert "reset --soft" in _lines(second)
-    subprocess.run(_printed_command(_lines(second)), check=True, capture_output=True)
-
-    third = _run()
-    assert third.outcome == "stored", _lines(third)
-    assert "private/" not in _remote_paths(env)
-    assert _git(env.remote, "show", "main:wfctl/40-x/session-summary.md") == "changed\n"
-    assert (env.state / "wfctl/40-x/private/security-findings.md").read_text() == "the exploit\n"
-
-
-def test_a_private_file_added_and_removed_before_any_store_is_not_pushed(
-    env: types.SimpleNamespace,
-) -> None:
-    """I3, unpushed. A file committed and then deleted by hand is in neither
-    the index nor the folder, and the commit that added it is still sent with
-    the rest."""
-    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
-    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
-    _git(env.state, "commit", "-q", "-m", "by hand")
-    _git(env.state, "rm", "-q", "-r", "wfctl/40-x/private")
-    _git(env.state, "commit", "-q", "-m", "removed by hand")
+    """I4. A link from the private folders into the state repository puts
+    every finding written there into the next commit, so the store compares
+    the folders' real location, not the path it was given."""
+    xdg = env.tmp / "xdg"
+    xdg.mkdir()
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    (env.state / "kept").mkdir()
+    (xdg / "wfctl-private").symlink_to(env.state / "kept")
+    _write(xdg, "wfctl-private/wfctl/40-x/security-findings.md", "the exploit\n")
 
     result = _run()
 
-    assert result.outcome == "private_unpushed", _lines(result)
-    assert "private/" not in _remote_paths(env)
-
-
-def test_removing_a_private_file_an_older_store_pushed_still_goes_through(
-    env: types.SimpleNamespace,
-) -> None:
-    """L3. An older wfctl staged everything, so a private file may already be
-    on the upstream. Deleting it is the cleanup, and a check that refused
-    every commit naming the path would block it for good."""
-    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
-    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
-    _git(env.state, "commit", "-q", "-m", "an older wfctl")
-    _git(env.state, "push", "-q", "origin", "main")
-    _git(env.state, "rm", "-q", "--cached", "-r", "wfctl/40-x/private")
-
-    result = _run()
-
-    assert result.outcome == "stored", _lines(result)
-    assert "private/" not in _git(env.remote, "ls-tree", "-r", "--name-only", "main")
+    assert result.outcome == "private_inside", _lines(result)
+    assert "the exploit" not in _git(env.remote, "log", "--all", "-p", "--format=")

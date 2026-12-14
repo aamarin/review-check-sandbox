@@ -585,9 +585,9 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_kept_out_of_synced_
         "`file_security_findings` to `true`",
         "write only the issue number",
         "if wfctl refuses the filing, write the details to",
-        "/private/security-findings.md`",
-        "`wfctl store state` never stages a folder named `private`",
-        "write only a pointer",
+        "`security-findings.md` in the folder `wfctl state-dir --private` prints",
+        "outside the state repository",
+        "write only a pointer naming this branch and the heading",
         "`wfctl store specs` pushes",
         "a scan file and the test plan",
     )
@@ -595,7 +595,10 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_kept_out_of_synced_
     _says(
         _SKILLS / "end-session" / "SKILL.md",
         "copy the pointer and never the file's contents",
+        "the folder `wfctl state-dir --private` prints",
     )
+    assert "private/security-findings.md" not in _prose(_CORE)
+    assert "private/security-findings.md" not in _prose(_SKILLS / "end-session" / "SKILL.md")
 
 
 def test_a_private_pointer_and_its_trailer_name_no_part_of_the_defect() -> None:
@@ -607,7 +610,7 @@ def test_a_private_pointer_and_its_trailer_name_no_part_of_the_defect() -> None:
     _says(
         _CORE,
         "a heading that says nothing about the defect",
-        "private/security-findings.md, 2026-12-14 1",
+        "private, until fixed: 1167-x, 2026-12-14 1",
         "the trailer names only where the case is recorded",
         "never the case itself",
     )
@@ -675,7 +678,17 @@ def test_a_maintainers_ruling_stays_on_the_finding_it_was_about() -> None:
         _SKILLS / "plan-review" / "SKILL.md",
         "carry its findings forward under their earlier ids and titles",
     )
+
+
+def test_end_session_judges_only_its_own_entries_in_a_shared_handoff() -> None:
+    """With `WFCTL_STATE_DIR` set, every branch shares one handoff. End-session
+    limited itself to this feature's entries only for plan review lines, so a
+    session could drop another branch's private pointer or open finding as
+    closed (code run 009). Every entry the core appends names its branch, and
+    end-session judges only an entry naming this branch or feature."""
     _says(
         _SKILLS / "end-session" / "SKILL.md",
-        "carry every other feature's entry word for word",
+        "judge only an entry that names this branch",
+        "carry every other entry word for word, including one that names neither",
     )
+    _says(_CORE, "name this branch in each entry")
