@@ -47,7 +47,9 @@ trailer. The command lists every commit with no trailer, including one merged
 in from a side branch, and exits 3. The agent reads each one, and runs the
 command again with `--counted` naming each commit that corrected the rule, or
 `none`. The fix commit carries the `Counted` lines the command prints, and a
-later count reads them instead of judging the same commits again. A rebase
+later count reads them instead of judging the same commits again. Those lines
+judge only the commits behind that fix commit, so the next count lists a
+commit with no trailer made or merged in after it. A rebase
 gives each commit a new id, so if a `Counted` line names a commit the branch
 no longer has, the command asks for the judgment again rather than dropping
 it. A trunk that shares no commit with the branch gives no count, the same as
@@ -177,9 +179,11 @@ it can arrive at a different count than the session that made the fix.
 - The first count of a rule lists every commit with no trailer. On a long
   branch that is mostly tests and docs, so the agent reads the list once per
   rule, and the `Counted` lines close it. A fix that left its trailer off is
-  on the list too, so the judgment can catch it. One made after the `Counted`
-  lines isn't listed again, and the reviewers' check of each fix commit's
-  trailer is the only guard for it.
+  on the list too, so the judgment can catch it. A `Counted` line judges only
+  the commits behind the fix commit that carries it, so a commit with no
+  trailer made later, or merged in later from a side branch, is listed at the
+  next count. After a reassessment, the same holds for every commit with no
+  trailer since it.
 - The count reads one line per commit, so two corrections squashed or amended
   into one commit count once. The method tells the agent to keep each
   correction in its own commit.
@@ -204,3 +208,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — the count asks for a judgment again after a rebase and refuses a trunk with no commit in common, after code review run 009 on PR #1174
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — a `Counted` line judges only the commits behind it, so a commit with no trailer after a judgment or a reassessment is listed for judgment, after the maintainer's targeted verification of PR #1174
