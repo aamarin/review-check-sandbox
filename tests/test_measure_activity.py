@@ -466,6 +466,15 @@ def test_work_after_a_testing_review_is_unattributed_since_its_findings_are_not_
     assert found["c2"] == ("planning", "inferred", None)
 
 
+@pytest.mark.parametrize("kind", ["plan", "testing"])
+def test_a_review_pass_with_findings_at_implement_opens_no_window(kind: str) -> None:
+    """TR-035. Nothing would end a window opened at `implement` before the first
+    review, so the build would read as correction."""
+    found = label(IMPLEMENT, plan_pass("t1", "09:30:00", kind=kind),
+                  call("c1", "09:40:00", writes=True))
+    assert found["c1"] == ("implementation", "inferred", None)
+
+
 def test_a_testing_review_on_the_no_spec_route_leaves_the_build_as_implementation() -> None:
     """Code review round 4 on #1180. The design passes run the testing review at
     `implement` and send no step event before code, so a window ended only by a
@@ -572,3 +581,21 @@ def test_two_sessions_overlapping_in_a_plan_pass_window_are_concurrent() -> None
                   call("a2", "08:50:00", session="a"), call("b2", "08:55:00", session="b"))
     for cid in ("a1", "b1", "a2", "b2"):
         assert found[cid] == ("unattributed", "unattributed", "concurrent-sessions")
+
+
+def test_a_measurement_only_session_does_not_make_delivery_calls_concurrent() -> None:
+    """Running `wfctl measure` from a second session must not turn the delivery
+    session's correction into `concurrent-sessions`."""
+    found = label(IMPLEMENT, *REVIEWED, call("m1", "10:11:00"), call("m2", "10:15:00"),
+                  call("x1", "10:12:00", session="b", measurement=True),
+                  call("x2", "10:13:00", session="b"))
+
+    assert found["m1"] == found["m2"] == ("correction", "inferred", None)
+
+
+def test_a_session_that_measures_and_also_writes_still_counts_as_concurrent() -> None:
+    found = label(IMPLEMENT, *REVIEWED, call("m1", "10:11:00"), call("m2", "10:15:00"),
+                  call("x1", "10:12:00", session="b", measurement=True),
+                  call("x2", "10:13:00", session="b", writes=True))
+
+    assert found["m1"] == ("unattributed", "unattributed", "concurrent-sessions")

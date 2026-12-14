@@ -666,3 +666,14 @@ def test_a_step_event_keeps_its_task_counts() -> None:
     assert (kept["tasks_total"], kept["tasks_incomplete"]) == (5, 2)
     assert "tasks_total" not in bad and "tasks_incomplete" not in bad
     assert kept["id"] == old["id"]
+
+
+@pytest.mark.parametrize("odd", [" ", "\x0c", "\x1e", "\r"])
+def test_a_line_break_character_in_a_trailer_does_not_stop_collection(branch: Branch, odd: str) -> None:
+    """`splitlines` breaks on each of these, leaving a line with no commit in it."""
+    from wfctl.evidence._measure import _sources
+    own = commit(branch.repo, f"fix\n\nCorrects: a{odd}b c")
+
+    found = _sources.commit_records(branch.repo, BRANCH, "main")
+
+    assert [r["corrects"] for r in found if r["sha"] == own] == [True]

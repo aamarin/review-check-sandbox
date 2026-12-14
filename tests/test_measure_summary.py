@@ -442,3 +442,56 @@ def test_a_continued_subagent_counts_neither_leg_s_idle_gap_as_effort() -> None:
 
     assert values["agent_time"]["value"] == 6 * 60 + 5 * 60
     assert values["agent_effort"]["value"] == 6 * 60 + 5 * 60 + 3 * 60 + 2 * 60
+
+
+def test_a_step_event_before_the_measured_interval_still_attributes() -> None:
+    """The label is often added mid-step, after the `start` that names it."""
+    stage = _summary.summarize(make(
+        enrollment(start=T.format(10)), extraction(), prompt(11, 1), call("m1", 12),
+        *_sources.event_records([event(5, "start", step="implement")])))["breakdowns"]["stage"]
+
+    assert set(stage) == {"implementation"}
+
+
+def test_no_call_takes_negative_time_from_mixed_precision_or_an_early_record() -> None:
+    """`.900Z` sorts before `Z` as text, and a copied record can predate its prompt."""
+    whole = call("m1", 1)
+    fraction = {**call("m2", 1), "ts": "2026-12-10T01:01:00.900Z"}
+    early = {**call("m3", 1, turn=2), "ts": "2026-12-10T01:04:00Z"}
+    calls = sorted([whole, fraction, early], key=lambda c: c["ts"])
+
+    _, _, shares, _ = _summary._agent_time(calls, [prompt(0, 1), prompt(5, 2)], [])
+
+    assert shares["m1"] == 60
+    assert shares["m2"] == pytest.approx(0.9)
+    assert shares["m3"] == 0
+
+
+def test_a_run_that_completed_before_it_started_has_no_time() -> None:
+    found = _summary._review_time([{"started": T.format(9), "completed": T.format(2)}])
+
+    assert found["availability"] == "unavailable"
+
+
+def _continued(*more: dict) -> dict:
+    notice = {**prompt(3, 2), "sender": "task", "origin": "recorded"}
+    return _summary.summarize(make(
+        enrollment(), extraction(), prompt(0, 1), call("m1", 1),
+        call("a1", 2, role="subagent"), notice, call("a2", 5, role="subagent"), *more))["values"]
+
+
+def test_a_notification_between_a_subagent_s_calls_leaves_its_time_uncertain() -> None:
+    """The notice may be another task's, so it can't show this subagent stopped."""
+    values = _continued()
+
+    assert values["agent_effort"]["availability"] == "partial"
+    assert values["agent_effort"]["reason"] == "subagent-time-uncertain"
+    assert values["uncertain_effort"]["value"] == 3 * 60
+
+
+def test_the_subagent_s_own_completion_notice_shows_it_stopped() -> None:
+    values = _continued({"kind": "final-context", "id": "a1", "ts": T.format(3), "source": "agent",
+                         "session": "s1", "subagent": "a1", "tokens": 9})
+
+    assert values["agent_effort"]["availability"] == "measured"
+    assert values["uncertain_effort"]["value"] == 0
