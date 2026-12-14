@@ -29,7 +29,7 @@ The agent assigns each finding a free-form ID in its table, such as `F3`, and na
 
 ## Decision
 
-wfctl numbers the findings in each counted report by its severity lines, in order, and a finding's ID is `<group>/<run>/<slot>/<n>`, such as `code/003/c2/1`. The parser moves from `_measure/_sources.py` into the review context, and measurement imports it, so wfctl numbers and counts findings with one rule.
+wfctl numbers the findings in each counted report by its severity lines, in order, and a finding's ID is `<group>/<run>/<slot>/<n>`, such as `code/003/c2/1`. The parser moves from `_measure/_sources.py` into a new module beside the review code, `wfctl/evidence/_findings.py`, and measurement imports it, so wfctl numbers and counts findings with one rule.
 
 A finding that is the same defect as another carries `same_as`, naming the other finding's ID. The other finding is in the same run for a duplicate, or in an earlier run for a repeat. Following `same_as` back to a finding that has none gives the defect's identity, so a defect raised in runs 1, 2, and 3 has one identity, `code/001/c1/2`, and three findings. wfctl refuses a `same_as` that names a finding with no record, one in a later run, or one that would form a loop.
 
