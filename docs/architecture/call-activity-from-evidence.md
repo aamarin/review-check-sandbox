@@ -1,0 +1,82 @@
+---
+status: proposed
+diagram: data-flow
+governs: evidence-and-derivation
+---
+
+# wfctl attributes each call's activity from evidence
+
+## Decision
+
+`wfctl measure` gives every delivery call two labels, computed from the retained records alone. The pipeline position is the step the branch was at when the call was made. The engineering activity is what the agent was doing: planning, implementation, review, correction, or verification. Each activity label carries its basis: `recorded` when a record names the call or its agent, `inferred` when the label follows from the same agent's own records around the call, or `unattributed` with a reason when the records can't tell. A review starting on the branch never sets the activity of another agent's call.
+
+## Boundary
+
+```mermaid
+flowchart LR
+  subgraph Agent["Agent (Claude Code logs)"]
+    A1["calls, sessions,<br/>subagents, tool flags"]
+  end
+  subgraph Wfctl["wfctl's own records"]
+    W1["pipeline step events"]
+    W2["review runs, reports,<br/>and passes"]
+    W3["commits and their<br/>Corrects trailers"]
+  end
+  subgraph Measure["wfctl measure"]
+    M1["retained records"]
+    M2["position and activity,<br/>each with its basis"]
+    M3["measurement summary"]
+  end
+  A1 -.->|"read later"| M1
+  W1 -.->|"read later"| M1
+  W2 -.->|"read later"| M1
+  W3 -.->|"read later"| M1
+  M1 --> M2 --> M3
+  A1 --x|"an activity the agent reports about itself"| M2
+  W1 --x|"the branch's first review start, applied to every later call"| M2
+  M1 -. "no record names the call or its agent" .-> M4["activity unattributed, with a reason"]
+```
+
+A dotted arrow is a file read later, and a solid arrow is a computation inside `wfctl measure`. A crossed edge is evidence the classifier refuses to use: an activity an agent writes about itself, and a branch-wide event applied to calls that nothing ties to it.
+
+## Context
+
+`wfctl measure` splits a branch's tokens and agent time by stage, and the maintainer uses those figures to decide which engineering practices to keep, simplify, or remove. Currently, the stage comes from one rule. A call linked to a reviewer is review, a call that runs a verification command is verification, and every call after the branch's first `review-start` event is correction if it is a subagent, writes a file, or commits, and review otherwise.
+
+The rule never ends. On three delivered branches, review took 60 - 77% of every call. On the #1167 branch, 382,000 output tokens of coordinator work with no write, commit, or verification after the first review were all counted as review. A branch reviewed early therefore reports most of its build work as review or correction, and its stage figures can't be compared with a branch reviewed once at the end.
+
+Resetting the rule when `implement` resumes doesn't fix it. On #1167, each `start` with step `implement` after a review came from a session restart in the middle of a fix loop, with every task done. The step stays `implement` while review fixes are uncommitted, so the pipeline position alone doesn't establish what the agent was doing.
+
+The drivers, ranked:
+
+1. A figure that isn't supported by a record isn't presented as measured. The maintainer's direction is to report it as `unattributed` and to name the basis of every inference.
+2. Two branches can be compared stage by stage, whatever point in the pipeline each was reviewed at.
+3. The labels stay reproducible from the records file after the logs are deleted, the same as every other figure in the summary (`1143-summary-derives-from-records`).
+4. Measuring adds no model calls, and agents don't write activity reports.
+
+## Direct baseline
+
+Reset the existing rule when a `start` or `resume` event for `implement` follows a completed review run. Calls after the reset take the pipeline position's stage until the next `review-start`. It's a few lines in `_stage`, and it fixes the example in the issue. However, it labels the #1167 fix loop as implementation, since those restarts resumed `implement` with every task done, and it still gives an unflagged coordinator call the activity of whatever window it falls in.
+
+## Owns truth
+
+wfctl owns "what was this call doing, and which record shows it?". The agent shouldn't compute it: a self-report costs tokens on every call, can't be checked against anything after the logs are deleted, and lets the agent grade the method it's being measured on. The evaluating agent that reads the summary can't compute it either, since it reads figures, not the records file, and two evaluators classifying the same records differently would make their comparisons disagree.
+
+## Considered
+
+- The direct baseline, a reset on resume. We didn't choose this because it relabels a fix loop that restarts on `implement` as new build work, which on #1167 would move most of the correction into implementation.
+- Record activity transitions through workflow commands. This closes the one gap existing records leave. When `implement` reopens after a review, the step comes back for a new task and for uncommitted fixes alike, and no record says which. We didn't make it part of this decision, because the issue requires new evidence to wait for the maintainer's design approval. `step-events-carry-task-counts` proposes the smallest form of it separately. Until it's accepted, coordinator work after a completed review that no correction evidence covers reads as `unattributed`, with the reason `no-evidence-after-review`.
+- Agents report their own activity. We didn't choose this because the issue rules it out, and it fails the first driver for the reasons in Owns truth.
+- Always assign a best guess, such as the pipeline position's stage. We didn't choose this because it presents an unsupported label as a measurement, which is what the maintainer asked to stop.
+
+## Consequences
+
+The classification rules version moves to `classify 3`, and a summary under `classify 2` stays readable but isn't compared stage by stage with one under `classify 3`. `breakdowns.stage` keeps its name and its buckets, so a consumer that reads it keeps working, and each row now carries its calls and tokens by basis. The summary gains a `position` breakdown and an `attribution` block giving the recorded, inferred, and unattributed shares by calls and by tokens.
+
+The records gain evidence that wfctl already writes but the collector drops: the session on each event and the duration of each verify run. Commit records gain whether the commit carries a `Corrects` trailer. Records collected before this change lack those fields, so an older branch reclassified under `classify 3` has more unattributed calls than a new one, and the report says so.
+
+The `end` event's `step` field holds the status line, which can include a command. The records keep only the step's name, since measurement records never hold a command (`measurement-evidence-kept-with-specs`).
+
+## Log
+
+- 2026-12-14  proposed    — #1180: stage figures overstated review and correction on every branch reviewed early
