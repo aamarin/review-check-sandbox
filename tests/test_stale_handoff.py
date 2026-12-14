@@ -169,6 +169,24 @@ def test_start_still_warns_after_a_question_is_recorded(
     assert _line(stop["ts"]) in _start(storyctl_dir)
 
 
+def test_a_stop_recorded_before_the_in_flight_rule_still_warns(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """A stop that an older wfctl recorded hashed In Flight in. Without a
+    fallback, the first session after the upgrade loses the warning on every
+    branch whose handoff was kept, which is the stale case #354 exists for."""
+    stop = _stop_over(storyctl_dir, IN_FLIGHT_HANDOFF)
+    events = _events(storyctl_dir)
+    for e in events:
+        if e is not None and e.get("event") == "end":
+            e["summary_sha256"] = _session.legacy_handoff_digest(IN_FLIGHT_HANDOFF)
+    (storyctl_dir.agent_dir / "events.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events)
+    )
+
+    assert _line(stop["ts"]) in _start(storyctl_dir)
+
+
 # --- which stop is last ------------------------------------------------------
 
 
