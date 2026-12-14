@@ -58,10 +58,14 @@ the entry in its `sub_steps` whose `name` is `plan-review`, and read that entry'
 
 The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`
 and `stands` entries are the lines under `## In Flight` that section 3 writes.
-Take the current identity from `cat plan.md | git hash-object --stdin` in
-`FEATURE_DIR`. An entry for an older identity doesn't count, since the plan has
-changed since that entry was written. A BLOCKER with a `stands` entry has no
-`rejected` entry, so it chooses revise.
+If the maintainer has said a rejected BLOCKER stands, replace its line with the
+`stands` line before choosing, as section 3 describes. Take the current
+identity from `cat plan.md | git hash-object --stdin` in `FEATURE_DIR`. A
+`rejected` entry for an older identity doesn't count, since the plan has
+changed since that rejection. A `stands` entry counts whatever the `plan.md`
+identity, since it records the maintainer's ruling on the BLOCKER and not on
+one version of the plan. A BLOCKER with a `stands` entry has no `rejected`
+entry, so it chooses revise.
 
 `no review recorded` means `tasks.md` was written before any review of the
 plan, and the review runs as for any other `in_progress` reading. A feature
@@ -239,10 +243,10 @@ Reached only when section 1 chose it.
    If the file or its `## In Flight` heading is missing, add it. Then tell the
    user. The maintainer decides whether to sign off the plan with the
    rejection as the reason (using `wfctl step sign-off plan.plan-review`), or
-   to say the BLOCKER stands. If it stands, replace its line with
-   `stands: plan review <ID> at plan.md <identity>: <who said so, and where>`.
-   A revise run edits `plan.md` for a BLOCKER with a `stands` entry at the
-   current identity, without rejecting it again.
+   to say the BLOCKER stands. If it stands, whichever session hears the ruling
+   replaces its line with `stands: plan review <ID>: <who said so, and where>`.
+   A revise run edits `plan.md` for a BLOCKER with a `stands` entry, without
+   rejecting it again.
 3. Edit `plan.md`, and the handoff's `## In Flight` for a rejected BLOCKER, and
    nothing else. Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan

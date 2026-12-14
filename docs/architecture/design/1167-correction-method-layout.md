@@ -95,11 +95,14 @@ sit under `## In Flight` in the state dir's `session-summary.md`:
 2. A line starting `rejected: plan review <ID> at plan.md <identity>:` records
    a BLOCKER the revise mode rejected with its check. `commands/plan-review.md`
    reads it to choose the mode that stops for the maintainer instead of
-   revising the same plan again. If the maintainer says the BLOCKER stands,
-   the line becomes `stands: plan review <ID> at plan.md <identity>:`, and a
-   revise run edits for it without rejecting it again. Either line counts
-   only while `<identity>` matches `cat plan.md | git hash-object --stdin`,
-   and `end-session` step 4 drops it once the identity changes.
+   revising the same plan again. It counts only while `<identity>` matches
+   `cat plan.md | git hash-object --stdin`, and `end-session` step 4 drops it
+   once the identity changes. If the maintainer says the BLOCKER stands,
+   whichever session hears it writes `stands: plan review <ID>:` in its
+   place, and a revise run edits for it without rejecting it again. That line
+   names no identity, since the edit it asks for changes the plan. It's
+   dropped once a review marks the BLOCKER fixed or the maintainer signs off
+   the plan.
 
 We chose the handoff because it already holds judgment that can't be
 re-derived from the artifacts (`session-state-is-re-derived`). The plan
@@ -177,3 +180,4 @@ decision, and in the baseline it shares a file with the method.
 - 2026-12-13  proposed  — #1167: level 3 of the shared correction method's layout
 - 2026-12-13  amended  — the handoff lines that carry a private case and a rejected plan BLOCKER (security review of #1174)
 - 2026-12-13  amended  — the stands: line, and where private: is written (code review of #1174, run 005)
+- 2026-12-14  amended  — the stands: line outlives the edit it asks for, and any session writes it (code review of #1174, run 006)
