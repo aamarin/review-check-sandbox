@@ -499,7 +499,8 @@ def test_a_code_finding_called_security_is_withheld(
     withheld_off(tmp_path, repo)
     run = run_of(repo, state)
 
-    assert "summary" in refused(repo, state, three(ref=None, kind="test", summary="injection", **mark))
+    leaky = three(disposition="unverified", evidence={"kind": "test"}, summary="injection", **mark)
+    assert "summary" in refused(repo, state, leaky)
     fixed = entry("c1", 1, "applied", "test", None, commits=[sha_of(repo)], **mark)
     record(repo, state, [fixed, *three()[1:]])
 
