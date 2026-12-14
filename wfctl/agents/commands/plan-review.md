@@ -243,7 +243,10 @@ Reached only when section 1 chose it.
    settled it, and this run doesn't edit `plan.md` for it. Don't clear it
    yourself either. The plan's author rejecting its reviewer's BLOCKER isn't
    an independent review, so don't run `wfctl step sign-off` for it. Instead,
-   once this run's edits are done, append one line per rejected BLOCKER under
+   once this run's edits are done, run each rejected BLOCKER's check again
+   against the edited `plan.md`, since an edit for another BLOCKER can make
+   it hold. If it holds now, edit for it like any other BLOCKER. For each one
+   still rejected, append one line under
    `## In Flight` in `$(wfctl state-dir)/session-summary.md`, as
    `rejected: plan review <feature> <ID> "<title>" at plan.md <identity>:
    <the check and its result>`. `<feature>` is the last folder of the
