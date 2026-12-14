@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, design-method
 ---
@@ -108,3 +108,4 @@ wfctl can't catch A2, since deciding whether a code finding is a security concer
 
 - 2026-12-14  proposed    — #1159: the record format is the maintainer's decision, written for them to choose
 - 2026-12-14  proposed    — #1159: the maintainer asked that a repository opted in to filing security findings keep the full record, so withholding now follows `file_security_findings` on the trunk
+- 2026-12-14  accepted    — approved at the permission prompt

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: install-and-drift, evidence-and-derivation
 ---
@@ -66,3 +66,4 @@ An install made before this change appears only through the transcript, so its h
 ## Log
 
 - 2026-12-14  proposed    — #1125: where install history goes is the maintainer's decision, written for them to choose
+- 2026-12-14  accepted    — approved at the permission prompt
