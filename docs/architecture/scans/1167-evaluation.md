@@ -192,9 +192,11 @@ user's choice, and limit 9 says so.
 
 The verdict is `satisfied` because each defect the review named was reproduced,
 its mechanism found, and a fix with tests for both outcomes landed. Two of the
-fixes are redesigns the maintainer approved on 2026-12-14. One record they need,
-`private-findings-stay-local`, waits for the maintainer to accept it, since it
-carries a threat model.
+fixes are redesigns the maintainer approved on 2026-12-14. The private folder
+that the handoff's privacy fix first used was dropped after it drew eight
+review findings in two rounds, and `private-findings-stay-local` was rejected.
+An unfiled security finding is now held for the maintainer, and where its
+details may be kept is decided in #1175.
 
 ### Coverage
 
@@ -327,12 +329,12 @@ run them yet.
    quote should be checked against the pinned file before it's copied.
 8. Most of the tests read the skill's text for a phrase, so they show the
    instruction is there, not that an agent follows it. Finding 10 is the
-   behavioral evidence. The tests of `wfctl corrections` and of the state
-   store's private folder run real git and are tests of behavior. The plan
+   behavioral evidence. The tests of `wfctl corrections` run real git and are
+   tests of behavior. The plan
    review identity in finding 15 has only instruction tests.
-9. A session on another machine sees only the pointer to a private finding,
-   not its details, in a repository that hasn't opted in to filing security
-   findings. It asks the maintainer instead of fixing blind.
+9. A later session sees only the pointer to a held security finding, not its
+   details, in a repository that hasn't opted in to filing security findings.
+   It asks the maintainer instead of fixing blind.
 10. The five scenarios ran in fixtures, not in a consuming worktree's own
     work, and none had a reviewer contradict another. Scenario P ran revise
     mode, and no agent ran the review that follows the revision.
@@ -366,6 +368,6 @@ folder outside the worktree.
 
 Version 1.3 is the text as this branch merges. It adds what the maintainer's
 completion review found: `wfctl corrections` in place of the hand-run count,
-the private folder the state store never stages and the filing that follows the
-opt-in, and plan review lines keyed on the feature, the ID, and the title. A
+the filing that follows the opt-in and holds an unfiled security finding for
+the maintainer, and plan review lines keyed on the feature, the ID, and the title. A
 later change to the rules raises the version in `references/sources.md`.

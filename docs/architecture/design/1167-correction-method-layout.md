@@ -89,10 +89,10 @@ Two kinds of handoff line carry a finding's state between sessions, and both
 sit under `## In Flight` in the state dir's `session-summary.md`:
 
 1. A line starting `private, until fixed:` points at an unfixed security
-   case, with no details, and names the branch. The details sit in
-   `security-findings.md` in the branch's private folder, which `wfctl
-   state-dir --private` prints and which sits outside the state repository
-   (`private-findings-stay-local`). In a repository that opted in to filing
+   case, with no details, and names the branch. The agent gives the details
+   to the maintainer in the conversation and writes them nowhere else, until
+   a policy the maintainer sets decides where they may be kept (#1175). In a
+   repository that opted in to filing
    security findings, the case is filed instead, and the line names only its
    issue. When it closes, `end-session` writes the closing line under `What
    We Accomplished` starting with `private:`.
@@ -191,3 +191,4 @@ decision, and in the baseline it shares a file with the method.
 - 2026-12-14  amended  — the stands: line outlives the edit it asks for, and any session writes it (code review of #1174, run 006)
 - 2026-12-14  amended  — the private line is a pointer, and its details stay in a folder the state store never stages (review of PR #1174)
 - 2026-12-14  amended  — both plan review lines name the feature and the finding's title, so a ruling stays on its own finding (review of PR #1174)
+- 2026-12-14  amended  — the private line's details go to the maintainer in the conversation, since the private folder was dropped for a policy the maintainer sets (#1175)

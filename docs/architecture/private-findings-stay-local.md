@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: rejected
 diagram: data-flow
 governs: session-continuity, design-method
 ---
@@ -197,3 +197,4 @@ finding is a security finding and writes it to the right place.
 - 2026-12-14  proposed    — #1167, after the review of PR #1174 found the handoff synced to a public upstream
 - 2026-12-14  proposed    — Decision corrected on #1167: the private file moves out of the state repository, after the third finding against the `private` folder pathspec (code run 009)
 - 2026-12-14  proposed    — I3 and I4 widened on #1167: a pin inside the private folders and a link below the root, after security run 010
+- 2026-12-14  rejected    — the maintainer chose a storage policy they set during project configuration over a folder the agent picks per finding (#1175), after the private folder drew eight findings in two review rounds
