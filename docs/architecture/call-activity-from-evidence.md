@@ -86,3 +86,4 @@ The `end` event's `step` field holds the status line, which can include a comman
 - 2026-12-14  amended     — #1180: fixes after a plan review that found something count as correction, and the summary reports agent effort apart from agent time, from two criteria #1039 added
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — #1180 code review round 4: a testing review at `implement` opens no window, and agent effort is a lower bound
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
