@@ -68,8 +68,10 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     ref, _ = found
     # git parses the trailers, so a body that quotes `Corrects:` doesn't count.
     # The value is a rule's name and is reduced to whether one is there.
+    # `unfold` keeps a folded value on its commit's line, which the parser
+    # below reads one commit at a time.
     listed = _git(repo_root, "log", "--first-parent", "--no-merges",
-                  "--format=%H %ct %(trailers:key=Corrects,valueonly,separator=%x2C)", ref,
+                  "--format=%H %ct %(trailers:key=Corrects,valueonly,unfold,separator=%x2C)", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
     commits = []
     for line in listed.splitlines():
