@@ -603,6 +603,9 @@ Then run:
 wfctl review findings <group> --file <table.json>
 ```
 
+A run with no findings still needs a table, `[]`, or the fixes from the run
+before it can read `unverified`.
+
 It takes the group's latest completed run, or `--run N`. Nothing is written when
 it refuses, and each `✗` line names what to fix:
 

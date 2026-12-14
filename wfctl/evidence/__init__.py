@@ -69,7 +69,7 @@ if TYPE_CHECKING:
     from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
-    from ._findings import FindingsRefused, finding_lines, record_findings
+    from ._findings import FindingsRefused, record_findings
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
@@ -133,7 +133,6 @@ _LAZY = {
     "save_overrides": "._overrides",
     "run_probe": "._faults",
     "FindingsRefused": "._findings",
-    "finding_lines": "._findings",
     "record_findings": "._findings",
     "collect": "._measure",
     "collect_if_enrolled": "._measure",
@@ -204,7 +203,6 @@ __all__ = [
     "list_faults",
     "run_probe",
     "FindingsRefused",
-    "finding_lines",
     "record_findings",
     "collect",
     "collect_if_enrolled",

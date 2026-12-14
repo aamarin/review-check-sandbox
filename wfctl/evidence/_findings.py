@@ -105,16 +105,12 @@ class _GroupRules:
     security: bool
 
 
-def finding_lines(text: str) -> list[tuple[int, str]]:
-    """Each finding in a report, as its line number from 1 and its severity in
-    lower case. A finding's number is its place in this list, so a line inside a
-    fence is numbered too, as measure has always counted it."""
-    found = []
-    for number, line in enumerate(text.splitlines(), 1):
-        match = _SEVERITY_LINE.match(line)
-        if match:
-            found.append((number, (match.group(1) or match.group(2)).lower()))
-    return found
+def finding_lines(text: str) -> list[str]:
+    """Each finding's severity in a report, in lower case. A finding's number is
+    its place in this list, so a line inside a fence is numbered too, as measure
+    has always counted it."""
+    matches = (_SEVERITY_LINE.match(line) for line in text.splitlines())
+    return [(m.group(1) or m.group(2)).lower() for m in matches if m]
 
 
 def withheld_fields(security: bool, opted_in: bool) -> tuple[str, ...]:
@@ -186,7 +182,7 @@ def _counted_reports(run: _review.Run) -> dict[str, _Report]:
         text = data.decode("utf-8", errors="replace")
         reports[line.id] = _Report(
             line.id, hashlib.sha256(data).hexdigest(), text,
-            [severity for _, severity in finding_lines(text)])
+            finding_lines(text))
     if problems:
         raise FindingsRefused(problems, "Restore the reports the run counted.")
     return reports

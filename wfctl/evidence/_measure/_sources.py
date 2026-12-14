@@ -185,7 +185,7 @@ def run_records(agent_dir: Path) -> list[dict]:
                 text = report.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            counts = dict(Counter(severity for _, severity in finding_lines(text)))
+            counts = dict(Counter(finding_lines(text)))
             records.append({
                 "kind": "review-report", "id": f"{group}/{number}/{reviewer['id']}", "ts": started,
                 "source": "review", "group": group, "run": number, "slot": reviewer["id"],

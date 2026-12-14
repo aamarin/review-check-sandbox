@@ -64,7 +64,7 @@ def test_measure_counts_each_report_as_it_did_before_the_parser_moved(
 
     assert report["severities"] == counts
     # The command numbers findings by the same lines, so the two can't disagree.
-    assert Counter(severity for _, severity in _findings.finding_lines(text)) == counts
+    assert Counter(_findings.finding_lines(text)) == counts
 
 
 def test_a_run_can_be_read_by_its_number(tmp_path: Path) -> None:
