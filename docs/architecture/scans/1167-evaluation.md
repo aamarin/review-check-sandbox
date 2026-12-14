@@ -218,6 +218,11 @@ user's choice, and limit 9 says so.
 10. The four scenarios ran in fixtures, not in a consuming worktree's own
     work, and none had a reviewer contradict another. None ran plan review's
     rejected BLOCKER, which only the tests that read its text cover.
+11. The count relies on the agent running it as written. On this branch the
+    author left the reassessing commit out of its own count, and `7e3a1b9b`
+    made a third correction of `resolving/count-commands` with no
+    reassessment. Two code reviewers caught it, and `dbf8b0ce` carried the
+    reassessment one correction late.
 
 ## Method version 1.2
 
@@ -228,6 +233,8 @@ merges. It adds what the maintainer's review of PR #1174 asked for: the shallow
 clone check, the count of fix commits from before the trailers, the plan
 review's rejected BLOCKER, closing a handoff entry by rejection, the storage a
 private entry stays in, and the line between a code-health regression and a
-preference. Finding 10 ran on 1.2 before its last fix, which keeps trailers in
-one paragraph. A later change to the rules raises the version in
+preference. Finding 10 ran on 1.2 before its later fixes: trailers kept in one
+paragraph, the `Counted` trailer that records the pre-trailer judgment, one
+definition of the count, plan review's grant to read the handoff, and a
+`stands` line that keeps the maintainer's ruling. No agent ran those. A later change to the rules raises the version in
 `references/sources.md`.
