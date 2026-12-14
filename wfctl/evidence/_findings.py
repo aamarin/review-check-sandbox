@@ -130,10 +130,11 @@ def record_findings(
     run = _completed_run(agent_dir, group, number)
     reports = _counted_reports(run)
     _check_formats(run, reports)
+    marked = _recorded_marks(run, reports)
     context = _Context(
         repo_root, agent_dir, group, run.number, str(run.record.get("skill", "")), reports)
     records = _other_records(context)
-    entries, elsewhere = _validate(context, _read_table(table), records)
+    entries, elsewhere = _validate(context, _read_table(table), records, marked)
     # Before this run's record, so a failure between the two leaves less stored.
     _withhold_elsewhere(records, elsewhere)
     record = {
@@ -453,6 +454,36 @@ def _group_rules(context: _Context) -> _GroupRules:
     )
 
 
+def _recorded_marks(run: _review.Run, reports: dict[str, _Report]) -> set[str]:
+    """The findings this run's earlier record marked as security, so a table
+    recorded again can't take the mark off.
+
+    A finding's ID is its place in its report, so recording again after a
+    report changed would give an existing ID to a different finding, and that
+    is refused. An earlier record wfctl can't read is refused too, since its
+    marks can't be known.
+    """
+    path = run.path / "findings.json"
+    if not path.exists():
+        return set()
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        digests, entries = record["reports"], record["entries"]
+        marked = {e["id"] for e in entries if e.get("security") or e.get("withheld")
+                  or e.get("vulnerability") in ("confirmed", "weakness")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise FindingsRefused([f"can't read this run's earlier findings.json: {e}"],
+                              "Restore it, or start a new run.") from e
+    changed = sorted(set(digests) ^ set(reports)) + sorted(
+        slot for slot in set(digests) & set(reports) if digests[slot] != reports[slot].digest)
+    if changed:
+        raise FindingsRefused(
+            [f"{slot}.md changed since this run was recorded, so its findings would be "
+             "numbered again" for slot in changed],
+            "Restore the reports the run was recorded with, or start a new run.")
+    return marked
+
+
 def _other_records(context: _Context) -> list[tuple[int, Path, dict]]:
     """The record of every other run of the group, with its number and path."""
     found = []
@@ -492,13 +523,13 @@ def _link_problems(context: _Context, rows: dict[str, dict], earlier: dict[str, 
 
 
 def _security_findings(
-    rules: _GroupRules, rows: dict[str, dict], others: dict[str, dict],
+    rules: _GroupRules, rows: dict[str, dict], others: dict[str, dict], marked: set[str],
 ) -> set[str]:
     """Every security finding among this table and the other runs' records:
     marked so itself, or linked by `same_as`, either way and through any number
     of findings, to one that is."""
     entries = {**others, **rows}
-    security = set(rows) if rules.security else set()
+    security = (set(rows) if rules.security else set()) | marked
     security |= {
         name for name, entry in entries.items()
         if entry.get("security") or entry.get("vulnerability") in ("confirmed", "weakness")
@@ -629,6 +660,7 @@ def _stored(
 
 def _validate(
     context: _Context, table: list[object], records: list[tuple[int, Path, dict]],
+    marked: set[str],
 ) -> tuple[list[dict], set[str]]:
     """The entries to store, and the other runs' findings to strip of details."""
     rows = _numbered(context, table)
@@ -637,7 +669,7 @@ def _validate(
     earlier = {e["id"]: e for number, _, record in records if number < context.run
                for e in record["entries"]}
     problems = _link_problems(context, rows, earlier)
-    security = _security_findings(rules, rows, others)
+    security = _security_findings(rules, rows, others, marked & set(rows))
     opted_in = _review.trunk_security_findings(context.repo_root).allowed
     on_branch = _branch_commits(context) if any(r.get("commits") for r in rows.values()) else set()
     entries = []
