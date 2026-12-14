@@ -549,3 +549,277 @@ def test_the_revise_mode_passes_the_finding_id_for_the_test_plan_half() -> None:
     revise = _flat("## 3. The revise mode", "## 4.")
     assert "run `/test-planning` with that finding's ID for the test plan's half" in revise
     assert "run `/test-planning` with the finding for" not in revise
+
+
+# #1039: plan review gives every open BLOCKER and undecided MAJOR a
+# disposition before tasks. Each test reads the shipped command, skill, or
+# rubric, since that prose is what the agent follows and nothing else reads it.
+
+_RUBRIC = _SKILL_DIR / "references" / "review-rubric.md"
+_TASKS_COMMAND = _AGENTS / "commands" / "speckit.tasks.md"
+
+
+def _revise() -> str:
+    return _flat("## 3. The revise mode", "## 4. What this pipeline names")
+
+
+def _hand_back() -> str:
+    return _flat("## 8. Hand back", "## What this command does not say")
+
+
+def _section1() -> str:
+    return _flat("## 1. Which run this is", "## 2. The method")
+
+
+def _blocker_tests() -> str:
+    text = " ".join(_RUBRIC.read_text().split())
+    return text[text.index("### BLOCKER") : text.index("### MAJOR")]
+
+
+def test_the_revise_steps_take_majors_through_the_shared_method() -> None:
+    """C1 (O1). The revise steps took BLOCKERs alone, so a MAJOR nobody read
+    and a MAJOR the agent chose not to fix looked the same in every report,
+    finding 7 of the #1040 evaluation."""
+    revise = _revise()
+    step1 = revise[revise.index("1. Read `FEATURE_DIR/plan-review.md`") : revise.index("2. Check each")]
+
+    assert "undecided MAJOR" in step1
+    assert "`.agents/skills/resolving-engineering-findings/SKILL.md`" in revise
+    assert "apply to BLOCKERs and MAJORs alike" in revise
+
+
+def test_a_review_with_no_blocker_continues_into_revise_for_its_majors() -> None:
+    """C2 (O2). With no BLOCKER open the pass reads `done`, and the pipeline
+    sends the plan straight to tasks, so widening the revise row alone never
+    reaches a MAJOR with no BLOCKER beside it (record
+    `1039-plan-majors-resolved-in-review-run`)."""
+    hand_back = _hand_back()
+
+    assert "once the scan file section is written" in hand_back
+    assert "no open BLOCKER and an undecided MAJOR is open" in hand_back
+    assert "continue into section 3 for the undecided MAJORs in this session before handing back" in hand_back
+
+
+def test_every_place_that_named_one_way_into_revise_names_the_continuation() -> None:
+    """C34 (O2). Five sentences said the revise row was the only way into
+    section 3. Left as they were, an agent following the continuation would
+    read the command telling it not to revise."""
+    text = _wrapper()
+    head = " ".join(text.split("The method lives in")[0].split())
+    description = _arch._frontmatter(text).get("description", "")
+    revise = _revise()
+
+    assert "continuation" in description
+    assert "continuation" in head[head.index("2. A **revision**") : head.index("3. A **scan**")]
+    assert "continuation" in _section1()
+    assert "continuation" in revise[: revise.index("1. Read")]
+    assert "in the revise mode or the continuation" in _hand_back()
+    assert "Only the `revise` row revises" not in " ".join(text.split())
+    assert "Reached only when section 1 chose it" not in " ".join(text.split())
+
+
+def test_an_open_blocker_hands_back_and_revise_takes_both_priorities() -> None:
+    """C3 (O3). A review that left a BLOCKER and a MAJOR open must not revise
+    in the session that loaded the skill. It hands back, and the revise row
+    resolves both together."""
+    hand_back = _hand_back()
+
+    assert "If the report has an open BLOCKER, hand back as usual" in hand_back
+    assert "takes the BLOCKERs and the undecided MAJORs together" in hand_back
+
+
+def test_a_fix_makes_the_pass_stale_and_a_deferral_leaves_the_plan() -> None:
+    """C4 (O4). A fix counts toward the cap of 3, and a deferral or rejection
+    must not, or every nonmaterial MAJOR would cost a review round."""
+    revise = _revise()
+
+    assert "A fix makes the pass read stale" in revise
+    assert "counts toward the review cap of 3" in revise
+    assert "only deferred or rejected MAJORs leaves `plan.md` unchanged" in revise
+    assert "the pass reads `done`" in revise
+
+
+def test_a_deferred_or_rejected_major_is_one_handoff_line() -> None:
+    """C7 (O7, O16). A deferral with no issue loses the finding at the next
+    session, a rejection with no check is the agent grading its own plan,
+    and a security MAJOR set aside by the agent alone is what the shared
+    method forbids."""
+    revise = _revise()
+
+    assert "`rejected: plan review <feature> <ID> \"<title>\" at plan.md <identity>: <the check and its result>`" in revise
+    assert "`.agents/skills/writing-an-issue/SKILL.md`" in revise
+    assert "the `rejected` line below, with the check that settled it" in revise
+    assert "A security MAJOR is fixed in this round or put to the user" in revise
+    assert "never defers or rejects one alone" in revise
+    assert "A rejected MAJOR doesn't make the run stop" in revise
+
+
+def test_a_deferred_line_names_its_issue_and_counts_at_any_identity() -> None:
+    """C18 (O18). A `deferred` line that counted only at one identity would
+    file the same follow-up again after every plan edit, and a `rejected`
+    MAJOR that counted at any identity would survive an edit that makes it
+    hold."""
+    section1 = _section1()
+
+    assert "`deferred: plan review <feature> <ID> \"<title>\" to #<n>`" in _revise()
+    assert "A `deferred` entry counts at any identity" in section1
+    assert "A `rejected` entry counts only at the `plan.md` identity it names, whether it is for a BLOCKER or a MAJOR" in section1
+
+
+def test_revise_takes_blocker_and_major_only() -> None:
+    """C24 (O24). The maintainer kept this branch to BLOCKER and MAJOR and
+    moved MINOR dispositions to #1184, so a MINOR step here would add a
+    review obligation nobody approved."""
+    revise = _revise()
+
+    assert "This mode takes BLOCKER and MAJOR findings only" in revise
+    assert "this mode gives it no disposition" in revise
+    assert "each undecided MINOR" not in revise
+
+
+def test_only_undecided_majors_reach_revise_the_continuation_and_the_table() -> None:
+    """C25 (O25). A deferred MAJOR stays `open` in every later report, since
+    the reviewer doesn't read the handoff, so a step that read every open
+    MAJOR would file its follow-up again on each run."""
+    section1 = _section1()
+
+    assert "An *undecided* MAJOR is a MAJOR finding whose status in the report is `open` and that has no counting `deferred` or `rejected` entry" in section1
+    assert "The revise rows, the continuation in section 8, and the table in section 3 read only undecided MAJORs" in section1
+    assert "undecided MAJOR" in _hand_back()
+
+
+def test_the_stop_row_needs_no_undecided_major_and_revising_ends_one_of_two_ways() -> None:
+    """C26 (O26). With every BLOCKER rejected and a MAJOR open, the stop row
+    and the revise row both matched one report. The stop row now needs no
+    undecided MAJOR, and the revise run then hands back or stops depending
+    on whether the MAJOR dispositions edited the plan."""
+    stop = [r for r in _mode_rows() if _outcome(r).startswith("none: name the rejected BLOCKERs")]
+    revise = _revise()
+
+    assert len(stop) == 1, stop
+    assert "no undecided MAJOR is open" in stop[0]
+    assert "If those dispositions edited `plan.md`, the run hands back" in revise
+    assert "If they left `plan.md` unchanged, the run stops for the rejected BLOCKERs" in revise
+
+
+def test_the_command_may_file_an_issue_and_every_skill_it_names_ships() -> None:
+    """C27 (O27). A deferral the agent isn't granted to file is a permission
+    prompt nobody answers under auto-approve, and a skill path that resolves
+    nowhere is an instruction nobody can follow. `report-block` left the
+    design in round 3, so a grant for it is one nothing asks for."""
+    text = _wrapper()
+    allowed = _arch._frontmatter(text).get("allowed-tools", "")
+
+    assert "Bash(wfctl issue create*)" in allowed
+    assert "report-block" not in allowed
+    names = set(re.findall(r"\.agents/skills/([a-z0-9-]+)/", text))
+    assert {"writing-an-issue", "resolving-engineering-findings"} <= names
+    missing = [n for n in sorted(names) if not (_AGENTS / "skills" / n / "SKILL.md").exists()]
+    assert not missing, missing
+
+
+def test_an_in_place_review_hands_back_its_majors_for_the_next_run() -> None:
+    """C28 (O28). A session that ran the review itself loaded the skill, and
+    revising there would put the reviewer and the fixer in one context,
+    which `plan-review-boundaries` forbids."""
+    independence = _flat("## 6. Independence", "## 7. Write the scan file")
+
+    assert "continuation doesn't run after an in-place review" in independence
+    assert "hands back with the undecided MAJORs listed" in independence
+    assert "the next `/plan-review` resolves them" in independence
+    assert "the review ran in a fresh context (section 6)" in _hand_back()
+
+
+def test_a_test_plan_only_major_goes_to_test_planning() -> None:
+    """C32 (O36). Revise edits only `plan.md`, so a MAJOR whose evidence is all
+    in `test-plan.md` would be revised with nothing to change, as a BLOCKER
+    was before #1174 routed it."""
+    revise = _revise()
+
+    assert "An undecided MAJOR that cites `test-plan.md` and not `plan.md` goes to `/test-planning` with that finding's ID" in revise
+    assert "this run edits `plan.md` for none of it" in revise
+
+
+def test_a_done_pass_with_an_undecided_major_revises_only_when_nothing_is_owed() -> None:
+    """C35 (O38, TR-034). A `done` pass with an undecided MAJOR left by a run
+    that stopped early must revise, and a `done` pass with a changed input or
+    an owed testing review must still review. If the new row left out either
+    condition, two rows would match one report."""
+    done = [r for r in _mode_rows() if r.startswith("| `done` ")]
+    none_row = [r for r in done if _outcome(r).startswith("none:")]
+    revise_row = [r for r in done if _outcome(r) == "revise"]
+    review_row = [r for r in done if _outcome(r).startswith("review of the same plan")]
+
+    assert len(none_row) == len(revise_row) == len(review_row) == 1, done
+    assert "no undecided MAJOR is open" in none_row[0]
+    assert "every checked input row matches its file now" in revise_row[0]
+    assert "no testing review is owed" in revise_row[0]
+    assert "an undecided MAJOR is open" in revise_row[0]
+    assert "does not match" in review_row[0] and "a testing review is owed" in review_row[0]
+    assert "the three `done` rows" in _input_check()
+    assert "the two `done` rows" not in _input_check()
+
+
+def test_the_stop_row_matches_blockers_that_wait_on_the_maintainer() -> None:
+    """C37 (O40). A BLOCKER for an unanswered maintainer item can't be fixed
+    by a revise run, so without a stop the pipeline would repeat an empty
+    revise until the stall count stopped it."""
+    stop = [r for r in _mode_rows() if _outcome(r).startswith("none: name the rejected BLOCKERs")]
+
+    assert len(stop) == 1, stop
+    assert "is an unanswered \"Open for the maintainer\" item" in stop[0]
+    assert "\"Open for the maintainer\" items that wait on the maintainer" in _outcome(stop[0])
+
+
+def test_a_maintainer_decision_becomes_a_blocker_the_agent_never_clears() -> None:
+    """C30 (O34). wfctl holds the pass only on an open BLOCKER. A decision the
+    agent put to the maintainer, left in the conversation, ends with the
+    session, and an agent that answered it or signed it off would make the
+    decision the maintainer reserved."""
+    revise = _revise()
+    step = revise[revise.index("### A decision only the maintainer makes") :]
+
+    assert "a reassessment chooses `escalate`" in step
+    assert "\"Open for the maintainer\" section" in step
+    assert "For a security finding, name only the ID" in step
+    assert "Never answer an item, edit `plan.md` to make one moot, or run `wfctl step sign-off`" in step
+    assert "with auto-approve on or off" in step
+    assert "A revise run leaves such a BLOCKER, as step 5 says" in step
+    assert "with who gave it and where" in step
+    assert "unanswered \"Open for the maintainer\" item is another finding this run can't fix" in revise
+
+
+def test_the_rubric_grades_security_and_reserved_decisions_as_blockers() -> None:
+    """C31 (O35). The rubric's BLOCKER tests are what turn a security weakness
+    and a maintainer decision into the BLOCKER wfctl holds on. The rubric
+    stays pipeline-neutral (`plan-review-boundaries`), so the command names
+    the section and the materiality test it means."""
+    blockers = _blocker_tests()
+    rubric = _RUBRIC.read_text()
+    names = _flat("## 4. What this pipeline names", "## 5. Where the review writes")
+
+    assert "a material security weakness the plan leaves unresolved" in blockers
+    assert "A security finding that isn't material keeps the priority the other tests give it" in blockers
+    assert "an item the plan reserves for a named decision-maker has no recorded answer naming who gave it and where" in blockers
+    assert "An answer that doesn't name who gave it and where counts as no answer" in blockers
+    assert "Open for the maintainer" not in rubric
+    assert "resolving-engineering-findings" not in rubric
+    assert "\"Open for the maintainer\" section" in names
+    assert "step 2 of `.agents/skills/resolving-engineering-findings/SKILL.md`" in names
+
+
+def test_the_tasks_command_sends_an_undecided_major_back_to_plan_review() -> None:
+    """C36 (O39). A run that stopped between the scan file and the
+    dispositions leaves a `done` pass with an undecided MAJOR, and nothing
+    in wfctl reports it until #1159. The tasks command reads the report and
+    the handoff from disk, so the check survives a restart and a
+    compaction."""
+    text = " ".join(_TASKS_COMMAND.read_text().split())
+    allowed = _arch._frontmatter(_TASKS_COMMAND.read_text()).get("allowed-tools", "")
+    step = text[text.index("## Resolve undecided MAJORs before generating tasks") : text.index("## Carry the test plan's obligations")]
+
+    assert "Before generating tasks, read `FEATURE_DIR/plan-review.md`" in step
+    assert "`## In Flight` lines" in step
+    assert "counting `deferred` or `rejected` line" in step
+    assert "run `/plan-review` first and generate no tasks" in step
+    assert "Bash(wfctl state-dir*)" in allowed
