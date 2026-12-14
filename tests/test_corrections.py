@@ -258,18 +258,20 @@ def test_the_command_exits_1_and_never_prints_a_count_in_a_shallow_clone(
     assert not re.search(r"\d+ earlier correction", result.output)
 
 
-def test_the_command_exits_2_while_commits_wait_and_0_once_judged(
+def test_the_command_exits_3_while_commits_wait_and_0_once_judged(
     branch: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Exit 2 keeps a count with commits still unjudged from reading as final,
-    and the judged run prints the trailers the fix commit carries."""
+    """Exit 3 keeps a count with commits still unjudged from reading as final,
+    and the judged run prints the trailers the fix commit carries. It isn't 2,
+    which is also what Click exits with on a mistyped option (code run 009,
+    c2)."""
     early = _commit(branch, "fix(guard): an early fix with no trailer")
     _fix(branch, _RULE)
     monkeypatch.chdir(branch)
     env = {**os.environ, "NO_COLOR": "1"}
 
     waiting = runner.invoke(app, ["corrections", _RULE], env=env)
-    assert waiting.exit_code == 2
+    assert waiting.exit_code == 3
     assert early[:8] in waiting.output
 
     judged = runner.invoke(app, ["corrections", _RULE, "--counted", early], env=env)
@@ -293,3 +295,79 @@ def test_fixes_on_the_trunk_merged_into_the_branch_are_left_out(
     _git(branch, "fetch", "-q")
     _git(branch, "merge", "-q", "--no-edit", "origin/main")
     assert count_corrections(branch, _RULE).total == 1
+
+
+# Code review run 009 ---------------------------------------------------------
+
+
+def test_a_judgment_a_rebase_left_behind_is_asked_again_and_the_count_doesnt_fall(
+    remote: Path, branch: Path, tmp_path: Path,
+) -> None:
+    """A `Counted` line names commits by id, and a rebase gives every commit a
+    new one. The count dropped the old ids without a word and fell from 2 to
+    1, so a third correction went through with no reassessment (code run 009,
+    c1, c2, and c3). The judgment is now asked for again instead."""
+    early = _commit(branch, "fix(guard): an early fix with no trailer")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} {early[:8]}")
+    assert count_corrections(branch, _RULE).total == 2
+
+    _push_to_trunk(remote, tmp_path, "trunk moves")
+    _git(branch, "fetch", "-q", "origin")
+    _git(branch, "rebase", "-q", "origin/main")
+
+    found = count_corrections(branch, _RULE)
+    assert found.stale is not None
+    rebased = [c for c in found.pending if c.subject == "fix(guard): an early fix with no trailer"]
+    assert rebased, [c.subject for c in found.pending]
+    again = count_corrections(branch, _RULE, answer=[rebased[0].sha])
+    assert again.total == 2
+    assert again.counted_trailers() == [f"Counted: {_RULE} {rebased[0].short}"]
+
+
+def test_a_trunk_that_shares_no_history_with_the_branch_gives_no_count(
+    remote: Path, tmp_path: Path,
+) -> None:
+    """With no common commit, `HEAD --not <trunk>` is the branch's whole
+    history, so the trunk's own fixes counted as the branch's (code run 009,
+    c4)."""
+    seeder = _clone(remote, tmp_path / "seeder")
+    _git(seeder, "checkout", "-q", "main")
+    _fix(seeder, _RULE)
+    _git(seeder, "push", "-q", "origin", "main")
+    work = _clone(remote, tmp_path / "work2")
+    _fix(work, _RULE)
+    assert count_corrections(work, _RULE).total == 1
+
+    orphan = tmp_path / "orphan"
+    orphan.mkdir()
+    _git(orphan, "init", "-q", "-b", "main")
+    _git(orphan, "config", "user.email", "t@example.com")
+    _git(orphan, "config", "user.name", "t")
+    _commit(orphan, "unrelated root")
+    _git(orphan, "push", "-q", "--force", f"file://{remote}", "main")
+    _git(work, "fetch", "-q", "origin")
+    _git(work, "branch", "-q", "-D", "main")
+
+    with pytest.raises(CountNotRun, match="shares no commit"):
+        count_corrections(work, _RULE)
+
+
+def test_a_reassessing_commit_counts_without_a_corrects_trailer(branch: Path) -> None:
+    """The record counts the reassessing commit as the first correction after
+    it. One that carried only `Reassessed` restarted the count at zero (code
+    run 009, c2)."""
+    _fix(branch, _RULE)
+    _fix(branch, _RULE)
+    _commit(branch, f"fix: rethink\n\nWhy.\n\nReassessed: {_RULE}\nCo-Authored-By: S <s@example.com>")
+    assert count_corrections(branch, _RULE).total == 1
+
+
+def test_a_rule_name_with_a_space_is_refused(branch: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Counted: guard notes none` splits into three words, so the reader never
+    found the judgment and asked for it on every count (code run 009, c2)."""
+    monkeypatch.chdir(branch)
+    monkeypatch.setenv("NO_COLOR", "1")
+    for args in (["corrections", "guard notes"], ["corrections", _RULE, "--name", "old name"]):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1, result.output
+        assert "earlier correction" not in result.output
