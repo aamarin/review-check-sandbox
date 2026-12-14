@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation
 ---
@@ -80,3 +80,4 @@ The `end` event's `step` field holds the status line, which can include a comman
 ## Log
 
 - 2026-12-14  proposed    — #1180: stage figures overstated review and correction on every branch reviewed early
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
