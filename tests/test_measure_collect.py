@@ -621,6 +621,21 @@ def test_a_commit_says_whether_git_parses_a_corrects_trailer(branch: Branch) -> 
     assert (found[fixed], found[quoted]) == (True, False)
 
 
+def test_a_corrects_trailer_folded_onto_two_lines_is_one_commit(branch: Branch) -> None:
+    """C16. git prints a folded trailer's continuation on a line of its own,
+    which the line parser read as another commit and ended the collection on."""
+    from wfctl.evidence._measure import _sources
+    (branch.repo / "fold.txt").write_text("fold\n")
+    git(branch.repo, "add", "fold.txt")
+    git(branch.repo, "commit", "-q", "-m", "fix: folded", "-m", "Corrects: some-rule\n continued here")
+    folded = git(branch.repo, "rev-parse", "HEAD")
+
+    found = {r["sha"]: r.get("corrects") for r in _sources.commit_records(branch.repo, BRANCH, "main")}
+
+    assert found[folded] is True
+    assert all(len(sha) == 40 for sha in found)
+
+
 def test_an_event_keeps_the_id_the_collector_gave_it_before_this_change(tmp_path: Path) -> None:
     """C24. The ID hashes the fields kept before #1180, so a verify event's
     new `seconds` and the trimmed `end` step leave it where it was."""
