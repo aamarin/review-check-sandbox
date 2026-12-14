@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation
 ---
@@ -62,3 +62,4 @@ The two counts are integers, so the event log and the records hold no task text.
 ## Log
 
 - 2026-12-14  proposed    — #1180: the maintainer's approval is required for new evidence, and the first acceptance criterion depends on it
+- 2026-12-14  accepted    — approved at the permission prompt
