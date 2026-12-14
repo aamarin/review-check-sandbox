@@ -136,7 +136,10 @@ def record_findings(
     _check_formats(run, reports)
     context = _Context(
         repo_root, agent_dir, group, run.number, str(run.record.get("skill", "")), reports)
-    entries = _validate(context, _read_table(table))
+    records = _other_records(context)
+    entries, elsewhere = _validate(context, _read_table(table), records)
+    # Before this run's record, so a failure between the two leaves less stored.
+    _withhold_elsewhere(records, elsewhere)
     record = {
         "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review.utc_now(),
         "reports": {slot: r.digest for slot, r in reports.items()}, "entries": entries,
@@ -427,20 +430,21 @@ def _group_rules(context: _Context) -> _GroupRules:
     )
 
 
-def _earlier_entries(context: _Context) -> dict[str, dict]:
-    """The entries of every earlier run of the group, keyed by ID."""
-    entries: dict[str, dict] = {}
+def _other_records(context: _Context) -> list[tuple[int, Path, dict]]:
+    """The record of every other run of the group, with its number and path."""
+    found = []
     for number in _review.run_numbers(context.agent_dir, context.group):
-        if number >= context.run:
-            break
+        if number == context.run:
+            continue
         folder = _review.group_dir(context.agent_dir, context.group) / "runs" / f"{number:03d}"
+        path = folder / "findings.json"
         try:
-            record = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
-            for entry in record["entries"]:
-                entries[entry["id"]] = entry
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["entries"] = [e for e in record["entries"] if "id" in e]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return entries
+        found.append((number, path, record))
+    return found
 
 
 def _link_problems(context: _Context, rows: dict[str, dict], earlier: dict[str, dict]) -> list[str]:
@@ -465,25 +469,47 @@ def _link_problems(context: _Context, rows: dict[str, dict], earlier: dict[str, 
 
 
 def _security_findings(
-    rules: _GroupRules, rows: dict[str, dict], earlier: dict[str, dict],
+    rules: _GroupRules, rows: dict[str, dict], others: dict[str, dict],
 ) -> set[str]:
-    """Every finding of this table that is a security finding: marked so itself,
-    or linked by `same_as`, either way, to one that is."""
-    security = {
-        name for name, row in rows.items()
-        if rules.security or row.get("security")
-        or row.get("vulnerability") in ("confirmed", "weakness")
-        or earlier.get(row.get("same_as", ""), {}).get("security")
+    """Every security finding among this table and the other runs' records:
+    marked so itself, or linked by `same_as`, either way and through any number
+    of findings, to one that is."""
+    entries = {**others, **rows}
+    security = set(rows) if rules.security else set()
+    security |= {
+        name for name, entry in entries.items()
+        if entry.get("security") or entry.get("vulnerability") in ("confirmed", "weakness")
     }
+    links = [(name, e["same_as"]) for name, e in entries.items() if e.get("same_as") in entries]
     grew = True
     while grew:
         grew = False
-        for name, row in rows.items():
-            target = row.get("same_as", "")
-            if target in rows and (name in security) != (target in security):
+        for name, target in links:
+            if (name in security) != (target in security):
                 security |= {name, target}
                 grew = True
     return security
+
+
+def _withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str]) -> None:
+    """Strip another run's record of what a security finding can't hold. A later
+    table can make an earlier finding one after its details were stored."""
+    for _, path, record in records:
+        changed = False
+        for entry in record["entries"]:
+            if entry["id"] not in security or entry.get("withheld"):
+                continue
+            entry.get("evidence", {}).pop("ref", None)
+            entry.pop("summary", None)
+            entry.pop("rule", None)
+            commits = entry.pop("commits", None)
+            if commits:
+                entry["commit_count"] = len(commits)
+            entry["security"] = True
+            entry["withheld"] = list(WITHHELD)
+            changed = True
+        if changed:
+            core.write_atomic(path, json.dumps(record, indent=2) + "\n")
 
 
 def _branch_commits(context: _Context) -> set[str]:
@@ -578,12 +604,17 @@ def _stored(
     return entry
 
 
-def _validate(context: _Context, table: list[object]) -> list[dict]:
+def _validate(
+    context: _Context, table: list[object], records: list[tuple[int, Path, dict]],
+) -> tuple[list[dict], set[str]]:
+    """The entries to store, and the other runs' findings to strip of details."""
     rows = _numbered(context, table)
     rules = _group_rules(context)
-    earlier = _earlier_entries(context)
+    others = {e["id"]: e for _, _, record in records for e in record["entries"]}
+    earlier = {e["id"]: e for number, _, record in records if number < context.run
+               for e in record["entries"]}
     problems = _link_problems(context, rows, earlier)
-    security = _security_findings(rules, rows, earlier)
+    security = _security_findings(rules, rows, others)
     opted_in = _review.trunk_security_findings(context.repo_root).allowed
     on_branch = _branch_commits(context) if any(r.get("commits") for r in rows.values()) else set()
     entries = []
@@ -597,4 +628,4 @@ def _validate(context: _Context, table: list[object]) -> list[dict]:
         entries.append(_stored(context, name, row, is_security, withheld, commits))
     if problems:
         raise FindingsRefused(problems, _TABLE_HINT)
-    return entries
+    return entries, security - set(rows) if withheld_fields(True, opted_in) else set()
