@@ -199,8 +199,11 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    Leave an entry out only once its finding is fixed, filed, or rejected with
    the check that settled it. Then say how it closed in `What We Accomplished`:
    the commit, the issue, or the check and its result. For an entry that
-   started with `private, until fixed:`, start that line with `private:` too,
-   and keep it out of the progress comment in step 7. A `rejected: plan review`
+   started with `private, until fixed:`, write the line as `private:`, its
+   pointer, and the commit or issue that closed it, since a check can describe
+   the case. For one rejected with its check, give the user the check and its
+   result in the conversation instead. Keep the line out of the progress
+   comment in step 7. A `rejected: plan review`
    entry is the exception. It waits on the maintainer, so carry it until the
    maintainer signs off the plan or says the BLOCKER stands. If the maintainer
    said it stands, carry the `stands: plan review` line in its place, as
