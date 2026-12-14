@@ -2422,6 +2422,80 @@ def feature_paths_cmd() -> None:
         print(f"{name}='{val}'")
 
 
+@app.command("corrections")
+def corrections_cmd(
+    rule: str = typer.Argument(..., help="The rule the next fix changes, as `<component>/<rule>`."),
+    name: list[str] = typer.Option(
+        [], "--name", help="An earlier name of the same rule. Repeat for each.",
+    ),
+    counted: list[str] = typer.Option(
+        [], "--counted",
+        help="Your judgment of the commits listed as waiting: each one that "
+             "corrected the rule, or `none`.",
+    ),
+) -> None:
+    """Count this branch's earlier corrections of one rule, before you fix it.
+
+    Reads the `Corrects`, `Reassessed`, and `Counted` trailers git parses
+    from each commit the branch adds to the trunk. Two earlier corrections
+    mean the approach is reassessed before a third
+    (`resolving-engineering-findings` step 4).
+
+    Exits 0 with the count, 1 when git can't show the whole history so there
+    is no count, and 2 when commits still wait on your judgment. Those are
+    every commit with no `Corrects` trailer, merged in or not, so a fix from
+    before the branch adopted the trailers, or one that left its trailer off,
+    is read once. Then run the command again with `--counted`.
+    """
+    from wfctl import evidence
+
+    _, repo_root, _, _ = _resolve_context()
+    if counted and ("none" in counted and len(counted) > 1):
+        print("✗ --counted takes commits or `none`, not both")
+        raise typer.Exit(1)
+    try:
+        found = evidence.count_corrections(repo_root, rule, name, counted or None)
+    except evidence.CountNotRun as e:
+        print(f"✗ the count has not run: {e.reason}. Don't read it as zero.")
+        if e.remedy:
+            print(f"  run: {e.remedy}, then count again")
+        raise typer.Exit(1)
+    except evidence.BadJudgment as e:
+        print(f"✗ {e}")
+        raise typer.Exit(1)
+
+    names = " or ".join(found.names)
+    if found.pending:
+        print(f"… {len(found.pending)} commits with no `Corrects` trailer wait on your judgment "
+              f"of {names}, once for this rule. Read each with `git log -1 -p <sha>`:")
+        for c in found.pending:
+            print(f"  {c.short} {c.subject}")
+        print("  then run this again with `--counted <sha>` for each one that corrected the rule, "
+              "or `--counted none`")
+        if found.tagged:
+            print(f"  {len(found.tagged)} tagged so far:")
+            for c in found.tagged:
+                print(f"  {c.short} {c.subject}")
+        raise typer.Exit(2)
+
+    since = f" since {found.reassessed_at.short} reassessed it" if found.reassessed_at else ""
+    noun = "correction" if found.total == 1 else "corrections"
+    mark = "⚠" if found.due else "✓"
+    print(f"{mark} {names}: {found.total} earlier {noun}{since}")
+    for c in found.tagged:
+        print(f"  {c.short} {c.subject}")
+    for c in found.judged:
+        where = f", judged in {found.judged_in.short}" if found.judged_in else ""
+        print(f"  {c.short} {c.subject} (before the trailers{where})")
+    if found.due:
+        print("  reassess before the next correction: references/reassessment.md in "
+              "resolving-engineering-findings")
+    trailers = [f"Corrects: {n}" for n in found.names] + found.counted_trailers()
+    print("  the fix commit carries:")
+    for line in trailers:
+        print(f"    {line}")
+
+
 arch_app = typer.Typer(no_args_is_help=True, help="Architecture decision records.")
 # A group, not `arch-context`/`arch-none`: `arch-root` is named for `spec-root`,
 # which it mirrors, and renaming it into the group would break the one command

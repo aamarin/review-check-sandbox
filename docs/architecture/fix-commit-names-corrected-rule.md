@@ -26,27 +26,30 @@ Corrects: guard/notes-write
 Left-open: the same refusal in the `doctor` report
 ```
 
-Before making a correction, the agent counts the earlier ones from the
-branch history between its merge base and `HEAD`. Step 4 of the
-`resolving-engineering-findings` skill defines the count and lists what it
-includes, so this record doesn't restate it. If the count
-reaches two, the agent reassesses the approach before making a third (M2). The
-commit that records the reassessment carries a `Reassessed` trailer, and the
-count restarts from it, with that commit as the first correction after it. If
-git can't find the merge base, the count has not run, and the agent doesn't
-treat it as zero. A shallow clone is the same case. It can drop an earlier
-correction while every command still succeeds, so the agent checks for one
-first and fetches the full history before it counts. The count covers every
-session and every review group, because each of them reads the same branch
-history.
+Before making a correction, the agent runs `wfctl corrections <rule>`, which
+counts the earlier ones. The command reads the trailers git parses from each
+commit the branch adds to the trunk, so a trailer quoted as an example in a
+commit body doesn't count. If the count reaches two, the agent reassesses the
+approach before making a third (M2). The commit that records the reassessment
+carries a `Reassessed` trailer, and the count restarts from it, with that
+commit as the first correction after it.
 
-A branch that adopted the method partway has fix commits from before its
-first `Corrects` trailer. The agent lists those commits from git, reads them,
-counts each one that corrected the rule, and records the result as a
-`Counted: <rule> <sha>` trailer on its fix commit, or `Counted: <rule> none`.
-A later count reads that trailer instead of judging the same commits again.
-Nothing new stores them, since the commits and their messages are already in
-the branch history.
+If git can't show the branch's whole history, the command exits 1 and prints
+no count, and the agent doesn't treat it as zero. A shallow clone and a clone
+with no trunk are both this case, since either can hide an earlier correction
+while every git command still succeeds. The command prints the remedy, such as
+`git fetch --unshallow`, and the agent runs it and counts again. The count
+covers every session and every review group, because each of them reads the
+same branch history.
+
+A branch that adopted the method partway has fix commits with no `Corrects`
+trailer. The command lists every commit with no trailer, including one merged
+in from a side branch, and exits 2. The agent reads each one, and runs the
+command again with `--counted` naming each commit that corrected the rule, or
+`none`. The fix commit carries the `Counted` lines the command prints, and a
+later count reads them instead of judging the same commits again. Nothing new
+stores them, since the commits and their messages are already in the branch
+history.
 
 ## Boundary
 
@@ -59,19 +62,24 @@ flowchart LR
   subgraph branch["Branch history"]
     G["fix commits with trailers"]
   end
+  subgraph wfctl["wfctl corrections"]
+    W1["counts the parsed Corrects trailers for the rule"]
+  end
   subgraph later["Later session or review group"]
-    L1["counts Corrects for the rule"]
+    L1["judges commits with no trailer, once"]
     L2["reassesses at the second correction"]
   end
   F1 -->|"commits"| G
   F2 -->|"commits"| G
-  G -.->|"read with git log"| L1
-  L1 --> L2
+  G -.->|"parsed trailers"| W1
+  W1 -->|"count, or commits to judge"| later
+  L1 -->|"Counted trailer"| G
+  W1 --> L2
   later -.-x|"infers the rule from the diff"| G
 ```
 
-A solid arrow is a write, and a dotted arrow is a read made later. The crossed
-edge is the refused one. A later session doesn't work out which rule a fix
+A solid arrow is a write or a result handed on, and a dotted arrow is a read
+made later. The crossed edge is the refused one. A later session doesn't work out which rule a fix
 corrected by reading its diff. It reads the trailer the fixer wrote.
 
 ## Context
@@ -93,6 +101,15 @@ matching approach.
 where that assumption fails, though only partly. No new store is needed, but
 the commits do need a fixed place to name the rule.
 
+Previously, the count was a recipe of git commands in the skill, and the
+agent ran them and combined their output by hand. The recipe needed eight
+corrections on #1167, and the agent running it miscounted twice. Three more
+defects came from its use of `git log --grep`, which matches any line of a
+message rather than the trailers: a docs commit quoting `Reassessed:` reset the
+count, a quoted `Corrects:` counted as a fix, and a fix merged in from a side
+branch was left out. Each reassessment added a clause, and the next review
+found the next combination.
+
 ## Direct baseline
 
 Leave the history where it is. The agent reads the branch's commit messages and
@@ -105,7 +122,10 @@ approach was replaced only after 8 - 12 runs.
 ## Owns truth
 
 The agent that makes a fix names the rule it corrected, and git keeps the name
-on the branch.
+on the branch. wfctl computes the count from those names, since the count is
+arithmetic over parsed trailers and an agent repeating it by hand got it
+wrong. The agent still judges a commit that has no trailer, because only a
+reader of the diff can tell which rule it corrected.
 
 A later reader shouldn't work it out instead. Which rule a fix corrected is a
 judgment the fixer makes with the finding in front of it, and the diff alone
@@ -123,6 +143,11 @@ it can arrive at a different count than the session that made the fix.
   compete with that design.
 - **A `wfctl` command that records each correction and refuses a third.** We
   didn't choose this because the maintainer ruled out a new gate for this batch.
+  `wfctl corrections` reads and prints the count and refuses nothing, which is
+  why it isn't that gate.
+- **The git commands in the skill, run by the agent.** This was the first
+  version. We replaced it because the recipe used text search where it
+  needed parsed trailers, and because nothing tested an agent running it.
 - **A plain sentence in the commit body.** We didn't choose this because a
   sentence can't be counted reliably. A trailer can be, and `git
   interpret-trailers` and `git log` already parse it.
@@ -144,8 +169,13 @@ it can arrive at a different count than the session that made the fix.
 - Counting a commit from before the trailers is a judgment, so two sessions
   can disagree about one. The fix commit's `Counted` trailer records the first
   judgment for later counts, and a reassessment of the rule restarts the count
-  after those commits. A commit made after the branch adopted the method always carries
-  its trailer, so the judgment never applies to it.
+  after those commits.
+- The first count of a rule lists every commit with no trailer. On a long
+  branch that is mostly tests and docs, so the agent reads the list once per
+  rule, and the `Counted` lines close it. A fix that left its trailer off is
+  on the list too, so the judgment can catch it. One made after the `Counted`
+  lines isn't listed again, and the reviewers' check of each fix commit's
+  trailer is the only guard for it.
 - The count reads one line per commit, so two corrections squashed or amended
   into one commit count once. The method tells the agent to keep each
   correction in its own commit.
@@ -166,3 +196,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — the count points at the core skill's definition instead of restating it (code review of #1174, run 008)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — `wfctl corrections` computes the count from parsed trailers, approved by the maintainer after findings A - C on PR #1174

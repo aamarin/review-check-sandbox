@@ -737,6 +737,7 @@ it and only the implementation ships.
 | `log` | Print color-coded event timeline for the current session |
 | `state-dir` | Print the active XDG state directory path (`--branch` for another's) |
 | `feature-paths` | Print the active feature's `spec.md`/`plan.md`/`tasks.md` paths (used by the installed speckit scripts) |
+| `corrections <rule>` | Count this branch's earlier corrections of one rule from its fix commits' trailers, before the next fix. Exits 1 with no count when the clone is shallow or has no trunk, and 2 while commits with no trailer wait on the agent's judgment, which `--counted` gives. `--name` adds an earlier name of the rule |
 | `spec-root` | Show, set, or clear the directory this repo's spec dirs live under |
 | `arch-root` | Show the directory this repo's architecture records live under |
 | `arch context` | Print the in-force architectural contract — accepted records only |

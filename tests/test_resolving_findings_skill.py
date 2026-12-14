@@ -9,7 +9,6 @@ say, and that every caller reaches the method by path
 from __future__ import annotations
 
 import re
-import subprocess
 from importlib.resources import files
 from pathlib import Path
 
@@ -32,13 +31,6 @@ _PLAN_REVIEW = _AGENTS / "commands" / "plan-review.md"
 _CORE_PATH = ".agents/skills/resolving-engineering-findings/SKILL.md"
 
 _DISPOSITIONS = {"applied", "accepted", "rejected", "unverified", "deferred"}
-
-_COUNT_COMMANDS = (
-    "git merge-base origin/HEAD HEAD",
-    "git log <base>..HEAD -1 --format=%H --basic-regexp --grep='^Reassessed: <rule>$'",
-    "git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>$'",
-)
-
 
 def _prose(path: Path) -> str:
     """Whitespace collapsed and lowercased, so a rewrap can't fail an
@@ -86,14 +78,47 @@ def test_the_core_states_each_practice_as_its_own_instruction(phrase: str) -> No
     _says(_CORE, phrase)
 
 
-def test_the_core_gives_the_count_commands_and_stops_before_a_third() -> None:
-    """A second correction that nobody counts is how #1128 ran 8 to 12 rounds."""
+def test_the_core_counts_with_the_command_and_stops_before_a_third() -> None:
+    """A second correction that nobody counts is how #1128 ran 8 to 12 rounds.
+    The count is `wfctl corrections` now, because the agent running git
+    commands by hand from this text miscounted and the text missed cases
+    (PR #1174, findings A - D)."""
     text = _CORE.read_text()
-    assert [c for c in _COUNT_COMMANDS if c not in text] == []
+    assert "wfctl corrections <rule>" in text
+    assert "--grep" not in text, "the hand-run recipe is gone"
     stop = next(
         s for s in text.split("\n## ") if "third correction" in " ".join(s.split())
     )
     assert "references/reassessment.md" in stop
+
+
+def test_the_core_says_what_each_exit_of_the_count_means() -> None:
+    """An agent that reads a refused count as zero, or a list of commits to
+    judge as a final count, makes a third correction with no reassessment."""
+    _says(
+        _CORE,
+        "exit 1 means the count has not run",
+        "don't read it as zero",
+        "exit 2 lists the commits with no `corrects` trailer",
+        "`--counted none`",
+        "pass that name with `--name`",
+    )
+    _says(_REASSESSMENT, "`wfctl corrections` lists")
+
+
+def test_implement_grants_the_count_and_its_recovery() -> None:
+    """Implement runs unattended inside its tool list, so a count it can't run,
+    or a shallow clone it can't deepen, stops the run where the method says to
+    recover (PR #1174, finding C). Each grant is the exact form, since a
+    wildcard after `fetch` would let any fetch through."""
+    text = _IMPLEMENT.read_text()
+    for grant in (
+        "Bash(wfctl corrections*)",
+        "Bash(git fetch --unshallow)",
+        "Bash(git remote set-head origin --auto)",
+    ):
+        assert grant in text, grant
+    assert "Bash(git fetch*)" not in text
 
 
 def test_the_core_names_every_fix_commit_s_rule_and_reuses_names() -> None:
@@ -103,8 +128,6 @@ def test_the_core_names_every_fix_commit_s_rule_and_reuses_names() -> None:
         "reuse a rule name already in the branch's history",
         "`<component>/<rule>`",
         "`reassessed: <rule>`",
-        "the count has not run",
-        "don't treat it as zero",
     )
 
 
@@ -185,119 +208,6 @@ def test_the_core_and_the_panel_list_the_same_five_dispositions() -> None:
 # --- the count commands ----------------------------------------------------------
 
 
-def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(
-        ["git", *args], cwd=repo, check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
-
-
-def _commit(repo: Path, message: str) -> str:
-    _git(repo, "commit", "--allow-empty", "-q", "-m", message)
-    return _git(repo, "rev-parse", "HEAD")
-
-
-def _fix(repo: Path, *rules: str, reassessed: str | None = None) -> str:
-    trailers = [f"Corrects: {r}" for r in rules]
-    if reassessed:
-        trailers.insert(0, f"Reassessed: {reassessed}")
-    trailers.append("Co-Authored-By: Someone <s@example.com>")
-    return _commit(repo, "fix: something\n\n" + "\n".join(trailers))
-
-
-@pytest.fixture
-def branch(tmp_path: Path) -> Path:
-    """A repo whose branch starts at `origin/HEAD`, so the commands run as an
-    agent would run them in a clone."""
-    repo = tmp_path / "count"
-    repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "config", "user.email", "t@example.com")
-    _git(repo, "config", "user.name", "t")
-    base = _commit(repo, "base")
-    _git(repo, "update-ref", "refs/remotes/origin/main", base)
-    _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    _git(repo, "checkout", "-q", "-b", "work")
-    return repo
-
-
-def _count(repo: Path, rule: str) -> int:
-    """Run the core's commands the way it says to, substitutions and all."""
-    fence = next(
-        f
-        for f in re.findall(r"```bash\n(.*?)```", _CORE.read_text(), re.DOTALL)
-        if "merge-base" in f
-    )
-    merge_base, reassessed, listing = [
-        line for line in fence.splitlines() if line.strip()
-    ]
-
-    def run(command: str) -> str:
-        done = subprocess.run(
-            command, shell=True, cwd=repo, check=True, capture_output=True, text=True
-        )
-        return done.stdout.strip()
-
-    base = run(merge_base)
-    last = run(reassessed.replace("<base>", base).replace("<rule>", rule))
-    since = f"{last}^" if last else base
-    out = run(
-        listing.replace("<since>", since).replace("<base>", base).replace("<rule>", rule)
-    )
-    return len(out.splitlines())
-
-
-def test_the_count_lists_each_earlier_correction_of_one_rule(branch: Path) -> None:
-    _commit(branch, "chore: no trailer")
-    _fix(branch, "guard/notes-write", "guard/push-mirror")
-    _fix(branch, "guard/notes-write")
-    _fix(branch, "guard/notes-write-alias")
-
-    assert _count(branch, "guard/notes-write") == 2
-    assert _count(branch, "guard/push-mirror") == 1
-
-
-def test_the_count_restarts_at_a_reassessment(branch: Path) -> None:
-    _fix(branch, "guard/notes-write")
-    _fix(branch, "guard/notes-write")
-    _fix(branch, "guard/notes-write", reassessed="guard/notes-write")
-    _fix(branch, "guard/notes-write")
-
-    assert _count(branch, "guard/notes-write") == 2
-    _fix(branch, "guard/notes-write")
-    assert _count(branch, "guard/notes-write") == 3
-
-
-def test_the_count_leaves_out_trunk_commits_merged_after_a_reassessment(
-    branch: Path,
-) -> None:
-    _fix(branch, "guard/notes-write", reassessed="guard/notes-write")
-    _git(branch, "checkout", "-q", "main")
-    _fix(branch, "guard/notes-write")
-    _fix(branch, "guard/notes-write")
-    _git(branch, "update-ref", "refs/remotes/origin/main", "main")
-    _git(branch, "checkout", "-q", "work")
-    _git(branch, "merge", "-q", "--no-ff", "-m", "merge main", "main")
-
-    assert _count(branch, "guard/notes-write") == 1
-
-
-def test_the_first_count_command_fails_without_an_origin_head(tmp_path: Path) -> None:
-    """A count that can't run must not read as zero. The repo has a commit, so
-    the missing `origin/HEAD` is the only reason it can fail (code run 002, c3)."""
-    repo = tmp_path / "bare"
-    repo.mkdir()
-    _git(repo, "init", "-q")
-    _git(repo, "config", "user.email", "t@example.com")
-    _git(repo, "config", "user.name", "t")
-    _commit(repo, "base")
-    done = subprocess.run(
-        _COUNT_COMMANDS[0], shell=True, cwd=repo, capture_output=True, text=True
-    )
-
-    assert done.returncode != 0
-
-
 # --- the reassessment ------------------------------------------------------------
 
 
@@ -332,7 +242,7 @@ def test_the_core_reads_a_listed_commit_with_a_command_implement_grants() -> Non
     """The core had the agent `git show` each pre-trailer commit, and the
     implement command grants `git log` but not `git show` (code review of
     #1174, run 005)."""
-    _says(_CORE, "read each commit the second command lists with `git log -1 -p <sha>`")
+    _says(_CORE, "read each one with `git log -1 -p <sha>`")
     assert "Bash(git log*)" in _IMPLEMENT.read_text()
 
 
@@ -424,16 +334,6 @@ def test_nothing_still_says_the_old_rules() -> None:
     readme = Path(__file__).resolve().parents[1] / "README.md"
     assert "requesting and receiving code" not in _prose(readme)
 
-
-
-def test_the_count_holds_when_git_greps_fixed_strings(branch: Path) -> None:
-    """With `grep.patternType=fixed` in a user's git config, `^` and `$` are
-    literal and the count read zero with no error (code run 002, c2 and c3)."""
-    _git(branch, "config", "grep.patternType", "fixed")
-    _fix(branch, "guard/notes-write")
-    _fix(branch, "guard/notes-write")
-
-    assert _count(branch, "guard/notes-write") == 2
 
 
 def test_an_open_finding_outlives_the_session_that_left_it() -> None:
@@ -546,28 +446,6 @@ def test_the_sources_pin_every_evaluated_upstream() -> None:
     assert "version 1.2" in sources
 
 
-def test_a_reassessment_restarts_the_count_for_both_names(branch: Path) -> None:
-    """With one `Reassessed` trailer, the name it didn't carry never restarted,
-    so every fix after the reassessment triggered another (code run 004, c1)."""
-    _says(_CORE, "pass a second `--grep` with the earlier name")
-    _fix(branch, "x/old")
-    _fix(branch, "x/new")
-    _commit(
-        branch,
-        "fix: reassessed\n\nReassessed: x/new\nReassessed: x/old\n"
-        "Corrects: x/new\nCorrects: x/old",
-    )
-    base = _git(branch, "merge-base", "origin/HEAD", "HEAD")
-    names = ["--basic-regexp", "--grep=^Reassessed: x/new$", "--grep=^Reassessed: x/old$"]
-    last = _git(branch, "log", f"{base}..HEAD", "-1", "--format=%H", *names)
-    since = f"{last}^" if last else base
-    listed = _git(
-        branch, "log", f"{since}..HEAD", f"^{base}", "--oneline", "--basic-regexp",
-        "--grep=^Corrects: x/new$", "--grep=^Corrects: x/old$",
-    )
-    assert len(listed.splitlines()) == 1
-
-
 def test_the_core_and_its_callers_agree_on_a_defect_already_in_the_base() -> None:
     """The core made fixing one the maintainer's call while the panel and
     opening-a-change said fix it here (code run 004, c1, c2 and c3)."""
@@ -586,120 +464,6 @@ def test_code_review_lets_a_pure_preference_be_rejected() -> None:
 
 
 # --- the maintainer's review of #1174 ---------------------------------------------
-
-
-def _fence(marker: str) -> list[str]:
-    """The lines of the core's bash fence that contains `marker`."""
-    fence = next(
-        f
-        for f in re.findall(r"```bash\n(.*?)```", _CORE.read_text(), re.DOTALL)
-        if marker in f
-    )
-    return [line for line in fence.splitlines() if line.strip()]
-
-
-def _sh(repo: Path, command: str) -> str:
-    done = subprocess.run(
-        command, shell=True, cwd=repo, check=True, capture_output=True, text=True
-    )
-    return done.stdout.strip()
-
-
-def test_the_count_stops_in_a_shallow_clone_that_cut_an_earlier_correction(
-    tmp_path: Path,
-) -> None:
-    """A shallow clone of a branch that merged the trunk after its fixes finds a
-    merge base and lists one correction of two, with no error, so the merge-base
-    check alone let the count undercount (maintainer review of #1174, gap 1)."""
-    src = tmp_path / "src"
-    src.mkdir()
-    _git(src, "init", "-q", "-b", "main")
-    _git(src, "config", "user.email", "t@example.com")
-    _git(src, "config", "user.name", "t")
-    _commit(src, "base")
-    _git(src, "checkout", "-q", "-b", "work")
-    _fix(src, "guard/notes-write")
-    _fix(src, "guard/notes-write")
-    _git(src, "checkout", "-q", "main")
-    _commit(src, "trunk")
-    _git(src, "checkout", "-q", "work")
-    _git(src, "merge", "-q", "--no-ff", "-m", "merge main", "main")
-    clone = tmp_path / "clone"
-    subprocess.run(
-        ["git", "clone", "-q", "--depth", "2", "--no-single-branch", src.as_uri(), str(clone)],
-        check=True, capture_output=True,
-    )
-    _git(clone, "checkout", "-q", "work")
-    _git(clone, "remote", "set-head", "origin", "main")
-
-    assert _count(clone, "guard/notes-write") == 1, "the undercount this guards against"
-    (check,) = _fence("is-shallow-repository")
-    assert _sh(clone, check) == "true"
-    assert _sh(src, check) == "false"
-    _says(_CORE, "if it prints `true`", "the count has not run")
-
-
-def test_the_count_lists_the_commits_from_before_the_branch_adopted_trailers(
-    branch: Path,
-) -> None:
-    """A worktree that installs the method partway has fix commits with no
-    `Corrects` trailer, and the count read them as no corrections at all
-    (maintainer review of #1174, gap 1; test plan E1)."""
-    early_fix = _commit(branch, "fix: refuse git notes add")
-    early_doc = _commit(branch, "docs: say why")
-    adopted = _fix(branch, "guard/notes-write")
-    _commit(branch, "test: a later commit with no trailer")
-    base = _git(branch, "merge-base", "origin/HEAD", "HEAD")
-    first_command, listing = _fence("--invert-grep")
-
-    adoption = _sh(branch, first_command.replace("<base>", base)).splitlines()[-1]
-    assert adoption == adopted
-    out = _sh(
-        branch,
-        listing.replace("<since>", base).replace("<first>", adoption).replace("<base>", base),
-    )
-    listed = [line.split()[0] for line in out.splitlines()]
-    assert len(listed) == 2
-    assert {full for full in (early_fix, early_doc) for short in listed if full.startswith(short)} == {
-        early_fix, early_doc,
-    }
-    _says(
-        _CORE,
-        "count each one that corrected this rule as an earlier correction",
-        "`counted: <rule> none`",
-    )
-
-
-def test_a_later_count_reads_the_adoption_judgment_from_the_trailers(
-    branch: Path,
-) -> None:
-    """The fix commit named its pre-trailer corrections in a body sentence that
-    no command read, so every later count judged the same commits again. In the
-    trailer paragraph the sentence's spaced key also stopped git parsing any
-    trailer there, `Corrects` included (code review of #1174, run 005)."""
-    early_fix = _commit(branch, "fix: refuse git notes add")
-    (branch / "f.txt").write_text("fix\n")
-    _git(branch, "add", "-A")
-    message = (
-        "fix(guard): refuse git notes copy\n\n"
-        "Corrects: guard/notes-write\n"
-        f"Counted: guard/notes-write {early_fix[:7]}\n"
-        "Co-Authored-By: someone <s@example.com>\n"
-    )
-    _git(branch, "commit", "-q", "-m", message)
-    parsed = _sh(branch, "git log -1 --format=%B | git interpret-trailers --parse")
-    assert f"Counted: guard/notes-write {early_fix[:7]}" in parsed
-    assert "Corrects: guard/notes-write" in parsed
-
-    base = _git(branch, "merge-base", "origin/HEAD", "HEAD")
-    (read,) = _fence("trailers:key=Counted")
-    assert _sh(branch, read.replace("<base>", base)) == f"guard/notes-write {early_fix[:7]}"
-    _says(
-        _CORE,
-        "run the listing only when this prints no line for the rule",
-        "if the count reaches two",
-    )
-    assert "Counted without a trailer" not in _CORE.read_text()
 
 
 def test_squashing_two_corrections_is_ruled_out() -> None:
@@ -754,23 +518,6 @@ def test_the_maintainers_ruling_that_a_blocker_stands_outlives_the_edit_it_cause
         "carry the `stands: plan review` line in its place",
         "drop a `stands: plan review` entry once a plan review marks that blocker fixed or the maintainer signs off the plan",
     )
-
-
-def test_the_count_has_one_definition_every_reader_points_to() -> None:
-    """The count was restated in the trigger, the rename rule, the reassessment
-    reference, and the record, and each new input reached some of them. The
-    agent also left the reassessing commit out of its own count, which the
-    commands include, and made a third correction with no reassessment (code
-    review of #1174, run 006)."""
-    _says(
-        _CORE,
-        "the third command lists the commit that reassessed the rule, and it counts",
-        "read `counted` lines under either name",
-        "`reassessed` and `counted` included",
-    )
-    _says(_REASSESSMENT, "read each commit the count includes")
-    record = (Path(__file__).parents[1] / "docs" / "architecture" / "fix-commit-names-corrected-rule.md").read_text()
-    assert "two commits naming the same rule" not in record
 
 
 def test_a_private_case_closes_on_the_same_terms_as_any_handoff_finding() -> None:
@@ -832,33 +579,6 @@ def test_the_core_keeps_corrects_in_the_same_paragraph_as_the_other_trailers() -
         "in the same paragraph as any other trailers, such as `co-authored-by`",
         "git interpret-trailers --parse",
     )
-
-
-def test_the_count_definition_leaves_counted_lines_out_after_a_reassessment() -> None:
-    """The one definition counted every `Counted` commit, while the step before
-    it skips them once the rule is reassessed, so read alone it brought
-    pre-trailer commits back after a reassessment. A rename left no rule for
-    fitting two names in one `Counted` line (code review of #1174, run 007)."""
-    _says(
-        _CORE,
-        "when the second command printed nothing",
-        "one `counted` line per name",
-    )
-
-
-def test_the_count_includes_the_listings_commits_before_any_counted_line() -> None:
-    """The definition counted `Counted` commits only, so the first count after
-    adopting the method left out the pre-trailer fixes the agent had just
-    judged, which no `Counted` line named yet (code review of #1174, run 008)."""
-    _says(
-        _CORE,
-        "the count is the number of distinct commits on this list",
-        "the commits a `counted` line names for this rule, or, when no `counted` "
-        "line names it, the commits you judged from the listing",
-        "ignore the blank lines",
-    )
-    record = (Path(__file__).parents[1] / "docs" / "architecture" / "fix-commit-names-corrected-rule.md").read_text()
-    assert "plus any commit a `Counted` trailer names for the rule" not in record
 
 
 def test_end_session_hashes_the_plan_in_the_feature_folder() -> None:

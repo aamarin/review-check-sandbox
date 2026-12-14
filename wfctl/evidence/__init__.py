@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
+    from ._corrections import BadJudgment, CountNotRun, count_corrections
 
 _LAZY = {
     "StandingBlock": "._events",
@@ -133,6 +134,9 @@ _LAZY = {
     "compact": "._measure",
     "UnknownFormat": "._measure",
     "render": "._measure._render",
+    "BadJudgment": "._corrections",
+    "CountNotRun": "._corrections",
+    "count_corrections": "._corrections",
 }
 
 __all__ = [
@@ -197,6 +201,9 @@ __all__ = [
     "compact",
     "UnknownFormat",
     "render",
+    "BadJudgment",
+    "CountNotRun",
+    "count_corrections",
 ]
 
 

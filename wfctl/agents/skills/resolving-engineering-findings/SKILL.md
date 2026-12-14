@@ -80,78 +80,36 @@ step 4).
 Name the rule the fix changes as `<component>/<rule>`, lowercase with hyphens,
 such as `guard/notes-write`. Reuse a rule name already in the branch's history
 when the finding is about the same rule. If an earlier commit fixed this rule
-under another name, pass a second `--grep` with the earlier name to the second
-and third commands, and read `Counted` lines under either name, so a commit
-naming either counts once. Name both in each trailer from then on,
-`Reassessed` and `Counted` included, with one `Counted` line per name.
+under another name, pass that name with `--name`, and name both in each
+trailer from then on.
+
+Then count the earlier corrections of the rule on the branch:
+
+```bash
+wfctl corrections <rule>
+```
+
+The command reads the `Corrects`, `Reassessed`, and `Counted` trailers git
+parses from each commit the branch adds to the trunk, so an example trailer
+quoted in a commit body doesn't count. What you do next depends on how it
+exits:
+
+1. Exit 0 prints the count and the trailers the fix commit carries. A
+   reassessment restarts the count, and the reassessing commit counts as one.
+2. Exit 1 means the count has not run, such as in a shallow clone or a clone
+   with no trunk. Don't read it as zero. Run the remedy it prints, such as
+   `git fetch --unshallow`, and count again. If you can't run the remedy,
+   stop and report it as step 8 says.
+3. Exit 2 lists the commits with no `Corrects` trailer, which come from before
+   the branch adopted the trailers or left their trailer off. Read each one
+   with `git log -1 -p <sha>`, then run the command again with `--counted
+   <sha>` for each one that corrected this rule, or `--counted none`. The fix
+   commit carries the `Counted` lines it prints, so a later count reads your
+   judgment instead of asking again.
 
 The count reads one line per commit, so make each correction of a rule its
 own commit, and don't squash or amend two corrections of one rule into one
-commit. It also needs the branch's whole history. Check that first:
-
-```bash
-git rev-parse --is-shallow-repository
-```
-
-If it prints `true`, the clone is shallow, and a shallow clone can drop an
-earlier correction while the commands below still succeed. The count has not
-run, so don't treat it as zero. Run `git fetch --unshallow` and count again.
-
-Then count the earlier corrections of the rule on the branch, one command at a
-time:
-
-```bash
-git merge-base origin/HEAD HEAD
-git log <base>..HEAD -1 --format=%H --basic-regexp --grep='^Reassessed: <rule>$'
-git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>$'
-```
-
-1. The first prints `<base>`. If it fails, the count has not run, so don't
-   treat it as zero. It fails when the clone has no `origin/HEAD` (`git remote
-   set-head origin --auto` sets it) or no common commit with it. A shallow
-   clone can fail here or succeed with too few commits, which the check above
-   catches. When the repository declares a trunk other than the remote's
-   default branch, use that trunk's ref in place of `origin/HEAD`.
-2. The second prints the latest commit that reassessed the rule, or nothing.
-3. The third prints one line for each earlier correction. `<since>` is
-   `<that commit>^` when the second command printed one, and `<base>`
-   otherwise. So the third command lists the commit that reassessed the rule,
-   and it counts: a reassessment restarts the count at one, not zero.
-
-A branch that installed this method partway, such as a worktree that took a
-snapshot mid-branch, has fix commits from before its first `Corrects` trailer.
-Those corrections count too. Skip this part when the second command printed a
-commit, since those commits came before the reassessment. Otherwise, first
-read whether an earlier fix commit already judged them for this rule:
-
-```bash
-git log <base>..HEAD --format='%(trailers:key=Counted,valueonly)'
-```
-
-It prints a blank line for each commit without the trailer, so ignore the
-blank lines. Each other line is a rule and a commit, or a rule and `none`.
-Run the listing only when this prints no line for the rule:
-
-```bash
-git log <base>..HEAD --topo-order --format=%H --basic-regexp --grep='^Corrects: '
-git log <base>..<first> --format='%h %s' --invert-grep --basic-regexp --grep='^Corrects: '
-```
-
-The first command's last line is the branch's first commit with a trailer, and
-`<first>` is that commit, or `HEAD` when it printed nothing. Read each commit
-the second command lists with `git log -1 -p <sha>`, and count each one that
-corrected this rule as an earlier correction. Record what you decided as a
-trailer on this fix commit, beside its `Corrects`: one `Counted: <rule> <sha>`
-line for each commit you counted, or `Counted: <rule> none` when none
-corrected it. A later count then reads the trailer instead of judging the
-same commits again.
-
-The count is the number of distinct commits on this list:
-
-1. Every commit the third command lists.
-2. When the second command printed nothing, the corrections from before the
-   first trailer: the commits a `Counted` line names for this rule, or, when
-   no `Counted` line names it, the commits you judged from the listing.
+commit.
 
 If the count reaches two, don't make a third correction yet. Read
 `references/reassessment.md` and do what it says first.
