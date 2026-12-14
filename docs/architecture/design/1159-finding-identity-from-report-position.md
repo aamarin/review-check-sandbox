@@ -16,7 +16,7 @@ Two readers depend on the answer. `wfctl measure` counts distinct, duplicate, an
 - `wfctl/evidence/_measure/_sources.py:143` `_SEVERITY_LINE` matches one line per finding in a report: `BLOCKER`, `MAJOR`, `MINOR`, `WARNING`, or `NIT` written bare in capitals, or `CRITICAL` to `LOW` after `Severity:`. `run_records` (line 154) counts a report's findings with it, and the counts reach `measurement.json`.
 - `wfctl/_review.py:1531` `check` completes a run by writing `completed_at` into `run.json`, and nothing rewrites a run folder after that.
 - Reports are files named for the reviewer's slot, `<id>.md`, in `reviews/<group>/runs/<NNN>/`.
-- `wfctl/_review.py` imports no measurement module, and `_sources.py` already imports `REASONS` and `verdict_at_end` from it, so the review context can own the parser and measurement can keep reading it.
+- `wfctl/_review.py` imports no measurement module, and `_sources.py` already imports `REASONS` and `verdict_at_end` from it, so a module beside the review code, `wfctl/evidence/_findings.py`, can own the parser and measurement can keep reading it. The agent's own approval check keeps its case-blind reader in `_review.py`, which stops on more forms than the count reads.
 
 ## Assumed
 
@@ -48,7 +48,7 @@ flowchart TB
   end
   subgraph Decision
     direction TB
-    DA["agent's table<br/>(positions, same_as)"] -->|"wfctl review findings"| DC["review: number and check (new)"]
+    DA["agent's table<br/>(positions, same_as)"] -->|"wfctl review findings"| DC["_findings.py: number and check (new)"]
     DC -->|reads| DR["reports"]
     DC -->|writes| DF["findings.json"]
     DM["measure"] -->|reads| DF
@@ -56,7 +56,7 @@ flowchart TB
   end
 ```
 
-The two graphs differ by one component and one arrow. In the baseline, the IDs in `findings.json` come from the agent, and the parser that counts findings sits in measurement, so the count and the IDs can disagree with nothing to notice. In the decision, one parser in the review context produces both the numbering and the count. This is built to absorb a change to the report format: a new severity word changes one pattern, and both the coverage check and the measurement follow it.
+The two graphs differ by one component and one arrow. In the baseline, the IDs in `findings.json` come from the agent, and the parser that counts findings sits in measurement, so the count and the IDs can disagree with nothing to notice. In the decision, one parser in `_findings.py` produces both the numbering and the count. This is built to absorb a change to the report format: a new severity word changes one pattern, and both the coverage check and the measurement follow it.
 
 ## Considered
 
