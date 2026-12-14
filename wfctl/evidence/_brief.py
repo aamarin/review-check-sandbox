@@ -154,7 +154,7 @@ def _counts(earlier: Sequence[EarlierRun]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for f in recorded_findings(earlier):
         counts[f.disposition] = counts.get(f.disposition, 0) + 1
-    # The five known dispositions first in their order, then anything else
+    # The known dispositions first in their order, then anything else
     # a record carries, sorted, so an unknown value is counted, not dropped.
     order = [d for d in DISPOSITIONS if d in counts] + sorted(set(counts) - set(DISPOSITIONS))
     return {d: counts[d] for d in order}
@@ -175,7 +175,7 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
     # "0 findings" only when every run was recorded with none. With a run
     # unrecorded, a zero would read as that run having none too.
     if total or not unrecorded:
-        # A disposition outside the five is quoted, as it is in the brief, so
+        # A disposition outside the known set is quoted, as it is in the brief, so
         # whoever reads the line can see where the record's text starts and
         # ends.
         detail = ", ".join(f"{n} {_field(d, _DISPOSITION)}" for d, n in counts.items())

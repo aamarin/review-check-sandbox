@@ -293,7 +293,7 @@ def test_a_priority_outside_the_known_scales_is_quoted() -> None:
 
 
 def test_the_earlier_line_quotes_an_unknown_disposition() -> None:
-    """A disposition outside the five printed bare on the `earlier` line, so
+    """A disposition outside the known set printed bare on the `earlier` line, so
     nobody reading it could see where the record's text started and ended
     (code run 002, c1 c2 on #696)."""
     f = Finding(fid(1), 1, "nit", "x · 3 applied", "code", "r")
