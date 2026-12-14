@@ -31,10 +31,24 @@ def render(summary: dict) -> str:
                   [(name, _shown(v["value"]), v["availability"]) for name, v in values.items()
                    if v["value"] is not None], "Nothing was measured.")
     stages = summary["breakdowns"]["stage"]
-    out += ["", *_table(("Stage", "Calls", "Output tokens", "Seconds"),
-                        [(name, row["calls"], row["output"], row["seconds"]) for name, row in stages.items()],
+    out += ["", *_table(("Stage", "Calls", "Output tokens", "Recorded", "Inferred", "Seconds"),
+                        [(name, row["calls"], row["output"], *_basis(row), row["seconds"])
+                         for name, row in stages.items()],
                         "No calls were counted.")]
-    out += ["", "Stages are assigned by rules, and nobody recorded them. Waiting time includes "
+    reasons = (stages.get("unattributed") or {}).get("reasons") or {}
+    usage = values["calls"]
+    out += ["", f"- Attributed: {_attributed(summary['attribution'], detail=True)}",
+            "- Unattributed: " + (", ".join(f"{name} {part['output']:,}"
+                                            for name, part in reasons.items()) or "none"),
+            f"- Usage collection: {usage['availability']}"
+            + (f" ({usage['reason']})" if usage.get("reason") else "")]
+    positions = summary["breakdowns"]["position"]
+    out += ["", *_table(("Position", "Calls", "Output tokens", "Seconds"),
+                        [(name, row["calls"], row["output"], row["seconds"])
+                         for name, row in positions.items()], "No calls were counted.")]
+    out += ["", "A recorded stage comes from a record that names the call, such as a review "
+                "report. An inferred one comes from a rule reading flags and timing. Position is "
+                "the pipeline step, and stage is what the call was doing. Waiting time includes "
                 "reading, so it's an upper bound on the person's effort.", "", "## Unavailable", ""]
     out += [f"- {gap['name']}: {gap['reason']}" for gap in summary["unavailable"]] or ["- none"]
     return "\n".join([*out, ""])
@@ -59,9 +73,35 @@ def compact(summary: dict, folder: str) -> str:
         f"waiting {_duration(values['waiting_time']['value'])}",
         f"  reviews {len(summary['reviews'])}" + (f" ({counted})" if counted else "")
         + f" · from earlier fixes: {sum(fixes) if fixes else 'unavailable'}",
+        "  " + ("attribution: no calls" if not sum(summary["attribution"]["calls"].values())
+                else f"attributed {_attributed(summary['attribution'], detail=False)}"),
         f"  unavailable {len(summary['unavailable'])}: {gaps}",
         f"  {folder}/measurement.md",
     ])
+
+
+def _basis(row: dict) -> tuple[object, object]:
+    """A stage row's recorded and inferred output tokens. The unattributed row
+    has neither, and shows a dash rather than a 0 that reads as measured."""
+    if "basis" not in row:
+        return ("—", "—")
+    return tuple(row["basis"].get(name, {}).get("output", 0) for name in ("recorded", "inferred"))
+
+
+def _attributed(attribution: dict, *, detail: bool) -> str:
+    output = attribution["output"]
+    total = sum(output.values())
+    if not sum(attribution["calls"].values()):
+        return "no calls"
+
+    def share(amount: int) -> int:
+        return round(100 * amount / total) if total else 0
+
+    known = share(output["recorded"] + output["inferred"])
+    if detail:
+        return (f"{known}% of output tokens ({share(output['recorded'])}% recorded, "
+                f"{share(output['inferred'])}% inferred)")
+    return f"{known}% of output tokens ({share(output['recorded'])}% recorded)"
 
 
 def _table(headings: tuple[str, ...], rows: list[tuple], empty: str) -> list[str]:
