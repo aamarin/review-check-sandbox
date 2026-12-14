@@ -720,6 +720,15 @@ pass where nothing changed since the last review, invoke it right away, once
 the run has said so. Whether the pipeline stops before `tasks` is the
 payload's answer, not this command's.
 
+Every review-mode or revise-mode hand-back that leaves an open BLOCKER or MAJOR
+lists each one with its disposition: fixed in this run, deferred to its
+issue, rejected with its check, put to the user, waiting on the maintainer,
+or still undecided. The review cap needs no step of its own. wfctl turns
+auto-approve off at the third plan review while the pass is outstanding, so
+the third review's hand-back is the table the user reads at the cap. The hold
+stays wfctl's, on an open BLOCKER, and the rubric's BLOCKER tests turn a
+material security weakness and an unanswered maintainer decision into one.
+
 ## What this command does not say
 
 It never says the plan is approved, rejected, or ready to implement, and it
