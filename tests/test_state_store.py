@@ -2142,3 +2142,74 @@ def test_a_private_folder_linked_into_the_state_repository_refuses_the_whole_sto
 
     assert result.outcome == "private_inside", _lines(result)
     assert "the exploit" not in _git(env.remote, "log", "--all", "-p", "--format=")
+
+
+def test_a_state_dir_pinned_inside_the_private_folders_refuses_the_whole_store(
+    env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """I3. A pin to a project's private folder makes the state repository hold
+    every branch's findings for that project, and the check that looked only
+    for the private root inside the repository let it through (security run
+    010, s1)."""
+    xdg = env.tmp / "xdg"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    inside = xdg / "wfctl-private" / "wfctl"
+    inside.parent.mkdir(parents=True)
+    env.state.rename(inside)
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(inside))
+    _write(inside, "40-x/security-findings.md", "the exploit\n")
+
+    result = _run()
+
+    assert result.outcome == "private_inside", _lines(result)
+    assert "the exploit" not in _git(env.remote, "log", "--all", "-p", "--format=")
+
+
+@pytest.mark.parametrize("link", [
+    "wfctl-private/wfctl",
+    "wfctl-private/wfctl/40-x",
+    "wfctl-private/wfctl/40-x/security-findings.md",
+])
+def test_a_link_below_the_private_root_into_the_state_repository_refuses_the_whole_store(
+    env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, link: str,
+) -> None:
+    """I4. `private_dir` follows a link at the project or branch level, so the
+    agent writes the finding into the state repository while the private root
+    itself sits outside it. The check resolved only the root, and the next
+    store pushed the file (security run 010, s1, s2, and s3)."""
+    xdg = env.tmp / "xdg"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    target = env.state / "kept"
+    (xdg / link).parent.mkdir(parents=True, exist_ok=True)
+    if link.endswith(".md"):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("the exploit\n")
+    else:
+        target.mkdir()
+        _write(target, "40-x/security-findings.md" if link.endswith("wfctl") else "security-findings.md",
+               "the exploit\n")
+    (xdg / link).symlink_to(target)
+
+    result = _run()
+
+    assert result.outcome == "private_inside", _lines(result)
+    assert "the exploit" not in _git(env.remote, "log", "--all", "-p", "--format=")
+
+
+def test_a_link_below_the_private_root_that_points_elsewhere_is_let_through(
+    env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """L3. A user can keep the private folders on another disk through a
+    link, and only a link into the state repository puts a finding where the
+    store pushes it."""
+    xdg = env.tmp / "xdg"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    elsewhere = env.tmp / "other-disk"
+    _write(elsewhere, "security-findings.md", "the exploit\n")
+    (xdg / "wfctl-private" / "wfctl").mkdir(parents=True)
+    (xdg / "wfctl-private" / "wfctl" / "40-x").symlink_to(elsewhere)
+    _write(env.state, "wfctl/40-x/session-summary.md", "pointer only\n")
+
+    result = _run()
+
+    assert result.outcome == "stored", _lines(result)
