@@ -128,9 +128,9 @@ read whether an earlier fix commit already judged them for this rule:
 git log <base>..HEAD --format='%(trailers:key=Counted,valueonly)'
 ```
 
-Each line it prints is a rule and a commit, or a rule and `none`. Add each
-commit printed for this rule to the count. Run the listing only when this
-prints no line for the rule:
+It prints a blank line for each commit without the trailer, so ignore the
+blank lines. Each other line is a rule and a commit, or a rule and `none`.
+Run the listing only when this prints no line for the rule:
 
 ```bash
 git log <base>..HEAD --topo-order --format=%H --basic-regexp --grep='^Corrects: '
@@ -146,11 +146,15 @@ line for each commit you counted, or `Counted: <rule> none` when none
 corrected it. A later count then reads the trailer instead of judging the
 same commits again.
 
-The count is every commit the third command lists, plus, when the second
-command printed nothing, every commit a `Counted` line names for this rule,
-each commit once. If the count reaches
-two, don't make a third correction yet. Read `references/reassessment.md` and
-do what it says first.
+The count is the number of distinct commits on this list:
+
+1. Every commit the third command lists.
+2. When the second command printed nothing, the corrections from before the
+   first trailer: the commits a `Counted` line names for this rule, or, when
+   no `Counted` line names it, the commits you judged from the listing.
+
+If the count reaches two, don't make a third correction yet. Read
+`references/reassessment.md` and do what it says first.
 
 ## 5. Dispositions
 

@@ -26,9 +26,10 @@ Corrects: guard/notes-write
 Left-open: the same refusal in the `doctor` report
 ```
 
-Before making a correction, the agent counts the earlier ones with `git log`,
-matching the `Corrects` line for the rule between the branch's merge base and
-`HEAD`, plus any commit a `Counted` trailer names for the rule. If the count
+Before making a correction, the agent counts the earlier ones from the
+branch history between its merge base and `HEAD`. Step 4 of the
+`resolving-engineering-findings` skill defines the count and lists what it
+includes, so this record doesn't restate it. If the count
 reaches two, the agent reassesses the approach before making a third (M2). The
 commit that records the reassessment carries a `Reassessed` trailer, and the
 count restarts from it, with that commit as the first correction after it. If
@@ -163,3 +164,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — the count includes `Counted` commits and the reassessing commit, as the core defines it (code review of #1174, run 006)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — the count points at the core skill's definition instead of restating it (code review of #1174, run 008)
