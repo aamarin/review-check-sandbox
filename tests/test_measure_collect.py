@@ -565,3 +565,71 @@ def test_a_measurement_file_name_outside_the_spec_folder_still_dirties_the_tree(
     (branch.repo / "measurement.json").write_text("{}\n")
 
     assert _verify.code_identity(branch.repo)[1] is True
+
+
+STATUS_LINE = "implement 27/27 done  light pass needed at 2cdae44 — run `wfctl verify --light`"
+# A log from before #1180, with the IDs the collector gave it then. A new kept
+# field in the ID would give every stored event a second record on the next
+# collection, and count each verify run and sign-off twice.
+OLD_LOG = [{"ts": "2026-12-10T01:01:00Z", "event": "verify", "kind": "full", "exit": 0, "sha": "f00",
+            "seconds": 42},
+           {"ts": "2026-12-10T01:02:00Z", "event": "end", "step": STATUS_LINE}]
+OLD_IDS = ["2026-12-10T01:01:00Z/verify/8b7b8a76", "2026-12-10T01:02:00Z/end/c8a253f9"]
+
+
+def test_a_verify_event_keeps_its_seconds_and_drops_one_that_is_not_a_number() -> None:
+    """C14. The duration was dropped, since the allowlist named `duration`,
+    which no event writes."""
+    from wfctl.evidence._measure import _sources
+    found = _sources.event_records([
+        {"ts": "2026-12-10T01:01:00Z", "event": "verify", "exit": 0, "seconds": 42},
+        {"ts": "2026-12-10T01:02:00Z", "event": "verify", "exit": 0, "seconds": "42"}])
+
+    assert [r.get("seconds") for r in found] == [42, None]
+
+
+@pytest.mark.parametrize(("step", "kept"), [
+    (STATUS_LINE, "implement"),
+    ("pre-open 0/3 checks — run `wfctl pre-open`", "pre-open"),
+    ("— run `wfctl status`", None),
+], ids=["status line", "hyphenated step", "no step name"])
+def test_an_end_event_keeps_only_the_step_name(step: str, kept: str | None) -> None:
+    """C15. The `end` event's step is the status line, and that can hold a
+    command, which the records must never hold."""
+    from wfctl.evidence._measure import _sources
+    (found,) = _sources.event_records([{"ts": "2026-12-10T01:02:00Z", "event": "end", "step": step}])
+
+    assert found.get("step") == kept
+
+
+def test_a_commit_says_whether_git_parses_a_corrects_trailer(branch: Branch) -> None:
+    """C16. A fix commit names the rule it corrects in a trailer, and a body
+    that only quotes one isn't a fix commit."""
+    from wfctl.evidence._measure import _sources
+    (branch.repo / "fix.txt").write_text("fix\n")
+    git(branch.repo, "add", "fix.txt")
+    git(branch.repo, "commit", "-q", "-m", "fix: a thing", "-m", "Corrects: some-rule")
+    fixed = git(branch.repo, "rev-parse", "HEAD")
+    (branch.repo / "quote.txt").write_text("quote\n")
+    git(branch.repo, "add", "quote.txt")
+    git(branch.repo, "commit", "-q", "-m", "docs: quote",
+        "-m", "The line Corrects: some-rule is quoted here.\n\nMore text after it.")
+    quoted = git(branch.repo, "rev-parse", "HEAD")
+
+    found = {r["sha"]: r.get("corrects") for r in _sources.commit_records(branch.repo, BRANCH, "main")}
+
+    assert (found[fixed], found[quoted]) == (True, False)
+
+
+def test_an_event_keeps_the_id_the_collector_gave_it_before_this_change(tmp_path: Path) -> None:
+    """C24. The ID hashes the fields kept before #1180, so a verify event's
+    new `seconds` and the trimmed `end` step leave it where it was."""
+    from wfctl.evidence._measure import _records as rec
+    from wfctl.evidence._measure import _sources
+    found = _sources.event_records(OLD_LOG)
+    path = tmp_path / "measurement-records.jsonl"
+    rec.write_records(path, rec.merge(rec.Records(), found))
+    again = rec.merge(rec.read_records(path), _sources.event_records(OLD_LOG))
+
+    assert [r["id"] for r in found] == OLD_IDS
+    assert sorted(id_ for kind, id_ in again.by_id if kind == "event") == OLD_IDS
