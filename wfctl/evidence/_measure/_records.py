@@ -10,6 +10,7 @@ them instead.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -145,6 +146,10 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
     # Events stored before #1180 kept the `end` status line, and their log can
     # be gone, so each merge trims what's stored rather than waiting for a re-read.
     for key, record in by_id.items():
+        if key[0] == "event":
+            # A NaN stored before the collector dropped it is kept by the
+            # merge above, since the re-read lacks the field.
+            record = by_id[key] = finite(record)
         if key[0] == "event" and "step" in record:
             trimmed = {name: v for name, v in record.items() if name != "step"}
             if step_name(record["step"]):
@@ -224,6 +229,13 @@ def instant(ts: str) -> datetime:
 # The one shape every source wfctl reads writes: Claude Code to the
 # millisecond, git to the second.
 _UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z", re.ASCII)
+
+
+def finite(fields: dict) -> dict:
+    """`fields` without a float that isn't finite. JSON parses NaN and
+    Infinity, which a strict reader of the summary refuses."""
+    return {key: v for key, v in fields.items()
+            if not (isinstance(v, float) and not math.isfinite(v))}
 
 
 _STEP = re.compile(r"[a-z][a-z0-9-]*(\.[a-z0-9-]+)?", re.ASCII)

@@ -21,7 +21,7 @@ from wfctl._review import REASONS, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
-from ._records import instant, is_utc, step_name
+from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
 
@@ -41,9 +41,7 @@ def event_records(events: list[dict]) -> list[dict]:
         # The ID hashes the fields kept before #1180, so a stored event and its
         # re-read stay one record. The fields below are kept outside the hash.
         digest = hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:8]
-        # JSON parses NaN and Infinity, which a strict reader of the summary refuses.
-        kept = {name: v for name, v in kept.items()
-                if not (isinstance(v, float) and not math.isfinite(v))}
+        kept = finite(kept)
         kept.pop("step", None)
         if step_name(event.get("step")):
             kept["step"] = step_name(event.get("step"))
