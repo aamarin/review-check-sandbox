@@ -3766,3 +3766,208 @@ def test_a_negation_after_the_decision_leaves_it_standing(
     """Only a negation ahead of the decision changes it. A note after an
     approval, such as `(no blockers)`, is how reviewers explain one."""
     assert _review.verdict_at_end(f"Reviewed: abcdef1\n\n{ending}\n") == verdict
+
+
+# --- the brief of earlier runs (#696) --------------------------------------------
+
+
+def run_dir(state: Path, n: int, group: str = "security") -> Path:
+    return state / "reviews" / group / "runs" / f"{n:03d}"
+
+
+def start_runs(repo: Path, state: Path, n: int) -> list[_review.Started]:
+    """Start `n` runs of the security group that never complete. Each one
+    covers the whole branch again, so no new commit is needed between them."""
+    return [_review.start(repo, state, SECURITY, cap=9) for _ in range(n)]
+
+
+@pytest.mark.parametrize("text", [
+    "{",
+    "[]",
+    json.dumps({"head": "abc", "commits": "abc", "reviewers": [1]}),
+])
+def test_earlier_runs_reads_a_broken_record_as_unreadable(
+    repo: Path, state: Path, text: str,
+) -> None:
+    """The brief refuses nothing, so a broken record from run 001 has to read
+    as unreadable rather than stop every later start (FR-011)."""
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    (run_dir(state, 1) / "run.json").write_text(text)
+
+    runs = _review.earlier_runs(state, "security")
+
+    assert [(r.number, r.readable) for r in runs] == [(1, False), (2, True)]
+
+
+def test_a_first_run_writes_no_brief(repo: Path, state: Path) -> None:
+    """A first run has no earlier rounds, so a brief would only say so (FR-001)."""
+    commit(repo, "a")
+
+    started = _review.start(repo, state, SECURITY, cap=9)
+
+    assert started.brief is None
+    assert not (run_dir(state, 1) / "brief.md").exists()
+    assert "brief" not in json.loads((run_dir(state, 1) / "run.json").read_text())
+
+
+def test_a_second_run_writes_the_brief_and_records_its_hash(repo: Path, state: Path) -> None:
+    """The field is what a later reader checks the file against, so its hash
+    has to be of the bytes on disk (FR-002, FR-003, SC-001)."""
+    import hashlib
+
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+
+    record = json.loads((run_dir(state, 2) / "run.json").read_text())
+    data = (run_dir(state, 2) / "brief.md").read_bytes() if (
+        run_dir(state, 2) / "brief.md"
+    ).exists() else b""
+
+    assert record.get("brief") == {
+        "file": "brief.md",
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "runs": [{"run": 1, "findings": "unrecorded"}],
+    }
+
+
+def test_the_brief_leaves_a_runs_commits_and_reviewers_as_they_were(
+    repo: Path, state: Path,
+) -> None:
+    """Coverage comes from git alone, and the brief adds context to it without
+    narrowing it (FR-009, `review-covers-unreviewed-commits`)."""
+    commit(repo, "a")
+    head = commit(repo, "b")
+    first, second = start_runs(repo, state, 2)
+
+    record = json.loads((run_dir(state, 2) / "run.json").read_text())
+    expected = _review.commit_range(repo, head, _review.last_reviewed(state, "security"), None)
+
+    assert "brief" in record
+    assert record["commits"] == list(expected.commits)
+    assert record["reviewers"] == first.run.record["reviewers"]  # type: ignore[union-attr]
+
+
+def test_the_brief_carries_no_text_from_any_report(repo: Path, state: Path) -> None:
+    """A reviewer must not see another reviewer's findings, from this round or
+    as raw text from an earlier one (FR-008, SC-003)."""
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    (run_dir(state, 1) / "s1.md").write_text("Reviewed: x\nMARKER-EARLIER\n")
+    brief_2 = run_dir(state, 2) / "brief.md"
+    before = brief_2.read_bytes() if brief_2.exists() else None
+    (run_dir(state, 2) / "s1.md").write_text("Reviewed: x\nMARKER-CURRENT\n")
+
+    _review.start(repo, state, SECURITY, cap=9)
+    third = (run_dir(state, 3) / "brief.md")
+    text = third.read_text() if third.exists() else ""
+
+    assert text
+    assert "MARKER-EARLIER" not in text and "MARKER-CURRENT" not in text
+    assert before is not None and brief_2.read_bytes() == before
+
+
+def test_the_brief_is_not_rewritten_once_its_run_has_started(repo: Path, state: Path) -> None:
+    """Every reviewer has to read the same text, so nothing that happens during
+    the round changes it (FR-010)."""
+    head = commit(repo, "a")
+    start_runs(repo, state, 2)
+    brief = run_dir(state, 2) / "brief.md"
+    before = brief.read_bytes() if brief.exists() else None
+    for rid in ("s1", "s2", "s3"):
+        (run_dir(state, 2) / f"{rid}.md").write_text(report(head))
+
+    assert _review.check(state, "security").complete
+    commit(repo, "b")
+    _review.start(repo, state, SECURITY, cap=9)
+
+    assert before is not None and brief.read_bytes() == before
+
+
+def test_an_unreadable_earlier_run_still_starts_the_next(repo: Path, state: Path) -> None:
+    """Only the latest run's record is needed to number the next one, so a
+    broken older one is listed and passed over (FR-011)."""
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    (run_dir(state, 1) / "run.json").write_text("{")
+
+    started = _review.start(repo, state, SECURITY, cap=9)
+    brief = run_dir(state, 3) / "brief.md"
+
+    assert started.run is not None and started.run.number == 3
+    assert brief.exists() and "- run 001 · unreadable" in brief.read_text()
+
+
+@pytest.mark.parametrize("text", ["{", "[]", json.dumps({"commits": []})])
+def test_a_broken_latest_run_still_refuses_the_start(
+    repo: Path, state: Path, text: str,
+) -> None:
+    """`start` numbers the next run from the latest one, so the brief's lenient
+    read must not reach it (FR-011, C23)."""
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    (run_dir(state, 2) / "run.json").write_text(text)
+
+    with pytest.raises(_review.ReviewError):
+        _review.start(repo, state, SECURITY, cap=9)
+
+    assert not run_dir(state, 3).exists()
+
+
+def test_a_start_that_stops_after_the_brief_leaves_no_run(
+    repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`brief.md` is written before `run.json`, so a crash between the two
+    leaves a folder every reader already skips (R-002)."""
+    commit(repo, "a")
+    start_runs(repo, state, 1)
+    real = _review.write_atomic
+
+    def fail_on_run_json(path: Path, text: str) -> None:
+        if path.name == "run.json":
+            raise OSError("disk full")
+        real(path, text)
+
+    monkeypatch.setattr(_review, "write_atomic", fail_on_run_json)
+    with pytest.raises(OSError):
+        _review.start(repo, state, SECURITY, cap=9)
+    monkeypatch.setattr(_review, "write_atomic", real)
+
+    assert sorted(p.name for p in run_dir(state, 2).iterdir()) == ["brief.md"]
+    assert _review.runs_started(state, "security") == 1
+    assert _review.start(repo, state, SECURITY, cap=9).run.number == 3  # type: ignore[union-attr]
+
+
+def test_a_brief_after_a_sign_off_lists_the_runs_before_it(repo: Path, state: Path) -> None:
+    """A sign-off resets the round count, and not the branch's history, which
+    is what the brief describes (spec Key Entities, run and round)."""
+    signed = commit(repo, "a")
+    start_runs(repo, state, 2)
+    _review.sign_off(state, signed)
+    commit(repo, "b")
+
+    started = _review.start(repo, state, SECURITY, cap=9)
+    brief = run_dir(state, 3) / "brief.md"
+
+    assert started.rounds == 0
+    assert brief.exists()
+    assert [line for line in brief.read_text().splitlines() if line.startswith("- run 00")][:2] == [
+        "- run 001 · 1 commit · s1 s2 s3 · not completed",
+        "- run 002 · 1 commit · s1 s2 s3 · not completed",
+    ]
+
+
+def test_completing_a_run_keeps_its_brief_field(repo: Path, state: Path) -> None:
+    """`check` rewrites `run.json` to set `completed_at`, and the field has to
+    say afterwards what the reviewers were given."""
+    head = commit(repo, "a")
+    start_runs(repo, state, 2)
+    path = run_dir(state, 2) / "run.json"
+    before = json.loads(path.read_text()).get("brief")
+    for rid in ("s1", "s2", "s3"):
+        (run_dir(state, 2) / f"{rid}.md").write_text(report(head))
+
+    assert _review.check(state, "security").complete
+
+    assert before is not None
+    assert json.loads(path.read_text()).get("brief") == before

@@ -40,6 +40,7 @@ from pathlib import Path
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
+from wfctl.evidence._brief import Brief, EarlierRun, FindingReader
 
 TRUNK_MESSAGE = "can't find the trunk branch; set trunk in wfctl.json"
 
@@ -1130,6 +1131,10 @@ def latest_run(agent_dir: Path, group: str) -> Run | None:
     return Run(numbers[-1], path, record)
 
 
+def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
+    return []
+
+
 def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
     """Every commit a completed run of `group` listed, across all its runs.
 
@@ -1173,6 +1178,9 @@ class Started:
     # The sign-off the window starts at, or None when the window is the whole
     # branch: no sign-off, or one an older wfctl wrote with no round counts.
     since: str | None = None
+    # The brief written into the run's folder, or None for a group's first run
+    # and for a call that wrote no run.
+    brief: Brief | None = None
 
     @property
     def expected(self) -> list[str]:
@@ -1268,6 +1276,7 @@ def start(
     groups: Sequence[Group] = (),
     notes: dict[str, object] | None = None,
     overrides: Sequence[str] = (),
+    findings: FindingReader | None = None,
 ) -> Started:
     """Write the next run record for `group`, or nothing when it's up to date.
 
