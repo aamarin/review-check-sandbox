@@ -83,11 +83,11 @@ when the finding is about the same rule. If an earlier commit fixed this rule
 under another name, pass a second `--grep` with the earlier name to the second
 and third commands, and read `Counted` lines under either name, so a commit
 naming either counts once. Name both in each trailer from then on,
-`Reassessed` and `Counted` included.
+`Reassessed` and `Counted` included, with one `Counted` line per name.
 
-The count reads one line per commit, so make each correction of a rule its own
-commit, and don't squash or amend two corrections of one rule into one commit. It also needs the
-branch's whole history. Check that first:
+The count reads one line per commit, so make each correction of a rule its
+own commit, and don't squash or amend two corrections of one rule into one
+commit. It also needs the branch's whole history. Check that first:
 
 ```bash
 git rev-parse --is-shallow-repository
@@ -146,8 +146,9 @@ line for each commit you counted, or `Counted: <rule> none` when none
 corrected it. A later count then reads the trailer instead of judging the
 same commits again.
 
-The count is every commit the third command lists, plus every commit a
-`Counted` line names for this rule, each commit once. If the count reaches
+The count is every commit the third command lists, plus, when the second
+command printed nothing, every commit a `Counted` line names for this rule,
+each commit once. If the count reaches
 two, don't make a third correction yet. Read `references/reassessment.md` and
 do what it says first.
 

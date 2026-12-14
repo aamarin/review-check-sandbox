@@ -69,8 +69,8 @@ The skill has a short core and two references:
    disposition, fix it with M1 and the trailers, and verify every listed
    obligation (M4). It also holds the authority limits, the rules for pushing
    back, and replies on a PR thread. Before each fix, the core counts the
-   rule's `Corrects` trailers, and at two it sends the agent to the reassessment
-   file.
+   rule's earlier corrections, as its step 4 defines the count, and at two it
+   sends the agent to the reassessment file.
 2. `references/reassessment.md` holds the reassessment: recover the intended
    outcome and binding decisions, reproduce the failure, review the earlier
    corrections and the assumptions they made, test competing explanations, and
