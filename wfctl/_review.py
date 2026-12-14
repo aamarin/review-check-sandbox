@@ -41,7 +41,9 @@ from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence._brief import FILE as BRIEF_FILE
-from wfctl.evidence._brief import Brief, EarlierRun, FindingReader, build_brief
+from wfctl.evidence._brief import (
+    Brief, EarlierRun, FindingReader, build_brief, recorded_findings,
+)
 
 TRUNK_MESSAGE = "can't find the trunk branch; set trunk in wfctl.json"
 
@@ -1199,10 +1201,7 @@ def _rewritten(
     commit rewritten rather than leaving it off (FR-014, R-006). A commit this
     repository never saw is rewritten too.
     """
-    named = {
-        sha for run in runs for f in (run.findings.findings if run.findings else ())
-        for sha in f.corrected_by
-    } - set(commits)
+    named = {sha for f in recorded_findings(runs) for sha in f.corrected_by} - set(commits)
     return frozenset(
         sha for sha in named
         if not (is_commit(repo_root, sha, timeout) and _is_ancestor(repo_root, sha, head, timeout))

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 # The five dispositions `resolving-engineering-findings` gives, in its order,
@@ -134,11 +134,16 @@ def _runs(numbers: Sequence[int]) -> str:
     return f"{'run' if len(numbers) == 1 else 'runs'} {_numbers(numbers)}"
 
 
+def recorded_findings(runs: Sequence[EarlierRun]) -> Iterator[Finding]:
+    """Every finding the recorded runs among `runs` carry, in run order."""
+    for run in runs:
+        yield from run.findings.findings if run.findings else ()
+
+
 def _counts(earlier: Sequence[EarlierRun]) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for run in earlier:
-        for f in run.findings.findings if run.findings else ():
-            counts[f.disposition] = counts.get(f.disposition, 0) + 1
+    for f in recorded_findings(earlier):
+        counts[f.disposition] = counts.get(f.disposition, 0) + 1
     # The five known dispositions first in their order, then anything else
     # a record carries, sorted, so an unknown value is counted, not dropped.
     order = [d for d in DISPOSITIONS if d in counts] + sorted(set(counts) - set(DISPOSITIONS))
@@ -234,10 +239,9 @@ def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list
     # nobody knows (FR-007), so the label says only what was recorded.
     none = "no recorded finding" if any(r.findings is None for r in earlier) else "no earlier finding"
     corrects: dict[str, list[str]] = {}
-    for run in earlier:
-        for f in run.findings.findings if run.findings else ():
-            for sha in f.corrected_by:
-                corrects.setdefault(sha, []).append(_flat(f.id))
+    for f in recorded_findings(earlier):
+        for sha in f.corrected_by:
+            corrects.setdefault(sha, []).append(_flat(f.id))
     return ["## This run's commits"] + [
         f"- {c[:7]} · " + (f"corrects {', '.join(corrects[c])}" if c in corrects else none)
         for c in commits
