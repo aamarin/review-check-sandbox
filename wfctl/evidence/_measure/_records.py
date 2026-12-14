@@ -115,13 +115,23 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
     file at a time, so a later read of a call can have the log and have lost
     the file that named the requested model.
     """
-    by_id = dict(stored.by_id)
+    new = list(new)
+    # A table that parses is the whole truth for its run: an entry re-recorded
+    # without a field must not keep the old one. A table that doesn't parse
+    # says nothing, so what was read before stays.
+    reread = {(r["group"], r["run"]) for r in new
+              if r["kind"] == "finding-table" and r["availability"] != "unavailable"}
+    by_id = {key: r for key, r in stored.by_id.items()
+             if not (key[0] == "finding" and (r["group"], r["run"]) in reread)}
     # The largest count any read found, so a gap outlives its source.
     counts = dict(stored.skipped)
     for name, count in (skipped or {}).items():
         counts[name] = max(count, counts.get(name, 0))
     for record in new:
         key = (record["kind"], record["id"])
+        if record["kind"] in ("finding-table", "finding"):
+            by_id[key] = record
+            continue
         known = {name: v for name, v in record.items() if v is not None}
         old = by_id.get(key)
         if old is None or _better_evidence(old, record):

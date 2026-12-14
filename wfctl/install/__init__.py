@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ._bob_settings import remove_tool_allow
     from ._bundle import BUNDLE_ROOT, TREES, content_hash, resolve_root
     from ._pr_template import stock_pr_template_release
-    from ._provenance import Kind, describe, read, runner
+    from ._provenance import Kind, checkout, describe, read, runner
     from ._settings import (
         MANAGED_PREFIX,
         managed_command,
@@ -55,6 +55,7 @@ _LAZY = {
     "resolve_root": "._bundle",
     "stock_pr_template_release": "._pr_template",
     "Kind": "._provenance",
+    "checkout": "._provenance",
     "describe": "._provenance",
     "read": "._provenance",
     "runner": "._provenance",
@@ -93,6 +94,7 @@ __all__ = [
     "resolve_root",
     "stock_pr_template_release",
     "Kind",
+    "checkout",
     "describe",
     "read",
     "runner",

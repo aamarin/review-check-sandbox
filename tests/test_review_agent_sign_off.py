@@ -293,10 +293,15 @@ def test_an_incomplete_last_run_stops_the_run(tmp_path: Path, repo: Path) -> Non
     ]
 
 
-def test_a_blocker_in_the_last_round_stops_the_run(tmp_path: Path, repo: Path) -> None:
+@pytest.mark.parametrize("line", [
+    "BLOCKER wfctl/x.py:L3 — the lock is never released",
+    "* Severity: Blocker — the lock is never released",
+], ids=["bare", "severity-field"])
+def test_a_blocker_in_the_last_round_stops_the_run(
+    line: str, tmp_path: Path, repo: Path,
+) -> None:
     """C5. A finding marked to fix before merging is the user's to waive."""
     grant(tmp_path)
-    line = "BLOCKER wfctl/x.py:L3 — the lock is never released"
     rounds(repo, 4, code={"c2": line})
     tip = fix(repo)
 

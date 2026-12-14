@@ -471,6 +471,16 @@ of them and nothing else. Then group the findings:
   disagree, which means the code supports two readings. That is a finding in
   itself.
 
+`wfctl review findings` numbers each finding by its severity line, such as
+`WARNING file:L4 — …` or `* Severity: High`. Read each report for a concern
+written any other way, such as one raised only in prose under `Verdict:
+Approve`. If you find one, ask that reviewer to rewrite only the format, so the
+concern gets its own severity line, without starting a new review. If the
+reviewer has already exited, start the same model again with its report and
+that one instruction. Check that no finding was added, removed, or changed.
+Don't make a `<slot>.before-format.md` copy yourself. `wfctl` writes it when it
+refuses a report, and it then accepts changes only on the lines it flagged.
+
 Then resolve each finding by
 `.agents/skills/resolving-engineering-findings/SKILL.md`. Don't delegate this
 or fan it out, since checking findings from several reviewers against one
@@ -552,6 +562,62 @@ report this skill excluded below the roster, by id, without counting it:
 roster: s1 ✓  s2 ✓  s3 ✓  c1 ✓  c2 ✓  c3 ✓  + codex (review comment on the PR)
 not read: correctness-angles, r4 — agents this panel did not dispatch
 ```
+
+### Record the table
+
+Once the table is reported, record each completed run with `wfctl review
+findings`, so `wfctl measure` can show what was decided. Write one JSON list per
+group to a scratch file, with one entry for every severity line in that run's
+reports:
+
+```json
+[
+  {"slot": "s2", "n": 1, "disposition": "applied",
+   "evidence": {"kind": "test", "ref": "tests/test_x.py::test_y"},
+   "commits": ["3f2a9c1e"], "rule": "guard/notes-write",
+   "summary": "the guard reads the hook's own directory"},
+  {"slot": "c1", "n": 1, "disposition": "rejected",
+   "evidence": {"kind": "code", "ref": "wfctl/guard.py:40"},
+   "same_as": "code/001/c2/1"}
+]
+```
+
+1. `slot` is the reviewer's id, and `n` counts that report's severity lines from
+   1, in order.
+2. `disposition` is one of the words above. `applied` and `accepted` need
+   `commits`, the branch's commits that made the fix.
+3. `evidence.kind` is `test`, `check`, `code`, `issue`, `held`, `doc`, or `none`.
+   Every kind but `none` needs a `ref` that names the evidence, except on a
+   security finding (item 5). `deferred` takes `issue`,
+   `none` goes only with `unverified`, and `held` only with an unverified
+   security finding.
+4. `same_as` names the finding this one repeats, as `<group>/<NNN>/<slot>/<n>`.
+5. A security finding can't be `deferred`. It also takes no `summary`, `ref`, or
+   `rule`, unless the trunk's `wfctl.json` sets `file_security_findings`. Mark
+   one found outside the security group with `"security": true`, and say with
+   `vulnerability` whether it's `confirmed`, a `weakness`, or `not-security`.
+
+Then run:
+
+```bash
+wfctl review findings <group> --file <table.json>
+```
+
+A run with no findings still needs a table, `[]`, or the fixes from the run
+before it can read `unverified`.
+
+It takes the group's latest completed run, or `--run N`. Nothing is written when
+it refuses, and each `✗` line names what to fix:
+
+1. A line that opens like a finding in a form wfctl can't number, or a `Request
+   changes` verdict with no numbered finding. wfctl keeps the original as
+   `<slot>.before-format.md`. Ask the reviewer to rewrite only the format of the
+   lines it named, and run the command again. Don't start a new review. If the
+   `✗` line says to add a severity line, ask it to keep every line and add one
+   for each concern.
+2. A report that differs from its `.before-format.md` copy in more than those
+   lines, or no longer counts. Restore the original, then start a new run.
+3. A missing or wrong entry. Fix the table and run again.
 
 ## Step 6: Hand back to the pipeline
 
