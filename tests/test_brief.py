@@ -285,8 +285,9 @@ def test_a_priority_outside_the_known_scales_is_quoted() -> None:
 
 
 def test_the_earlier_line_quotes_an_unknown_disposition() -> None:
-    """The panel skill splits the `earlier` line on ` · `, so a disposition
-    carrying one added a part of its own (code run 002, c1 c2 on #696)."""
+    """A disposition outside the five printed bare on the `earlier` line, so
+    nobody reading it could see where the record's text started and ended
+    (code run 002, c1 c2 on #696)."""
     f = Finding("F-1", 1, "p", None, "s", "nit", "x · 3 applied", "r", (), None)
 
     line = build_brief("code", "b", [done(1, findings=RunFindings((f,)))], [A]).line
