@@ -819,8 +819,9 @@ def test_a_closed_private_entry_keeps_its_check_out_of_the_handoff() -> None:
         _SKILLS / "end-session" / "SKILL.md",
         "for an entry that started with `private, until fixed:`, write the line as "
         "`private:`, its pointer, and the commit or issue that closed it",
-        "for one rejected with its check, give the user the check and its result "
-        "in the conversation instead",
+        "for one rejected with its check, write `private:`, its pointer, and "
+        "`rejected`, and give the user the check and its result in the "
+        "conversation",
     )
 
 
