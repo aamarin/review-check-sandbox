@@ -240,12 +240,15 @@ Reached only when section 1 chose it.
    holds, following its suggested response where it gives one.
 
    A BLOCKER the check doesn't bear out is `rejected` with the check that
-   settled it, and this run doesn't edit `plan.md` for it. Don't clear it
+   settled it, and this run's first edits leave it out. Don't clear it
    yourself either. The plan's author rejecting its reviewer's BLOCKER isn't
    an independent review, so don't run `wfctl step sign-off` for it. Instead,
    once this run's edits are done, run each rejected BLOCKER's check again
    against the edited `plan.md`, since an edit for another BLOCKER can make
-   it hold. If it holds now, edit for it like any other BLOCKER. For each one
+   it hold. A BLOCKER that holds now is no longer rejected, so edit for it
+   like any other BLOCKER. That edit can make another rejected BLOCKER hold,
+   so repeat the pass until it edits nothing. Each pass either edits for at
+   least one rejected BLOCKER or ends the loop, so it ends. For each one
    still rejected, append one line under
    `## In Flight` in `$(wfctl state-dir)/session-summary.md`, as
    `rejected: plan review <feature> <ID> "<title>" at plan.md <identity>:

@@ -798,6 +798,19 @@ def test_a_rejected_blocker_is_checked_again_against_the_plan_its_identity_names
     )
 
 
+def test_rejected_blockers_are_checked_again_until_a_pass_edits_nothing() -> None:
+    """One recheck ran before the edits it caused, so an edit for a rejection
+    that now held could make an earlier-checked one hold, and that one was
+    still recorded as rejected against the final plan (code run 013, c1, c2,
+    and c4)."""
+    _says(
+        _PLAN_REVIEW,
+        "repeat the pass until it edits nothing",
+        "a blocker that holds now is no longer rejected",
+    )
+    assert "this run doesn't edit `plan.md` for it" not in _prose(_PLAN_REVIEW)
+
+
 def test_a_closed_private_entry_keeps_its_check_out_of_the_handoff() -> None:
     """End-session wrote the check that rejected a private case into `What We
     Accomplished`, and that check can describe the case (CodeRabbit on PR
