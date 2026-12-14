@@ -2498,8 +2498,9 @@ def corrections_cmd(
     for c in found.tagged:
         print(f"  {c.short} {c.subject}")
     for c in found.judged:
-        where = f", judged in {found.judged_in.short}" if found.judged_in else ""
-        print(f"  {c.short} {c.subject} (before the trailers{where})")
+        judge = found.judged_by.get(c.sha)
+        where = f", judged in {judge.short}" if judge else ""
+        print(f"  {c.short} {c.subject} (no trailer{where})")
     if found.due:
         print("  reassess before the next correction: references/reassessment.md in "
               "resolving-engineering-findings")

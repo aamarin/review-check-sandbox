@@ -75,21 +75,24 @@ class Count:
 
     `tagged` are the commits whose `Corrects` trailer names the rule since
     the latest reassessment, which itself counts, since a reassessment
-    restarts the count at one. `judged` are commits from before the branch's
-    trailers that a `Counted` trailer, or this run's `--counted` answer,
-    named. `pending` lists the commits still waiting on that judgment, and
-    the count isn't final while it has any. `stale` is a commit whose
-    `Counted` judgment names a commit the branch no longer has, such as after
-    a rebase, so the judgment is asked for again.
+    restarts the count at one. `judged` are commits with no trailer that a
+    `Counted` trailer, or this run's `--counted` answer, named, and
+    `judged_by` maps each one to the commit whose trailer named it, or to
+    nothing when this run's answer did. `pending` lists the commits still
+    waiting on that judgment, and the count isn't final while it has any.
+    `stale` is a commit whose `Counted` judgment names a commit the branch no
+    longer has, such as after a rebase, so the judgment is asked for again.
+    `answered` holds this run's judgment, which the fix commit records.
     """
 
     names: tuple[str, ...]
     reassessed_at: Commit | None = None
     tagged: list[Commit] = field(default_factory=list)
     judged: list[Commit] = field(default_factory=list)
-    judged_in: Commit | None = None
+    judged_by: dict[str, Commit | None] = field(default_factory=dict)
     pending: list[Commit] = field(default_factory=list)
     stale: Commit | None = None
+    answered: list[Commit] | None = None
 
     @property
     def total(self) -> int:
@@ -102,10 +105,10 @@ class Count:
 
     def counted_trailers(self) -> list[str]:
         """The `Counted` lines the fix commit records, one per name, when this
-        run made the judgment rather than reading it."""
-        if self.reassessed_at is not None or self.judged_in is not None:
+        run made a judgment rather than reading one."""
+        if self.answered is None:
             return []
-        shas = [c.short for c in self.judged] or [_NONE]
+        shas = [c.short for c in self.answered] or [_NONE]
         return [f"Counted: {name} {sha}" for name in self.names for sha in shas]
 
 
@@ -154,9 +157,12 @@ def _refuse_unrelated(repo_root: Path, refs: Sequence[str]) -> None:
     for ref in refs:
         if _git(repo_root, "merge-base", "HEAD", ref).returncode == 0:
             return
+    # No remedy: `git remote set-head origin --auto` changes nothing for a
+    # real orphan or a trunk declared in `wfctl.json`, and an agent that runs
+    # it counts again in a loop. A person decides which branch is the trunk.
     raise CountNotRun(
-        f"the branch shares no commit with the trunk ({', '.join(refs)})",
-        "git remote set-head origin --auto",
+        f"the branch shares no commit with the trunk ({', '.join(refs)}), "
+        "so wfctl can't tell the branch's work from the trunk's",
     )
 
 
@@ -171,17 +177,13 @@ def _refuse_shallow(repo_root: Path) -> None:
         )
 
 
-def _counted(commits: Sequence[Commit], names: Sequence[str]) -> tuple[Commit | None, list[str]]:
-    """The newest commit whose `Counted` lines judge one of `names`, and the
-    commits those lines name, or `none`."""
-    for commit in commits:
-        named = [
-            parts[1] for parts in (v.split() for v in commit.counted)
-            if len(parts) == 2 and parts[0] in names
-        ]
-        if named:
-            return commit, named
-    return None, []
+def _counted(commit: Commit, names: Sequence[str]) -> list[str]:
+    """The commits `commit`'s `Counted` lines name for one of `names`, or
+    `none`. Empty when it judges none of them."""
+    return [
+        parts[1] for parts in (v.split() for v in commit.counted)
+        if len(parts) == 2 and parts[0] in names
+    ]
 
 
 def _resolve(repo_root: Path, ref: str, among: dict[str, Commit]) -> Commit | None:
@@ -211,50 +213,65 @@ def count_corrections(
     result.reassessed_at = next(
         (c for c in branch if set(c.reassessed) & set(names)), None,
     )
-    if result.reassessed_at is not None:
-        # The reassessing commit and everything the branch added that isn't
-        # behind it, so a fix merged in from a side branch after the
-        # reassessment still counts.
-        since = _read(repo_root, "HEAD", "--not", *refs, *result.reassessed_at.parents)
-        result.tagged = [c for c in since if set(c.corrects) & set(names)]
+    # The window the count reads: the branch's whole history, or after a
+    # reassessment the reassessing commit and everything the branch added that
+    # isn't behind it, so a fix merged in from a side branch after the
+    # reassessment still counts.
+    behind = (*refs, *result.reassessed_at.parents) if result.reassessed_at else refs
+    window = _read(repo_root, "HEAD", "--not", *behind) if result.reassessed_at else branch
+    result.tagged = [c for c in window if set(c.corrects) & set(names)]
+    if result.reassessed_at is not None and result.reassessed_at.sha not in {
+        c.sha for c in result.tagged
+    }:
         # The reassessing commit is the first correction after it, with or
         # without its own `Corrects` trailer.
-        if result.reassessed_at.sha not in {c.sha for c in result.tagged}:
-            result.tagged.append(result.reassessed_at)
-        if answer is not None:
-            raise BadJudgment(
-                f"{result.reassessed_at.short} reassessed the rule, so there is nothing to judge"
-            )
-        return result
+        result.tagged.append(result.reassessed_at)
 
-    result.tagged = [c for c in branch if set(c.corrects) & set(names)]
-    by_sha = {c.sha: c for c in branch}
-    result.judged_in, named = _counted(branch, names)
-    if result.judged_in is not None:
+    # Every commit in the window with no trailer at all, merged in or not,
+    # since a fix made on a side branch can join the branch after a judgment
+    # was made. A merge commit carries no fix of its own, and the reassessing
+    # commit already counts.
+    candidates = [
+        c for c in window
+        if not c.corrects and len(c.parents) < 2 and c is not result.reassessed_at
+    ]
+    by_sha = {c.sha: c for c in window}
+    covered: set[str] = set()
+    for judge in window:
+        named = _counted(judge, names)
+        if not named:
+            continue
         judged = [_resolve(repo_root, ref, by_sha) for ref in named if ref != _NONE]
-        if all(c is not None for c in judged):
-            if answer is not None:
-                raise BadJudgment(f"{result.judged_in.short} already judged these commits")
-            result.judged = [c for c in judged if c is not None]
-            return result
-        # A rebase or an amend gives each commit a new id. Dropping the ids
-        # the branch no longer has would lower the count, so the judgment is
-        # asked for again.
-        result.stale, result.judged_in = result.judged_in, None
+        if any(c is None for c in judged):
+            # A rebase or an amend gives each commit a new id. Dropping the
+            # ids the branch no longer has would lower the count, so the
+            # commits this judgment covered are asked about again.
+            result.stale = result.stale or judge
+            continue
+        # A judgment covers only the commits behind the fix commit carrying
+        # it. One made later, or merged in later, was never in front of it.
+        covered |= {c.sha for c in _read(repo_root, judge.sha, "--not", *behind)}
+        for c in judged:
+            if c is not None and c.sha not in result.judged_by:
+                result.judged.append(c)
+                result.judged_by[c.sha] = judge
+    waiting = [c for c in candidates if c.sha not in covered]
 
-    # Every commit with no trailer at all, merged in or not, since a fix made
-    # on a side branch before adoption can join the branch after its first
-    # trailer. A merge commit carries no fix of its own.
-    candidates = [c for c in branch if not c.corrects and len(c.parents) < 2]
     if answer is None:
-        result.pending = candidates
+        result.pending = waiting
         return result
-    if list(answer) == [_NONE]:
-        return result
-    allowed = {c.sha: c for c in candidates}
-    for ref in answer:
-        commit = _resolve(repo_root, ref, allowed)
-        if commit is None:
-            raise BadJudgment(f"{ref} isn't one of the commits waiting on a judgment")
-        result.judged.append(commit)
+    if not waiting:
+        raise BadJudgment("no commit is waiting on a judgment of this rule")
+    allowed = {c.sha: c for c in waiting}
+    result.answered = []
+    if list(answer) != [_NONE]:
+        for ref in answer:
+            commit = _resolve(repo_root, ref, allowed)
+            if commit is None:
+                raise BadJudgment(f"{ref} isn't one of the commits waiting on a judgment")
+            result.answered.append(commit)
+    for commit in result.answered:
+        if commit.sha not in result.judged_by:
+            result.judged.append(commit)
+            result.judged_by[commit.sha] = None
     return result

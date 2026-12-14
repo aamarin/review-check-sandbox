@@ -530,4 +530,5 @@ def test_an_unrelated_trunk_gives_no_count_and_no_remedy_that_cant_fix_it(
     result = runner.invoke(app, ["corrections", _RULE], env={**os.environ, "NO_COLOR": "1"})
     assert result.exit_code == 1
     assert "has not run" in result.output
-    assert "run:" not in result.output
+    assert "  run: " not in result.output
+    assert "set-head" not in result.output
