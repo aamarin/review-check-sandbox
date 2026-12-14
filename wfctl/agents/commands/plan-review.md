@@ -339,7 +339,9 @@ section 8 after a review run.
 Before editing for a finding, count the `fixed` findings in its `Repeats`
 family, as `.agents/skills/plan-review/references/report-format.md` defines the
 family and its count. A link to an ID that isn't in the report adds nothing,
-and tell the user which link dangles.
+and tell the user which link dangles. To that count, add each finding of the
+family that this run has already fixed, or will fix ahead of this one, since
+the report keeps them `open` until the next review.
 
 When the count reaches two, write the reassessment before the third fix. Add a
 `## Reassessment` section at the end of `plan.md` if it has none, with one
