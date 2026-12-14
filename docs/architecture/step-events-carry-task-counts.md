@@ -64,3 +64,4 @@ The two counts are integers, so the event log and the records hold no task text.
 - 2026-12-14  proposed    — #1180: the maintainer's approval is required for new evidence, and the first acceptance criterion depends on it
 - 2026-12-14  accepted    — approved at the permission prompt
 - 2026-12-14  amended     — #1180: an open task inside a correction window contradicts the findings, so it decides neither way
+- 2026-12-14  accepted    — approved at the permission prompt
