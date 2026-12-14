@@ -228,6 +228,17 @@ Every finding carries these fields:
 7. Why it matters to implementation, correctness, or verification.
 8. The smallest useful response to consider.
 9. Corroboration, when independent reviewers or lenses found the same issue.
+10. `Repeats`, when the finding is the same kind of defect as an earlier
+    finding that a revision fixed, naming the most recent such ID. What it
+    names and how its family is counted are in `references/report-format.md`.
+
+Whenever findings from an earlier report are carried forward, in a re-review
+or a full review, count each `Repeats` family as `references/report-format.md`
+defines it. A family with three `fixed` findings needs a `## Reassessment`
+subsection in `plan.md` headed `### <first ID in the family>`, giving the five
+answers of a reassessment and a choice of continue, redesign, or escalate. If
+that subsection is missing, or its heading has no answers and choice under it,
+file a MAJOR `Assumption Challenge` finding.
 
 Grade every finding with exactly one of these three priorities:
 

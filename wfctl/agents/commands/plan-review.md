@@ -331,6 +331,26 @@ section 8 after a review run.
    `done` and the plan goes on to tasks with no extra round.
 7. Go to section 8.
 
+### A defect that keeps coming back
+
+Before editing for a finding, count the `fixed` findings in its `Repeats`
+family, as `.agents/skills/plan-review/references/report-format.md` defines the
+family and its count. A link to an ID that isn't in the report adds nothing,
+and tell the user which link dangles.
+
+When the count reaches two, write the reassessment before the third fix. Add a
+`## Reassessment` section at the end of `plan.md` if it has none, with one
+`### <first ID in the family>` subsection holding the five answers from
+`.agents/skills/resolving-engineering-findings/references/reassessment.md` and
+the choice of continue, redesign, or escalate. Item 3 of those answers reads
+the earlier findings in the family and the `plan.md` identities in the
+report's `## Reviewed inputs` rows, since plan edits are not commits and
+`wfctl corrections` counts nothing for a plan. A redesign that moves a
+boundary or changes an accepted record goes to
+`.agents/skills/design-levels/SKILL.md` before any edit to `plan.md`. An
+`escalate` choice goes to the maintainer, as the last step of this section
+says.
+
 ### Approving MAJOR dispositions
 
 If auto-approve is off, show the user one table before acting, with a row for
@@ -342,6 +362,10 @@ answers each row in one of three ways:
 1. Accept: act on the row as proposed.
 2. A different disposition: act on that one instead.
 3. "Stands": treat the finding as material, and fix it or ask how.
+
+When a reassessment was written for a finding, its row also carries the
+reassessment's choice, and the agent waits for the user's answer before acting
+on that choice.
 
 If auto-approve is on, set each disposition without asking, except a decision
 only the maintainer makes, which the next step reserves. The PR body doesn't
