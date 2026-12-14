@@ -4059,6 +4059,28 @@ def test_an_earlier_run_lists_only_its_expected_reviewers(repo: Path, state: Pat
     assert _review.earlier_runs(state, "security")[0].reviewers == ("s1", "s2")
 
 
+def test_the_earlier_line_counts_what_the_written_brief_lists(repo: Path, state: Path) -> None:
+    """The coordinator reads the line and a reviewer reads the file `start`
+    wrote, so the counts have to agree on disk and not only in the builder
+    (C7). The CLI passes no reader until #1159, so this goes through `start`."""
+    from wfctl.evidence._brief import Finding, RunFindings
+
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    reader = reader_for({1: RunFindings(tuple(
+        Finding(f"F-{n}", 1, "x.py", None, "s", "nit", d, "r", ())
+        for n, d in enumerate(("applied", "rejected", "applied"))
+    ))})
+
+    started = _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    text = (run_dir(state, 3) / "brief.md").read_text()
+    listed = [line.rsplit(" · ", 1)[1] for line in text.splitlines() if line.startswith("- F-")]
+
+    assert started.brief is not None
+    assert "3 findings (2 applied, 1 rejected)" in started.brief.line
+    assert sorted(listed) == ["applied", "applied", "rejected"]
+
+
 def test_a_brief_line_above_the_verdict_still_counts() -> None:
     """The dispatch bullet puts `Brief:` above `Reviewed:` because `judge`
     counts a report only when it ends on its verdict. This pins `judge` as it
