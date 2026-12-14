@@ -234,7 +234,10 @@ user's choice, and limit 9 says so.
     author left the reassessing commit out of its own count, and `7e3a1b9b`
     made a third correction of `resolving/count-commands` with no
     reassessment. All three code reviewers caught it, and `dbf8b0ce` carried the
-    reassessment one correction late.
+    reassessment one correction late. Later, `f4a3cdc4` and `5982fc00`
+    corrected implement's trailer grant with no `Corrects` trailer, so the
+    count for that rule read zero where it was two. Two code reviewers caught
+    it, and `02105efe` reassessed the rule, which restarts its count.
 
 ## Method version 1.2
 
@@ -248,6 +251,8 @@ private entry stays in, and the line between a code-health regression and a
 preference. Finding 10 ran on 1.2 before its later fixes: trailers kept in one
 paragraph, the `Counted` trailer that records the pre-trailer judgment, one
 definition of the count, plan review's grant to read the handoff, and a
-`stands` line that keeps the maintainer's ruling. Scenario P ran the last two.
-No agent ran the `Counted` trailer or the count's definition. A later change
+`stands` line that keeps the maintainer's ruling. Scenario B's miss is what
+led to the first, and scenario P ran the last two. No agent ran the `Counted`
+trailer, the count's definition as a list, or end-session's plan hash in a spec
+folder outside the worktree. A later change
 to the rules raises the version in `references/sources.md`.

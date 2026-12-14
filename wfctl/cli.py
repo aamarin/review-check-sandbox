@@ -5544,7 +5544,9 @@ _MIRRORED_SKILLS = frozenset({
     # `speckit.implement`'s ceiling, so nothing widens.
     "python-package-layout",
     # Its description triggers on feedback arriving or a check failing, which
-    # nobody types a command for.
+    # nobody types a command for. Its count runs `git log`, `git merge-base`,
+    # `git rev-parse`, and `git interpret-trailers --parse`, which are already
+    # in `speckit.implement`'s ceiling, so nothing widens.
     "resolving-engineering-findings",
     # Its description triggers on a structural choice just settled in
     # conversation — a moment nobody types a command, the same reason
