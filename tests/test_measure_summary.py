@@ -49,18 +49,28 @@ def event(minute: int, name: str, **fields: object) -> dict:
 
 
 def test_the_summary_rebuilds_from_the_records_file_alone(tmp_path: Path) -> None:
-    """C3."""
-    records = make(enrollment(), extraction(), prompt(0, 1), call("m1", 1),
-                   *_sources.event_records([event(2, "verify", kind="full", exit=0)]))
+    """C3, and C13 for #1180: the activity rules read review runs, reports, and
+    fix commits, so a rebuild has to find all of them in the records file, and
+    classifying must leave that file as it was."""
+    import copy
+    fix = {"kind": "commit", "id": "abc", "ts": T.format(5), "source": "git", "sha": "abc",
+           "corrects": True}
+    records = make(*mixed(fix, call("m6", 5, commit=True)),
+                   *_sources.event_records([event(9, "verify", kind="full", exit=0)]))
+    before = copy.deepcopy(records.by_id)
     path = tmp_path / "measurement-records.jsonl"
     rec.write_records(path, records)
 
     first = _summary.summarize(records)
     again = _summary.summarize(rec.read_records(path))
 
-    assert first["values"]["tokens.output"]["value"] == 10
+    assert records.by_id == before
+    assert first["values"]["tokens.output"]["value"] == 41
+    assert again["breakdowns"]["stage"] == first["breakdowns"]["stage"]
+    assert again["intervals"] == first["intervals"] == [
+        {"start": None, "end": None, "cutoff": T.format(30), "source": "label", "calls": 6}]
     assert again["digest"] == first["digest"]
-    assert _summary.summarize(make(*records.by_id.values(), call("m2", 3)))["digest"] != first["digest"]
+    assert _summary.summarize(make(*records.by_id.values(), call("m7", 3)))["digest"] != first["digest"]
 
 
 def test_another_agents_records_are_summarized_the_same_way() -> None:
@@ -224,18 +234,93 @@ def test_a_reviewer_on_another_model_than_the_one_asked_for_is_listed() -> None:
                            "observed": "claude-opus-5-5"}]
 
 
-def test_after_a_review_starts_a_write_is_correction_and_a_read_is_review() -> None:
-    """G5, for O36. The stage rules decide how much of a delivery's cost the
-    report puts on corrections."""
+def mixed(*more: dict) -> list[dict]:
+    """A delivery with every basis: a linked reviewer, a run window, a fix
+    window, and a call after a clean run that no rule ties to the work."""
+    run = {"kind": "review-run", "id": "security/1", "ts": T.format(2), "source": "review",
+           "group": "security", "run": 1, "started": T.format(2), "completed": T.format(4)}
+    clean = {**run, "id": "code/1", "group": "code", "started": T.format(6),
+             "completed": T.format(7), "ts": T.format(6)}
+    found = {"kind": "review-report", "id": "security/1/s1", "ts": T.format(2), "source": "review",
+             "group": "security", "run": 1, "slot": "s1", "severities": {"major": 1},
+             "relayed": False, "verdict": None}
+    nothing = {**found, "id": "code/1/c1", "group": "code", "slot": "c1", "severities": {}}
     events = _sources.event_records([event(0, "start", step="implement"),
-                                     event(2, "review-start", group="code", run=1)])
-    records = make(enrollment(), extraction(), prompt(0, 1), *events, call("m1", 1), call("m2", 3),
-                   call("m3", 4, writes=True), call("m4", 5, role="subagent"))
+                                     event(6, "review-start", group="code", run=1)])
+    return [enrollment(), extraction(), prompt(0, 1), *events, run, clean, found, nothing,
+            call("m1", 1, output=1), call("m2", 3, output=2),
+            call("m3", 3, output=4, role="subagent", group="security", run=1, slot="s1"),
+            call("m4", 5, output=8), call("m5", 8, output=16), *more]
 
-    stages = _summary.summarize(records)["breakdowns"]["stage"]
 
-    assert {name: row["calls"] for name, row in stages.items()} == {
-        "implementation": 1, "review": 1, "correction": 2}
+def test_each_stage_row_says_how_its_calls_were_attributed() -> None:
+    """C9. A stage figure that doesn't say whether a record named it or a rule
+    guessed it can't be weighed (#1180 acceptance criterion 3)."""
+    summary = _summary.summarize(make(*mixed()))
+    stage, values = summary["breakdowns"]["stage"], summary["values"]
+
+    assert summary["rules"] == "classify 3"
+    assert {k: v["basis"] for k, v in stage.items() if k != "unattributed"} == {
+        "implementation": {"inferred": {"calls": 1, "output": 1}},
+        "review": {"recorded": {"calls": 1, "output": 4}, "inferred": {"calls": 1, "output": 2}},
+        "correction": {"inferred": {"calls": 1, "output": 8}}}
+    assert stage["unattributed"]["reasons"] == {
+        "no-evidence-after-review": {"calls": 1, "output": 16}}
+    assert "basis" not in stage["unattributed"]
+    for row in stage.values():
+        parts = (row.get("basis") or row["reasons"]).values()
+        assert (sum(p["calls"] for p in parts), sum(p["output"] for p in parts)) == (
+            row["calls"], row["output"])
+    assert sum(r["calls"] for r in stage.values()) == values["calls"]["value"]
+    assert sum(r["output"] for r in stage.values()) == values["tokens.output"]["value"]
+
+
+def test_the_attribution_block_agrees_with_the_stage_rows_and_copies_usage() -> None:
+    """C9. Two places computing the same share must not disagree, and the
+    collection's completeness is reported apart from the classification."""
+    records = make(*mixed())
+    summary = _summary.summarize(records)
+    stage, attribution = summary["breakdowns"]["stage"], summary["attribution"]
+
+    for unit in ("calls", "output"):
+        shares = attribution[unit]
+        assert shares["unattributed"] == stage["unattributed"][unit]
+        for basis in ("recorded", "inferred"):
+            assert shares[basis] == sum(r.get("basis", {}).get(basis, {}).get(unit, 0)
+                                        for r in stage.values())
+        assert sum(shares.values()) == summary["values"]["calls" if unit == "calls"
+                                                         else "tokens.output"]["value"]
+    assert attribution["usage"] == "measured"
+
+    records.skipped["unreadable lines"] = 1
+    assert _summary.summarize(records)["attribution"]["usage"] == "partial"
+
+
+def test_a_verify_outcome_carries_its_seconds_or_null() -> None:
+    """C10. The duration was dropped, so a verify run's cost couldn't be read."""
+    events = _sources.event_records([event(1, "verify", kind="full", exit=1, seconds=42),
+                                     event(2, "verify", kind="light", exit=0)])
+    outcome = _summary.summarize(make(enrollment(), extraction(), *events))["outcome"]
+
+    assert [(v["exit"], v["seconds"]) for v in outcome["verify"]] == [(1, 42), (0, None)]
+
+
+def test_records_from_before_this_change_classify_without_the_new_fields() -> None:
+    """C18. A records file collected under classify 2 has no `corrects` and no
+    verify `seconds`, and the rules still say why each call is unattributed."""
+    run = {"kind": "review-run", "id": "code/1", "ts": T.format(2), "source": "review",
+           "group": "code", "run": 1, "started": T.format(2), "completed": T.format(9)}
+    commit = {"kind": "commit", "id": "abc", "ts": T.format(5), "source": "git", "sha": "abc"}
+    events = _sources.event_records([event(0, "start", step="implement"),
+                                     event(10, "verify", kind="full", exit=0)])
+    summary = _summary.summarize(make(
+        enrollment(), extraction(), prompt(0, 1), *events, run, commit,
+        call("a1", 3, session="s1"), call("b1", 4, session="s2", turn=None),
+        call("a2", 5, session="s1", commit=True), call("b2", 6, session="s2", turn=None)))
+
+    assert summary["breakdowns"]["stage"]["unattributed"]["reasons"] == {
+        "concurrent-sessions": {"calls": 4, "output": 40}}
+    assert summary["outcome"]["verify"][0]["seconds"] is None
 
 
 @pytest.mark.parametrize("printed, numbers", [
@@ -261,15 +346,13 @@ def test_a_prompt_beside_a_failed_restart_send_is_a_person_waiting() -> None:
     assert values["waiting_time"]["value"] == 30
 
 
-@pytest.mark.parametrize("review_began, events, stage", [
-    ("2026-12-10T01:02:00Z", [], "correction"),
-    (None, [{"event": "start", "step": "implement", "ts": "2026-12-10T01:02:00Z"}], "implementation"),
-], ids=["after the review began", "after a step started"])
-def test_a_call_in_the_same_second_as_what_it_follows_takes_its_stage(
-        review_began: str | None, events: list[dict], stage: str) -> None:
-    """Claude Code writes milliseconds and wfctl writes whole seconds, and as
-    text `.500Z` sorts before `Z`, so a call half a second after a review or a
-    step began took the stage before it."""
-    found = _summary._stage({"ts": "2026-12-10T01:02:00.500Z", "role": "subagent"}, events, review_began)
+def test_a_call_half_a_second_after_a_step_event_takes_that_steps_stage() -> None:
+    """C20. Claude Code writes milliseconds and wfctl writes whole seconds, and
+    as text `.500Z` sorts before `Z`, so a call half a second after a step
+    began took the stage before it."""
+    events = _sources.event_records([event(0, "start", step="plan"),
+                                     event(2, "start", step="implement")])
+    summary = _summary.summarize(make(
+        enrollment(), extraction(), *events, call("m1", 2, ts="2026-12-10T01:02:00.500Z")))
 
-    assert found == stage
+    assert set(summary["breakdowns"]["stage"]) == {"implementation"}
