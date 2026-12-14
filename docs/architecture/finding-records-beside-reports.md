@@ -118,3 +118,4 @@ wfctl can't catch A2, since deciding whether a code finding is a security concer
 - 2026-12-14  proposed    — #1159: the maintainer asked that a repository opted in to filing security findings keep the full record, so withholding now follows `file_security_findings` on the trunk
 - 2026-12-14  accepted    — approved at the permission prompt
 - 2026-12-14  amended     — #1159: the maintainer added plan review and testing review findings to the issue's acceptance criteria, so those reviews use the same record, identified by the reviewer's own ID and stored one file per round in the spec folder, and ship in a later PR
+- 2026-12-14  accepted    — approved at the permission prompt
