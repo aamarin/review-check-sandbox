@@ -20,7 +20,7 @@ from wfctl._review import REASONS, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
-from ._records import instant, is_utc
+from ._records import instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
 
@@ -37,10 +37,21 @@ def event_records(events: list[dict]) -> list[dict]:
             kept["verify_kind"] = event["kind"]
         if name == "session-restart-send":
             kept["restart"] = event.get("text") == "/clear" and event.get("exit") == 0
+        # The ID hashes the fields kept before #1180, so a stored event and its
+        # re-read stay one record. The fields below are kept outside the hash.
         digest = hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:8]
+        kept.pop("step", None)
+        if step_name(event.get("step")):
+            kept["step"] = step_name(event.get("step"))
+        if name == "verify" and _number(event.get("seconds")):
+            kept["seconds"] = event["seconds"]
         records.append({"kind": "event", "id": f"{ts}/{name}/{digest}", "ts": ts, "source": "wfctl",
                         "event": name, **kept})
     return records
+
+
+def _number(found: object) -> bool:
+    return isinstance(found, (int, float)) and not isinstance(found, bool)
 
 
 def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict]:
@@ -55,10 +66,17 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     if found is None or not trunk:
         return []
     ref, _ = found
-    listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
+    # git parses the trailers, so a body that quotes `Corrects:` doesn't count.
+    # The value is a rule's name and is reduced to whether one is there.
+    listed = _git(repo_root, "log", "--first-parent", "--no-merges",
+                  "--format=%H %ct %(trailers:key=Corrects,valueonly,separator=%x2C)", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
-    return [{"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
-            for sha, at in (line.split() for line in listed.splitlines())]
+    commits = []
+    for line in listed.splitlines():
+        sha, at, *corrects = line.split(maxsplit=2)
+        commits.append({"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git",
+                        "sha": sha, "corrects": bool(corrects and corrects[0].strip())})
+    return commits
 
 
 def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:

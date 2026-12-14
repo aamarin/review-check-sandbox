@@ -142,6 +142,14 @@ def merge(stored: Records, new: Iterable[dict], skipped: dict[str, int] | None =
             held = {s for r in (old, record) for s in r.get("sessions") or [r.get("session")] if s}
             if len(held) > 1:
                 by_id[key]["sessions"] = sorted(held)
+    # Events stored before #1180 kept the `end` status line, and their log can
+    # be gone, so each merge trims what's stored rather than waiting for a re-read.
+    for key, record in by_id.items():
+        if key[0] == "event" and "step" in record:
+            trimmed = {name: v for name, v in record.items() if name != "step"}
+            if step_name(record["step"]):
+                trimmed["step"] = step_name(record["step"])
+            by_id[key] = trimmed
     return Records(by_id, counts, list(stored.damaged))
 
 
@@ -155,8 +163,11 @@ def _better_evidence(old: dict, new: dict) -> bool:
     and the latest final context of a subagent is its size. A reread of the
     same session's log, or of a source with no session, always replaces it,
     since a message collected while it was still being written has its final
-    usage in the next read.
+    usage in the next read. An event's only source is the event log, so a
+    re-read of one always replaces it.
     """
+    if new["kind"] == "event":
+        return True
     if old.get("session") == new.get("session") or not (old.get("ts") and new.get("ts")):
         return True
     if new["kind"] == "final-context":
@@ -213,6 +224,21 @@ def instant(ts: str) -> datetime:
 # The one shape every source wfctl reads writes: Claude Code to the
 # millisecond, git to the second.
 _UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z", re.ASCII)
+
+
+_STEP = re.compile(r"[a-z][a-z0-9-]*(\.[a-z0-9-]+)?", re.ASCII)
+
+
+def step_name(raw: object) -> str | None:
+    """The step a raw `step` field names, or None.
+
+    The `end` event's step is the status line, such as "implement 27/27 done
+    — run `wfctl verify --light`", and the records must never hold a command.
+    """
+    if not isinstance(raw, str):
+        return None
+    first = raw.split(maxsplit=1)[0] if raw.strip() else ""
+    return first if _STEP.fullmatch(first) else None
 
 
 def is_utc(ts: object) -> bool:

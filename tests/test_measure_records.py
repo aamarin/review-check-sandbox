@@ -333,7 +333,7 @@ def test_a_stored_end_step_is_trimmed_even_when_its_log_is_gone(tmp_path: Path, 
     after = collected(path)
 
     assert after.by_id[("event", "t/end/x")]["step"] == kept
-    assert "wfctl" not in path.read_text().split("\n", 1)[1]
+    assert "run `" not in path.read_text()
 
 
 def test_a_reread_commit_and_call_take_the_new_corrects_and_measurement() -> None:
