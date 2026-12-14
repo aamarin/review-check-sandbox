@@ -307,8 +307,34 @@ def restart_note_entry(ts: object, action: object) -> str:
     return f"- {stamp} — {_one_line(str(action))}"
 
 
+def _without_in_flight(lines: list[str]) -> list[str]:
+    """The lines with every `## In Flight` section left out, up to the next
+    `## ` heading.
+
+    The agent writes a question it asks, or a decision it's given, to In Flight
+    in the same turn (#434 FR-015). If that write counted, recording an open
+    question would make an outdated handoff read as current, and the next
+    session would quote its stale first action. The maintainer ruled that In
+    Flight is left out of the check (#434 PR-041). A digest `end` recorded
+    before this rule matches no file afterward, which reads as "nothing to
+    say", the quiet direction.
+    """
+    kept: list[str] = []
+    skipping = False
+    for line in lines:
+        if line == IN_FLIGHT:
+            skipping = True
+            continue
+        if skipping and line.startswith("## "):
+            skipping = False
+        if not skipping:
+            kept.append(line)
+    return kept
+
+
 def _handoff_body(text: str) -> str:
-    """The handoff without the restart's notes, and without trailing newlines.
+    """The handoff without the restart's notes or In Flight, and without
+    trailing newlines.
 
     Only the notes at the end of the file go, from the earliest heading that
     nothing but note lines follows. A note left by an earlier session stays put
@@ -323,7 +349,7 @@ def _handoff_body(text: str) -> str:
             break
         if lines[i] == RESTART_NOTE_HEADING:
             cut = i
-    return "\n".join(lines[:cut]).rstrip("\n")
+    return "\n".join(_without_in_flight(lines[:cut])).rstrip("\n")
 
 
 def handoff_digest(text: str) -> str:
