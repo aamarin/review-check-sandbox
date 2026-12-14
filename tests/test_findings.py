@@ -912,3 +912,20 @@ def test_a_correction_that_adds_or_drops_text_is_still_refused(
     corrected_after_refusal(repo, state, original, corrected)
 
     assert "c1.before-format.md at line " in refused(repo, state, all_entries(1))
+
+
+@pytest.mark.parametrize("lines, advised", [
+    (["**Medium — x**"], False),
+    ([PROSE], True),
+], ids=["a-flagged-line", "prose-only"])
+def test_only_a_report_that_takes_added_lines_is_told_to_add_them(
+    lines: list[str], advised: bool, repo: Path, state: Path,
+) -> None:
+    """A flagged report was told to add a severity line, and doing so was
+    refused."""
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    (run.path / "c1.md").write_text(report_text(run.head, lines, "Request changes"))
+
+    said = refused(repo, state, all_entries(1))
+
+    assert ("add a severity line" in said) is advised

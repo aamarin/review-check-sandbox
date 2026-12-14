@@ -354,3 +354,20 @@ def test_an_edited_entry_is_measured_without_a_crash(edit: dict, tmp_path: Path)
     a_run(tmp_path, "code", 1, [found("code", 1, **edit)])
 
     measured(tmp_path)
+
+
+@pytest.mark.parametrize("name", ["the lock is never released", "c\x001"],
+                         ids=["typed-text", "a-null-byte"])
+def test_a_report_name_that_is_no_reviewer_id_reads_partial(name: str, tmp_path: Path) -> None:
+    """A table whose reports all matched still published the name, and a null
+    byte in it crashed the command."""
+    folder = a_run(tmp_path, "code", 1, None)
+    digest = hashlib.sha256((folder / "c1.md").read_bytes()).hexdigest()
+    if "\x00" not in name:
+        (folder / f"{name}.md").write_text("report code 1 c1\n")
+    write_table(folder, "code", 1, [found("code", 1)], recorded=ts(16),
+                reports={"c1": digest, name: digest})
+
+    [table] = [r for r in _sources.finding_records(tmp_path) if r["kind"] == "finding-table"]
+
+    assert (table["availability"], table["slots"]) == ("partial", ["c1"])
