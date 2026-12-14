@@ -469,7 +469,7 @@ def test_the_sources_pin_every_evaluated_upstream() -> None:
     sources = _prose(_CORE_DIR / "references" / "sources.md")
     for pin in ("5abf5c3", "950e1bf", "1ae374f", "097dce04", "57d90c8b"):
         assert pin in sources, pin
-    assert "version 1.2" in sources
+    assert "version 1.3" in sources
 
 
 def test_the_core_and_its_callers_agree_on_a_defect_already_in_the_base() -> None:
