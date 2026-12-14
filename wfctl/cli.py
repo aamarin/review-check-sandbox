@@ -9081,6 +9081,35 @@ def review_start_cmd(
         )
 
 
+@review_app.command("findings")
+def review_findings_cmd(
+    group: str = typer.Argument(..., help="The review group whose run the table is for."),
+    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list with one entry per finding."),
+    run: int = typer.Option(None, "--run", help="The run number. Default: the latest completed run."),
+) -> None:
+    """Record one finding per entry of a completed run's disposition table, in
+    `findings.json` beside its reports.
+
+    wfctl numbers each report's findings by their severity lines, and refuses
+    the whole table when one has no entry, a report holds a finding it can't
+    number, or a commit isn't on this branch.
+    """
+    from wfctl.evidence import FindingsRefused, record_findings
+
+    repo_root = _get_repo_root_or_exit()
+    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+    try:
+        done = record_findings(agent_dir, repo_root, group, file, run)
+    except FindingsRefused as e:
+        for problem in e.problems:
+            _say(f"✗ {_one_line(problem)}")
+        if e.hint:
+            _say(e.hint)
+        raise typer.Exit(1)
+    _say(f"✓ recorded {done.count} findings for {done.group} run {done.run:03d}")
+    _say(f"  {done.path}")
+
+
 @review_app.command("check")
 def review_check_cmd(
     group: str = typer.Argument(..., help="The review group to check, such as security."),
