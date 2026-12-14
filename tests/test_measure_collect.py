@@ -583,9 +583,11 @@ def test_a_verify_event_keeps_its_seconds_and_drops_one_that_is_not_a_number() -
     from wfctl.evidence._measure import _sources
     found = _sources.event_records([
         {"ts": "2026-12-10T01:01:00Z", "event": "verify", "exit": 0, "seconds": 42},
-        {"ts": "2026-12-10T01:02:00Z", "event": "verify", "exit": 0, "seconds": "42"}])
+        {"ts": "2026-12-10T01:02:00Z", "event": "verify", "exit": 0, "seconds": "42"},
+        {"ts": "2026-12-10T01:03:00Z", "event": "verify", "exit": 0, "seconds": float("nan")},
+        {"ts": "2026-12-10T01:04:00Z", "event": "verify", "exit": 0, "seconds": -1}])
 
-    assert [r.get("seconds") for r in found] == [42, None]
+    assert [r.get("seconds") for r in found] == [42, None, None, None]
 
 
 @pytest.mark.parametrize(("step", "kept"), [

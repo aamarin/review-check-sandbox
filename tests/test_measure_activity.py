@@ -348,3 +348,21 @@ def test_two_sessions_overlapping_in_a_correction_window_are_concurrent() -> Non
                   call("b1", "10:25:00", session="b"), call("b2", "10:35:00", session="b"))
     assert {found[c] for c in ("a1", "a2", "b1", "b2")} == {
         ("unattributed", "unattributed", "concurrent-sessions")}
+
+
+def test_a_subagent_starting_in_its_coordinators_millisecond_takes_that_label() -> None:
+    """C6. Background reviewers log beside their coordinator, so the two can
+    share a millisecond. The coordinator's ID sorting after the subagent's
+    raised KeyError, which ended every later measure of the branch."""
+    found = label(IMPLEMENT, call("b-coord", "09:10:00"), call("a-sub", "09:10:00", subagent="x"))
+    assert found["a-sub"] == found["b-coord"]
+
+
+def test_an_ordinary_commit_beside_a_corrects_commit_keeps_the_fix() -> None:
+    """C4. A call can commit a fix and an unrelated change before its next
+    call, and the rule matches exactly one `Corrects` commit, not one commit."""
+    clean = (run("security", 1, "10:00:00", "10:10:00"), report("security", 1, "s1"))
+    found = label(IMPLEMENT, *clean, event("start", "10:30:00", step="pre-open"),
+                  call("c1", "11:00:00", commit=True), commit("abc", "11:00:01"),
+                  commit("def", "11:00:02", corrects=False), call("c2", "11:05:00"))
+    assert found["c1"] == ("correction", "inferred", None)
