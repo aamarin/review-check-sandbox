@@ -156,12 +156,26 @@ def last_stop(agent_dir: Path, branch: str) -> str:
     Lines naming another branch are skipped too, and lines naming none still
     count, as `_holder_since_last_boundary` treats them.
     """
+    stop = last_stop_event(agent_dir, branch)
+    if stop is None:
+        return "none"
+    return "continued" if stop.get("continued") is True else "wrapped"
+
+
+def last_stop_event(agent_dir: Path, branch: str) -> dict | None:
+    """The branch's most recent `end` line, parsed, or None.
+
+    `last_stop` reads its kind from this, and the stale-handoff check in `wfctl
+    start` reads the handoff digest from the same line (#354). One reader for
+    both, so the routing and the warning can't name different stops as the last
+    one.
+    """
     events = agent_dir / "events.jsonl"
     try:
         text = events.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return "none"
-    kind = "none"
+        return None
+    stop: dict | None = None
     for line in text.splitlines():
         try:
             data = json.loads(line)
@@ -171,8 +185,8 @@ def last_stop(agent_dir: Path, branch: str) -> str:
             continue
         if data.get("branch") not in (None, branch):
             continue
-        kind = "continued" if data.get("continued") is True else "wrapped"
-    return kind
+        stop = data
+    return stop
 
 
 def last_session_id(agent_dir: Path, branch: str | None = None) -> str | None:

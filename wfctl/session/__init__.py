@@ -35,6 +35,7 @@ if TYPE_CHECKING:
         in_flight_unfilled,
         names_no_first_action,
         presented_identity,
+        stale_handoff_since,
     )
     from ._session import end as end_session
     from ._session_report import (
@@ -65,6 +66,7 @@ _LAZY = {
     "in_flight_unfilled": ("._session", "in_flight_unfilled"),
     "names_no_first_action": ("._session", "names_no_first_action"),
     "presented_identity": ("._session", "presented_identity"),
+    "stale_handoff_since": ("._session", "stale_handoff_since"),
     "build_session_report": ("._session_report", "build_session_report"),
     "default_readers": ("._session_report", "default_readers"),
     "render_session_report": ("._session_report", "render_session_report"),
@@ -95,6 +97,7 @@ __all__ = [
     "in_flight_unfilled",
     "names_no_first_action",
     "presented_identity",
+    "stale_handoff_since",
     "build_session_report",
     "default_readers",
     "render_session_report",

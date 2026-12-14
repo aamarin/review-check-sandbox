@@ -12,13 +12,15 @@ handoff, and which host variable carries the caller's identity.
 """
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
 from wfctl.core import append_event, write_atomic
-from wfctl.evidence import identity
+from wfctl.evidence import identity, last_stop_event
 
 
 class Observations(NamedTuple):
@@ -256,7 +258,130 @@ def end(
     if written:
         write_atomic(summary_file, _render_session_summary(branch, observed))
 
+    # What the file holds as the stop is recorded, so the next `start` can tell
+    # whether anything touched it afterwards (#354). Taken here because nothing
+    # later can: step 4 rewrites the file, and previous versions aren't kept.
+    # Left off when the file won't read, which `start` treats as unknown, so a
+    # stop is recorded whatever the handoff holds.
+    digest = _read_digest(summary_file)
+    stamp: dict[str, object] = {"summary_written": written}
+    if digest is not None:
+        stamp["summary_sha256"] = digest
     append_event(
-        agent_dir, "end", branch=branch, step=observed.step, continued=continued
+        agent_dir, "end", branch=branch, step=observed.step, continued=continued,
+        **stamp,
     )
     return summary_file, written
+
+
+# The heading `_restart.amend_summary_for_late_events` opens its section with.
+# Named here, beside the digest that has to skip it, so the two can't drift
+# apart: a renamed heading would otherwise make every restart count as a
+# refresh, and nothing would go red.
+RESTART_NOTE_HEADING = "## Recorded After This Summary Was Written"
+
+
+def _is_note_line(line: str) -> bool:
+    """A line the restart's amend writes: its heading, a blank, or an entry."""
+    return (line == RESTART_NOTE_HEADING or not line.strip()
+            or _NOTE_ENTRY.match(line) is not None)
+
+
+# The amend writes each entry as `- <ts> — <action>`.
+_NOTE_ENTRY = re.compile(r"- \S+ — ")
+
+
+def _one_line(text: str) -> str:
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+def restart_note_entry(ts: object, action: object) -> str:
+    """One entry of the restart's note, as `_NOTE_ENTRY` reads it back.
+
+    The digest reads the note a line at a time, and `report-action` takes free
+    text, so a newline in an action would leave a line that isn't the note's
+    and the note would count as a refresh. Control characters print escaped,
+    and whitespace goes from the timestamp, whose slot `\\S+` matches.
+    """
+    stamp = "".join(_one_line(str(ts)).split()) or "?"
+    return f"- {stamp} — {_one_line(str(action))}"
+
+
+def _handoff_body(text: str) -> str:
+    """The handoff without the restart's notes, and without trailing newlines.
+
+    Only the notes at the end of the file go, from the earliest heading that
+    nothing but note lines follows. A note left by an earlier session stays put
+    until someone rewrites the file, and a refresh appended below it has to
+    change the digest. The trailing newlines go too because the amend rewrites
+    them: it writes `body.rstrip("\\n") + "\\n"` before its section.
+    """
+    lines = text.splitlines()
+    cut = len(lines)
+    for i in range(len(lines) - 1, -1, -1):
+        if not _is_note_line(lines[i]):
+            break
+        if lines[i] == RESTART_NOTE_HEADING:
+            cut = i
+    return "\n".join(lines[:cut]).rstrip("\n")
+
+
+def handoff_digest(text: str) -> str:
+    """The digest `end` records and `start` compares, as SHA-256 hex.
+
+    Over the text rather than the file's modification time, because the restart
+    rewrites the file after the stop, and a time would read that as a refresh.
+    The design record is `354-end-records-the-handoff-hash`.
+    """
+    return hashlib.sha256(_handoff_body(text).encode("utf-8")).hexdigest()
+
+
+def _read_handoff(summary_file: Path) -> str | None:
+    """The handoff's text, or None when it is missing or isn't UTF-8.
+
+    `ValueError` as well as `OSError`, since invalid UTF-8 raises
+    `UnicodeDecodeError`, which is a `ValueError`. Decoding with `replace`
+    instead would give two different unreadable files the same digest.
+    """
+    try:
+        return summary_file.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def _read_digest(summary_file: Path) -> str | None:
+    text = _read_handoff(summary_file)
+    return None if text is None else handoff_digest(text)
+
+
+def stale_handoff_since(agent_dir: Path, branch: str) -> str | None:
+    """When the branch's last stop was, if the handoff hasn't changed since.
+
+    Returns the stop's timestamp when that stop kept an existing handoff and the
+    handoff still matches the digest it recorded; None in every other case.
+    None means "nothing to say", never "fresh": an older stop with no digest, a
+    field of the wrong type, and an unreadable file are all unknown.
+
+    Two states stay quiet although the file is unchanged, because the next
+    session has no first action to quote from it: an empty handoff, and one
+    whose `Next Session TODO` is still the placeholder. The second covers a
+    second `end` over a scaffold nobody filled, and the In Flight check already
+    reports that one.
+
+    What this can't separate is a session that rewrote the handoff before
+    running `end`. Its file is current and unchanged since the stop, which is
+    why the warning says "may".
+    """
+    stop = last_stop_event(agent_dir, branch)
+    if stop is None or stop.get("summary_written") is not False:
+        return None
+    recorded = stop.get("summary_sha256")
+    if not isinstance(recorded, str):
+        return None
+    text = _read_handoff(agent_dir / "session-summary.md")
+    if text is None or not _handoff_body(text).strip():
+        return None
+    if names_no_first_action(text) or handoff_digest(text) != recorded:
+        return None
+    ts = stop.get("ts")
+    return ts if isinstance(ts, str) else None

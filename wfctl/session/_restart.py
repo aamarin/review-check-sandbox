@@ -664,9 +664,13 @@ def amend_summary_for_late_events(state_dir: Path, events: Sequence[dict], end_p
 
     from wfctl.core import write_atomic
 
-    lines = ["", "## Recorded After This Summary Was Written", ""]
+    # Local, beside the import above: this module runs on every reply end
+    # through the restart hook, and `_session` pulls in `wfctl.evidence`.
+    from ._session import RESTART_NOTE_HEADING, restart_note_entry
+
+    lines = ["", RESTART_NOTE_HEADING, ""]
     for e in late:
-        lines.append(f"- {e.get('ts', '?')} — {e.get('action')}")
+        lines.append(restart_note_entry(e.get("ts", "?"), e.get("action")))
     write_atomic(summary_file, body.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
 
 

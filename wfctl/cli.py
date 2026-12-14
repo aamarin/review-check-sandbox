@@ -400,6 +400,38 @@ def _report_unfilled_in_flight(agent_dir: Path) -> None:
         )
 
 
+def _report_stale_handoff(agent_dir: Path, branch: str) -> None:
+    """Say when the last stop left the handoff exactly as it found it (#354).
+
+    Here rather than in `end`, for the In Flight check's reason above: `end`
+    runs one step before the agent rewrites the handoff, so an old handoff is
+    what `end` sees on every session after a branch's first. `start` is the
+    first reader on the far side of that rewrite.
+
+    It says what was observed, that the file is unchanged since a stop, and not
+    who wrote it, which #239 showed can't be recovered. "May", because a session
+    that rewrote the handoff before running `end` leaves the same state.
+    `soft_wrap`, so the timestamp and the sentence stay on one line.
+    """
+    from rich.markup import escape
+
+    from wfctl.session import stale_handoff_since
+
+    since = stale_handoff_since(agent_dir, branch)
+    if since is not None:
+        # The timestamp comes from a file a person can edit. An unmatched
+        # closing tag in it would raise instead of printing, and a newline
+        # would split the warning, so markup prints as literal text and a
+        # control character prints escaped.
+        shown = escape("".join(c if c.isprintable() else repr(c)[1:-1]
+                               for c in since))
+        console.print(
+            f"  [yellow]⚠[/yellow] the handoff hasn't changed since the last stop "
+            f"at {shown}, so it may be from before that session.",
+            soft_wrap=True,
+        )
+
+
 @app.command("start")
 def start_cmd(
     force: bool = typer.Option(False, "--force", help="Open a session even if one is recorded"),
@@ -455,6 +487,7 @@ def start_cmd(
     _refuse_a_flag_later_commands_cannot_present(caller)
     agent_dir, repo_root, branch, _ = _resolve_context()
     _report_unfilled_in_flight(agent_dir)
+    _report_stale_handoff(agent_dir, branch)
     spec_dir = resolve_spec_dir(branch, repo_root)
 
     # Before the early return, not after. `start` is idempotent about the session
