@@ -96,16 +96,19 @@ exits:
 
 1. Exit 0 prints the count and the trailers the fix commit carries. A
    reassessment restarts the count, and the reassessing commit counts as one.
-2. Exit 1 means the count has not run, such as in a shallow clone or a clone
-   with no trunk. Don't read it as zero. Run the remedy it prints, such as
-   `git fetch --unshallow`, and count again. If you can't run the remedy,
-   stop and report it as step 8 says.
-3. Exit 2 lists the commits with no `Corrects` trailer, which come from before
+2. Exit 1 means the count has not run, such as in a shallow clone, a clone
+   with no trunk, or a trunk that shares no commit with the branch. Don't read
+   it as zero. Run the remedy it prints, such as `git fetch --unshallow`, and
+   count again. If you can't run the remedy, stop and report it as step 8
+   says. A `✗` line with no remedy refused your rule name or your `--counted`
+   answer, so correct it and count again.
+3. Exit 3 lists the commits with no `Corrects` trailer, which come from before
    the branch adopted the trailers or left their trailer off. Read each one
    with `git log -1 -p <sha>`, then run the command again with `--counted
    <sha>` for each one that corrected this rule, or `--counted none`. The fix
    commit carries the `Counted` lines it prints, so a later count reads your
-   judgment instead of asking again.
+   judgment instead of asking again. After a rebase, the commits have new
+   ids, so the command asks for the judgment again.
 
 The count reads one line per commit, so make each correction of a rule its
 own commit, and don't squash or amend two corrections of one rule into one

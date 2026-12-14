@@ -101,7 +101,8 @@ def test_the_core_says_what_each_exit_of_the_count_means() -> None:
         _CORE,
         "exit 1 means the count has not run",
         "don't read it as zero",
-        "exit 2 lists the commits with no `corrects` trailer",
+        "exit 3 lists the commits with no `corrects` trailer",
+        "after a rebase, the commits have new ids",
         "`--counted none`",
         "pass that name with `--name`",
     )

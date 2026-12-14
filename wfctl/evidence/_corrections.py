@@ -78,7 +78,9 @@ class Count:
     restarts the count at one. `judged` are commits from before the branch's
     trailers that a `Counted` trailer, or this run's `--counted` answer,
     named. `pending` lists the commits still waiting on that judgment, and
-    the count isn't final while it has any.
+    the count isn't final while it has any. `stale` is a commit whose
+    `Counted` judgment names a commit the branch no longer has, such as after
+    a rebase, so the judgment is asked for again.
     """
 
     names: tuple[str, ...]
@@ -87,6 +89,7 @@ class Count:
     judged: list[Commit] = field(default_factory=list)
     judged_in: Commit | None = None
     pending: list[Commit] = field(default_factory=list)
+    stale: Commit | None = None
 
     @property
     def total(self) -> int:
@@ -145,6 +148,18 @@ def _trunk_refs(repo_root: Path) -> list[str]:
         raise CountNotRun(f"wfctl can't find the trunk: {e}") from e
 
 
+def _refuse_unrelated(repo_root: Path, refs: Sequence[str]) -> None:
+    """With no commit in common, `HEAD --not <trunk>` is the branch's whole
+    history, and the trunk's own fixes count as the branch's."""
+    for ref in refs:
+        if _git(repo_root, "merge-base", "HEAD", ref).returncode == 0:
+            return
+    raise CountNotRun(
+        f"the branch shares no commit with the trunk ({', '.join(refs)})",
+        "git remote set-head origin --auto",
+    )
+
+
 def _refuse_shallow(repo_root: Path) -> None:
     shallow = _git(repo_root, "rev-parse", "--is-shallow-repository")
     if shallow.returncode:
@@ -189,6 +204,7 @@ def count_corrections(
     names = tuple(dict.fromkeys((rule, *aliases)))
     _refuse_shallow(repo_root)
     refs = _trunk_refs(repo_root)
+    _refuse_unrelated(repo_root, refs)
     branch = _read(repo_root, "HEAD", "--not", *refs)
     result = Count(names)
 
@@ -199,8 +215,12 @@ def count_corrections(
         # The reassessing commit and everything the branch added that isn't
         # behind it, so a fix merged in from a side branch after the
         # reassessment still counts.
-        since = _read(repo_root, "HEAD", "--not", *refs, *(f"{p}" for p in result.reassessed_at.parents))
+        since = _read(repo_root, "HEAD", "--not", *refs, *result.reassessed_at.parents)
         result.tagged = [c for c in since if set(c.corrects) & set(names)]
+        # The reassessing commit is the first correction after it, with or
+        # without its own `Corrects` trailer.
+        if result.reassessed_at.sha not in {c.sha for c in result.tagged}:
+            result.tagged.append(result.reassessed_at)
         if answer is not None:
             raise BadJudgment(
                 f"{result.reassessed_at.short} reassessed the rule, so there is nothing to judge"
@@ -211,11 +231,16 @@ def count_corrections(
     by_sha = {c.sha: c for c in branch}
     result.judged_in, named = _counted(branch, names)
     if result.judged_in is not None:
-        if answer is not None:
-            raise BadJudgment(f"{result.judged_in.short} already judged these commits")
-        result.judged = [c for ref in named if ref != _NONE
-                         if (c := _resolve(repo_root, ref, by_sha)) is not None]
-        return result
+        judged = [_resolve(repo_root, ref, by_sha) for ref in named if ref != _NONE]
+        if all(c is not None for c in judged):
+            if answer is not None:
+                raise BadJudgment(f"{result.judged_in.short} already judged these commits")
+            result.judged = [c for c in judged if c is not None]
+            return result
+        # A rebase or an amend gives each commit a new id. Dropping the ids
+        # the branch no longer has would lower the count, so the judgment is
+        # asked for again.
+        result.stale, result.judged_in = result.judged_in, None
 
     # Every commit with no trailer at all, merged in or not, since a fix made
     # on a side branch before adoption can join the branch after its first

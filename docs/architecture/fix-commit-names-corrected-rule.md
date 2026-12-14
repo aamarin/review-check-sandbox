@@ -44,10 +44,14 @@ same branch history.
 
 A branch that adopted the method partway has fix commits with no `Corrects`
 trailer. The command lists every commit with no trailer, including one merged
-in from a side branch, and exits 2. The agent reads each one, and runs the
+in from a side branch, and exits 3. The agent reads each one, and runs the
 command again with `--counted` naming each commit that corrected the rule, or
 `none`. The fix commit carries the `Counted` lines the command prints, and a
-later count reads them instead of judging the same commits again. Nothing new
+later count reads them instead of judging the same commits again. A rebase
+gives each commit a new id, so if a `Counted` line names a commit the branch
+no longer has, the command asks for the judgment again rather than dropping
+it. A trunk that shares no commit with the branch gives no count, the same as
+a shallow clone. Nothing new
 stores them, since the commits and their messages are already in the branch
 history.
 
@@ -197,4 +201,6 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-14  amended     — the count points at the core skill's definition instead of restating it (code review of #1174, run 008)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — `wfctl corrections` computes the count from parsed trailers, approved by the maintainer after findings A - C on PR #1174
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — the count asks for a judgment again after a rebase and refuses a trunk with no commit in common, after code review run 009 on PR #1174
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked

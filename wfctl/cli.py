@@ -2441,15 +2441,23 @@ def corrections_cmd(
     mean the approach is reassessed before a third
     (`resolving-engineering-findings` step 4).
 
-    Exits 0 with the count, 1 when git can't show the whole history so there
-    is no count, and 2 when commits still wait on your judgment. Those are
-    every commit with no `Corrects` trailer, merged in or not, so a fix from
-    before the branch adopted the trailers, or one that left its trailer off,
-    is read once. Then run the command again with `--counted`.
+    Exits 0 with the count, 1 when there is no count, and 3 when commits
+    still wait on your judgment. There is no count when git can't show the
+    whole history, or when the command refuses a rule name or a `--counted`
+    answer, and the `✗` line says which. The commits that wait are every
+    commit with no `Corrects` trailer, merged in or not, so a fix from before
+    the branch adopted the trailers, or one that left its trailer off, is
+    read once. Then run the command again with `--counted`. Exit 2 is a
+    mistyped option, as for every command.
     """
     from wfctl import evidence
 
     _, repo_root, _, _ = _resolve_context()
+    # A `Counted` line is read back as two words, the name and the commit, so
+    # a name with a space in it is a judgment no later count can find.
+    if any(not n or any(ch.isspace() for ch in n) for n in (rule, *name)):
+        print("✗ a rule name has no spaces, such as `guard/notes-write`")
+        raise typer.Exit(1)
     if counted and ("none" in counted and len(counted) > 1):
         print("✗ --counted takes commits or `none`, not both")
         raise typer.Exit(1)
@@ -2466,7 +2474,12 @@ def corrections_cmd(
 
     names = " or ".join(found.names)
     if found.pending:
-        print(f"… {len(found.pending)} commits with no `Corrects` trailer wait on your judgment "
+        if found.stale:
+            print(f"… the judgment in {found.stale.short} names a commit this branch no longer "
+                  "has, such as after a rebase, so judge these again")
+        plural = "commit" if len(found.pending) == 1 else "commits"
+        verb = "waits" if len(found.pending) == 1 else "wait"
+        print(f"… {len(found.pending)} {plural} with no `Corrects` trailer {verb} on your judgment "
               f"of {names}, once for this rule. Read each with `git log -1 -p <sha>`:")
         for c in found.pending:
             print(f"  {c.short} {c.subject}")
@@ -2476,7 +2489,7 @@ def corrections_cmd(
             print(f"  {len(found.tagged)} tagged so far:")
             for c in found.tagged:
                 print(f"  {c.short} {c.subject}")
-        raise typer.Exit(2)
+        raise typer.Exit(3)
 
     since = f" since {found.reassessed_at.short} reassessed it" if found.reassessed_at else ""
     noun = "correction" if found.total == 1 else "corrections"
@@ -5618,9 +5631,13 @@ _MIRRORED_SKILLS = frozenset({
     # `speckit.implement`'s ceiling, so nothing widens.
     "python-package-layout",
     # Its description triggers on feedback arriving or a check failing, which
-    # nobody types a command for. Its count runs `git log`, `git merge-base`,
-    # `git rev-parse`, and `git interpret-trailers --parse`, which are already
-    # in `speckit.implement`'s ceiling, so nothing widens.
+    # nobody types a command for. Its count is `wfctl corrections`, and
+    # `speckit.implement`'s ceiling grants it, along with the two commands
+    # that recover the history it needs (`git fetch --unshallow` and `git
+    # remote set-head origin --auto`), `git interpret-trailers --parse` to
+    # check a commit's trailers, `wfctl state-dir` for the handoff, and `git
+    # hash-object` for a plan's identity. All of them read, or write only
+    # local refs.
     "resolving-engineering-findings",
     # Its description triggers on a structural choice just settled in
     # conversation — a moment nobody types a command, the same reason
