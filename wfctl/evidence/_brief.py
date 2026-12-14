@@ -165,8 +165,9 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
     # "0 findings" only when every run was recorded with none. With a run
     # unrecorded, a zero would read as that run having none too.
     if total or not unrecorded:
-        # The panel skill splits this line on ` · `, so a disposition outside
-        # the five is quoted here as it is in the brief.
+        # A disposition outside the five is quoted, as it is in the brief, so
+        # whoever reads the line can see where the record's text starts and
+        # ends.
         detail = ", ".join(f"{n} {_field(d, _DISPOSITION)}" for d, n in counts.items())
         parts.append(_plural(total, "finding") + (f" ({detail})" if detail else ""))
     if unrecorded and len(unrecorded) == len(earlier):
@@ -204,9 +205,12 @@ def _flat(text: str) -> str:
 # each shape is ASCII and as narrow as its field. A path has no shape, since
 # any text can be a file name, and is always quoted.
 _ID = re.compile("[A-Z]{1,4}-[0-9]{1,6}", re.ASCII)
-# The priorities the review skills write: code-review's and testing-review's
-# scales, and reviewing-security's severities. A group with its own scale
-# gets its priorities quoted, which costs readability and nothing else.
+# The priorities the review skills write: the scales in
+# `wfctl/agents/skills/code-review/SKILL.md` and
+# `wfctl/agents/skills/testing-review/SKILL.md`, and the severities in
+# `wfctl/agents/skills/reviewing-security/SKILL.md`. A skill that adds one
+# adds it here too. A group with its own scale gets its priorities quoted,
+# which costs readability and nothing else.
 _PRIORITY = re.compile(
     "BLOCKER|WARNING|NIT|MAJOR|MINOR|CRITICAL|HIGH|MEDIUM|LOW", re.ASCII | re.IGNORECASE,
 )
