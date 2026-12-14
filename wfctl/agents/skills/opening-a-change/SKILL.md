@@ -116,8 +116,8 @@ sign-off, so the user runs it in their own terminal.
 don't ask the user. If that line names `wfctl review start <group>`, another
 group still has rounds left: run that group's next round and file nothing yet.
 In every round before the cap, don't defer a blocker, a security finding, or
-a material finding: fix it on this branch. If the fix doesn't belong on this branch, stop and ask
-the user, who decides whether to fix it first in a separate worktree. Once the
+a material finding: fix it on this branch. If the fix doesn't belong on
+this branch, stop and ask the user, who decides whether to fix it first in a separate worktree. Once the
 line names `wfctl review agent-sign-off`, do these steps instead:
 
 1. Read each group's last round. If any report has a blocker, or the security
@@ -130,8 +130,8 @@ line names `wfctl review agent-sign-off`, do these steps instead:
    ships, so a security finding is never filed on this path. Stop the same way
    for a material finding that wasn't fixed or couldn't be checked in any round
    since the user's last sign-off, since an issue doesn't resolve it. Stop the
-   same way when `test-plan.md` or `testing-review.md` holds a question only a person
-   answers, whatever its priority. That's each open question Step 4 asks the
+   same way when `test-plan.md` or `testing-review.md` holds a question
+   only a person answers, whatever its priority. That's each open question Step 4 asks the
    body to name and no `answered:` line closes: an open `Escalations` entry, an
    `escalated:` row or a `not written:` row under `Implementation`, a
    walkthrough or review that wasn't run, an item under `Open clarifications`,

@@ -221,7 +221,7 @@ user's choice, and limit 9 says so.
 11. The count relies on the agent running it as written. On this branch the
     author left the reassessing commit out of its own count, and `7e3a1b9b`
     made a third correction of `resolving/count-commands` with no
-    reassessment. Two code reviewers caught it, and `dbf8b0ce` carried the
+    reassessment. All three code reviewers caught it, and `dbf8b0ce` carried the
     reassessment one correction late.
 
 ## Method version 1.2
