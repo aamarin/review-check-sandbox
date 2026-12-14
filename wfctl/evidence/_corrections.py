@@ -39,6 +39,13 @@ _SET_HEAD = "git remote set-head origin --auto"
 _SET_HEAD_HINT = f"; run {_SET_HEAD}"
 
 
+def _one_line(text: str) -> str:
+    # The skill runs the command on wfctl's own `run:` line, so text wfctl
+    # didn't write, such as a trunk name from `wfctl.json`, git's stderr, or a
+    # commit subject, is printed on one line and can't start a line of its own.
+    return " ".join("".join(" " if ch.isspace() or not ch.isprintable() else ch for ch in text).split())
+
+
 class CountNotRun(Exception):
     """git couldn't show the branch's whole history, so there is no count.
 
@@ -48,6 +55,7 @@ class CountNotRun(Exception):
     """
 
     def __init__(self, reason: str, remedy: str | None = None) -> None:
+        reason = _one_line(reason)
         super().__init__(reason)
         self.reason = reason
         self.remedy = remedy
@@ -55,6 +63,9 @@ class CountNotRun(Exception):
 
 class BadJudgment(Exception):
     """The `--counted` answer names a commit the count can't take."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(_one_line(message))
 
 
 @dataclass(frozen=True)
@@ -140,7 +151,7 @@ def _read(repo_root: Path, *revs: str) -> list[Commit]:
             continue
         sha, parents, subject, corrects, reassessed, counted = record.split(_FIELD)
         commits.append(Commit(
-            sha, subject, tuple(parents.split()),
+            sha, _one_line(subject), tuple(parents.split()),
             _values(corrects), _values(reassessed), _values(counted),
         ))
     return commits

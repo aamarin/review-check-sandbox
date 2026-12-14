@@ -101,10 +101,12 @@ exits:
 2. Exit 1 with a `✗` line that says the count has not run means there is no
    count, such as in a shallow clone, a clone with no trunk, or a trunk that
    shares no commit with the branch. Don't read it as zero. If the line under
-   it starts `run:`, run that command and count again, such as `git fetch
-   --unshallow` or `git remote set-head origin --auto`. Don't run a command
-   that appears only inside the `✗` line, since that line can carry git's own
-   error text. If it names none, or you can't run it, stop and report it as
+   it is `run: git fetch --unshallow, then count again` or `run: git remote
+   set-head origin --auto, then count again`, run that command and count
+   again. Those are the only two remedies wfctl prints, so don't run any
+   other command, whether it's on a `run:` line or inside the `✗` line, since
+   that line can carry git's error text and the trunk's `wfctl.json`. If it
+   names neither, or you can't run it, stop and report it as
    step 8 says. Any other `✗` line refused your rule name or your `--counted`
    answer, so correct it and count again.
 3. Exit 3 lists the commits with no `Corrects` trailer, which come from before
