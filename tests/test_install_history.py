@@ -250,7 +250,7 @@ def test_only_an_editable_directory_install_names_its_checkouts_commit(
     git(where, "add", "-A")
     git(where, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")
     origin = _provenance.Origin(_provenance.Kind.DIRECTORY, where.as_uri(), editable=editable)
-    monkeypatch.setattr(_provenance, "read", lambda: origin)
+    monkeypatch.setattr(install, "read", lambda: origin)
 
     installed()
 

@@ -50,6 +50,8 @@ class Origin:
     """The user asked for a fixed revision, so drift against a branch is not news."""
     vcs: str = ""
     """`vcs_info.vcs`, such as `git`. PEP 610 keeps it out of `url`."""
+    editable: bool = False
+    """A directory installed in place, so the running code is that checkout's."""
 
     @property
     def requirement(self) -> str:
@@ -102,7 +104,8 @@ def parse(raw: str | None) -> Origin:
             vcs=name if isinstance(name, str) else "",
         )
     if isinstance(payload.get("dir_info"), dict):
-        return Origin(Kind.DIRECTORY, url)
+        return Origin(Kind.DIRECTORY, url,
+                      editable=payload["dir_info"].get("editable") is True)
     if isinstance(payload.get("archive_info"), dict):
         return Origin(Kind.ARCHIVE, url)
     return Origin(Kind.UNREADABLE)
@@ -160,7 +163,7 @@ def describe(origin: Origin) -> str:
     return "origin unreadable"
 
 
-def _checkout(origin: Origin) -> Path | None:
+def checkout(origin: Origin) -> Path | None:
     """The working copy's directory, or None for every other kind.
 
     Also None for a `dir_info` URL that is not `file:`, which PEP 610 does not
@@ -192,7 +195,7 @@ def runner(origin: Origin, here: Path) -> str:
     The program only. Which bundle it installs is `--from`'s question, and a
     caller that has one still adds it.
     """
-    path = _checkout(origin)
+    path = checkout(origin)
     if path is None:
         return "wfctl"
     if path.resolve() == here.resolve():

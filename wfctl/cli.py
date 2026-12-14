@@ -7256,8 +7256,9 @@ def _record_install(
         if source is None:
             origin = install.read()
             event["source_kind"] = origin.kind.value
-            where = (Path(origin.url.removeprefix("file://"))
-                     if origin.kind is install.Kind.DIRECTORY else None)
+            # A copied install's checkout moves on, so only an editable one's
+            # HEAD is the code that ran.
+            where = install.checkout(origin) if origin.editable else None
             if origin.kind is install.Kind.VCS:
                 event["source_commit"] = origin.commit
         else:
