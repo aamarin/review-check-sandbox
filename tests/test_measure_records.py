@@ -361,3 +361,17 @@ def test_a_stored_end_step_with_no_step_name_is_dropped(tmp_path: Path) -> None:
     after = collected(path)
 
     assert "step" not in after.by_id[("event", "t/end/x")]
+
+
+def test_a_stored_event_number_that_isnt_finite_is_dropped_on_merge(tmp_path: Path) -> None:
+    """C25. A stored record keeps a field its re-read lacks, so a NaN stored
+    before the collector dropped it would reach the summary on every run."""
+    path = tmp_path / "measurement-records.jsonl"
+    old = {"kind": "event", "id": "t/verify/x", "ts": "2026-12-10T01:00:00Z", "source": "wfctl",
+           "event": "verify", "exit": float("nan"), "seconds": 4}
+    rec.write_records(path, rec.Records({("event", "t/verify/x"): old}, {}, []))
+
+    after = collected(path)
+
+    assert "exit" not in after.by_id[("event", "t/verify/x")]
+    assert after.by_id[("event", "t/verify/x")]["seconds"] == 4
