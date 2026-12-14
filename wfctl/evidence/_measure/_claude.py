@@ -6,8 +6,10 @@ usage, and copies of earlier messages in a forked session's file.
 
 Two rules differ from the script. A line counts only when its `gitBranch` is
 the measured branch, because a log folder belongs to a directory and a
-checkout switches branches. And a turn is measurement overhead only when it
-runs a measurement, not when it reads the script that does.
+checkout switches branches. And a call is measurement overhead only when it
+runs a measurement, not when it reads the script that does. The rest of its
+turn stays delivery, since an unattended session can be one long turn that
+ends in a checkpoint (#1180).
 """
 from __future__ import annotations
 
@@ -341,11 +343,6 @@ class _Reader:
             linked = self.slots.get((call["session"], call["subagent"]), set())
             if len(linked) == 1:
                 call["group"], call["run"], call["slot"] = next(iter(linked))
-        measuring = {(c["session"], c["turn"]) for c in self.calls.values()
-                     if c["measurement"] and c["turn"] is not None}
-        for call in self.calls.values():
-            if (call["session"], call["turn"]) in measuring:
-                call["measurement"] = True
         hosts = [{"kind": "host", "id": version, "ts": None, "source": "agent", "version": version,
                   "records": count} for version, count in sorted(self.hosts.items())]
         # A fork's log repeats the history. The copy read first is kept, as

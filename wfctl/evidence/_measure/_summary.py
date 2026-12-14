@@ -39,11 +39,9 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         return [r for r in by_kind[kind] if r.get("ts") and in_intervals(r["ts"], intervals)]
 
     calls, prompts, events = inside("call"), inside("prompt"), inside("event")
-    measuring_turns = {(c["session"], c["turn"]) for c in calls
-                       if c.get("measurement") and c.get("turn") is not None}
     delivery = [c for c in calls if not c.get("measurement")]
     compactions = _compactions(inside("compaction"))
-    agent_time, measuring_time, call_seconds = _agent_time(calls, prompts, measuring_turns)
+    agent_time, measuring_time, call_seconds = _agent_time(calls, prompts)
     availability, gap = usage_gap(records)
 
     values = {}
@@ -104,13 +102,13 @@ def _seconds(start: str, end: str) -> float:
     return (instant(end) - instant(start)).total_seconds()
 
 
-def _agent_time(calls: list[dict], prompts: list[dict],
-                measuring: set[tuple]) -> tuple[int, int, dict[str, float]]:
+def _agent_time(calls: list[dict], prompts: list[dict]) -> tuple[int, int, dict[str, float]]:
     """Delivery and measuring seconds, and each call's share for the breakdowns.
 
     A turn runs from its prompt to the agent's last call before the next one.
     Each call takes the time since the step before it, so a breakdown's rows
-    add up to the turns they came from.
+    add up to the turns they came from, and a turn's time splits by each
+    call's own `measurement` rather than going whole to one side.
     """
     turns: dict[tuple, list[dict]] = defaultdict(list)
     subagents: dict[str, list[dict]] = defaultdict(list)
@@ -128,8 +126,8 @@ def _agent_time(calls: list[dict], prompts: list[dict],
             continue
         for call in found:
             shares[call["id"]] = _seconds(previous, call["ts"])
+            totals[bool(call.get("measurement"))] += shares[call["id"]]
             previous = call["ts"]
-        totals[key in measuring] += _seconds(started[key], previous)
     # A subagent runs inside a coordinator's turn, so its time isn't added to
     # the turns' total.
     for found in subagents.values():
