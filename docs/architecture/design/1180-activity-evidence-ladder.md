@@ -35,7 +35,7 @@ Grow `_stage` in place. Each kind of evidence becomes one more `if` before the e
 
 The attribution moves into its own private module, `wfctl/evidence/_measure/_activity.py`. Its one public function, `attribute`, takes the branch's calls, events, review runs, review passes, and commits, and returns a label for each call ID. A label holds the position, the activity, the basis, and a reason when the basis is `unattributed`.
 
-Inside the module, the branch's evidence is read once into a `Context` value, holding the review windows, the correction windows, and which coordinator sessions are active in each. Each rule is a plain function from a call and the `Context` to a label or `None`. `attribute` tries the rules in a fixed order, and the first label wins. The order is the evidence ranking: a record that names the call comes first, then the same agent's surrounding records, then the pipeline position. If no rule matches, the call gets `unattributed` with the reason of the last rule that declined it.
+Inside the module, `attribute` reads the branch's evidence once into local values: the review windows, the correction windows, the coordinator spans in each, the fix calls, and each session's first call. Each rule is a plain function that takes a call and only the values it reads, and returns a label or `None`. `attribute` tries the rules in a fixed order, and the first label wins. The order is the evidence ranking: a record that names the call comes first, then the same agent's surrounding records, then the pipeline position. The pipeline position rule always returns a label, so every call gets one, and a call no evidence covers gets `unattributed` with the reason that rule gives. `attribute` labels coordinators before subagents, since a subagent takes its coordinator's label.
 
 `_summary.py` calls `attribute` once and builds the `stage`, `position`, and `attribution` breakdowns from the labels. `RULES` moves to `_activity.py`, since the rules version describes that module.
 
@@ -53,12 +53,12 @@ stable    ┌──────────────┐                     �
           ┌──────┴───────────────┐        ┌──────┴─────┐ ┌───┴──────────────┐
 volatile  │ _summary.py          │        │ _summary.py│ │ _activity.py     │
           │  _breakdowns         │        │ _breakdowns│ │ (new)            │
-          │  _stage (+1 if per   │        │            │ │ Context, rules,  │
+          │  _stage (+1 if per   │        │            │ │ rules, windows,  │
           │   kind of evidence)  │        │       calls│►│ attribute, RULES │
           └──────────────────────┘        └────────────┘ └──────────────────┘
 ```
 
-The change the decision absorbs is one more kind of evidence. In the baseline it touches 3 places in `_summary.py`: the window computed in `_breakdowns`, the argument passed to `_stage`, and the new `if`. In the decision it touches 2 places in `_activity.py`, the `Context` field and the new rule function, and none in `_summary.py`. The decision adds one module and one arrow, the call from `_summary.py` to `attribute`.
+The change the decision absorbs is one more kind of evidence. In the baseline it touches 3 places in `_summary.py`: the window computed in `_breakdowns`, the argument passed to `_stage`, and the new `if`. In the decision it touches 2 places in `_activity.py`, the value `attribute` computes for it and the new rule function, and none in `_summary.py`. The decision adds one module and one arrow, the call from `_summary.py` to `attribute`.
 
 ## Considered
 
@@ -69,7 +69,7 @@ The change the decision absorbs is one more kind of evidence. In the baseline it
 
 ## Consequences
 
-Each rule can be tested on its own, with a hand-built `Context`, and the order can be tested by giving one call evidence for two rules. The failure this structure introduces is a rule placed in the wrong order. A test that pins the order, rule by rule, and a test per acceptance criterion catch it.
+Each rule can be tested on its own, with hand-built windows and records, and the order can be tested by giving one call evidence for two rules. The failure this structure introduces is a rule placed in the wrong order. A test that pins the order, rule by rule, and a test per acceptance criterion catch it.
 
 ## Verification
 
@@ -80,3 +80,4 @@ Each rule can be tested on its own, with a hand-built `Context`, and the order c
 ## Log
 
 - 2026-12-14  proposed  — #1180: the stage rule grows one kind of evidence at a time, in a file #1159 also changes
+- 2026-12-14  amended  — #1180 code review: the rules take their own arguments rather than one `Context`, the position rule always answers, and coordinators are labelled first
