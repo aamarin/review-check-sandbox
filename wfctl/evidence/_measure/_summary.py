@@ -382,6 +382,11 @@ def _verified(finding: dict, findings: dict[str, dict], by_kind: dict[str, list[
     later = [run for run in by_kind["review-run"] if held(run)]
 
     parent = {c["sha"]: c.get("parent") for c in by_kind["commit"]}
+    for c in by_kind["commit"]:
+        below = c["sha"]
+        for merge in c.get("merges") or []:
+            if isinstance(merge, str):
+                parent[merge], below = below, merge
 
     def holds(head: object, sha: str) -> bool:
         """Whether `sha` is `head` or one of its first-parent ancestors on the branch."""

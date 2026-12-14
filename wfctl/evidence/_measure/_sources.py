@@ -60,14 +60,21 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     if found is None or not trunk:
         return []
     ref, _ = found
-    listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct %P", ref,
+    listed = _git(repo_root, "log", "--first-parent", "--format=%H %ct %P", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
     commits: list[dict] = []
-    for sha, at, *parents in (line.split() for line in listed.splitlines()):
+    # Oldest first. A merge isn't a commit of the branch's own, so it isn't a
+    # record, but it is on the chain of first parents measure walks to tell
+    # whether a verify's commit holds a fix. Each merge is listed, in order, on
+    # the commit it was made on top of.
+    for sha, at, *parents in reversed([line.split() for line in listed.splitlines()]):
+        if len(parents) > 1:
+            if commits:
+                commits[-1].setdefault("merges", []).append(sha)
+            continue
         record = {"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
-        # The first parent, so measure can tell whether a verify's commit holds a fix.
         commits.append({**record, "parent": parents[0]} if parents else record)
-    return commits
+    return commits[::-1]
 
 
 def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:
