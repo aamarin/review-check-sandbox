@@ -167,27 +167,24 @@ A left-open case of a material or security finding is still that finding,
 unfixed, so step 3 applies. Its row reads `unverified` and names the case
 left.
 
-Until it's fixed, an unfixed security case goes in one of two places,
-depending on whether the repository has opted in to filing security findings
-(`private-findings-stay-local`):
+Until it's fixed, an unfixed security case is filed or held, depending on
+whether the repository has opted in to filing security findings:
 
 1. File it through the `writing-an-issue` skill, which passes `--security`.
    wfctl files it only when the trunk's `wfctl.json` sets
    `file_security_findings` to `true`. Under `## In Flight` (step 8 says
    where), write only the issue number, such as `open security finding: #1234`.
    It's a filed finding from then on, so it closes when the issue does.
-2. If wfctl refuses the filing, write the details to
-   `security-findings.md` in the folder `wfctl state-dir --private` prints.
-   That folder sits outside the state repository, one per project and branch,
-   so `wfctl store state` never pushes it and no other branch writes to it.
-   Give the entry a heading that says nothing about the defect, such as the
-   date and a number (`## 2026-12-14 1`), and describe the case below it.
-   Under `## In Flight`, write only a pointer naming this branch and the
-   heading, such as `private, until fixed: 1167-x, 2026-12-14 1`, and tell
-   the maintainer in the conversation. The handoff is pushed, so a heading such as "notes write
-   through an alias" would publish the defect. Carry the pointer into each later handoff
-   until the finding is fixed, rejected with the check that settled it, or
-   filed where the maintainer said, and then delete its entry from the file.
+2. If wfctl refuses the filing, hold the finding for the maintainer. Tell the
+   maintainer the details in the conversation, and write them nowhere else,
+   since every file a session writes can reach a destination nobody checked.
+   Under `## In Flight`, write only a pointer naming this branch, the date,
+   and a number, such as `private, until fixed: 1167-x, 2026-12-14 1`, so the
+   next session knows a finding is open and asks the maintainer for it. Use a
+   pointer that says nothing about the defect, since the handoff is pushed.
+   Carry the pointer into each later handoff until the finding is fixed,
+   rejected with the check that settled it, or filed where the maintainer
+   said.
 
 Either way, keep the details out of everything that leaves the machine: a
 commit, a pull request, a comment, an issue the setting didn't allow, the

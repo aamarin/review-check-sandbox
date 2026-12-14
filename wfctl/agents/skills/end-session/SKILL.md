@@ -185,10 +185,9 @@ same close as the hook; nothing here can tell the two apart, and it does not try
 
    Then copy each open finding the last handoff carried under `## In Flight`,
    word for word, below this session's lines, including any entry that starts
-   with `private, until fixed:`. That entry points at `security-findings.md`
-   in the folder `wfctl state-dir --private` prints, so copy the pointer and
-   never the file's contents, since the handoff is stored with the rest of the
-   state dir. `resolving-engineering-findings` keeps an open finding there
+   with `private, until fixed:`. That entry is a pointer with no details, so
+   copy the pointer word for word and add nothing to it, since the handoff is
+   stored with the rest of the state dir. `resolving-engineering-findings` keeps an open finding there
    until it's fixed, filed, or rejected with the check that settled it, and
    rewriting the section from this session alone drops it.
    If `WFCTL_STATE_DIR` is set, every branch shares one handoff. Then judge
