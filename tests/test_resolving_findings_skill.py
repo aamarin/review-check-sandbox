@@ -841,6 +841,39 @@ def test_the_count_definition_leaves_counted_lines_out_after_a_reassessment() ->
     fitting two names in one `Counted` line (code review of #1174, run 007)."""
     _says(
         _CORE,
-        "plus, when the second command printed nothing, every commit a `counted` line names",
+        "when the second command printed nothing",
         "one `counted` line per name",
     )
+
+
+def test_the_count_includes_the_listings_commits_before_any_counted_line() -> None:
+    """The definition counted `Counted` commits only, so the first count after
+    adopting the method left out the pre-trailer fixes the agent had just
+    judged, which no `Counted` line named yet (code review of #1174, run 008)."""
+    _says(
+        _CORE,
+        "the count is the number of distinct commits on this list",
+        "the commits a `counted` line names for this rule, or, when no `counted` "
+        "line names it, the commits you judged from the listing",
+        "ignore the blank lines",
+    )
+    record = (Path(__file__).parents[1] / "docs" / "architecture" / "fix-commit-names-corrected-rule.md").read_text()
+    assert "plus any commit a `Counted` trailer names for the rule" not in record
+
+
+def test_end_session_hashes_the_plan_in_the_feature_folder() -> None:
+    """End-session hashed `plan.md` with no folder named, so where the spec
+    folder sits outside the worktree `cat` found nothing, the hash never
+    matched, and a valid rejection was dropped (code review of #1174, run 008)."""
+    end_session = _AGENTS / "skills" / "end-session" / "SKILL.md"
+    _says(end_session, "`plan.md` in the `feature_dir` that `wfctl feature-paths` prints")
+    assert "Bash(git hash-object*)" in (_AGENTS / "commands" / "end-session.md").read_text()
+
+
+def test_implement_grants_only_the_stdin_form_of_the_trailer_check() -> None:
+    """A wildcard after `--parse` still matched `--parse --in-place <file>`,
+    which rewrites the file, while the core only pipes a message into
+    `--parse` (code review of #1174, run 008)."""
+    text = _IMPLEMENT.read_text()
+    assert "Bash(git interpret-trailers --parse)" in text
+    assert "Bash(git interpret-trailers --parse*)" not in text
