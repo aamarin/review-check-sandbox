@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.fixtures.measure import builders as b
+from wfctl import _review
 from wfctl.evidence._measure import _sources
 
 # The report texts the measure tests use, and the severity counts measure gave
@@ -51,3 +52,15 @@ def test_measure_counts_each_report_as_it_did_before_the_parser_moved(
     [report] = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-report"]
 
     assert report["severities"] == counts
+
+
+def test_a_run_can_be_read_by_its_number(tmp_path: Path) -> None:
+    """The finding command records an earlier run too, and `latest_run` only
+    reaches the last one."""
+    for number in (1, 2, 3):
+        b.write_run(tmp_path, "code", number, head=f"h{number}", reviewers=[])
+
+    found = _review.run_at(tmp_path, "code", 2)
+
+    assert found is not None and (found.number, found.head) == (2, "h2")
+    assert _review.run_at(tmp_path, "code", 4) is None

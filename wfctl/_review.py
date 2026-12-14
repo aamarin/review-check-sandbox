@@ -1121,13 +1121,18 @@ def latest_run(agent_dir: Path, group: str) -> Run | None:
     `start`, `check` and `relay` on the group until someone deleted it.
     """
     numbers = _run_numbers(agent_dir, group)
-    if not numbers:
+    return run_at(agent_dir, group, numbers[-1]) if numbers else None
+
+
+def run_at(agent_dir: Path, group: str, number: int) -> Run | None:
+    """Run `number` of `group`, or None when it has no folder."""
+    if number not in _run_numbers(agent_dir, group):
         return None
-    path = group_dir(agent_dir, group) / "runs" / f"{numbers[-1]:03d}"
+    path = group_dir(agent_dir, group) / "runs" / f"{number:03d}"
     record = _read_json(path / "run.json")
     if not isinstance(record.get("head"), str):
         raise ReviewError(f"can't read {path / 'run.json'}: no head")
-    return Run(numbers[-1], path, record)
+    return Run(number, path, record)
 
 
 def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
