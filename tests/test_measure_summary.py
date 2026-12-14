@@ -86,6 +86,20 @@ def test_the_summary_names_the_method_and_marks_a_changed_bundle() -> None:
     assert two["skills"]["availability"] == "partial"
 
 
+def test_a_checkpoint_at_the_end_of_a_turn_counts_only_its_own_share_as_measuring() -> None:
+    """C23. #1180's own branch read 0 output at a checkpoint, because the turn
+    that ran `wfctl measure` held all 81 of its calls and every one counted as
+    measuring."""
+    summary = _summary.summarize(make(
+        enrollment(), prompt(0, 1), call("m1", 1, output=10), call("m2", 3, output=20),
+        call("m3", 6, output=5, measurement=True)))
+
+    assert summary["values"]["tokens.output"]["value"] == 30
+    assert summary["values"]["calls"]["value"] == 2
+    assert summary["values"]["agent_time"]["value"] == 3 * 60
+    assert summary["values"]["measuring_time"]["value"] == 3 * 60
+
+
 def test_the_three_time_values_count_what_the_contract_lists() -> None:
     """C38. Agent time runs from a prompt to the agent's last call, waiting from
     its last message to the next prompt, and a run that never completed has no
