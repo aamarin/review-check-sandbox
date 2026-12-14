@@ -196,6 +196,10 @@ def _damage(path: Path, how: str) -> None:
         stored["format"] = "findings 2"
     if how == "invalid entry":
         stored["entries"][0]["disposition"] = "fixed"
+    if how == "entries an object":
+        stored["entries"] = {}
+    if how == "entries a string":
+        stored["entries"] = ""
     if how == "another run's":
         stored["run"] = 7
     if how == "a slot outside the folder":
@@ -205,7 +209,7 @@ def _damage(path: Path, how: str) -> None:
 
 @pytest.mark.parametrize("how", [
     "absent", "unparsable", "unknown format", "invalid entry", "another run's",
-    "a slot outside the folder",
+    "a slot outside the folder", "entries an object", "entries a string",
 ])
 def test_findings_that_cannot_be_read_are_unrecorded(how: str, tmp_path: Path, repo: Path) -> None:  # noqa: F811
     """Never zero findings, and never the entries that did parse: a table with
