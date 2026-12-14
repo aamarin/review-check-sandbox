@@ -21,18 +21,29 @@ never one inside the handoff:
    action.
 3. **Check the handoff.** The handoff hasn't changed since the last stop, so it
    may describe work the session before already did. The line lists the
-   commits made since that session started, and the agent checks the quoted
-   first action against them before starting on it.
+   commits made since that session started, the outward actions wfctl logged
+   since then, such as a push or an issue comment, and whether the branch is
+   pushed. The agent checks the quoted first action against them before
+   starting on it.
 4. **Ask, with a default.** On a trunk branch, the agent asks what we're
    working on and offers the handoff's first action as the default.
 5. **Ask.** The agent asks what we're working on, because nothing on the
    branch says, or because the tracker didn't answer for the issue the branch
    names.
 
-The agent still quotes the first action and still decides whether the commits
-in route 3 already cover it. If they do, it takes the pipeline's next command.
-If they don't, it starts on the quoted action. If it can't tell, it asks, with
-the quoted action as the default.
+The agent still quotes the first action and still decides whether the
+evidence in route 3 shows it done. If it does, the agent takes the pipeline's
+next command. If it shows the action not done, and a new session could start
+the action without asking anyone, the agent starts on it. A stale handoff
+grants no approval, so an action that needs a person's approval, such as a
+push or opening a PR, waits for the person even when it isn't done. If the
+agent can't tell, it asks, with the quoted action as the default.
+
+Each list in route 3 shows at most 20 entries and its total. A list cut short
+can show an action done, but it can't show an action not done, since the
+entries left out may hold it. The printed route carries only these facts, and
+step 8 of the skill holds the rule above, so the agent reads one version of
+it.
 
 ## Boundary
 
@@ -46,13 +57,13 @@ flowchart LR
     subgraph wfctl["wfctl status --session"]
         direction TB
         FACTS["branch kind, last stop,<br>handoff present, handoff unchanged since the stop,<br>tracker answer"]
-        WINDOW["commits since the session<br>that left the handoff unchanged started"]
+        WINDOW["commits, logged actions, and push state<br>since the session that left the handoff unchanged started"]
         ROUTE["Start line: one of five routes"]
     end
     subgraph agent["agent, running /start-session"]
         direction TB
         QUOTE["quotes the first action"]
-        COVER["checks the quoted action<br>against the listed commits"]
+        COVER["checks the quoted action<br>against the listed evidence"]
         ACT["starts work, or asks"]
     end
     EVENTS -.-> FACTS
@@ -71,8 +82,10 @@ flowchart LR
 A dotted arrow is a file or a git history that wfctl reads, and a solid arrow
 is what the report hands to the agent. The edge ending in x is the decision:
 the agent doesn't pick a route of its own. It follows the printed route and
-makes the two calls the route leaves to it, quoting the first action and
-judging whether the commits cover it.
+makes the calls the route leaves to it. It quotes the first action, and in
+route 3 it judges whether the evidence shows the action done. On route 2 it
+also keeps the call `session-start-reads-branch-progress.md` gives it, asking
+when the commit count, the pipeline position, and the issue disagree.
 
 ## Context
 
@@ -152,10 +165,14 @@ commit messages, and classifying English is the guess
 ## Consequences
 
 - The session payload gains a `start` key, holding the route, its reason, and
-  the commits for route 3. The CLI contract lists it beside the existing keys.
+  route 3's commits, logged actions, push state, and whether each list is
+  complete. The CLI contract lists it beside the existing keys.
 - Step 8 of `start-session/SKILL.md` becomes "follow the `Start` line", plus
-  the two calls it leaves to the agent. The rationale for the table moves into
-  the code that derives the route.
+  the three calls it leaves to the agent. The rationale for the table moves
+  into the code that derives the route.
+- After a context compaction, a managed Claude Code hook prints the route and
+  the notices again, so the check doesn't depend on the agent remembering
+  step 8 through the compaction.
 - The stale warning in `wfctl start` stays as #354 wrote it. The session report
   reads the same stop event through `last_stop_event`, so the warning and the
   route can't disagree about which stop was last.
@@ -169,4 +186,6 @@ commit messages, and classifying English is the guess
 - 2026-12-14  proposed    — #434 and #1172 level 2: the session report works out the start route, and a stale handoff is checked against the commits since the session that left it
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — the `Start` line prints above the handoff rather than at the end of the report, so the handoff stays last (#434 analyze D3, approved by the maintainer)
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — route 3 reads logged actions and the push state beside the commits, a stale handoff grants no approval, each list caps at 20 with its total, and a compaction hook prints the route again (#434 plan review PR-029, PR-034, PR-038, PR-039, authorized by the maintainer)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
