@@ -178,7 +178,9 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
 def _run_line(run: EarlierRun) -> str:
     if not run.readable:
         return f"- run {run.number:03d} · unreadable"
-    reviewers = " ".join(run.reviewers) or "no expected reviewers"
+    # The ids come from an earlier `run.json`, which the coordinating agent
+    # can edit, so they get the same one-line rule as a finding's fields.
+    reviewers = " ".join(_flat(r) for r in run.reviewers) or "no expected reviewers"
     status = "completed" if run.completed else "not completed"
     return f"- run {run.number:03d} · {_plural(run.commits, 'commit')} · {reviewers} · {status}"
 

@@ -1199,12 +1199,17 @@ def _rewritten(
     A rebase or an amend drops the commit that corrected a finding, and the
     finding still stands as recorded, so the brief lists it and marks the
     commit rewritten rather than leaving it off (FR-014, R-006). A commit this
-    repository never saw is rewritten too.
+    repository never saw is rewritten too, and so is a value that isn't a
+    commit id at all.
     """
     named = {sha for f in recorded_findings(runs) for sha in f.corrected_by} - set(commits)
+    # A value that isn't a commit id never reaches git. The record is the
+    # coordinating agent's text, and one starting with `-` would be read as an
+    # option, which git answers with an exit `_git` raises on.
     return frozenset(
         sha for sha in named
-        if not (is_commit(repo_root, sha, timeout) and _is_ancestor(repo_root, sha, head, timeout))
+        if not _NAMED_HEAD.fullmatch(sha)
+        or not (is_commit(repo_root, sha, timeout) and _is_ancestor(repo_root, sha, head, timeout))
     )
 
 
