@@ -399,3 +399,68 @@ def test_a_step_event_ends_a_committing_calls_window_mid_session_too() -> None:
                   call("c1", "10:40:00", commit=True), event("resume", "10:50:00", step="pre-open"),
                   commit("fix", "11:00:00"), call("c2", "11:10:00"))
     assert found["c1"] != ("correction", "inferred", None)
+
+
+def plan_pass(pid: str, clock: str, *, recorded: bool = True,
+              severities: dict | None = None, kind: str = "plan") -> dict:
+    return {"kind": "review-pass", "id": pid, "ts": at(clock), "type": kind, "session": "a",
+            "writer": f"w-{pid}", "recorded": recorded, "severities": severities}
+
+
+PLANNING = event("start", "08:00:00", step="plan-review")
+
+
+def test_coordinator_edits_after_a_plan_review_that_found_something_are_correction() -> None:
+    """#1180's appended criterion. Fixes to plan.md after a plan review read as
+    planning, because only a completed code review run opened a correction
+    window, and no code review has run that early."""
+    found = label(PLANNING, plan_pass("p1", "08:30:00", severities={"blocker": 1, "major": 2}),
+                  call("c1", "08:10:00"), call("c2", "08:40:00", writes=True),
+                  call("c3", "08:45:00", writes=True),
+                  event("start", "09:00:00", step="tasks"), call("c4", "09:10:00"))
+    assert found["c1"] == ("planning", "inferred", None)
+    assert found["c2"] == ("correction", "inferred", None)
+    assert found["c3"] == ("correction", "inferred", None)
+    assert found["c4"] == ("planning", "inferred", None)
+
+
+def test_a_clean_plan_review_or_an_interrupted_one_opens_no_correction_window() -> None:
+    """Work after a plan review is correction only when the review found something."""
+    clean = label(PLANNING, plan_pass("p1", "08:30:00", severities={"major": 0}),
+                  call("c1", "08:40:00", writes=True))
+    stopped = label(PLANNING, plan_pass("p1", "08:30:00", recorded=False,
+                                        severities={"major": 1}),
+                    call("c1", "08:40:00", writes=True))
+    assert clean["c1"] == ("planning", "inferred", None)
+    assert stopped["c1"] == ("planning", "inferred", None)
+
+
+def test_the_next_plan_review_ends_the_last_ones_correction_window() -> None:
+    """A clean second pass means the first pass's fixes are done."""
+    found = label(PLANNING, plan_pass("p1", "08:30:00", severities={"major": 1}),
+                  call("c1", "08:40:00", writes=True),
+                  plan_pass("p2", "08:50:00", severities={"major": 0}),
+                  call("c2", "08:55:00", writes=True))
+    assert found["c1"] == ("correction", "inferred", None)
+    assert found["c2"] == ("planning", "inferred", None)
+
+
+def test_a_session_restart_inside_a_plan_fix_keeps_the_correction_label() -> None:
+    """A restart logs `start` for the step it was already on, and the fix goes on."""
+    found = label(PLANNING, plan_pass("p1", "08:30:00", severities={"major": 1}),
+                  call("c1", "08:40:00", session="a"),
+                  event("start", "08:41:00", step="plan-review"),
+                  call("c2", "08:42:00", session="b"))
+    assert found["c2"] == ("correction", "inferred", None)
+
+
+def test_work_after_a_testing_review_is_unattributed_since_its_findings_are_not_recorded() -> None:
+    """A testing pass states no finding counts, so whether the coordinator is
+    fixing one can't be told from planning, and a guess would be a measured
+    fact nobody measured."""
+    found = label(event("start", "08:00:00", step="tasks"),
+                  plan_pass("t1", "08:30:00", kind="testing"),
+                  call("c1", "08:40:00", writes=True),
+                  event("start", "09:00:00", step="analyze"), call("c2", "09:10:00"))
+    assert found["c1"] == ("unattributed", "unattributed", "pass-findings-not-recorded")
+    assert found["c2"] == ("planning", "inferred", None)

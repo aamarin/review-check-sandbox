@@ -403,3 +403,27 @@ def test_the_report_says_when_there_are_no_calls_and_when_usage_is_partial() -> 
     assert "  attribution: no calls" in _render.compact(empty, "specs/x")
     assert "- Usage collection: partial (unreadable-lines)" in _render.render(partial)
     assert "- Attributed: 48% of output tokens" in _render.render(partial)
+
+
+def test_a_subagent_inside_a_coordinator_turn_adds_to_effort_and_not_to_agent_time() -> None:
+    """#1180's appended criterion. On 1039's branch agent time read 59 minutes
+    from coordinator turns while coordinator and subagent seconds together came
+    to about 104, and the report had no figure for the second."""
+    values = _summary.summarize(make(
+        enrollment(), prompt(0, 1), call("m1", 1),
+        call("a1", 2, role="subagent"), call("a2", 5, role="subagent"),
+        call("m2", 6), prompt(10, 2, wait=240.0), call("m3", 12, turn=2)))["values"]
+
+    assert values["agent_time"]["value"] == 6 * 60 + 2 * 60
+    assert values["agent_effort"]["value"] == 6 * 60 + 2 * 60 + 3 * 60
+    assert values["waiting_time"]["value"] == 240
+
+
+def test_measuring_calls_count_toward_neither_effort_nor_agent_time() -> None:
+    """Effort is the delivery's, the same as agent time."""
+    values = _summary.summarize(make(
+        enrollment(), prompt(0, 1), call("m1", 2),
+        call("a1", 3, role="subagent", measurement=True),
+        call("a2", 5, role="subagent", measurement=True)))["values"]
+
+    assert values["agent_effort"]["value"] == values["agent_time"]["value"] == 2 * 60
