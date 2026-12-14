@@ -1093,3 +1093,34 @@ def test_the_tasks_command_doesnt_promise_which_row_resolves_the_major() -> None
 
     assert "since that run chooses a `revise` row" not in text
     assert "run `/speckit.tasks` again once it hands back" in text
+
+
+def test_end_session_keeps_a_deferred_major_while_its_finding_is_open() -> None:
+    """end-session drops a filed finding, and a deferred MAJOR is filed, so a
+    restart lost the line and the next run asked for the same ruling again
+    (PR #1195)."""
+    text = " ".join((_AGENTS / "skills" / "end-session" / "SKILL.md").read_text().split())
+
+    assert "A `deferred: plan review` entry is an exception too" in text
+    assert "carry it until a plan review marks that finding fixed" in text
+    assert "Leave an entry out only once its finding is fixed, filed, or rejected" in text
+
+
+def test_a_major_citing_both_plans_gets_its_test_plan_half_fixed() -> None:
+    """Only a BLOCKER citing both plans reached `/test-planning`, so a MAJOR
+    citing both had half its evidence left in `test-plan.md` (PR #1195)."""
+    revise = _revise()
+
+    assert "A BLOCKER, or a MAJOR this run fixes, that cites both `plan.md` and `test-plan.md`" in revise
+    assert "An undecided MAJOR that cites `test-plan.md` and not `plan.md` goes to `/test-planning`" in revise
+
+
+def test_the_reassessment_count_includes_this_runs_own_fixes() -> None:
+    """A revise run leaves the report unchanged, so two open findings of one
+    family were both fixed at a count of one and the third fix had no
+    reassessment (PR #1195)."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+
+    assert "add each finding of the family that this run has already fixed, or will fix ahead of this one" in step
+    assert "When the count reaches two, write the reassessment before the third fix" in step
