@@ -832,3 +832,15 @@ def test_the_core_keeps_corrects_in_the_same_paragraph_as_the_other_trailers() -
         "in the same paragraph as any other trailers, such as `co-authored-by`",
         "git interpret-trailers --parse",
     )
+
+
+def test_the_count_definition_leaves_counted_lines_out_after_a_reassessment() -> None:
+    """The one definition counted every `Counted` commit, while the step before
+    it skips them once the rule is reassessed, so read alone it brought
+    pre-trailer commits back after a reassessment. A rename left no rule for
+    fitting two names in one `Counted` line (code review of #1174, run 007)."""
+    _says(
+        _CORE,
+        "plus, when the second command printed nothing, every commit a `counted` line names",
+        "one `counted` line per name",
+    )
