@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, design-method
 ---
@@ -96,3 +96,4 @@ Whether the brief reduces a later round's cost is unmeasured. `wfctl measure` re
 ## Log
 
 - 2026-12-14  proposed    — #696 asks for later review rounds to cost in proportion to what changed, without breaking reviewer independence
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
