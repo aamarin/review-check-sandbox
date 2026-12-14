@@ -597,6 +597,22 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_kept_out_of_synced_
     )
 
 
+def test_a_private_pointer_and_its_trailer_name_no_part_of_the_defect() -> None:
+    """The pointer's example heading was "notes write through an alias", which
+    names the control and how it's bypassed, in the handoff that syncs to a
+    possibly public upstream (security run 009). A `Left-open` trailer is
+    pushed with its commit, so it names where a security case is recorded and
+    not the case."""
+    _says(
+        _CORE,
+        "a heading that says nothing about the defect",
+        "private/security-findings.md, 2026-12-14 1",
+        "the trailer names only where the case is recorded",
+        "never the case itself",
+    )
+    assert "security-findings.md, notes write" not in _prose(_CORE)
+
+
 def test_the_core_separates_a_code_health_regression_from_a_preference() -> None:
     """Materiality listed five effects and none for code made harder to change,
     so a real regression read as a preference, and a preference with no named

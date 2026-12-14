@@ -154,7 +154,9 @@ passes on a rerun with nothing changed is `unverified`.
 
 **What's left (M3).** When a fix handles only some of the cases a finding
 named, name each case it didn't handle in its own `Left-open` trailer. The
-next round reads those as open.
+next round reads those as open. For a security case, the trailer names only
+where the case is recorded, such as `Left-open: #1234` or `Left-open: private
+entry 2026-12-14 1`, and never the case itself.
 
 A left-open case of a material or security finding is still that finding,
 unfixed, so step 3 applies. Its row reads `unverified` and names the case
@@ -170,12 +172,14 @@ depending on whether the repository has opted in to filing security findings
    where), write only the issue number, such as `open security finding: #1234`.
    It's a filed finding from then on, so it closes when the issue does.
 2. If wfctl refuses the filing, write the details to `$(wfctl
-   state-dir)/private/security-findings.md`, under a heading of your own, such
-   as `## notes write through an alias`. `wfctl store state` never stages a
+   state-dir)/private/security-findings.md`. Give the entry a heading that
+   says nothing about the defect, such as the date and a number (`## 2026-12-14
+   1`), and describe the case below it. `wfctl store state` never stages a
    folder named `private`, so the details stay on this machine. Under `## In
    Flight`, write only a pointer, such as `private, until fixed:
-   private/security-findings.md, notes write through an alias`, and tell the
-   maintainer in the conversation. Carry the pointer into each later handoff
+   private/security-findings.md, 2026-12-14 1`, and tell the maintainer in the
+   conversation. The handoff is pushed, so a heading such as "notes write
+   through an alias" would publish the defect. Carry the pointer into each later handoff
    until the finding is fixed, rejected with the check that settled it, or
    filed where the maintainer said, and then delete its entry from the file.
 
