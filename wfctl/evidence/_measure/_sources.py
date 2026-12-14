@@ -25,7 +25,8 @@ from .._findings import (
 )
 from ._records import instant, is_utc
 
-_EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
+_EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
+                 "layer", "wfctl_version", "content_hash", "source_kind", "source_commit")
 
 
 def event_records(events: list[dict]) -> list[dict]:
@@ -327,16 +328,25 @@ def _method_at(records: list[dict], ts: str, config_at: Callable[[str], str | No
     # By instant, since a pass's milliseconds sort before an install's whole
     # second as text.
     at = instant(ts)
-    before = sorted((r for r in records if r["kind"] in ("extraction", "install") and instant(r["ts"]) <= at),
+    before = sorted((r for r in records
+                     if (r["kind"] in ("extraction", "install") or _is_install_event(r))
+                     and instant(r["ts"]) <= at),
                     key=lambda r: instant(r["ts"]))
     wfctl_version = bundle = None
     for record in before:
+        if _is_install_event(record):
+            wfctl_version, bundle = record.get("wfctl_version"), record.get("content_hash")
+            continue
         if record["kind"] == "install":
             wfctl_version = record["version"]
             continue
         wfctl_version = str(record["extractor"]).removeprefix("wfctl ")
         bundle = ((record.get("layers") or {}).get("base") or {}).get("content_hash")
     return {"wfctl": wfctl_version, "bundle": bundle, "trunk_config": config_at(ts)}
+
+
+def _is_install_event(record: dict) -> bool:
+    return record["kind"] == "event" and record.get("event") == "install"
 
 
 def _text_of(record: dict, name: str) -> str | None:

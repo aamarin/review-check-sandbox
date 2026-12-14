@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
@@ -16,6 +17,7 @@ from rich.console import Console
 
 from wfctl import install, tracker
 from wfctl.core import MANIFEST_PATH as _MANIFEST_PATH
+from wfctl.core import append_event
 from wfctl.core import load_manifest as _load_manifest
 from wfctl.core import save_manifest as _save_manifest
 from wfctl.core import BASE_SKILL_ROOT as _BASE_SKILL_ROOT
@@ -7235,6 +7237,47 @@ def _ask_where_specs_live(repo_root: Path) -> tuple[str, str | None]:
     return "1", None
 
 
+def _record_install(
+    repo_root: Path, layers: Iterable[str], version: str, content_hash: str, source: Path | None,
+) -> None:
+    """Append one `install` event per layer to the branch's log, which keeps the
+    bundles earlier installs overwrote in the manifest.
+
+    The event holds the kind of source and never its path, since the state
+    directory can be pushed. A failure warns and leaves the install standing,
+    since its files and manifest are already in place.
+    """
+    if is_detached(repo_root):
+        console.print("[yellow]⚠[/yellow] HEAD names no branch, so this install isn't on "
+                      "the measurement timeline")
+        return
+    try:
+        event = {"wfctl_version": version, "content_hash": content_hash}
+        if source is None:
+            origin = install.read()
+            event["source_kind"] = origin.kind.value
+            where = Path(origin.url.removeprefix("file://")) if origin.kind.value == "directory" else None
+            if origin.kind.value == "vcs":
+                event["source_commit"] = origin.commit
+        else:
+            event["source_kind"], where = "directory", source
+        commit = _checkout_commit(where) if where else None
+        if commit:
+            event["source_commit"] = commit
+        agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+        for layer in layers:
+            append_event(agent_dir, "install", layer=layer, **event)
+    except (OSError, subprocess.SubprocessError) as e:
+        console.print(f"[yellow]⚠[/yellow] couldn't write the install event: {e}", soft_wrap=True)
+
+
+def _checkout_commit(folder: Path) -> str | None:
+    """The commit of the checkout holding `folder`, or None outside one."""
+    found = subprocess.run(["git", "-C", str(folder), "rev-parse", "HEAD"], capture_output=True,
+                           text=True, timeout=30)
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
 @app.command("install-skills")
 def install_skills_cmd(
     agent: str = typer.Option(
@@ -7919,6 +7962,8 @@ def install_skills_cmd(
             manifest[layer]["items"] = items[layer]
 
     _save_manifest(repo_root, manifest)
+    _record_install(repo_root, items, wfctl_version, content_hash,
+                    bundle_root if source is not None else None)
 
     # A count, not a list: `git check-ignore -v <path>` already attributes each
     # skip to a file, line, and pattern, and a second listing here would drift.

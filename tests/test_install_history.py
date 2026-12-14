@@ -113,7 +113,7 @@ def test_a_vcs_origin_names_its_commit(agent_dir: Path, monkeypatch: pytest.Monk
     """C52."""
     from wfctl.install import _provenance
 
-    monkeypatch.setattr(_provenance, "read", lambda: _provenance.Origin(
+    monkeypatch.setattr(install, "read", lambda: _provenance.Origin(
         _provenance.Kind.VCS, "https://example/x", "c" * 40))
 
     installed()

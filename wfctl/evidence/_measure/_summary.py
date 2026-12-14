@@ -20,6 +20,9 @@ _PLANNING_STEPS = {"brainstorm", "specify", "clarify", "plan", "plan-review", "t
 _RESTART_MATCH = 3
 # A compaction summary this close to a recorded compaction is the same one.
 _COMPACTION_MATCH = 60
+# A transcript's install line this close to an install event of the same
+# version is the same install, since it is printed after the event is written.
+_INSTALL_MATCH = 120
 _AGENT_SIGN_OFFS = {"review-agent-sign-off"}
 _SIGN_OFFS = {"review-sign-off", "review-first-sign-off", "review-agent-sign-off", "sign-off"}
 
@@ -80,7 +83,8 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         "head": latest.get("head"),
         "intervals": _intervals(by_kind["enrollment"], delivery, latest.get("cutoff")),
         "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
-        "identity": _identity(by_kind, calls, latest),
+        "identity": {**_identity(by_kind, calls, latest),
+                     "installs": _installs(events, inside("install"))},
         "values": values,
         "breakdowns": _breakdowns(calls, events, call_seconds, compactions, by_kind["review-pass"]),
         "reviews": _reviews(by_kind, calls),
@@ -234,6 +238,23 @@ def _intervals(enrollments: list[dict], calls: list[dict], cutoff: str | None) -
     shown = [{"start": r.get("start"), "end": r.get("end"), "cutoff": cutoff,
               "source": r.get("source"), "calls": credited[i]} for i, r in enumerate(ordered)]
     return sorted(shown, key=lambda i: (i["start"] or "", i["source"] or ""))
+
+
+def _installs(events: list[dict], transcripts: list[dict]) -> list[dict]:
+    """Each install, from its event, or from the transcript where it was made
+    before events were written, which gives no hash."""
+    logged = [e for e in events if e["event"] == "install"]
+    found = [{"ts": e["ts"], "layer": e.get("layer", "unknown"),
+              "version": e.get("wfctl_version", "unknown"),
+              "hash": e.get("content_hash", "unknown"), "source": "event"} for e in logged]
+    for line in transcripts:
+        if any(e.get("wfctl_version") == line["version"]
+               and abs(_seconds(e["ts"], line["ts"])) <= _INSTALL_MATCH for e in logged):
+            continue
+        # Every install writes the base layer.
+        found.append({"ts": line["ts"], "layer": "base", "version": line["version"],
+                      "hash": "unknown", "source": "transcript"})
+    return sorted(found, key=lambda i: (i["ts"], i["layer"]))
 
 
 def _identity(by_kind: dict[str, list[dict]], calls: list[dict], latest: dict) -> dict:
@@ -439,6 +460,19 @@ def _entry(group: str, run: int, *, due: str, reason: str, method: object, revie
             "commits_after": commits_after, "ended": ended, "dispositions": dispositions}
 
 
+def _run_method(run: dict, events: list[dict]) -> object:
+    """The run's own method, with the bundle from the latest install before it
+    started where the run saved none, since a reinstall changes it."""
+    method = run.get("method")
+    if (method or {}).get("bundle") or not run.get("started"):
+        return method or "unavailable"
+    before = [e for e in events if e["event"] == "install" and e.get("content_hash")
+              and e["ts"] <= run["started"]]
+    if not before:
+        return method or "unavailable"
+    return {**(method or {}), "bundle": before[-1]["content_hash"]}
+
+
 def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
     """The code, security, and other group runs, from their run folders."""
     sign_offs = [e for e in by_kind["event"] if e["event"] in _SIGN_OFFS - {"sign-off"}]
@@ -469,7 +503,7 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
                 group, run["run"],
                 due=_due(previous, run, covering),
                 reason=run.get("reason") or "unavailable",
-                method=run.get("method") or "unavailable",
+                method=_run_method(run, by_kind["event"]),
                 reviewers=reviewers,
                 dispositions=_dispositions(
                     table, [f for f in by_kind["finding"]
