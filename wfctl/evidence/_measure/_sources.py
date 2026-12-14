@@ -381,20 +381,21 @@ def finding_records(agent_dir: Path) -> list[dict]:
         if not path.is_file() or not isinstance(group, str) or not isinstance(number, int):
             continue
         table = _json_object(path)
-        readable = table.get("format") == FORMAT and isinstance(table.get("entries"), list)
+        readable = (table.get("format") == FORMAT and isinstance(table.get("entries"), list)
+                    and isinstance(table.get("reports"), dict))
         ts = _utc_of(table, "recorded_at") or _utc_of(run, "completed_at")
         if ts is None:
             continue
         record = {"kind": "finding-table", "id": f"{group}/{number}", "ts": ts, "source": "review",
                   "group": group, "run": number}
         if not readable:
-            reason = "unknown-format" if "format" in table else "unparsable"
+            reason = "unknown-format" if table.get("format", FORMAT) != FORMAT else "unparsable"
             records.append({**record, "availability": "unavailable", "reason": reason})
             continue
         slots = _unchanged_slots(path.parent, table.get("reports"))
         if slots is None:
             records.append({**record, "availability": "partial", "reason": "report-changed",
-                            "slots": sorted(table.get("reports") or {})})
+                            "slots": sorted(filter(REVIEWER_ID.fullmatch, table["reports"]))})
         else:
             records.append({**record, "availability": "measured", "slots": slots})
         for entry in table["entries"]:
@@ -435,7 +436,7 @@ def _finding(entry: object, group: str, number: int) -> dict | None:
         "commits": lambda v: isinstance(v, list) and all(
             isinstance(c, str) and SHA.fullmatch(c) for c in v),
         "commit_count": lambda v: isinstance(v, int) and v >= 0,
-        "withheld": lambda v: isinstance(v, list) and set(v) <= set(WITHHELD),
+        "withheld": lambda v: isinstance(v, list) and all(w in WITHHELD for w in v),
     }
     kept = {name: entry[name] for name, ok in allowed.items() if name in entry and ok(entry[name])}
     if isinstance(evidence, dict) and evidence.get("kind") in KINDS:

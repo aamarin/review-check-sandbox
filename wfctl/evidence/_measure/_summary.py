@@ -406,7 +406,9 @@ def _effort(findings: dict[str, dict], by_kind: dict[str, list[dict]]) -> list[d
             entry |= {"commits": "withheld", "verification": "withheld"}
         else:
             entry["verification"] = (
-                "verified" if _verified(finding, findings, by_kind) else "unverified")
+                # An edited record can give a count and name no commit to check.
+                "verified" if commits and _verified(finding, findings, by_kind)
+                else "unverified")
         found.append(entry)
     return found
 
