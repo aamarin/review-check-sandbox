@@ -583,3 +583,24 @@ def test_a_judgment_written_by_the_count_before_this_fix_is_read_as_the_newest(
     assert [c.sha for c in found.pending] == [late]
     assert found.total == 1
 
+
+# Security review run 012 -----------------------------------------------------
+
+
+def test_a_stale_origin_head_gives_its_remedy_on_wfctl_s_own_run_line(
+    branch: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The `set-head` hint sat inside the `✗` line, and the skill told the agent
+    to run a remedy named there. That line also carries git's error text,
+    which wfctl didn't write, so the remedy now comes only from wfctl's own
+    `run:` line (security run 012, s2)."""
+    _git(branch, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+    with pytest.raises(CountNotRun) as info:
+        count_corrections(branch, _RULE)
+    assert info.value.remedy == "git remote set-head origin --auto"
+
+    monkeypatch.chdir(branch)
+    result = runner.invoke(app, ["corrections", _RULE], env={**os.environ, "NO_COLOR": "1"})
+    assert result.exit_code == 1
+    assert "  run: git remote set-head origin --auto, then count again" in result.output
+
