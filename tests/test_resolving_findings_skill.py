@@ -572,33 +572,36 @@ def test_a_handoff_finding_closes_when_it_is_rejected_with_its_check() -> None:
     assert "until it's fixed or filed" not in _prose(_CORE)
 
 
-def test_a_private_case_is_filed_where_allowed_and_otherwise_kept_out_of_synced_state() -> None:
+def test_a_private_case_is_filed_where_allowed_and_otherwise_held_for_the_maintainer() -> None:
     """The handoff held the details, and `wfctl store state` pushes the handoff
     to whatever upstream the user chose, which can be public. The core also
     ignored `file_security_findings`, so a repository that opted in to filing
-    security findings still kept them in the handoff (PR #1174). The details
-    now go to the tracker or the private folder, and the handoff and the spec
-    folder carry only a pointer."""
+    security findings still kept them in the handoff (PR #1174). A private
+    folder outside the state dir then drew eight findings in two review
+    rounds, each a link or a path that put the agent's write back where the
+    store syncs it, so the details now go to the tracker or to the maintainer
+    in the conversation, until a policy the maintainer sets decides where they
+    may be kept (#1175). The handoff and the spec folder carry only a
+    pointer."""
     _says(
         _CORE,
         "file it through the `writing-an-issue` skill, which passes `--security`",
         "`file_security_findings` to `true`",
         "write only the issue number",
-        "if wfctl refuses the filing, write the details to",
-        "`security-findings.md` in the folder `wfctl state-dir --private` prints",
-        "outside the state repository",
-        "write only a pointer naming this branch and the heading",
+        "if wfctl refuses the filing, hold the finding for the maintainer",
+        "tell the maintainer the details in the conversation, and write them nowhere else",
+        "write only a pointer naming this branch, the date, and a number",
         "`wfctl store specs` pushes",
         "a scan file and the test plan",
     )
     assert "the handoff is private because" not in _prose(_CORE)
     _says(
         _SKILLS / "end-session" / "SKILL.md",
-        "copy the pointer and never the file's contents",
-        "the folder `wfctl state-dir --private` prints",
+        "copy the pointer word for word",
     )
-    assert "private/security-findings.md" not in _prose(_CORE)
-    assert "private/security-findings.md" not in _prose(_SKILLS / "end-session" / "SKILL.md")
+    for skill in (_CORE, _SKILLS / "end-session" / "SKILL.md"):
+        assert "state-dir --private" not in _prose(skill)
+        assert "security-findings.md" not in _prose(skill)
 
 
 def test_a_private_pointer_and_its_trailer_name_no_part_of_the_defect() -> None:
@@ -609,12 +612,12 @@ def test_a_private_pointer_and_its_trailer_name_no_part_of_the_defect() -> None:
     not the case."""
     _says(
         _CORE,
-        "a heading that says nothing about the defect",
+        "a pointer that says nothing about the defect",
         "private, until fixed: 1167-x, 2026-12-14 1",
         "the trailer names only where the case is recorded",
         "never the case itself",
     )
-    assert "security-findings.md, notes write" not in _prose(_CORE)
+    assert "notes write through an alias" not in _prose(_CORE)
 
 
 def test_the_core_separates_a_code_health_regression_from_a_preference() -> None:
