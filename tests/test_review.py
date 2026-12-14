@@ -3923,10 +3923,10 @@ def test_a_start_that_stops_after_the_brief_leaves_no_run(
     start_runs(repo, state, 1)
     real = _review.write_atomic
 
-    def fail_on_run_json(path: Path, text: str) -> None:
+    def fail_on_run_json(path: Path, text: str, **kwargs: str) -> None:
         if path.name == "run.json":
             raise OSError("disk full")
-        real(path, text)
+        real(path, text, **kwargs)
 
     monkeypatch.setattr(_review, "write_atomic", fail_on_run_json)
     with pytest.raises(OSError):

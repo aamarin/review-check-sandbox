@@ -42,7 +42,7 @@ from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence._brief import FILE as BRIEF_FILE
 from wfctl.evidence._brief import (
-    Brief, EarlierRun, FindingReader, build_brief, recorded_findings,
+    Brief, EarlierRun, FindingReader, build_brief, is_commit_id, recorded_findings,
 )
 
 TRUNK_MESSAGE = "can't find the trunk branch; set trunk in wfctl.json"
@@ -1159,7 +1159,8 @@ def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
             found.append(EarlierRun(number, False))
             continue
         expected = tuple(
-            str(r.get("id")) for r in reviewers if r.get("state", "expected") == "expected"
+            r["id"] for r in reviewers
+            if isinstance(r.get("id"), str) and r.get("state", "expected") == "expected"
         )
         found.append(EarlierRun(
             number, True, len(commits), expected, bool(record.get("completed_at")),
@@ -1202,14 +1203,16 @@ def _rewritten(
     repository never saw is rewritten too, and so is a value that isn't a
     commit id at all.
     """
-    named = {sha for f in recorded_findings(runs) for sha in f.corrected_by} - set(commits)
-    # A value that isn't a commit id never reaches git. The record is the
-    # coordinating agent's text, and one starting with `-` would be read as an
-    # option, which git answers with an exit `_git` raises on.
+    # A value that isn't a commit id never reaches git, and the brief reads it
+    # as rewritten without asking (`is_commit_id`). A full or abbreviated id of
+    # a commit in this run is in this run, and needs no answer either.
+    named = {
+        ref for f in recorded_findings(runs) for ref in f.corrected_by
+        if is_commit_id(ref) and not any(c.startswith(ref) for c in commits)
+    }
     return frozenset(
-        sha for sha in named
-        if not _NAMED_HEAD.fullmatch(sha)
-        or not (is_commit(repo_root, sha, timeout) and _is_ancestor(repo_root, sha, head, timeout))
+        ref for ref in named
+        if not (is_commit(repo_root, ref, timeout) and _is_ancestor(repo_root, ref, head, timeout))
     )
 
 
@@ -1483,7 +1486,9 @@ def start(
             # any reader, so a start that stops between the two writes leaves
             # nothing behind, where the other order would leave a `brief`
             # field naming a file that was never written (R-002).
-            write_atomic(path / BRIEF_FILE, brief.text)
+            # UTF-8 with no newline translation, since those are the bytes
+            # `brief.record()` hashes, and every brief carries a `·`.
+            write_atomic(path / BRIEF_FILE, brief.text, newline="", encoding="utf-8")
             record["brief"] = brief.record()
         write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
     started = Started(

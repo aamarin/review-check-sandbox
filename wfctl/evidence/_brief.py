@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # The five dispositions `resolving-engineering-findings` gives, in its order,
 # which is the order the `earlier` line counts them in.
@@ -178,9 +178,7 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
 def _run_line(run: EarlierRun) -> str:
     if not run.readable:
         return f"- run {run.number:03d} · unreadable"
-    # The ids come from an earlier `run.json`, which the coordinating agent
-    # can edit, so they get the same one-line rule as a finding's fields.
-    reviewers = " ".join(_flat(r) for r in run.reviewers) or "no expected reviewers"
+    reviewers = " ".join(run.reviewers) or "no expected reviewers"
     status = "completed" if run.completed else "not completed"
     return f"- run {run.number:03d} · {_plural(run.commits, 'commit')} · {reviewers} · {status}"
 
@@ -195,32 +193,69 @@ def _flat(text: str) -> str:
     return _BREAKS.sub(" ", text)
 
 
+def _flat_run(run: EarlierRun) -> EarlierRun:
+    """`run` with every text that came from a file the coordinating agent can
+    edit put on one line: the reviewer ids from its `run.json`, and every field
+    of its finding records.
+
+    Done once, where the runs enter the builder, so a field printed in a new
+    place is already safe. Applied at each place a field was printed, the rule
+    missed the correcting commits and the `earlier` line's dispositions.
+    """
+    findings = run.findings and RunFindings(tuple(
+        replace(
+            f, id=_flat(f.id), path=_flat(f.path), summary=_flat(f.summary),
+            priority=_flat(f.priority), disposition=_flat(f.disposition),
+            reason=_flat(f.reason), corrected_by=tuple(_flat(c) for c in f.corrected_by),
+            issue=_flat(f.issue) if f.issue is not None else None,
+        )
+        for f in run.findings.findings
+    ))
+    return replace(run, reviewers=tuple(_flat(r) for r in run.reviewers), findings=findings)
+
+
+# A full or abbreviated commit id, as git prints one: SHA-1 or SHA-256.
+_COMMIT_ID = re.compile("[0-9a-f]{7,64}")
+
+
+def is_commit_id(text: str) -> bool:
+    """Whether a correcting commit from a finding record has a commit id's
+    shape. One that doesn't never reaches git, since a value starting with
+    `-` would be read as an option, and it reads as rewritten."""
+    return _COMMIT_ID.fullmatch(text) is not None
+
+
+def _names(ref: str, commit: str) -> bool:
+    """Whether `ref`, full or abbreviated, names the full id `commit`."""
+    return is_commit_id(ref) and commit.startswith(ref)
+
+
 def _quote(text: str) -> str:
     """`text` on one line in double quotes, with its own quotes and
     backslashes escaped, so the reviewer sees where it starts and ends."""
-    return '"' + _flat(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _where(sha: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
-    if sha in commits:
+def _where(ref: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
+    if any(_names(ref, c) for c in commits):
         return "in this run"
-    return "rewritten" if sha in rewritten else "earlier"
+    return "rewritten" if ref in rewritten or not is_commit_id(ref) else "earlier"
 
 
 def _finding_lines(
     f: Finding, commits: Sequence[str], rewritten: frozenset[str],
 ) -> list[str]:
-    where = _flat(f.path) + (f":{f.line}" if f.line is not None else "")
-    head = " · ".join((_flat(f.id), f"run {f.run:03d}", where, _flat(f.priority), _flat(f.disposition)))
+    where = f.path + (f":{f.line}" if f.line is not None else "")
+    head = " · ".join((f.id, f"run {f.run:03d}", where, f.priority, f.disposition))
     # A rejected finding carries the check that settled it, which a reviewer
     # reruns at the head to see whether it still holds (FR-005).
     label = "check" if f.disposition == "rejected" else "reason"
     lines = [f"- {head}", f"  {_quote(f.summary)}", f"  {label}: {_quote(f.reason)}"]
+    if f.issue:
+        lines.append(f"  issue: {f.issue}")
     if f.corrected_by:
         marked = ", ".join(f"{c[:7]} ({_where(c, commits, rewritten)})" for c in f.corrected_by)
         lines.append(f"  corrected by {marked}")
-    if f.issue:
-        lines.append(f"  issue: {_flat(f.issue)}")
     return lines
 
 
@@ -240,12 +275,14 @@ def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list
     # Beside an unrecorded run, "no earlier finding" would claim something
     # nobody knows (FR-007), so the label says only what was recorded.
     none = "no recorded finding" if any(r.findings is None for r in earlier) else "no earlier finding"
-    corrects: dict[str, list[str]] = {}
-    for f in recorded_findings(earlier):
-        for sha in f.corrected_by:
-            corrects.setdefault(sha, []).append(_flat(f.id))
+    def correcting(commit: str) -> list[str]:
+        return [
+            f.id for f in recorded_findings(earlier)
+            if any(_names(ref, commit) for ref in f.corrected_by)
+        ]
+
     return ["## This run's commits"] + [
-        f"- {c[:7]} · " + (f"corrects {', '.join(corrects[c])}" if c in corrects else none)
+        f"- {c[:7]} · " + (f"corrects {', '.join(ids)}" if (ids := correcting(c)) else none)
         for c in commits
     ]
 
@@ -261,7 +298,7 @@ def build_brief(
     covering `commits`. `rewritten` holds the correcting commits that are no
     longer on the branch. The same inputs give the same bytes, since the
     `sha256` in `run.json` is what shows every reviewer read one text."""
-    runs = tuple(earlier)
+    runs = tuple(_flat_run(r) for r in earlier)
     counts = _counts(runs)
     heading = f"# Earlier rounds of {group}" + (f" on {branch}" if branch else "")
     lines = [heading, "", _FRAMING, "## Runs", *(_run_line(r) for r in runs), ""]

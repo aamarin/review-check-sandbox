@@ -9,12 +9,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def write_atomic(path: Path, content: str, newline: str | None = None) -> None:
+def write_atomic(
+    path: Path, content: str, newline: str | None = None, encoding: str | None = None,
+) -> None:
     """Write `content` atomically via tempfile + os.replace.
 
     `newline=""` writes the content's line endings through untranslated, for a
     caller rewriting a file it read verbatim. The default keeps the translating
-    behaviour every existing caller was written against.
+    behaviour every existing caller was written against. `encoding` names the
+    file's encoding where the bytes have to be known, such as a file whose hash
+    is recorded, and the default is the locale's, as for `open`.
 
     One writer for both text and JSON, because atomicity has no opinion about
     what is being written. JSON callers pass `json.dumps(data, indent=2)`: the
@@ -55,7 +59,7 @@ def write_atomic(path: Path, content: str, newline: str | None = None) -> None:
         mode = None
     fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", newline=newline) as f:
+        with os.fdopen(fd, "w", newline=newline, encoding=encoding) as f:
             f.write(content)
         if mode is not None:
             os.chmod(tmp, mode)
