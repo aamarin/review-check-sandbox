@@ -16,11 +16,13 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from wfctl._review import REASONS, verdict_at_end
+from wfctl._review import REASONS, REVIEWER_ID, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
-from .._findings import finding_lines
+from .._findings import (
+    DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
+)
 from ._records import instant, is_utc
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
@@ -356,5 +358,88 @@ def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | No
 
 
 def finding_records(agent_dir: Path) -> list[dict]:
-    """A stub, so the measure tests fail on what they assert."""
-    return []
+    """Each run's finding table, as one `finding-table` record and one `finding`
+    record per entry.
+
+    Neither a summary nor an evidence ref is copied, since both are text someone
+    typed and the records are published with the specs.
+    """
+    records: list[dict] = []
+    for path in sorted(agent_dir.glob("reviews/*/runs/*/findings.json")):
+        run = _json_object(path.parent / "run.json")
+        group, number = run.get("group"), run.get("run")
+        if not path.is_file() or not isinstance(group, str) or not isinstance(number, int):
+            continue
+        table = _json_object(path)
+        readable = table.get("format") == FORMAT and isinstance(table.get("entries"), list)
+        ts = _utc_of(table, "recorded_at") or _utc_of(run, "completed_at")
+        if ts is None:
+            continue
+        record = {"kind": "finding-table", "id": f"{group}/{number}", "ts": ts, "source": "review",
+                  "group": group, "run": number}
+        if not readable:
+            reason = "unknown-format" if "format" in table else "unparsable"
+            records.append({**record, "availability": "unavailable", "reason": reason})
+            continue
+        slots = _unchanged_slots(path.parent, table.get("reports"))
+        if slots is None:
+            records.append({**record, "availability": "partial", "reason": "report-changed",
+                            "slots": sorted(table.get("reports") or {})})
+        else:
+            records.append({**record, "availability": "measured", "slots": slots})
+        for entry in table["entries"]:
+            finding = _finding(entry, group, number)
+            if finding is not None:
+                records.append({**finding, "ts": ts})
+    return records
+
+
+def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
+    """The slots the table numbered, or None when a report no longer matches."""
+    if not isinstance(reports, dict):
+        return None
+    for slot, digest in reports.items():
+        try:
+            data = (folder / f"{slot}.md").read_bytes()
+        except OSError:
+            return None
+        if hashlib.sha256(data).hexdigest() != digest:
+            return None
+    return sorted(reports)
+
+
+def _finding(entry: object, group: str, number: int) -> dict | None:
+    """One entry's published fields, each held to the values wfctl writes, since
+    `findings.json` is a file anyone can edit."""
+    if not isinstance(entry, dict) or not ID.fullmatch(str(entry.get("id"))):
+        return None
+    evidence = entry.get("evidence")
+    allowed = {
+        "slot": lambda v: isinstance(v, str) and bool(REVIEWER_ID.fullmatch(v)),
+        "severity": lambda v: v in SEVERITIES,
+        "disposition": lambda v: v in DISPOSITIONS,
+        "same_as": lambda v: isinstance(v, str) and bool(ID.fullmatch(v)),
+        "security": lambda v: v is True,
+        "vulnerability": lambda v: v in VULNERABILITIES,
+        "rule": lambda v: isinstance(v, str) and bool(RULE.fullmatch(v)),
+        "commits": lambda v: isinstance(v, list) and all(
+            isinstance(c, str) and SHA.fullmatch(c) for c in v),
+        "commit_count": lambda v: isinstance(v, int) and v >= 0,
+        "withheld": lambda v: isinstance(v, list) and set(v) <= set(WITHHELD),
+    }
+    kept = {name: entry[name] for name, ok in allowed.items() if name in entry and ok(entry[name])}
+    if isinstance(evidence, dict) and evidence.get("kind") in KINDS:
+        kept["evidence_kind"] = evidence["kind"]
+    return {"kind": "finding", "id": entry["id"], "source": "review", "group": group, "run": number,
+            **kept}
+
+
+def _json_object(path: Path) -> dict:
+    # Opening a pipe waits for a writer and raises nothing.
+    if not path.is_file():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}

@@ -84,6 +84,7 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         "values": values,
         "breakdowns": _breakdowns(calls, events, call_seconds, compactions, by_kind["review-pass"]),
         "reviews": _reviews(by_kind, calls),
+        "findings": _findings(by_kind),
         "outcome": _outcome(events, inside("review-report"), values["pr_opened"]),
         "unavailable": [{"name": name, "reason": v.get("reason")} for name, v in values.items()
                         if v["availability"] == "unavailable"],
@@ -291,6 +292,135 @@ def _mismatches(runs: list[dict], calls: list[dict]) -> list[dict]:
     return found
 
 
+def _root(findings: dict[str, dict], finding: str) -> str:
+    """The first finding of the defect `finding` raises, following `same_as`."""
+    seen = {finding}
+    while True:
+        target = findings[finding].get("same_as")
+        if target not in findings or target in seen:
+            return finding
+        seen.add(target)
+        finding = target
+
+
+def _counts(own: list[dict]) -> dict:
+    """Raised, distinct, repeated, and duplicate findings. A link naming the
+    same run is a duplicate, and one naming an earlier run is a repeat."""
+    linked = [f for f in own if f.get("same_as")]
+    here = [f for f in linked if f["same_as"].split("/")[1] == f["id"].split("/")[1]]
+    return {
+        "raised": len(own),
+        "distinct": len(own) - len(linked),
+        "repeated": len(linked) - len(here),
+        "duplicates": len(here),
+        "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
+    }
+
+
+def _dispositions(table: dict | None, own: list[dict], reviewers: list[dict]) -> dict:
+    """What was decided about one run's findings, or why that isn't known."""
+    if table is None:
+        return {"availability": "unavailable", "reason": "not-recorded"}
+    if table["availability"] == "unavailable":
+        return {"availability": "unavailable", "reason": table.get("reason")}
+    asked = {r["id"]: r for r in reviewers}
+    slots = {}
+    for slot in sorted({*table.get("slots", []), *(f["slot"] for f in own if f.get("slot"))}):
+        reviewer = asked.get(slot, {})
+        slots[slot] = {**_counts([f for f in own if f.get("slot") == slot]),
+                       "requested": reviewer.get("model") or "unavailable",
+                       "observed": reviewer.get("observed") or []}
+    result = {
+        "availability": table["availability"], **_counts(own),
+        "by_evidence": dict(Counter(f["evidence_kind"] for f in own if f.get("evidence_kind"))),
+        "slots": slots,
+    }
+    if table.get("reason"):
+        result["reason"] = table["reason"]
+    return result
+
+
+def _verified(finding: dict, findings: dict[str, dict], by_kind: dict[str, list[dict]]) -> bool:
+    """Whether every correcting commit was checked afterwards: by a later run of
+    the group that covered it and didn't raise the defect again, or by a full
+    verify that passed after the commit."""
+    made = {c["sha"]: c["ts"] for c in by_kind["commit"]}
+    tables = {(t["group"], t["run"]) for t in by_kind["finding-table"]
+              if t["availability"] != "unavailable"}
+    root = _root(findings, finding["id"])
+
+    def held(run: dict) -> bool:
+        key = (run["group"], run["run"])
+        return (run["group"] == finding["group"] and run["run"] > finding["run"]
+                and bool(run.get("completed")) and key in tables
+                and not any((f["group"], f["run"]) == key and _root(findings, i) == root
+                            for i, f in findings.items()))
+
+    later = [run for run in by_kind["review-run"] if held(run)]
+
+    def checked(sha: str) -> bool:
+        if any(sha in run.get("commits", []) for run in later):
+            return True
+        # A light verify runs only the tests named like the changed files.
+        return sha in made and any(
+            e["event"] == "verify" and e.get("verify_kind") == "full" and e.get("exit") == 0
+            and e["ts"] >= made[sha] for e in by_kind["event"])
+
+    return all(checked(sha) for sha in finding["commits"])
+
+
+def _effort(findings: dict[str, dict], by_kind: dict[str, list[dict]]) -> list[dict]:
+    """Each fixed finding's commits and whether the fix was checked. Nothing
+    attributes tokens to one finding yet (#1180)."""
+    found = []
+    for name, finding in sorted(findings.items()):
+        commits = finding.get("commits")
+        withheld = "commits" in finding.get("withheld", [])
+        count = len(commits) if commits else finding.get("commit_count")
+        if not count:
+            continue
+        entry = {"id": name, "commit_count": count,
+                 "tokens": {"availability": "unavailable", "reason": "not-attributable"}}
+        if withheld:
+            entry |= {"commits": "withheld", "verification": "withheld"}
+        else:
+            entry["verification"] = (
+                "verified" if _verified(finding, findings, by_kind) else "unverified")
+        found.append(entry)
+    return found
+
+
+def _security(findings: dict[str, dict]) -> dict:
+    """Security findings, counted from fields that disclose nothing."""
+    own = [f for f in findings.values() if f.get("security")]
+    by_evidence: dict[str, Counter[str]] = defaultdict(Counter)
+    for finding in own:
+        if finding.get("disposition") and finding.get("evidence_kind"):
+            by_evidence[finding["disposition"]][finding["evidence_kind"]] += 1
+    return {
+        "raised": {
+            "per_run": dict(Counter(f"{f['group']}/{f['run']}" for f in own)),
+            "per_slot": dict(Counter(f"{f['group']}/{f['run']}/{f.get('slot')}" for f in own)),
+        },
+        # Once per defect, however often it was raised.
+        "confirmed": len({_root(findings, f["id"]) for f in own
+                          if f.get("vulnerability") == "confirmed"}),
+        "unknown_classification": sum(1 for f in own if not f.get("vulnerability")),
+        "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
+        "by_evidence": {k: dict(v) for k, v in by_evidence.items()},
+    }
+
+
+def _findings(by_kind: dict[str, list[dict]]) -> dict:
+    findings = {f["id"]: f for f in by_kind["finding"]}
+    groups = {
+        group: _counts([f for f in findings.values() if f["group"] == group])
+        for group in sorted({f["group"] for f in findings.values()})
+    }
+    return {"groups": groups, "security": _security(findings),
+            "effort": _effort(findings, by_kind)}
+
+
 def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
     """Every review iteration, including ones that never finished. Nothing here
     says who asked for one or whether it was worth running."""
@@ -299,13 +429,14 @@ def _reviews(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
 
 def _entry(group: str, run: int, *, due: str, reason: str, method: object, reviewers: list[dict],
            tokens: dict, seconds: dict, findings: dict | str, reports: list[dict],
-           from_fixes: int | str, commits_after: int | str | None, ended: str) -> dict:
+           from_fixes: int | str, commits_after: int | str | None, ended: str,
+           dispositions: dict) -> dict:
     """One iteration's fields. A run and a pass derive them differently, and
     this keeps the two from drifting apart on which fields there are."""
     return {"name": f"{group} {run}", "type": group, "group": group, "run": run, "due": due,
             "reason": reason, "method": method, "reviewers": reviewers, "tokens": tokens,
             "seconds": seconds, "findings": findings, "reports": reports, "from_fixes": from_fixes,
-            "commits_after": commits_after, "ended": ended}
+            "commits_after": commits_after, "ended": ended, "dispositions": dispositions}
 
 
 def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
@@ -329,14 +460,20 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
             until = following["ts"] if following else None
             own = [c for c in calls if c.get("group") == group and c.get("run") == run["run"]]
             listed = reports[(group, run["run"])]
+            reviewers = [{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
+                                                   and c.get("model")})}
+                         for r in run.get("reviewers") or []]
+            table = next((t for t in by_kind["finding-table"]
+                          if (t["group"], t["run"]) == (group, run["run"])), None)
             found.append(_entry(
                 group, run["run"],
                 due=_due(previous, run, covering),
                 reason=run.get("reason") or "unavailable",
                 method=run.get("method") or "unavailable",
-                reviewers=[{**r, "observed": sorted({c["model"] for c in own if c.get("slot") == r["id"]
-                                                     and c.get("model")})}
-                           for r in run.get("reviewers") or []],
+                reviewers=reviewers,
+                dispositions=_dispositions(
+                    table, [f for f in by_kind["finding"]
+                            if (f["group"], f["run"]) == (group, run["run"])], reviewers),
                 tokens=_linked(own),
                 seconds=_review_time([run]),
                 findings=dict(sum((Counter(r["severities"]) for r in listed), Counter())),
@@ -379,6 +516,7 @@ def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dic
                 findings=this.get("severities") or "unavailable", reports=[],
                 from_fixes=_stated(following),
                 commits_after=None,
+                dispositions={"availability": "unavailable", "reason": "no-run-folder"},
                 ended=(this.get("verdict") or "finished") if this["recorded"] else "unrecorded",
             ))
     return found

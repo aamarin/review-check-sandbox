@@ -26,15 +26,16 @@ _SEVERITY_LINE = re.compile(
 
 # The finding table and record (data-model.md in #1159's spec folder).
 FORMAT = "findings 1"
-_DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred", "escalated")
-_KINDS = ("test", "check", "code", "issue", "held", "doc", "none")
-_VULNERABILITIES = ("confirmed", "weakness", "not-security")
+DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred", "escalated")
+KINDS = ("test", "check", "code", "issue", "held", "doc", "none")
+VULNERABILITIES = ("confirmed", "weakness", "not-security")
+SEVERITIES = ("blocker", "major", "minor", "warning", "nit", "critical", "high", "medium", "low")
 _FIELDS = ("slot", "n", "disposition", "evidence", "same_as", "commits", "rule", "summary",
            "security", "vulnerability")
-_WITHHELD = ("summary", "evidence.ref", "rule", "commits")
-_RULE = re.compile(r"[a-z0-9][a-z0-9/._-]{0,79}")
-_SHA = re.compile(r"[0-9a-fA-F]{7,40}")
-_ID = re.compile(r"([a-z][a-z0-9-]*)/(\d{3,})/([a-z]\d+)/([1-9]\d*)")
+WITHHELD = ("summary", "evidence.ref", "rule", "commits")
+RULE = re.compile(r"[a-z0-9][a-z0-9/._-]{0,79}")
+SHA = re.compile(r"[0-9a-fA-F]{7,40}")
+ID = re.compile(r"([a-z][a-z0-9-]*)/(\d{3,})/([a-z]\d+)/([1-9]\d*)")
 
 # The format check's three shapes (research.md R2), each run on lines the
 # numbering didn't match, outside fences and indented code.
@@ -118,7 +119,7 @@ def finding_lines(text: str) -> list[tuple[int, str]]:
 def withheld_fields(security: bool, opted_in: bool) -> tuple[str, ...]:
     """What a record must not hold. #1175 replaces this body with the project's
     storage policy, and the record format stays."""
-    return _WITHHELD if security and not opted_in else ()
+    return WITHHELD if security and not opted_in else ()
 
 
 def record_findings(
@@ -343,7 +344,7 @@ def _shape_problems(row: object) -> list[str]:
                      if k not in ("kind", "ref")]
         if "ref" in evidence and not _text(evidence["ref"]):
             problems.append("needs evidence.ref as text")
-        if evidence["kind"] not in _KINDS:
+        if evidence["kind"] not in KINDS:
             problems.append(f"has an unknown evidence kind: {evidence['kind']}")
     problems += [f"needs {key} as text" for key in ("same_as", "rule", "summary", "vulnerability")
                  if key in row and not _text(row[key])]
@@ -352,11 +353,11 @@ def _shape_problems(row: object) -> list[str]:
     commits = row.get("commits")
     if "commits" in row and not (isinstance(commits, list) and all(_text(c) for c in commits)):
         problems.append("needs commits as a list of SHAs")
-    if isinstance(row.get("disposition"), str) and row["disposition"] not in _DISPOSITIONS:
+    if isinstance(row.get("disposition"), str) and row["disposition"] not in DISPOSITIONS:
         problems.append(f"has an unknown disposition: {row['disposition']}")
-    if _text(row.get("vulnerability")) and row["vulnerability"] not in _VULNERABILITIES:
+    if _text(row.get("vulnerability")) and row["vulnerability"] not in VULNERABILITIES:
         problems.append(f"has an unknown vulnerability: {row['vulnerability']}")
-    if _text(row.get("rule")) and not _RULE.fullmatch(row["rule"]):
+    if _text(row.get("rule")) and not RULE.fullmatch(row["rule"]):
         problems.append("rule isn't a rule name, such as guard/notes-write")
     return problems
 
@@ -440,7 +441,7 @@ def _link_problems(context: _Context, rows: dict[str, dict], earlier: dict[str, 
         target = row.get("same_as")
         if target is None:
             continue
-        match = _ID.fullmatch(target)
+        match = ID.fullmatch(target)
         if not match or match.group(1) != context.group or not (target in rows or target in earlier):
             problems.append(f"{name}: same_as names {target}, which has no record in this run "
                             "or an earlier one of this group")
@@ -486,7 +487,7 @@ def _branch_commits(context: _Context) -> set[str]:
 
 
 def _full_sha(repo_root: Path, sha: str) -> str | None:
-    if not _SHA.fullmatch(sha):
+    if not SHA.fullmatch(sha):
         return None
     found = _review.git(repo_root, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}",
                         answers=(0, 1, 128), timeout=None)
