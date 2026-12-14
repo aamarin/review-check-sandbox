@@ -809,3 +809,58 @@ def test_a_fence_opened_with_more_marks_hides_a_shorter_one(repo: Path, state: P
         f"Reviewed: {run.head[:7]}\n\n````\n```\n**Medium — quoted**\n```\n````\n\nVerdict: Approve\n")
 
     assert record(repo, state, []).count == 0
+
+
+def test_a_later_security_mark_reaches_every_finding_linked_to_it(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """W4. Two repeats of one earlier finding share its defect, and so does the
+    earlier record, which still held the SHA that fixes it."""
+    withheld_off(tmp_path, repo)
+    first = run_of(repo, state)
+    record(repo, state, three(disposition="applied", commits=[sha_of(repo)],
+                              summary="seeded", rule="guard/notes-write"))
+    commit(repo, "two")
+    second = run_of(repo, state)
+    repeat = {"same_as": "code/001/c1/1"}
+
+    record(repo, state, [
+        entry("c1", 1, "unverified", "held", None, vulnerability="confirmed", **repeat),
+        entry("c2", 1, "unverified", "held", None, **repeat),
+        entry("c2", 2),
+    ])
+
+    assert by_id(second)["code/002/c2/1"]["withheld"] == WITHHELD
+    original = by_id(first)["code/001/c1/1"]
+    assert original["withheld"] == WITHHELD and original["security"] is True
+    assert (original["commit_count"], original["evidence"]) == (1, {"kind": "code"})
+    assert not {"summary", "rule", "commits"} & set(original)
+    assert by_id(first)["code/001/c2/1"]["evidence"]["ref"] == "wfctl/cli.py:1"
+
+    commit(repo, "three")
+    run_of(repo, state)
+    said = refused(repo, state, three(summary="x", **repeat))
+    assert "code/003/c1/1 gives summary" in said
+
+
+def test_a_security_group_nobody_committed_still_withholds(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """W7. `review start` takes a group's skill from the working tree, so the
+    committed files may never name the rubric the run used."""
+    withheld_off(tmp_path, repo)
+    run_of(repo, state, AUDIT_GROUP, reports={"a1": ["Severity: High"]})
+
+    table = [entry("a1", 1, "unverified", "test", None, summary="x")]
+    assert "summary" in refused(repo, state, table, "audit")
+
+
+def test_a_correction_cant_drop_a_line_that_stops_the_sign_off(repo: Path, state: Path) -> None:
+    """A security report's `Severity:` line stops the agent's sign-off whatever
+    its word, so rewriting it as a bare `NIT` would remove the stop."""
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    (run.path / "c1.before-format.md").write_text(
+        report_text(run.head, ["Severity: Informational — x"]))
+    (run.path / "c1.md").write_text(report_text(run.head, ["NIT — x"]))
+
+    assert "c1.before-format.md at line " in refused(repo, state, all_entries(1))
