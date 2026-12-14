@@ -159,7 +159,7 @@ class RelayRefused(ReviewError):
     """A relay wfctl won't save. The message is the line the person reads."""
 
 
-def _now() -> str:
+def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -1027,7 +1027,7 @@ class Run:
         return [r for r in found if isinstance(r, dict)] if isinstance(found, list) else []
 
 
-def _run_numbers(agent_dir: Path, group: str) -> list[int]:
+def run_numbers(agent_dir: Path, group: str) -> list[int]:
     """The numbers of `group`'s runs, lowest first.
 
     A folder with no `run.json` is a start that was interrupted, or one still
@@ -1052,7 +1052,7 @@ def runs_started(agent_dir: Path, group: str) -> int:
     reaching the cap. Derived from the run folders on every call and stored
     nowhere (`review-round-count`).
     """
-    return len(_run_numbers(agent_dir, group))
+    return len(run_numbers(agent_dir, group))
 
 
 def _tally_dir(rounds_dir: Path, group: str) -> Path:
@@ -1120,14 +1120,19 @@ def latest_run(agent_dir: Path, group: str) -> Run | None:
     writing, and is passed over. Read as the latest run, it would fail every
     `start`, `check` and `relay` on the group until someone deleted it.
     """
-    numbers = _run_numbers(agent_dir, group)
-    if not numbers:
+    numbers = run_numbers(agent_dir, group)
+    return run_at(agent_dir, group, numbers[-1]) if numbers else None
+
+
+def run_at(agent_dir: Path, group: str, number: int) -> Run | None:
+    """Run `number` of `group`, or None when it has no folder."""
+    if number not in run_numbers(agent_dir, group):
         return None
-    path = group_dir(agent_dir, group) / "runs" / f"{numbers[-1]:03d}"
+    path = group_dir(agent_dir, group) / "runs" / f"{number:03d}"
     record = _read_json(path / "run.json")
     if not isinstance(record.get("head"), str):
         raise ReviewError(f"can't read {path / 'run.json'}: no head")
-    return Run(numbers[-1], path, record)
+    return Run(number, path, record)
 
 
 def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
@@ -1372,12 +1377,15 @@ def start(
                 number += 1
         record: dict[str, object] = {
             "group": group.name,
+            # The rubric the reviewers follow. It can come from the working
+            # tree, which nothing can read back once the run is over.
+            "skill": group.skill,
             "run": number,
             "base": found.base,
             "head": head,
             "commits": list(found.commits),
             "reviewers": reviewers,
-            "started_at": _now(),
+            "started_at": utc_now(),
             "completed_at": None,
             # Why the run was started and the method it ran with, for
             # `wfctl measure`. A value nobody gave is left out, never 0.
@@ -1501,7 +1509,7 @@ class Checked:
         return sum(1 for e in self.entries if e.expected and not e.counted)
 
 
-def _roster(run: Run) -> list[Entry]:
+def judged_roster(run: Run) -> list[Entry]:
     entries: list[Entry] = []
     for r in run.reviewers:
         rid, model = str(r.get("id", "?")), str(r.get("model", "?"))
@@ -1551,13 +1559,13 @@ def check(agent_dir: Path, group: str) -> Checked:
     run = latest_run(agent_dir, group)
     if run is None:
         raise NoRun(group)
-    entries = _roster(run)
+    entries = judged_roster(run)
     expected = sum(1 for e in entries if e.expected)
     if run.record.get("completed_at") is not None:
         return Checked(group, run, tuple(entries), expected, True)
     complete = expected > 0 and all(e.counted for e in entries if e.expected)
     if complete:
-        at = _now()
+        at = utc_now()
         record = {**run.record, "completed_at": at}
         write_atomic(
             group_dir(agent_dir, group) / "last-reviewed.json",
@@ -1645,7 +1653,7 @@ def sign_off(agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None)
     counts = dict(round_counts(agent_dir) if rounds is None else rounds)
     path = sign_off_path(agent_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"sha": sha, "at": _now(), "rounds": counts}
+    record = {"sha": sha, "at": utc_now(), "rounds": counts}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
     # The event log carries the counts too, so an edit to the file disagrees
     # with what the person signed, as a deleted run record leaves its
@@ -1699,7 +1707,7 @@ def first_sign_off(agent_dir: Path, sha: str, group: str) -> None:
     """
     path = first_sign_off_path(agent_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"sha": sha, "group": group, "at": _now()}
+    record = {"sha": sha, "group": group, "at": utc_now()}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
     append_event(agent_dir, "review-first-sign-off", group=group, head=sha)
 
@@ -1732,7 +1740,10 @@ _PREFIX = r"^[\s*_`#>|\-\[(.\d)]*"
 # Both are case-blind for the same reason: a reviewer that writes `Blocker:` or
 # `severity:` and still approves has nothing else in its report that stops the
 # run. `BLOCKER\b` still leaves out `Blockers: none`.
-_BLOCKER = re.compile(_PREFIX + r"BLOCKER\b", re.IGNORECASE)
+# The optional field is there because findings are also numbered from
+# `Severity: Blocker`.
+_BLOCKER = re.compile(
+    _PREFIX + r"(?:Severity[\s*_`]*[:|][\s*_`]*)?BLOCKER\b", re.IGNORECASE)
 _SEVERITY = re.compile(_PREFIX + r"Severity[\s*_`]*[:|]", re.IGNORECASE)
 
 
@@ -1749,7 +1760,12 @@ class Blocker:
     counted: bool = True
 
 
-def _is_security(group: Group) -> bool:
+def stops_sign_off(line: str, security: bool) -> bool:
+    """Whether this report line alone stops the agent's sign-off."""
+    return bool(_BLOCKER.match(line) or (security and _SEVERITY.match(line)))
+
+
+def is_security_group(group: Group) -> bool:
     # By name as well as by skill, so renaming the rubric of the group named
     # `security` doesn't drop the rule (plan review PR-004).
     return group.name == "security" or group.skill == "reviewing-security"
@@ -1781,10 +1797,10 @@ def last_run_blocker(
     branch started in the meantime makes the window reach one run further
     back, which can only find a blocker the person already saw.
     """
-    numbers = _run_numbers(agent_dir, group.name)
+    numbers = run_numbers(agent_dir, group.name)
     window = rounds_in_window(agent_dir, group.name, rounds_dir)
     runs = group_dir(agent_dir, group.name) / "runs"
-    security = _is_security(group)
+    security = is_security_group(group)
     for number in reversed(numbers[max(0, len(numbers) - window):] if window else []):
         path = runs / f"{number:03d}"
         record = _read_json(path / "run.json")
@@ -1803,7 +1819,7 @@ def last_run_blocker(
             if reason is not None:
                 return Blocker(number, rid, f"no report that counts: {reason}", counted=False)
             for line in text.splitlines():
-                if _BLOCKER.match(line) or (security and _SEVERITY.match(line)):
+                if stops_sign_off(line, security):
                     return Blocker(number, rid, line)
             # Every counted report ends on a verdict, read the way `judge`
             # reads it, so a security reviewer asking for changes is a finding
@@ -1838,7 +1854,7 @@ def agent_sign_off(agent_dir: Path, sha: str, after: str | None) -> None:
     """
     path = agent_sign_off_path(agent_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"sha": sha, "at": _now(), "after": after}
+    record = {"sha": sha, "at": utc_now(), "after": after}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
     append_event(agent_dir, "review-agent-sign-off", sha=sha, after=after)
 
@@ -2400,7 +2416,7 @@ def relay(
     path = run.path / f"{reviewer}.md"
     if path.exists():
         raise RelayRefused(f"{reviewer} already has a report in run {run.number:03d}")
-    write_atomic(path, f"{_RELAYED}{reason}\nRelayed-at: {_now()}\n\n{text}")
+    write_atomic(path, f"{_RELAYED}{reason}\nRelayed-at: {utc_now()}\n\n{text}")
     append_event(
         agent_dir, "review-relay", group=group.name, run=run.number, id=reviewer, reason=reason,
     )

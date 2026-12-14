@@ -347,7 +347,7 @@ has reviewed. Only the trunk's `wfctl.json` can mark a group first, and
 signs off on it alone with `wfctl review sign-off --group <name>`, and every
 other group still reviews every commit.
 
-A run has three steps, and `/fanning-out-code-review` drives them:
+A run has four steps, and `/fanning-out-code-review` drives them:
 
 1. `wfctl review start <group>` starts the group's next run. It prints the
    reviewers, how many commits the run covers, and the run's reports folder.
@@ -359,6 +359,9 @@ A run has three steps, and `/fanning-out-code-review` drives them:
    reviewer and counts a report from every one of them. wfctl then usually adds
    a git note to the run's head commit under `refs/notes/wfctl-review` and
    pushes it to `origin`. If that push fails, `wfctl store reviews` resends it.
+4. `wfctl review findings <group> --file <table.json>` records what the agent
+   decided about each finding, with its evidence, in `findings.json` beside the
+   reports. `wfctl measure` reads it, and a run without it shows as unavailable.
 
 wfctl reads `trunk` from `wfctl.json` on the default branch, not the branch
 under review, since the agent can edit the branch. It then reads
