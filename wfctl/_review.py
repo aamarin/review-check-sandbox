@@ -1148,7 +1148,9 @@ def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
         path = group_dir(agent_dir, group) / "runs" / f"{number:03d}" / "run.json"
         try:
             record = _read_json(path)
-        except ReviewError:
+        # Any failure, not a list of types. `_read_json` names the ones it
+        # expects, and the parser raises others past its own limits.
+        except Exception:
             found.append(EarlierRun(number, False))
             continue
         commits, reviewers = record.get("commits"), record.get("reviewers")
