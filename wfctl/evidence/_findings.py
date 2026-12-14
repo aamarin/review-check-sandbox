@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wfctl import _review, _review_config, core
+from wfctl.evidence._brief import Finding, FindingReader, RunFindings
 
 # The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
 # testing reviews, BLOCKER, WARNING and NIT for code, each written bare in
@@ -684,3 +685,75 @@ def _validate(
     if problems:
         raise FindingsRefused(problems, _TABLE_HINT)
     return entries, security - set(rows) if withheld_fields(True, opted_in) else set()
+
+
+# --- reading a record for the brief ---------------------------------------------
+
+
+def finding_reader(agent_dir: Path) -> FindingReader:
+    """The reader `review start` builds a later run's brief with."""
+    return lambda group, number: _run_findings(agent_dir, group, number)
+
+
+def _run_findings(agent_dir: Path, group: str, number: int) -> RunFindings | None:
+    """One run's `findings.json`, or None when it can't be read.
+
+    A table with any entry this can't read is unreadable as a whole, since the
+    entries left over would read as all the run raised. Reports are read only
+    to hash them, so none of their text can reach the brief.
+    """
+    folder = _review.group_dir(agent_dir, group) / "runs" / f"{number:03d}"
+    try:
+        record = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
+        if (record["format"], record["group"], record["run"]) != (FORMAT, group, number):
+            return None
+        findings = tuple(_recorded(e, group, number) for e in record["entries"])
+        return RunFindings(findings, _changed(folder, record["reports"]))
+    # `start` treats any reader failure as unrecorded, and the parser raises
+    # past its own limits with types a list here would miss.
+    except Exception:
+        return None
+
+
+def _changed(folder: Path, reports: dict[str, str]) -> bool:
+    """Whether a counted report no longer matches the hash it was recorded with."""
+    changed = False
+    for slot, digest in reports.items():
+        # The slot becomes a file name, so a record can't name one elsewhere.
+        if not re.fullmatch(r"[a-z]\d+", slot):
+            raise ValueError(slot)
+        path = folder / f"{slot}.md"
+        changed |= not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+    return changed
+
+
+def _recorded(entry: dict, group: str, number: int) -> Finding:
+    """One stored entry, raising on a value the contract doesn't allow."""
+    evidence, withheld = entry["evidence"], entry.get("withheld", [])
+    commits, count = entry.get("commits", []), entry.get("commit_count")
+    match = ID.fullmatch(entry["id"])
+    text = [entry.get("summary"), entry.get("rule"), entry.get("same_as"), evidence.get("ref")]
+    if not (
+        match and (match.group(1), int(match.group(2))) == (group, number)
+        and entry["severity"] in SEVERITIES
+        and entry["disposition"] in DISPOSITIONS
+        and evidence["kind"] in KINDS
+        and isinstance(withheld, list) and set(withheld) <= set(WITHHELD)
+        and isinstance(commits, list) and all(isinstance(c, str) for c in commits)
+        and (count is None or (type(count) is int and count >= 0))
+        and all(value is None or isinstance(value, str) for value in text)
+        and isinstance(entry.get("security", False), bool)
+    ):
+        raise ValueError(entry["id"])
+    return Finding(
+        id=entry["id"], run=number, severity=entry["severity"],
+        disposition=entry["disposition"], evidence_kind=evidence["kind"],
+        evidence_ref=evidence.get("ref"), summary=entry.get("summary"), rule=entry.get("rule"),
+        corrected_by=tuple(commits), commit_count=count,
+        commits_withheld="commits" in withheld and not commits,
+        same_as=entry.get("same_as"),
+        security=bool(
+            entry.get("security") or withheld
+            or entry.get("vulnerability") in ("confirmed", "weakness")
+        ),
+    )

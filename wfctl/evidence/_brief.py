@@ -4,9 +4,9 @@ run reads (`review-brief-from-records`).
 `build_brief` takes plain values and reads no file and runs no git command.
 `_review.start` gathers the earlier runs, the finding records, and which
 correcting commits are still on the branch, and hands them in. That keeps the
-format of #1159's finding records in the one reader `start` calls, which is the
-change `696-brief-written-at-start` is built to absorb, and lets the tests build
-a brief without a repository.
+format of the finding records in the one reader `start` calls
+(`_findings.finding_reader`), which is the change `696-brief-written-at-start`
+is built to absorb, and lets the tests build a brief without a repository.
 """
 from __future__ import annotations
 
@@ -15,37 +15,45 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-# The five dispositions `resolving-engineering-findings` gives, in its order,
-# which is the order the `earlier` line counts them in.
-DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred")
+# The dispositions a finding record carries, in the order the `earlier` line
+# counts them. A copy of `_findings.DISPOSITIONS`, which this module can't
+# import without a cycle, and a test keeps the two equal.
+DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred", "escalated")
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One finding an earlier run raised, as #1159's record gives it.
+    """One finding an earlier run raised, as `findings.json` holds it.
 
-    The fields follow the list design.md asks #1159 for, and they're
-    provisional until #1159 agrees them.
+    The record names no file or line, so neither does the brief. None means
+    nobody gave the value, which is different from the value being withheld:
+    a `security` finding's text is never printed, whatever the record holds.
     """
 
     id: str
     run: int
-    path: str
-    line: int | None
-    summary: str
-    priority: str
+    severity: str
     disposition: str
-    reason: str
+    evidence_kind: str
+    evidence_ref: str | None = None
+    summary: str | None = None
+    rule: str | None = None
     corrected_by: tuple[str, ...] = ()
-    issue: str | None = None
+    # How many commits correct it when the record withholds which ones.
+    commit_count: int | None = None
+    commits_withheld: bool = False
+    same_as: str | None = None
+    security: bool = False
 
 
 @dataclass(frozen=True)
 class RunFindings:
     """One run's recorded findings. An empty tuple means the run had none,
-    which is a different fact from the run's findings being unrecorded."""
+    which is a different fact from the run's findings being unrecorded.
+    `partial` means a report changed after they were recorded."""
 
     findings: tuple[Finding, ...]
+    partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -108,7 +116,9 @@ _NONE_RECORDED = (
 def _state(run: EarlierRun) -> str:
     if not run.readable:
         return "unreadable"
-    return "unrecorded" if run.findings is None else "recorded"
+    if run.findings is None:
+        return "unrecorded"
+    return "partial" if run.findings.partial else "recorded"
 
 
 def _plural(n: int, word: str) -> str:
@@ -174,6 +184,9 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
         parts.append("findings unrecorded")
     elif unrecorded:
         parts.append(f"findings unrecorded for {_runs(unrecorded)}")
+    partial = [r.number for r in earlier if _state(r) == "partial"]
+    if partial:
+        parts.append(f"findings partial for {_runs(partial)}")
     parts.append(FILE)
     return " · ".join(parts)
 
@@ -202,18 +215,14 @@ def _flat(text: str) -> str:
 # value in its field's shape prints bare, and every other value is quoted,
 # which is what the framing calls data. One shape for every field let
 # underscores and non-ASCII letters carry a sentence as a single token, so
-# each shape is ASCII and as narrow as its field. A path has no shape, since
-# any text can be a file name, and is always quoted.
-_ID = re.compile("[A-Z]{1,4}-[0-9]{1,6}", re.ASCII)
-# The priorities the review skills write: the scales in
-# `wfctl/agents/skills/code-review/SKILL.md` and
-# `wfctl/agents/skills/testing-review/SKILL.md`, and the severities in
-# `wfctl/agents/skills/reviewing-security/SKILL.md`. A skill that adds one
-# adds it here too. A group with its own scale gets its priorities quoted,
-# which costs readability and nothing else.
-_PRIORITY = re.compile(
-    "BLOCKER|WARNING|NIT|MAJOR|MINOR|CRITICAL|HIGH|MEDIUM|LOW", re.ASCII | re.IGNORECASE,
-)
+# each shape is ASCII and as narrow as its field. A summary, a rule and an
+# evidence reference have no shape, since any text can be one, and are always
+# quoted.
+#
+# A finding id is `_findings.ID`, `<group>/<run>/<slot>/<n>`.
+_ID = re.compile("[a-z][a-z0-9-]{0,39}/[0-9]{3,6}/[a-z][0-9]{1,2}/[1-9][0-9]{0,3}", re.ASCII)
+_SEVERITY = re.compile("blocker|major|minor|warning|nit|critical|high|medium|low", re.ASCII)
+_KIND = re.compile("test|check|code|issue|held|doc|none", re.ASCII)
 _ISSUE = re.compile("#[0-9]{1,9}", re.ASCII)
 _REVIEWER = re.compile("[a-z][0-9]{1,2}", re.ASCII)
 _DISPOSITION = re.compile("|".join(DISPOSITIONS))
@@ -232,16 +241,42 @@ def _flat_run(run: EarlierRun) -> EarlierRun:
     place is already safe. Applied at each place a field was printed, the rule
     missed the correcting commits and the `earlier` line's dispositions.
     """
-    findings = run.findings and RunFindings(tuple(
+    def flat(text: str | None) -> str | None:
+        return None if text is None else _flat(text)
+
+    findings = run.findings and replace(run.findings, findings=tuple(
         replace(
-            f, id=_flat(f.id), path=_flat(f.path), summary=_flat(f.summary),
-            priority=_flat(f.priority), disposition=_flat(f.disposition),
-            reason=_flat(f.reason), corrected_by=tuple(_flat(c) for c in f.corrected_by),
-            issue=_flat(f.issue) if f.issue is not None else None,
+            f, id=_flat(f.id), severity=_flat(f.severity),
+            disposition=_flat(f.disposition), evidence_kind=_flat(f.evidence_kind),
+            evidence_ref=flat(f.evidence_ref), summary=flat(f.summary), rule=flat(f.rule),
+            corrected_by=tuple(_flat(c) for c in f.corrected_by), same_as=flat(f.same_as),
         )
         for f in run.findings.findings
     ))
     return replace(run, reviewers=tuple(_flat(r) for r in run.reviewers), findings=findings)
+
+
+def _linked_security(runs: Sequence[EarlierRun]) -> tuple[EarlierRun, ...]:
+    """`runs` with `security` carried along every `same_as` link, either way.
+
+    The writer strips a linked record only while the trunk withholds, and a
+    repository that opted in leaves the other end readable.
+    """
+    findings = list(recorded_findings(runs))
+    marked = {f.id for f in findings if f.security}
+    grew = True
+    while grew:
+        grew = False
+        for f in findings:
+            if f.same_as and (f.id in marked) != (f.same_as in marked):
+                marked |= {f.id, f.same_as}
+                grew = True
+    return tuple(
+        replace(run, findings=replace(run.findings, findings=tuple(
+            replace(f, security=f.id in marked) for f in run.findings.findings
+        ))) if run.findings else run
+        for run in runs
+    )
 
 
 # A full or abbreviated commit id, as git prints one: SHA-1 or SHA-256.
@@ -272,28 +307,49 @@ def _where(ref: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
     return "rewritten" if ref in rewritten or not is_commit_id(ref) else "earlier"
 
 
+def _given(text: str | None) -> str:
+    return "not recorded" if text is None else _quote(text)
+
+
+def _detail_lines(f: Finding) -> list[str]:
+    """What the record says about the finding beyond its classification."""
+    if f.security:
+        return ["  details withheld"]
+    lines = [f"  summary: {_given(f.summary)}"]
+    if f.rule is not None:
+        lines.append(f"  rule: {_quote(f.rule)}")
+    if f.evidence_kind == "issue":
+        ref = f.evidence_ref
+        lines.append(f"  issue: {'not recorded' if ref is None else _field(ref, _ISSUE)}")
+    else:
+        # A rejected finding carries the check that settled it, which a
+        # reviewer reruns at the head to see whether it still holds (FR-005).
+        label = "check" if f.disposition == "rejected" else "reason"
+        lines.append(f"  {label} ({_field(f.evidence_kind, _KIND)}): {_given(f.evidence_ref)}")
+    return lines
+
+
 def _finding_lines(
     f: Finding, commits: Sequence[str], rewritten: frozenset[str],
 ) -> list[str]:
-    where = _quote(f.path) + (f":{f.line}" if f.line is not None else "")
-    head = " · ".join(
-        (
-            _field(f.id, _ID), f"run {f.run:03d}", where,
-            _field(f.priority, _PRIORITY), _field(f.disposition, _DISPOSITION),
-        )
-    )
-    # A rejected finding carries the check that settled it, which a reviewer
-    # reruns at the head to see whether it still holds (FR-005).
-    label = "check" if f.disposition == "rejected" else "reason"
-    lines = [f"- {head}", f"  {_quote(f.summary)}", f"  {label}: {_quote(f.reason)}"]
-    if f.issue:
-        lines.append(f"  issue: {_field(f.issue, _ISSUE)}")
+    head = [
+        _field(f.id, _ID), f"run {f.run:03d}",
+        _field(f.severity, _SEVERITY), _field(f.disposition, _DISPOSITION),
+    ]
+    if f.security:
+        head.append("security")
+    if f.same_as:
+        head.append(f"same as {_field(f.same_as, _ID)}")
+    lines = ["- " + " · ".join(head), *_detail_lines(f)]
     if f.corrected_by:
         marked = ", ".join(
             f"{c[:7] if is_commit_id(c) else _quote(c)} ({_where(c, commits, rewritten)})"
             for c in f.corrected_by
         )
         lines.append(f"  corrected by {marked}")
+    elif f.commits_withheld:
+        count = "" if f.commit_count is None else f"{_plural(f.commit_count, 'commit')}, "
+        lines.append(f"  corrected by {count}withheld")
     return lines
 
 
@@ -302,17 +358,27 @@ def _findings_lines(
 ) -> list[str]:
     if run.findings is None:
         return [f"- run {run.number:03d} · findings unrecorded"]
+    partial = (
+        [f"- run {run.number:03d} · findings partial: a report changed after they were recorded"]
+        if run.findings.partial else []
+    )
     if not run.findings.findings:
-        return [f"- run {run.number:03d} · no findings"]
-    return [line for f in run.findings.findings for line in _finding_lines(f, commits, rewritten)]
+        return partial or [f"- run {run.number:03d} · no findings"]
+    return partial + [
+        line for f in run.findings.findings for line in _finding_lines(f, commits, rewritten)
+    ]
 
 
 def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list[str]:
     if all(r.findings is None for r in earlier):
         return [_NONE_RECORDED]
-    # Beside an unrecorded run, "no earlier finding" would claim something
-    # nobody knows (FR-007), so the label says only what was recorded.
-    none = "no recorded finding" if any(r.findings is None for r in earlier) else "no earlier finding"
+    # "no earlier finding" claims every correction is known. An unrecorded or
+    # partial run, or a withheld commit list, leaves one that may not be
+    # (FR-007), so the label then says only what was recorded.
+    unknown = any(_state(r) != "recorded" for r in earlier) or any(
+        f.commits_withheld for f in recorded_findings(earlier)
+    )
+    none = "no recorded finding" if unknown else "no earlier finding"
     def correcting(commit: str) -> list[str]:
         return [
             _field(f.id, _ID) for f in recorded_findings(earlier)
@@ -336,7 +402,7 @@ def build_brief(
     covering `commits`. `rewritten` holds the correcting commits that are no
     longer on the branch. The same inputs give the same bytes, since the
     `sha256` in `run.json` is what shows every reviewer read one text."""
-    runs = tuple(_flat_run(r) for r in earlier)
+    runs = _linked_security(tuple(_flat_run(r) for r in earlier))
     counts = _counts(runs)
     heading = f"# Earlier rounds of {group}" + (f" on {branch}" if branch else "")
     lines = [heading, "", _FRAMING, "## Runs", *(_run_line(r) for r in runs), ""]

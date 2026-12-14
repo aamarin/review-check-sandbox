@@ -9050,9 +9050,12 @@ def review_start_cmd(
     override_lines = local.override_lines.get(group, [])
     for line in override_lines:
         _say(f"⚠ {line}")
+    from wfctl.evidence import finding_reader
+
     try:
         started = _review.start(
             repo_root, agent_dir, chosen, branch=branch, cap=cap,
+            findings=finding_reader(agent_dir),
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
             notes={"reason": reason, "from_fixes": from_fixes,

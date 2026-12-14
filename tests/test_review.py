@@ -3981,7 +3981,7 @@ def test_completing_a_run_keeps_its_brief_field(repo: Path, state: Path) -> None
 
 
 def reader_for(findings: dict[int, object]) -> object:
-    """A stand-in for #1159's reader: a run's findings by number, raising
+    """A stand-in for the finding reader: a run's findings by number, raising
     where the value is an exception."""
     def read(group: str, number: int) -> object:
         value = findings.get(number)
@@ -4004,7 +4004,7 @@ def test_a_correcting_commit_is_marked_by_where_it_is_now(repo: Path, state: Pat
     this_fix = commit(repo, "b")
     corrected = (this_fix, earlier_fix, dropped, "f" * 40)
     reader = reader_for({1: RunFindings((Finding(
-        "F-0001", 1, "x.py", None, "s", "nit", "applied", "r", corrected,
+        "F-0001", 1, "nit", "applied", "code", "r", "s", corrected_by=corrected,
     ),))})
 
     _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
@@ -4043,13 +4043,13 @@ def test_a_disposition_recorded_mid_round_reaches_the_next_brief(
     start_runs(repo, state, 2)
     before = (run_dir(state, 2) / "brief.md").read_bytes()
     reader = reader_for({1: RunFindings((Finding(
-        "F-0001", 1, "x.py", None, "s", "nit", "rejected", "checked", (),
+        "F-0001", 1, "nit", "rejected", "code", "checked", "s",
     ),))})
 
     _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
 
     assert (run_dir(state, 2) / "brief.md").read_bytes() == before
-    assert '- F-0001 · run 001 · "x.py" · nit · rejected' in (
+    assert '- "F-0001" · run 001 · nit · rejected' in (
         run_dir(state, 3) / "brief.md"
     ).read_text()
 
@@ -4069,19 +4069,19 @@ def test_an_earlier_run_lists_only_its_expected_reviewers(repo: Path, state: Pat
 def test_the_earlier_line_counts_what_the_written_brief_lists(repo: Path, state: Path) -> None:
     """The coordinator reads the line and a reviewer reads the file `start`
     wrote, so the counts have to agree on disk and not only in the builder
-    (C7). The CLI passes no reader until #1159, so this goes through `start`."""
+    (C7)."""
     from wfctl.evidence._brief import Finding, RunFindings
 
     commit(repo, "a")
     start_runs(repo, state, 2)
     reader = reader_for({1: RunFindings(tuple(
-        Finding(f"F-{n}", 1, "x.py", None, "s", "nit", d, "r", ())
+        Finding(f"F-{n}", 1, "nit", d, "code", "r", "s")
         for n, d in enumerate(("applied", "rejected", "applied"))
     ))})
 
     started = _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
     text = (run_dir(state, 3) / "brief.md").read_text()
-    listed = [line.rsplit(" · ", 1)[1] for line in text.splitlines() if line.startswith("- F-")]
+    listed = [line.rsplit(" · ", 1)[1] for line in text.splitlines() if line.startswith('- "F-')]
 
     assert started.brief is not None
     assert "3 findings (2 applied, 1 rejected)" in started.brief.line
@@ -4122,7 +4122,7 @@ def test_a_correcting_commit_that_reads_as_an_option_is_rewritten(
     commit(repo, "a")
     start_runs(repo, state, 1)
     reader = reader_for({1: RunFindings((Finding(
-        "F-0001", 1, "x.py", None, "s", "nit", "applied", "r", ("--help",),
+        "F-0001", 1, "nit", "applied", "code", "r", "s", corrected_by=("--help",),
     ),))})
 
     started = _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
