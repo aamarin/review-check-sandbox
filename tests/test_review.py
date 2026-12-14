@@ -4057,3 +4057,16 @@ def test_an_earlier_run_lists_only_its_expected_reviewers(repo: Path, state: Pat
     path.write_text(json.dumps(record))
 
     assert _review.earlier_runs(state, "security")[0].reviewers == ("s1", "s2")
+
+
+def test_a_brief_line_above_the_verdict_still_counts() -> None:
+    """The dispatch bullet puts `Brief:` above `Reviewed:` because `judge`
+    counts a report only when it ends on its verdict. This pins `judge` as it
+    is, so a later change to either side shows up here."""
+    head = "a" * 40
+
+    above = f"Brief: read\nReviewed: {head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
+    last = f"Reviewed: {head[:7]}\n\nNo findings.\n\nVerdict: Approve\nBrief: read\n"
+
+    assert _review.judge(above, head) is None
+    assert _review.judge(last, head) == "no verdict at the end"
