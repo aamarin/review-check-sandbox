@@ -170,9 +170,11 @@ commit messages, and classifying English is the guess
 - Step 8 of `start-session/SKILL.md` becomes "follow the `Start` line", plus
   the three calls it leaves to the agent. The rationale for the table moves
   into the code that derives the route.
-- After a context compaction, a managed Claude Code hook prints the route and
-  the notices again, so the check doesn't depend on the agent remembering
-  step 8 through the compaction.
+- After a context compaction, step 8 tells the agent to run `wfctl status
+  --session` again before acting, and the handoff holds the open questions
+  and decisions. wfctl installs no hook that prints the route again, so the
+  check depends on the compaction summary keeping step 8. The hooks that
+  would remove that dependency are deferred to #682.
 - The stale warning in `wfctl start` stays as #354 wrote it. The session report
   reads the same stop event through `last_stop_event`, so the warning and the
   route can't disagree about which stop was last.
@@ -188,4 +190,6 @@ commit messages, and classifying English is the guess
 - 2026-12-14  amended     — the `Start` line prints above the handoff rather than at the end of the report, so the handoff stays last (#434 analyze D3, approved by the maintainer)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — route 3 reads logged actions and the push state beside the commits, a stale handoff grants no approval, each list caps at 20 with its total, and a compaction hook prints the route again (#434 plan review PR-029, PR-034, PR-038, PR-039, authorized by the maintainer)
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — no compaction hook: after a compaction the agent runs the report again as step 8 says, and the hooks move to #682 (maintainer decision, relayed 2026-12-14)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
