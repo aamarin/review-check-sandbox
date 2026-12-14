@@ -32,7 +32,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -1165,6 +1165,50 @@ def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
     return found
 
 
+def _with_findings(
+    runs: list[EarlierRun], group: str, reader: FindingReader | None,
+) -> list[EarlierRun]:
+    """`runs` with each readable run's findings from `reader`.
+
+    A reader that raises costs that run's findings and never the start, since
+    the brief is context and refuses nothing (FR-011). Nothing is known about
+    an unreadable run, its findings included.
+    """
+    if reader is None:
+        return runs
+    out: list[EarlierRun] = []
+    for run in runs:
+        found = None
+        if run.readable:
+            try:
+                found = reader(group, run.number)
+            except Exception:
+                found = None
+        out.append(replace(run, findings=found))
+    return out
+
+
+def _rewritten(
+    repo_root: Path, runs: Sequence[EarlierRun], commits: Sequence[str], head: str,
+    timeout: float | None,
+) -> frozenset[str]:
+    """The correcting commits that are no longer on the branch.
+
+    A rebase or an amend drops the commit that corrected a finding, and the
+    finding still stands as recorded, so the brief lists it and marks the
+    commit rewritten rather than leaving it off (FR-014, R-006). A commit this
+    repository never saw is rewritten too.
+    """
+    named = {
+        sha for run in runs for f in (run.findings.findings if run.findings else ())
+        for sha in f.corrected_by
+    } - set(commits)
+    return frozenset(
+        sha for sha in named
+        if not (is_commit(repo_root, sha, timeout) and _is_ancestor(repo_root, sha, head, timeout))
+    )
+
+
 def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
     """Every commit a completed run of `group` listed, across all its runs.
 
@@ -1410,8 +1454,11 @@ def start(
             except FileExistsError:
                 number += 1
         # Read before this run's `run.json` exists, so this run isn't among them.
-        earlier = earlier_runs(agent_dir, group.name)
-        brief = build_brief(group.name, branch, earlier, found.commits) if earlier else None
+        earlier = _with_findings(earlier_runs(agent_dir, group.name), group.name, findings)
+        brief = build_brief(
+            group.name, branch, earlier, found.commits,
+            _rewritten(repo_root, earlier, found.commits, head, timeout),
+        ) if earlier else None
         record: dict[str, object] = {
             "group": group.name,
             "run": number,

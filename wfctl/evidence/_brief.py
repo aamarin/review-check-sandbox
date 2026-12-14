@@ -11,6 +11,7 @@ a brief without a repository.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -177,12 +178,53 @@ def _run_line(run: EarlierRun) -> str:
     return f"- run {run.number:03d} · {_plural(run.commits, 'commit')} · {reviewers} · {status}"
 
 
-def _findings_lines(run: EarlierRun) -> list[str]:
+# Every character `str.splitlines` breaks on. A finding record's text is the
+# coordinating agent's, and any one of these in it would let that text start
+# a line of its own, such as a heading that reads as wfctl's (R-008).
+_BREAKS = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
+def _flat(text: str) -> str:
+    return _BREAKS.sub(" ", text)
+
+
+def _quote(text: str) -> str:
+    """`text` on one line in double quotes, with its own quotes and
+    backslashes escaped, so the reviewer sees where it starts and ends."""
+    return '"' + _flat(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _where(sha: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
+    if sha in commits:
+        return "in this run"
+    return "rewritten" if sha in rewritten else "earlier"
+
+
+def _finding_lines(
+    f: Finding, commits: Sequence[str], rewritten: frozenset[str],
+) -> list[str]:
+    where = _flat(f.path) + (f":{f.line}" if f.line is not None else "")
+    head = " · ".join((_flat(f.id), f"run {f.run:03d}", where, _flat(f.priority), _flat(f.disposition)))
+    # A rejected finding carries the check that settled it, which a reviewer
+    # reruns at the head to see whether it still holds (FR-005).
+    label = "check" if f.disposition == "rejected" else "reason"
+    lines = [f"- {head}", f"  {_quote(f.summary)}", f"  {label}: {_quote(f.reason)}"]
+    if f.corrected_by:
+        marked = ", ".join(f"{c[:7]} ({_where(c, commits, rewritten)})" for c in f.corrected_by)
+        lines.append(f"  corrected by {marked}")
+    if f.issue:
+        lines.append(f"  issue: {_flat(f.issue)}")
+    return lines
+
+
+def _findings_lines(
+    run: EarlierRun, commits: Sequence[str], rewritten: frozenset[str],
+) -> list[str]:
     if run.findings is None:
         return [f"- run {run.number:03d} · findings unrecorded"]
     if not run.findings.findings:
         return [f"- run {run.number:03d} · no findings"]
-    return []
+    return [line for f in run.findings.findings for line in _finding_lines(f, commits, rewritten)]
 
 
 def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list[str]:
@@ -191,7 +233,15 @@ def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list
     # Beside an unrecorded run, "no earlier finding" would claim something
     # nobody knows (FR-007), so the label says only what was recorded.
     none = "no recorded finding" if any(r.findings is None for r in earlier) else "no earlier finding"
-    return ["## This run's commits"] + [f"- {c[:7]} · {none}" for c in commits]
+    corrects: dict[str, list[str]] = {}
+    for run in earlier:
+        for f in run.findings.findings if run.findings else ():
+            for sha in f.corrected_by:
+                corrects.setdefault(sha, []).append(_flat(f.id))
+    return ["## This run's commits"] + [
+        f"- {c[:7]} · " + (f"corrects {', '.join(corrects[c])}" if c in corrects else none)
+        for c in commits
+    ]
 
 
 def build_brief(
@@ -209,6 +259,6 @@ def build_brief(
     counts = _counts(runs)
     heading = f"# Earlier rounds of {group}" + (f" on {branch}" if branch else "")
     lines = [heading, "", _FRAMING, "## Runs", *(_run_line(r) for r in runs), ""]
-    lines += ["## Findings", *(line for r in runs for line in _findings_lines(r)), ""]
+    lines += ["## Findings", *(line for r in runs for line in _findings_lines(r, commits, rewritten)), ""]
     lines += _commit_lines(runs, commits)
     return Brief("\n".join(lines) + "\n", runs, counts, _line(runs, counts))

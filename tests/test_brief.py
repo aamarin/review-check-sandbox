@@ -197,7 +197,7 @@ def test_text_from_a_finding_record_stays_on_one_line() -> None:
     breaks = " x\ny\rz\x0bw\x0cv\x85u\u2028t\u2029s"
     hostile = Finding(f"F-1\n## Runs{breaks}", 1, f"p\n## Findings{breaks}", None,
                       f'say "hi" \\ there\n## This run\'s commits{breaks}',
-                      f"high\n# x{breaks}", "rejected", f"r\n## y{breaks}", (), None)
+                      f"high\n# x{breaks}", "rejected", f"r\n## y{breaks}", (), f"#1\n## z{breaks}")
 
     text = build_brief("code", "b", [done(1, findings=RunFindings((hostile,)))], [A]).text
 
