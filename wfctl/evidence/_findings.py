@@ -136,7 +136,7 @@ def record_findings(
     context = _Context(repo_root, agent_dir, group, run.number, reports)
     entries = _validate(context, _read_table(table))
     record = {
-        "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review._now(),
+        "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review.utc_now(),
         "reports": {slot: r.digest for slot, r in reports.items()}, "entries": entries,
     }
     path = run.path / "findings.json"
@@ -151,7 +151,7 @@ def _completed_run(agent_dir: Path, group: str, number: int | None) -> _review.R
     check = f"Run `wfctl review check {group}` first."
     try:
         if number is None:
-            for candidate in reversed(_review._run_numbers(agent_dir, group)):
+            for candidate in reversed(_review.run_numbers(agent_dir, group)):
                 run = _review.run_at(agent_dir, group, candidate)
                 if run is not None and run.record.get("completed_at") is not None:
                     return run
@@ -171,16 +171,16 @@ def _counted_reports(run: _review.Run) -> dict[str, _Report]:
     when a report changes afterwards."""
     reports: dict[str, _Report] = {}
     problems = []
-    for roster in _review._roster(run):
-        if not roster.expected:
+    for line in _review.judged_roster(run):
+        if not line.expected:
             continue
-        if not roster.counted:
-            problems.append(f"{roster.id}.md no longer counts: {roster.note}")
+        if not line.counted:
+            problems.append(f"{line.id}.md no longer counts: {line.note}")
             continue
-        data = (run.path / f"{roster.id}.md").read_bytes()
+        data = (run.path / f"{line.id}.md").read_bytes()
         text = data.decode("utf-8", errors="replace")
-        reports[roster.id] = _Report(
-            roster.id, hashlib.sha256(data).hexdigest(), text,
+        reports[line.id] = _Report(
+            line.id, hashlib.sha256(data).hexdigest(), text,
             [severity for _, severity in finding_lines(text)])
     if problems:
         raise FindingsRefused(problems, "Restore the reports the run counted.")
@@ -415,14 +415,14 @@ def _group_rules(context: _Context) -> _GroupRules:
     return _GroupRules(
         escalation=any(g.name == context.group and g.skill == "testing-review" for g in trunk),
         security=(bool(trunk_problems or branch_problems) or context.group == "security"
-                  or any(_review._is_security(g) for g in listed)),
+                  or any(_review.is_security_group(g) for g in listed)),
     )
 
 
 def _earlier_entries(context: _Context) -> dict[str, dict]:
     """The entries of every earlier run of the group, keyed by ID."""
     entries: dict[str, dict] = {}
-    for number in _review._run_numbers(context.agent_dir, context.group):
+    for number in _review.run_numbers(context.agent_dir, context.group):
         if number >= context.run:
             break
         folder = _review.group_dir(context.agent_dir, context.group) / "runs" / f"{number:03d}"
