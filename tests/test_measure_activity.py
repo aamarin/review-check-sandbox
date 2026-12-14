@@ -366,3 +366,25 @@ def test_an_ordinary_commit_beside_a_corrects_commit_keeps_the_fix() -> None:
                   call("c1", "11:00:00", commit=True), commit("abc", "11:00:01"),
                   commit("def", "11:00:02", corrects=False), call("c2", "11:05:00"))
     assert found["c1"] == ("correction", "inferred", None)
+
+
+def test_a_sessions_last_committing_call_ends_at_the_next_call_of_any_session() -> None:
+    """C4, C8. A restarted session's first call is the next call on the
+    branch, so the old session's last committing call claimed the new
+    session's fix, and the fix went to neither."""
+    clean = (run("security", 1, "10:00:00", "10:10:00"), report("security", 1, "s1"))
+    found = label(IMPLEMENT, *clean, event("start", "10:30:00", step="pre-open"),
+                  call("a1", "10:40:00", session="a", commit=True),
+                  call("b1", "11:00:00", session="b", commit=True), commit("fix", "11:00:01"))
+    assert found["b1"] == ("correction", "inferred", None)
+    assert found["a1"] != ("correction", "inferred", None)
+
+
+def test_a_last_committing_call_ends_at_the_next_step_event() -> None:
+    """C4. With no later call, a step event still says the session moved on,
+    so a fix after it isn't this call's."""
+    clean = (run("security", 1, "10:00:00", "10:10:00"), report("security", 1, "s1"))
+    found = label(IMPLEMENT, *clean, event("start", "10:30:00", step="pre-open"),
+                  call("c1", "10:40:00", commit=True), commit("plain", "10:40:01", corrects=False),
+                  event("resume", "10:50:00", step="pre-open"), commit("fix", "11:00:00"))
+    assert found["c1"] != ("correction", "inferred", None)
