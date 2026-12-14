@@ -32,7 +32,7 @@ from wfctl._spec_store import NETWORK_TIMEOUT, Git
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "private_tracked", "private_unpushed",
+    "commit_failed", "private_inside",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -41,17 +41,8 @@ Outcome = Literal[
 # found nothing to store, and a removal treats them as fine.
 FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "private_tracked", "private_unpushed",
+    "commit_failed", "private_inside",
 })
-
-# A folder named `private`, at any depth, holds an unfixed security finding's
-# details (`private-findings-stay-local`). The state repository's upstream is
-# whatever the user chose for backups and can be public, so these files never
-# leave the machine. A pathspec on wfctl's own `git add` rather than a
-# `.gitignore` rule, since the user owns that file and a rule there can be
-# deleted with no error.
-_PRIVATE = ":(glob)**/private/**"
-_NOT_PRIVATE = ":(exclude,glob)**/private/**"
 
 
 class StateStoreResult(NamedTuple):
@@ -69,7 +60,6 @@ class StateStoreResult(NamedTuple):
     unpushed: int = 0
     abort_failed: bool = False
     lock_file: str | None = None
-    base: str | None = None
 
     @property
     def exit_code(self) -> int:
@@ -165,19 +155,11 @@ def report_line(result: StateStoreResult) -> list[str]:
             return lines
         case "commit_failed":
             return [f"⚠ couldn't commit in the state dir: {r.reason}"]
-        case "private_tracked":
-            return [f"⚠ the state repository tracks {r.file}, which holds an unfixed security "
-                    "finding, so nothing was committed or pushed",
-                    f"  Run git -C {r.top} rm --cached -r -- '{r.file}', then store again"]
-        case "private_unpushed":
-            lines = [f"⚠ a commit that isn't on {r.upstream} yet carries {r.file}, which holds "
-                     "an unfixed security finding, so nothing was pushed"]
-            if r.base:
-                lines.append(f"  Run git -C {r.top} reset --soft {r.base}, then store again. This "
-                             "combines the unpushed commits into one and leaves your files unchanged")
-            else:
-                lines.append(f"  Remove {r.file} from every commit in {r.top}, then store again")
-            return lines
+        case "private_inside":
+            return [f"⚠ the state repository at {r.top} contains {r.file}, where unfixed "
+                    "security findings are kept, so nothing was committed or pushed",
+                    f"  Set WFCTL_STATE_DIR to a folder that doesn't contain {r.file}, or move "
+                    f"{r.file} out of {r.top}, then store again"]
 
 
 def _start_folder(repo_root: Path | None, branch: str | None) -> tuple[Path, list[Path]]:
@@ -370,6 +352,17 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     full = head.stdout.strip()
     check_repo(top)
 
+    # The private folders sit outside the state dir, so the store never
+    # stages them (`private-findings-stay-local`). A pin to `$XDG_STATE_HOME` or
+    # above, or a link from the private folders into this repository, puts
+    # them back inside it, and `git add -A` would then commit every finding.
+    # Comparing real paths finds both, and the refusal comes before the
+    # first write, whether or not a private file exists yet, since the next
+    # session would create one there.
+    private = core.private_root()
+    if private.resolve().is_relative_to(Path(top).resolve()):
+        return run.result("private_inside", file=str(private))
+
     stopped = _commit(run, repo_root, full)
     if stopped is not None:
         return stopped
@@ -419,18 +412,8 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
 
 def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
     """Stage every change in the repository and commit it, or return the
-    outcome that stopped the commit.
-
-    A private file an earlier commit tracks would reach the upstream with that
-    commit whatever this run stages, so the whole run stops on one.
-    """
-    tracked = run("ls-files", "-z", "--", _PRIVATE)
-    if tracked.returncode:
-        return run.failure(tracked)
-    named = [name for name in tracked.stdout.split("\0") if name]
-    if named:
-        return run.result("private_tracked", file=named[0])
-    added = run("add", "-A", "--", ".", _NOT_PRIVATE)
+    outcome that stopped the commit."""
+    added = run("add", "-A")
     if added.returncode:
         return run.failure(added)
     staged = run("diff", "--cached", "--name-only", "-z")
@@ -597,18 +580,6 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
         return run.failure(carried)
     if not run.files:
         run.unpushed = carried
-    # If you untrack a private file, the commits that added it still hold it,
-    # and the push sends every commit the upstream doesn't have. That's why
-    # this check reads the commits being sent, not the index `_commit` reads.
-    # A deletion doesn't count, since it removes a file that an older wfctl
-    # may already have pushed.
-    sending = f"{upstream}..{held}" if upstream else held
-    carrying = run("log", "--format=", "--name-only", "--diff-filter=d", "-z", sending, "--", _PRIVATE)
-    if carrying.returncode:
-        return run.failure(carrying)
-    found = [name.strip() for name in carrying.stdout.split("\0") if name.strip()]
-    if found:
-        return run.result("private_unpushed", file=found[0], base=run.short(upstream) if upstream else None)
     # A remote-tracking branch left behind, such as by a push to the URL,
     # counted commits the remote then showed the upstream already has.
     if upstream and not carried and not run.files:

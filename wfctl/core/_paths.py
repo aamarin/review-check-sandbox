@@ -1527,6 +1527,37 @@ def state_root(repo_root: Path) -> Path:
     return Path(override) if override else project_state_dir(repo_root)
 
 
+def private_root() -> Path:
+    """`$XDG_STATE_HOME/wfctl-private`, the parent of every private folder.
+
+    An unfixed security finding's details go here rather than in the state dir
+    (`private-findings-stay-local`). The state dir can be a repository whose
+    upstream is public, so the folder sits beside wfctl's state folder rather
+    than inside it, and `WFCTL_STATE_DIR` doesn't move it. A pin names one
+    folder for every branch, and following it would put every branch's
+    findings back in one file.
+    """
+    xdg_base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
+    return xdg_base / "wfctl-private"
+
+
+def private_dir(repo_root: Path, branch: str, create: bool = True) -> Path:
+    """The branch's private folder, `<private_root>/<project>/<branch>`.
+
+    One folder per project and branch, so one branch's session can't rewrite
+    another's entry. Created readable only by the user, since the details in
+    it describe an open hole in the project. The root is set too, because it
+    is the folder another user would list.
+    """
+    root = private_root()
+    d = root / project_name(repo_root) / branch
+    if create:
+        d.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in (root, d):
+            folder.chmod(0o700)
+    return d
+
+
 def state_dir_pinned() -> bool:
     """Is `WFCTL_STATE_DIR` set, so that one folder serves every branch?"""
     return bool(os.environ.get(STATE_DIR_OVERRIDE))

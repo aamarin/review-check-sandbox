@@ -69,9 +69,11 @@ the `writing-an-issue` skill. During implementation, file it at review.
 
 Until then, append each finding you leave open under `## In Flight` (step 8
 says where): a deferred one waiting to be filed, and a material one that's
-unfixed or unverified. A restarted session reads only the handoff, so carry it
-into each later handoff until it's fixed, filed, or rejected with the check that
-settled it. A later session that checks it and finds it wrong rejects it the
+unfixed or unverified. Name this branch in each entry (`git branch
+--show-current`), since every branch writes to one handoff when
+`WFCTL_STATE_DIR` is set. A restarted session reads only the handoff, so carry
+it into each later handoff until it's fixed, filed, or rejected with the check
+that settled it. A later session that checks it and finds it wrong rejects it the
 same way, and the handoff it writes says how the entry closed (`end-session`
 step 4).
 
@@ -174,14 +176,15 @@ depending on whether the repository has opted in to filing security findings
    `file_security_findings` to `true`. Under `## In Flight` (step 8 says
    where), write only the issue number, such as `open security finding: #1234`.
    It's a filed finding from then on, so it closes when the issue does.
-2. If wfctl refuses the filing, write the details to `$(wfctl
-   state-dir)/private/security-findings.md`. Give the entry a heading that
-   says nothing about the defect, such as the date and a number (`## 2026-12-14
-   1`), and describe the case below it. `wfctl store state` never stages a
-   folder named `private`, so the details stay on this machine. Under `## In
-   Flight`, write only a pointer, such as `private, until fixed:
-   private/security-findings.md, 2026-12-14 1`, and tell the maintainer in the
-   conversation. The handoff is pushed, so a heading such as "notes write
+2. If wfctl refuses the filing, write the details to
+   `security-findings.md` in the folder `wfctl state-dir --private` prints.
+   That folder sits outside the state repository, one per project and branch,
+   so `wfctl store state` never pushes it and no other branch writes to it.
+   Give the entry a heading that says nothing about the defect, such as the
+   date and a number (`## 2026-12-14 1`), and describe the case below it.
+   Under `## In Flight`, write only a pointer naming this branch and the
+   heading, such as `private, until fixed: 1167-x, 2026-12-14 1`, and tell
+   the maintainer in the conversation. The handoff is pushed, so a heading such as "notes write
    through an alias" would publish the defect. Carry the pointer into each later handoff
    until the finding is fixed, rejected with the check that settled it, or
    filed where the maintainer said, and then delete its entry from the file.

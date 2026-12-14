@@ -185,12 +185,17 @@ same close as the hook; nothing here can tell the two apart, and it does not try
 
    Then copy each open finding the last handoff carried under `## In Flight`,
    word for word, below this session's lines, including any entry that starts
-   with `private, until fixed:`. That entry is a pointer to
-   `private/security-findings.md` in the state dir, so copy the pointer and
+   with `private, until fixed:`. That entry points at `security-findings.md`
+   in the folder `wfctl state-dir --private` prints, so copy the pointer and
    never the file's contents, since the handoff is stored with the rest of the
    state dir. `resolving-engineering-findings` keeps an open finding there
    until it's fixed, filed, or rejected with the check that settled it, and
    rewriting the section from this session alone drops it.
+   If `WFCTL_STATE_DIR` is set, every branch shares one handoff. Then judge
+   only an entry that names this branch (`git branch --show-current`) or this
+   feature, the last folder of the `FEATURE_DIR` that `wfctl feature-paths`
+   prints, and carry every other entry word for word, including one that
+   names neither.
    Leave an entry out only once its finding is fixed, filed, or rejected with
    the check that settled it. Then say how it closed in `What We Accomplished`:
    the commit, the issue, or the check and its result. For an entry that
@@ -199,10 +204,7 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    entry is the exception. It waits on the maintainer, so carry it until the
    maintainer signs off the plan or says the BLOCKER stands. If the maintainer
    said it stands, carry the `stands: plan review` line in its place, as
-   `commands/plan-review.md` section 3 writes it. Judge only the entries whose
-   feature is the last folder of the `FEATURE_DIR` that `wfctl feature-paths`
-   prints, and carry every other feature's entry word for word, since every
-   branch shares one handoff when `WFCTL_STATE_DIR` is set. Drop a `rejected:
+   `commands/plan-review.md` section 3 writes it. Drop a `rejected:
    plan review` entry once its `plan.md` identity no longer matches `cat
    <path> | git hash-object --stdin`, with `plan.md` in that `FEATURE_DIR` as
    the path, since plan review no longer counts it.

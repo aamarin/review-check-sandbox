@@ -525,7 +525,7 @@ def test_a_revise_run_may_write_the_rejection_and_keeps_the_maintainers_ruling()
     _says(
         _SKILLS / "end-session" / "SKILL.md",
         "drop a `rejected: plan review` entry once its `plan.md` identity no longer matches",
-        "judge only the entries whose feature is the last folder of the `feature_dir`",
+        "or this feature, the last folder of the `feature_dir`",
     )
 
 

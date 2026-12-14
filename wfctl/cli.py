@@ -32,6 +32,7 @@ from wfctl.core import (
     get_repo_root,
     is_detached,
     main_checkout,
+    private_dir,
     project_name,
     decided_on_this_branch,
     non_record_subtrees,
@@ -1800,6 +1801,10 @@ def state_dir_cmd(
     branch: str = typer.Option(
         None, "--branch", help="Another branch's state dir, instead of the active one."
     ),
+    private: bool = typer.Option(
+        False, "--private",
+        help="The branch's private folder, outside the state dir, for an unfixed security finding.",
+    ),
 ) -> None:
     """Print a state directory path — the active branch's, or --branch's."""
     import os
@@ -1836,6 +1841,9 @@ def state_dir_cmd(
         if ref_ok.returncode != 0 or branch.startswith("-"):
             err.print(f"[red]✗ not a valid branch name: {branch}[/red]")
             raise typer.Exit(1)
+        if private:
+            print(private_dir(repo_root, branch))
+            return
         # The override names one directory outright and has no branch component
         # to substitute, so it can only ever answer for the active branch.
         # Answering with it anyway hands the caller the *active* branch's dir
@@ -1848,6 +1856,10 @@ def state_dir_cmd(
             )
             raise typer.Exit(1)
         agent_dir = resolve_agent_dir(repo_root, branch)
+    elif private:
+        # The pin doesn't apply here, so the active branch's folder is the
+        # branch's own even when every branch shares one state dir.
+        agent_dir = private_dir(repo_root, active_branch)
 
     # Plain print: output is consumed by $(wfctl state-dir); rich wraps at
     # terminal width and would inject a newline mid-path.
