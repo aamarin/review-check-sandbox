@@ -925,7 +925,8 @@ def test_the_command_writes_a_reassessment_before_the_third_fix() -> None:
     assert "When the count reaches two, write the reassessment before the third fix" in step
     assert "one `### <first ID in the family>` subsection" in step
     assert "`.agents/skills/resolving-engineering-findings/references/reassessment.md`" in step
-    assert "the `plan.md` identities in the report's `## Reviewed inputs` rows" in step
+    assert "the `Reviewed` lines of the earlier sections in `FEATURE_DIR/scans/plan-review.md`" in step
+    assert "report's `## Reviewed inputs` rows" not in step
     assert "`.agents/skills/design-levels/SKILL.md`" in step
     assert "tell the user which link dangles" in step
     for path in re.findall(r"`\.agents/skills/([^`]+)`", step):
@@ -991,3 +992,56 @@ def test_the_source_notes_record_each_convergence_technique() -> None:
         assert f"### Row {row}:" in section, row
         paragraph = section[section.index(f"### Row {row}:") :].split("\n### ")[0]
         assert re.search(r"^(Adopt|Adapt|Reject)\.", paragraph.split("\n", 2)[2], re.M), row
+
+
+# The paper walkthrough of the installed command (C12) found these. Each
+# would have let an agent following the text do the wrong thing.
+
+
+def test_the_approval_step_reads_auto_approve_again_after_the_review() -> None:
+    """The third plan review turns auto-approve off while the pass is
+    outstanding, and section 1 read the mode before that review ran, so the
+    agent would set dispositions at the cap without the user's table."""
+    approval = _approval()
+
+    assert "Read `auto_approve` from `wfctl status --json` again before this step" in approval
+
+
+def test_an_attended_run_with_an_unanswered_table_waits_without_handing_back() -> None:
+    """Section 8 hands back once the dispositions are done, and said nothing
+    about a table the user hasn't answered, so an agent could invoke the
+    orchestrator and move on past its own question."""
+    approval = _approval()
+
+    assert "end the turn with the table and don't hand back" in approval
+
+
+def test_the_reassessment_comes_before_the_table_and_only_before_a_fix() -> None:
+    """The walkthrough couldn't tell whether to write the reassessment before
+    or after the table, or whether a deferral owes one. A redesign also said
+    "before any edit to `plan.md`", which the reassessment itself is."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+
+    assert "Write it before the approval table, so the table's row can carry its choice" in step
+    assert "A finding that is deferred or rejected owes no reassessment" in step
+    assert "before any other edit to `plan.md` for the finding" in step
+
+
+def test_a_major_put_to_the_maintainer_is_no_longer_undecided() -> None:
+    """A MAJOR put to the maintainer under auto-approve became an "Open for
+    the maintainer" item and stayed undecided, so the next run chose revise
+    for it again beside the item's BLOCKER, and could add a second item."""
+    section1 = _section1()
+
+    assert "and isn't named by an \"Open for the maintainer\" item in `plan.md`" in section1
+
+
+def test_the_tasks_command_doesnt_promise_which_row_resolves_the_major() -> None:
+    """`/speckit.tasks` said `/plan-review` chooses a revise row, which is false
+    when a testing review is owed or an input changed. Either route resolves
+    the MAJOR, so the command names the outcome."""
+    text = " ".join(_TASKS_COMMAND.read_text().split())
+
+    assert "since that run chooses a `revise` row" not in text
+    assert "run `/speckit.tasks` again once it hands back" in text
