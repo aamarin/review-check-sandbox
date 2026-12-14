@@ -137,10 +137,18 @@ def _agent_time(calls: list[dict], prompts: list[dict]) -> tuple[int, int, dict[
             totals[bool(call.get("measurement"))] += shares[call["id"]]
             previous = call["ts"]
     # A subagent runs inside a coordinator's turn, so its time isn't added to
-    # the turns' total.
+    # the turns' total. A subagent continued in a later turn keeps its id, so
+    # a prompt between two of its calls starts a new leg, and the first call
+    # of a leg takes no share, the same as its very first call. Otherwise the
+    # idle time between the legs would count as effort.
+    turn_starts: dict[str, list[str]] = defaultdict(list)
+    for p in prompts:
+        turn_starts[p["session"]].append(p["ts"])
     for found in subagents.values():
         for before, call in zip([found[0], *found], found):
-            shares[call["id"]] = _seconds(before["ts"], call["ts"])
+            new_leg = any(instant(before["ts"]) < instant(t) <= instant(call["ts"])
+                          for t in turn_starts[call["session"]])
+            shares[call["id"]] = 0 if new_leg else _seconds(before["ts"], call["ts"])
     return int(totals[0]), int(totals[1]), shares
 
 

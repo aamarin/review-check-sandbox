@@ -162,8 +162,8 @@ def _run_window(c: dict, at: datetime, windows: list[_Window]) -> _Found | None:
 
 
 def _correction_window(c: dict, at: datetime, windows: list[_Window]) -> _Found | None:
-    """Rule 7. After a completed run, or a finished plan review pass, that found
-    something or was followed by a fix."""
+    """Rule 7. After a completed run that found something or was followed by a
+    fix, or after a plan review pass that found something."""
     holding = [w for w in windows if w.correction and w.holds(at)]
     if not holding:
         if any(w.unknown and w.holds(at) for w in windows):
@@ -236,14 +236,21 @@ def _correction_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> l
 
 
 def _pass_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> list[_Window]:
-    """After each finished plan or testing pass, up to the next finished pass,
-    a `review-start`, a sign-off, or the pipeline moving to another step.
+    """After each finished plan or testing pass made at a planning step, up to
+    the next finished pass, a `review-start`, a sign-off, or the pipeline
+    moving to another step. A window starts at the pass's time, which for a
+    testing pass is the reviewer's first write.
 
     A plan pass states its finding counts, so its window is correction when
     they sum to more than zero. A testing pass states none, so its window
     marks the calls in it as unknown rather than guessing either way. A
     `start` for the step the pass ran in is a session restart, and the fix
     goes on across it.
+
+    A pass made at `implement` opens no window. The design passes run the
+    testing review there and go on to code with no step event, so nothing
+    would end the window before the first review, and the build would read
+    as unknown.
     """
     passes = sorted((p for p in by_kind.get("review-pass", [])
                      if p.get("recorded") and p.get("ts")), key=_at)
@@ -252,6 +259,8 @@ def _pass_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> list[_W
         start = _at(p)
         here = next((e.get("step") for e in reversed(events)
                      if e["event"] in ("start", "resume") and _at(e) <= start), None)
+        if position(here) != "planning":
+            continue
         closers = [_at(o) for o in passes if _at(o) > start]
         closers += [_at(e) for e in events if _at(e) > start and (
             e["event"] == "review-start" or e["event"] in SIGN_OFFS
