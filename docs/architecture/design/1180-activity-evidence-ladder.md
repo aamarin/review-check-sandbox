@@ -71,6 +71,8 @@ The change the decision absorbs is one more kind of evidence. In the baseline it
 
 Each rule can be tested on its own, with hand-built windows and records, and the order can be tested by giving one call evidence for two rules. The failure this structure introduces is a rule placed in the wrong order. A test that pins the order, rule by rule, and a test per acceptance criterion catch it.
 
+One pair isn't ordered. A correction window and a reopened `implement` with an incomplete task contradict each other, so a coordinator call that both cover is `unattributed` with the reason `conflicting-evidence`.
+
 ## Verification
 
 - A test gives a call a reviewer's report link and a verification flag, and gets `review` with basis `recorded`, which pins that the report link outranks the flag.
@@ -82,3 +84,4 @@ Each rule can be tested on its own, with hand-built windows and records, and the
 - 2026-12-14  proposed  — #1180: the stage rule grows one kind of evidence at a time, in a file #1159 also changes
 - 2026-12-14  amended  — #1180 code review: the rules take their own arguments rather than one `Context`, the position rule always answers, and coordinators are labelled first
 - 2026-12-14  amended  — #1180 code review round 2: a subagent's last rule is its coordinator's label, not the position
+- 2026-12-14  amended  — #1180 PR review: a correction window and a reopened task no longer rank against each other, since neither record shows which one the call was doing

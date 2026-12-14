@@ -8,7 +8,7 @@ governs: evidence-and-derivation
 
 ## Decision
 
-When `wfctl start` or `wfctl resume` logs the pipeline step, the event also records two numbers from `tasks.md`: how many tasks it lists, and how many of them are incomplete. `wfctl measure` keeps both numbers. If `implement` reopens after a completed review run with an incomplete task, the calls after it are implementation. If every task is done, the reopening came from uncommitted fixes, and the calls take whatever correction evidence covers them.
+When `wfctl start` or `wfctl resume` logs the pipeline step, the event also records two numbers from `tasks.md`: how many tasks it lists, and how many of them are incomplete. `wfctl measure` keeps both numbers. If `implement` reopens after a completed review run with an incomplete task, the calls after it are implementation, unless a review's findings also cover them. Then the records conflict, and the calls are `unattributed`. If every task is done, the reopening came from uncommitted fixes, and the calls take whatever correction evidence covers them.
 
 ## Boundary
 
@@ -63,3 +63,4 @@ The two counts are integers, so the event log and the records hold no task text.
 
 - 2026-12-14  proposed    — #1180: the maintainer's approval is required for new evidence, and the first acceptance criterion depends on it
 - 2026-12-14  accepted    — approved at the permission prompt
+- 2026-12-14  amended     — #1180: an open task inside a correction window contradicts the findings, so it decides neither way

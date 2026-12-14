@@ -105,8 +105,8 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
         here = position(next((s for t, s in reversed(steps) if t <= at), None))
         if c["role"] == "coordinator":
             found = (_verification(c) or _fix(c, fixes) or _run_window(c, at, run_windows)
-                     or _correction_window(c, at, correction_windows)
-                     or _task_counts(at, events, first_review_done)
+                     or _unless_reopened(_correction_window(c, at, correction_windows),
+                                         _task_counts(at, events, first_review_done))
                      or _position(here, at, review_began))
         else:
             found = (_report_link(c) or _pass_writer(c, writers) or _description(c)
@@ -174,12 +174,20 @@ def _correction_window(c: dict, at: datetime, windows: list[_Window]) -> _Found 
     return _unattributed("concurrent-sessions")
 
 
+def _unless_reopened(window: _Found | None, reopening: _Found | None) -> _Found | None:
+    """Rules 7 and 8 together. A run or pass that found something doesn't make
+    all later work correction, so when `implement` also reopened with a task
+    left, the records support neither label."""
+    if window and reopening and window[0] == "correction":
+        return _unattributed("conflicting-evidence")
+    return window or reopening
+
+
 def _task_counts(at: datetime, events: list[dict],
                  first_review_done: datetime | None) -> _Found | None:
     """Rule 8. `implement` reopened after a completed review with a task left
-    to do. A later review start or sign-off makes the counts stale. It sits
-    after every rule that reads what was done, so an open task never overrides
-    a fix or a review."""
+    to do. A later review start or sign-off makes the counts stale. It never
+    overrides a verification, a fix commit, or a review."""
     if first_review_done is None:
         return None
     for e in reversed(events):
