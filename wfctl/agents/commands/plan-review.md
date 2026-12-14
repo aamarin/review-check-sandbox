@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER and undecided MAJOR findings the last review left open, either in a run of its own or as the continuation of a review that left no BLOCKER open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -53,7 +53,7 @@ from this table:
 | --- | --- |
 | `in_progress` or `done`, annotation `no scan file`, `scan file has no verdict`, or `scan file has no coverage rows` | scan |
 | `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, every open BLOCKER either has a `rejected` entry at the current `plan.md` identity or is an unanswered "Open for the maintainer" item, and no undecided MAJOR is open | none: name the rejected BLOCKERs and the "Open for the maintainer" items that wait on the maintainer, as section 3 says, write nothing, and stop without handing back |
-| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and an open BLOCKER that isn't an unanswered "Open for the maintainer" item has no `rejected` entry at the current `plan.md` identity, or an undecided MAJOR is open | revise |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and either (a) an open BLOCKER that isn't an unanswered "Open for the maintainer" item has no `rejected` entry at the current `plan.md` identity, or (b) an undecided MAJOR is open | revise |
 | `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER cites `test-plan.md` and not `plan.md` | review |
 | `in_progress`, annotation `N BLOCKER findings open`, and a checked input row does not match its file now | review |
 | `in_progress` with no annotation, or with `no review recorded`, `the review records no plan.md identity`, `stale; plan.md changed since the review`, or `the review records no BLOCKER count` | review |
@@ -87,7 +87,9 @@ follow-up issue it names holds the finding whatever the plan now says.
 
 An *undecided* MAJOR is a MAJOR finding whose status in the report is `open`
 and that has no counting `deferred` or `rejected` entry and isn't named by an
-"Open for the maintainer" item in `plan.md`. The revise rows, the
+unanswered "Open for the maintainer" item in `plan.md`. Once the maintainer
+answers the item, the MAJOR is undecided again, so a revise run applies the
+answer. The revise rows, the
 continuation in section 8, and the table in section 3 read only undecided
 MAJORs, so a deferred MAJOR that stays open in later reports isn't filed
 again.
@@ -344,7 +346,10 @@ When the count reaches two, write the reassessment before the third fix. Add a
 `### <first ID in the family>` subsection holding the five answers from
 `.agents/skills/resolving-engineering-findings/references/reassessment.md` and
 the choice of continue, redesign, or escalate. Write it before the approval
-table, so the table's row can carry its choice. A finding that is deferred or
+table, so the table's row can carry its choice. If auto-approve is off, write
+the five answers and the choice into the table's row instead, and add the
+section to `plan.md` once the user answers, since an attended run edits
+`plan.md` for no MAJOR before the user answers. A finding that is deferred or
 rejected owes no reassessment, since nothing is fixed a third time.
 
 Item 3 of those answers reads the earlier findings in the family, and the
@@ -413,7 +418,8 @@ only the maintainer can make into one, whatever the approval mode:
    under the item, with who gave it and where, such as the conversation or an
    issue comment. An issue comment counts only when the maintainer's own
    account posted it, since anyone can comment on a public tracker. The next
-   review reads the answer.
+   review reads the answer, and a revise run applies it, since the MAJOR the
+   item names is undecided again.
 
 A revise run that could not change `plan.md` at all still hands back. The pass
 then reads the same BLOCKER count, and the pipeline's stall count is what stops

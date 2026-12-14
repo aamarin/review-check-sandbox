@@ -1034,7 +1034,43 @@ def test_a_major_put_to_the_maintainer_is_no_longer_undecided() -> None:
     for it again beside the item's BLOCKER, and could add a second item."""
     section1 = _section1()
 
-    assert "and isn't named by an \"Open for the maintainer\" item in `plan.md`" in section1
+    assert "and isn't named by an unanswered \"Open for the maintainer\" item in `plan.md`" in section1
+
+
+def test_an_answered_maintainer_item_sends_its_major_back_to_revise() -> None:
+    """Code review c1, run 001. An answered item still named the MAJOR, so
+    `/plan-review` kept it decided and handed back while `/speckit.tasks`,
+    which had no such exclusion, sent the run back to `/plan-review`. The two
+    looped until the auto-continue hook gave up, and nothing applied the
+    answer."""
+    section1 = _section1()
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+
+    assert "Once the maintainer answers the item, the MAJOR is undecided again, so a revise run applies the answer" in section1
+    assert "unless an unanswered \"Open for the maintainer\" item in `plan.md` names it" in tasks
+    assert "A MAJOR whose item the maintainer has answered needs a line like any other" in tasks
+
+
+def test_an_attended_reassessment_waits_for_the_users_answer_before_editing_the_plan() -> None:
+    """Code review c1, run 001. The reassessment went into `plan.md` before
+    the table, so an attended run edited the plan for a MAJOR before the user
+    answered, which spec US2 scenario 1 and SC-004 rule out."""
+    revise = _revise()
+    step = " ".join(revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")].split())
+
+    assert "If auto-approve is off, write the five answers and the choice into the table's row instead" in step
+    assert "add the section to `plan.md` once the user answers" in step
+
+
+def test_a_deferral_has_every_tracker_verb_writing_an_issue_runs() -> None:
+    """Code review c1, run 001. `writing-an-issue` searches before it files,
+    comments on a match, and adds a label after the create, so a command
+    granted only `issue create` prompted on every deferral, and nobody answers
+    that prompt under auto-approve."""
+    allowed = _arch._frontmatter(_wrapper()).get("allowed-tools", "")
+
+    for verb in ("create", "search", "comment", "edit", "label"):
+        assert f"Bash(wfctl issue {verb}*)" in allowed, verb
 
 
 def test_the_tasks_command_doesnt_promise_which_row_resolves_the_major() -> None:
