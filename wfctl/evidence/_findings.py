@@ -7,6 +7,8 @@ measurement counts them by the same lines, so the parser lives here and
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from pathlib import Path
 
 # The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
 # testing reviews, BLOCKER, WARNING and NIT for code, each written bare in
@@ -29,3 +31,30 @@ def finding_lines(text: str) -> list[tuple[int, str]]:
         if match:
             found.append((number, (match.group(1) or match.group(2)).lower()))
     return found
+
+
+class FindingsRefused(Exception):
+    """The table, the run, or a report is refused, so nothing is written."""
+
+    def __init__(self, problems: list[str], hint: str = "") -> None:
+        super().__init__("\n".join(problems))
+        self.problems = problems
+        self.hint = hint
+
+
+@dataclass(frozen=True)
+class Recorded:
+    count: int
+    group: str
+    run: int
+    path: Path
+
+
+def record_findings(
+    agent_dir: Path, repo_root: Path, group: str, table: Path, number: int | None = None,
+) -> Recorded:
+    # A stub that records nothing, so the tests fail on what they assert.
+    runs = sorted((agent_dir / "reviews" / group / "runs").glob("*"))
+    path = runs[(number or len(runs)) - 1] / "findings.json"
+    path.write_text('{"format": null, "group": null, "run": null, "entries": [], "reports": {}}')
+    return Recorded(0, group, number or 0, path)

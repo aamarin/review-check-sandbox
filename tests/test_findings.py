@@ -2,12 +2,17 @@
 every one has a record (#1159)."""
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
 
 from tests.fixtures.measure import builders as b
+from tests.test_review import commit, git, push_to_main, review_repo
 from wfctl import _review
+from wfctl._review_config import Group, Reviewer
+from wfctl.evidence import _findings
 from wfctl.evidence._measure import _sources
 
 # The report texts the measure tests use, and the severity counts measure gave
@@ -64,3 +69,636 @@ def test_a_run_can_be_read_by_its_number(tmp_path: Path) -> None:
 
     assert found is not None and (found.number, found.head) == (2, "h2")
     assert _review.run_at(tmp_path, "code", 4) is None
+
+
+# --- recording a run's table ---------------------------------------------------
+
+
+def group_of(name: str, skill: str = "code-review", count: int = 2) -> Group:
+    return Group(name, skill, tuple(Reviewer(f"{name[0]}{i}", "claude", None) for i in range(1, count + 1)))
+
+
+CODE = group_of("code")
+SECURITY = group_of("security", "reviewing-security", 1)
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    found = review_repo(tmp_path, monkeypatch)
+    commit(found, "change")
+    return found
+
+
+@pytest.fixture
+def state(tmp_path: Path) -> Path:
+    found = tmp_path / "state"
+    found.mkdir()
+    return found
+
+
+def report_text(head: str, lines: list[str], verdict: str | None = None) -> str:
+    verdict = verdict or ("Request changes" if lines else "Approve")
+    body = "\n\n".join(lines) or "No findings."
+    return f"Reviewed: {head[:7]}\n\n{body}\n\nVerdict: {verdict}\n"
+
+
+def run_of(
+    repo: Path, state: Path, group: Group = CODE,
+    reports: dict[str, list[str]] | None = None, *, complete: bool = True,
+) -> _review.Run:
+    """A run of `group` with a report per reviewer, completed unless only the
+    slots named in `reports` get one."""
+    started = _review.start(repo, state, group, cap=9)
+    assert started.run is not None
+    if reports is None:
+        reports = {"c1": ["WARNING a"], "c2": ["BLOCKER b", "NIT c"]}
+    for slot in [r.id for r in group.reviewers] if complete else reports:
+        (started.run.path / f"{slot}.md").write_text(report_text(started.head, reports.get(slot, [])))
+    assert _review.check(state, group.name).complete == complete
+    return started.run
+
+
+def entry(slot: str, n: int, disposition: str = "rejected", kind: str = "code",
+          ref: str | None = "wfctl/cli.py:1", **extra: object) -> dict:
+    evidence = {"kind": kind} if ref is None else {"kind": kind, "ref": ref}
+    return {"slot": slot, "n": n, "disposition": disposition, "evidence": evidence, **extra}
+
+
+def three(**first: object) -> list[dict]:
+    """A complete table for `run_of`'s default reports."""
+    return [{**entry("c1", 1), **first}, entry("c2", 1), entry("c2", 2)]
+
+
+def record(repo: Path, state: Path, table: object, group: str = "code",
+           number: int | None = None) -> _findings.Recorded:
+    path = state.parent / "table.json"
+    path.write_text(table if isinstance(table, str) else json.dumps(table))
+    return _findings.record_findings(state, repo, group, path, number)
+
+
+def refused(repo: Path, state: Path, table: object, group: str = "code",
+            number: int | None = None) -> str:
+    with pytest.raises(_findings.FindingsRefused) as caught:
+        record(repo, state, table, group, number)
+    return str(caught.value)
+
+
+def stored(run: _review.Run) -> dict:
+    return json.loads((run.path / "findings.json").read_text())
+
+
+def by_id(run: _review.Run) -> dict[str, dict]:
+    return {e["id"]: e for e in stored(run)["entries"]}
+
+
+def sha_of(repo: Path, rev: str = "HEAD") -> str:
+    return git(repo, "rev-parse", rev)
+
+
+def trunk_setting(tmp_path: Path, repo: Path, value: object) -> None:
+    push_to_main(tmp_path, repo, "wfctl.json", json.dumps(value))
+
+
+def test_a_complete_table_is_written_beside_the_reports(repo: Path, state: Path) -> None:
+    """C1. #1159's first criterion: every numbered finding has a record."""
+    run = run_of(repo, state)
+
+    done = record(repo, state, three())
+
+    found = stored(run)
+    assert done.count == 3
+    assert (found["format"], found["group"], found["run"]) == ("findings 1", "code", 1)
+    assert [e["id"] for e in found["entries"]] == ["code/001/c1/1", "code/001/c2/1", "code/001/c2/2"]
+    assert [e["severity"] for e in found["entries"]] == ["warning", "blocker", "nit"]
+    assert found["entries"][1] == {
+        "id": "code/001/c2/1", "slot": "c2", "n": 1, "severity": "blocker",
+        "disposition": "rejected", "evidence": {"kind": "code", "ref": "wfctl/cli.py:1"}}
+    assert found["reports"] == {
+        slot: hashlib.sha256((run.path / f"{slot}.md").read_bytes()).hexdigest()
+        for slot in ("c1", "c2")}
+
+
+def test_a_table_missing_a_finding_names_it_and_writes_nothing(repo: Path, state: Path) -> None:
+    """C2. A table with a row left out is the failure the record exists to catch."""
+    run = run_of(repo, state)
+
+    said = refused(repo, state, three()[:-1])
+
+    assert "code/001/c2/2 has no entry" in said
+    assert not (run.path / "findings.json").exists()
+
+
+@pytest.mark.parametrize("bad, said", [
+    (entry("c1", 9), "c1/9"),
+    (entry("c1", 1, "fixed"), "fixed"),
+    (entry("c1", 1, kind="guess"), "guess"),
+    (entry("c9", 1), "c9"),
+    (entry("c1", 0), "n must"),
+    (entry("c1", 1, extra=1), "extra"),
+    (entry("c1", 1, vulnerability="maybe"), "maybe"),
+    ({"slot": "c1", "n": 1, "evidence": {"kind": "code", "ref": "x"}}, "disposition"),
+    ({"slot": "c1", "n": "1", "disposition": "rejected", "evidence": {"kind": "code", "ref": "x"}}, "n must"),
+    ({"slot": "c1", "n": 1, "disposition": "rejected", "evidence": "code"}, "evidence"),
+    (entry("c1", 1, rule="fixed the thing"), "rule"),
+    (entry("c1", 1, summary=3), "summary"),
+    ("row", "object"),
+], ids=["unnumbered", "disposition", "kind", "slot", "n-zero", "extra-field", "vulnerability",
+        "missing-field", "n-text", "evidence-shape", "rule", "summary-type", "not-an-object"])
+def test_a_bad_entry_is_refused_with_its_reason(bad: object, said: str, repo: Path, state: Path) -> None:
+    """C7, C28, C38, C39, C58. The table is hand-written JSON, so a slip has to
+    come back as a line to fix, not a traceback."""
+    run = run_of(repo, state)
+
+    text = refused(repo, state, [bad, *three()[1:]])
+
+    assert said in text
+    assert not (run.path / "findings.json").exists()
+
+
+@pytest.mark.parametrize("table", ["not json", '{"slot": "c1"}'], ids=["not-json", "not-a-list"])
+def test_a_table_that_isnt_a_json_list_is_refused(table: str, repo: Path, state: Path) -> None:
+    """C39."""
+    run_of(repo, state)
+
+    assert "JSON list" in refused(repo, state, table)
+
+
+def test_two_entries_for_one_finding_are_refused(repo: Path, state: Path) -> None:
+    """C38."""
+    run_of(repo, state)
+
+    assert "code/001/c1/1 has 2 entries" in refused(repo, state, [*three(), entry("c1", 1)])
+
+
+@pytest.mark.parametrize("bad, said", [
+    (entry("c1", 1, "deferred", "test"), "issue"),
+    (entry("c1", 1, "applied", "none", None), "none"),
+    (entry("c1", 1, "unverified", "held"), "held"),
+    (entry("c1", 1, ref=None), "ref"),
+], ids=["deferred-without-issue", "none-on-applied", "held-outside-security", "no-ref"])
+def test_evidence_that_doesnt_fit_its_disposition_is_refused(
+    bad: dict, said: str, repo: Path, state: Path,
+) -> None:
+    """C28. These pairings are the rules resolving findings states as rules."""
+    run_of(repo, state)
+
+    assert said in refused(repo, state, [bad, *three()[1:]])
+
+
+@pytest.mark.parametrize("disposition", ["applied", "accepted"])
+def test_a_fix_stores_its_commit_on_the_branch(disposition: str, repo: Path, state: Path) -> None:
+    """C4, C51. An abbreviation is stored in full, so a later reader can follow it."""
+    run = run_of(repo, state)
+    head = sha_of(repo)
+
+    record(repo, state, three(disposition=disposition, commits=[head[:7]]))
+
+    assert by_id(run)["code/001/c1/1"]["commits"] == [head]
+
+
+@pytest.mark.parametrize("commits, said", [
+    (None, "names no commit"),
+    ([], "names no commit"),
+    (["trunk"], "isn't on this branch"),
+    (["deadbeef1234"], "isn't a commit"),
+    (["HEAD"], "isn't a commit"),
+], ids=["none", "empty", "on-trunk", "unknown", "a-ref-not-a-sha"])
+def test_a_fix_without_a_commit_on_the_branch_is_refused(
+    commits: list[str] | None, said: str, repo: Path, state: Path,
+) -> None:
+    """C4, C5, C51. The check reads git, not the table's claim."""
+    run_of(repo, state)
+    if commits == ["trunk"]:
+        commits = [sha_of(repo, "main")]
+    extra = {} if commits is None else {"commits": commits}
+
+    assert said in refused(repo, state, three(disposition="applied", **extra))
+
+
+@pytest.mark.parametrize("lines, verdict, said", [
+    (["WARNING a", "**Medium — the cache key is wrong**"], "Request changes", "can't number"),
+    (["WARNING a", "Severity: important"], "Request changes", "can't number"),
+    (["WARNING a", "# Finding 2: the key\n\nIt's wrong."], "Request changes", "can't number"),
+    (["3. minor: the name is wrong"], "Request changes", "can't number"),
+    (["Nit: rename x"], "Request changes", "can't number"),
+    ([], "Request changes", "with no finding"),
+], ids=["shape-1", "shape-2", "shape-3", "numbered", "title-case", "change-request-without-findings"])
+def test_a_report_wfctl_cant_number_refuses_the_table_and_keeps_the_original(
+    lines: list[str], verdict: str, said: str, repo: Path, state: Path,
+) -> None:
+    """C23, C24, C55, C61. A finding it can't number would go unrecorded without
+    anyone noticing, and the kept copy stops a correction skipping the check."""
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    text = report_text(run.head, lines, verdict)
+    (run.path / "c1.md").write_text(text)
+
+    message = refused(repo, state, [entry("c1", 1)])
+
+    assert said in message and "c1.md" in message
+    assert (run.path / "c1.before-format.md").read_text() == text
+    assert not (run.path / "findings.json").exists()
+
+
+def test_prose_that_only_looks_like_a_finding_is_left_alone(repo: Path, state: Path) -> None:
+    """C25, C55. A refusal on prose would send every report back for a format fix."""
+    lines = [
+        "Minor note, not a finding: the name reads well.", "`Blocker: none`",
+        "```\nSeverity: important\n```", "    warning: str | None", "## Findings",
+        "# Finding 2\n\nSeverity: Low",
+    ]
+    run = run_of(repo, state, reports={"c1": lines})
+
+    record(repo, state, [entry("c1", 1)])
+
+    assert by_id(run)["code/001/c1/1"]["severity"] == "low"
+
+
+def test_a_clean_report_records_no_entry(repo: Path, state: Path) -> None:
+    """C24."""
+    run = run_of(repo, state, reports={})
+
+    record(repo, state, [])
+
+    assert stored(run)["entries"] == [] and set(stored(run)["reports"]) == {"c1", "c2"}
+
+
+def test_a_second_record_replaces_the_first(repo: Path, state: Path) -> None:
+    """C20."""
+    run = run_of(repo, state)
+    record(repo, state, three())
+
+    record(repo, state, three(disposition="unverified"))
+
+    assert by_id(run)["code/001/c1/1"]["disposition"] == "unverified"
+
+
+def test_a_refused_table_leaves_the_earlier_record_as_it_was(repo: Path, state: Path) -> None:
+    """C40."""
+    run = run_of(repo, state)
+    record(repo, state, three())
+    before = (run.path / "findings.json").read_bytes()
+
+    refused(repo, state, three()[:1])
+
+    assert (run.path / "findings.json").read_bytes() == before
+
+
+def test_a_run_that_isnt_complete_is_refused(repo: Path, state: Path) -> None:
+    """C18."""
+    run = run_of(repo, state, reports={"c1": ["x"]}, complete=False)
+
+    assert "complete" in refused(repo, state, [], number=1)
+    assert not (run.path / "findings.json").exists()
+
+
+def test_a_report_that_stopped_counting_refuses_the_table(repo: Path, state: Path) -> None:
+    """C29. A run stays complete when a report changes, and numbering it would
+    record findings in text the run never accepted."""
+    run = run_of(repo, state)
+    (run.path / "c1.md").write_text(report_text("0" * 40, ["WARNING a"]))
+
+    said = refused(repo, state, three())
+
+    assert "c1" in said and "0000000" in said
+
+
+def test_the_latest_completed_run_is_recorded_unless_one_is_named(repo: Path, state: Path) -> None:
+    """C32."""
+    first = run_of(repo, state)
+    commit(repo, "two")
+    second = run_of(repo, state)
+    commit(repo, "three")
+    run_of(repo, state, reports={"c1": ["x"]}, complete=False)
+
+    record(repo, state, three())
+    assert (second.path / "findings.json").exists() and not (first.path / "findings.json").exists()
+
+    record(repo, state, three(), number=1)
+    assert stored(first)["run"] == 1
+
+
+TESTING = {"review": {"groups": [
+    {"group": "testing", "skill": "testing-review", "reviewers": [{"name": "claude", "count": 1}]}]}}
+
+
+def test_escalated_is_only_for_a_group_that_runs_the_testing_review(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """C19, C33. Only the trunk can widen it, since the agent edits the branch."""
+    trunk_setting(tmp_path, repo, TESTING)
+    commit(repo, "wfctl.json", json.dumps(
+        {"review": {"groups": [{"group": "code", "skill": "testing-review"}]}}))
+    run_of(repo, state)
+    assert "escalated" in refused(repo, state, three(disposition="escalated"))
+
+    testing = run_of(repo, state, group_of("testing", "testing-review", 1), reports={"t1": ["MAJOR a"]})
+    record(repo, state, [entry("t1", 1, "escalated")], "testing")
+
+    assert by_id(testing)["testing/001/t1/1"]["disposition"] == "escalated"
+
+
+# --- same_as -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("target", [
+    "code/002/c9/1", "code/003/c1/1", "security/001/s1/1", "code/002/c1/1", "nonsense",
+], ids=["unrecorded", "later-run", "other-group", "itself", "not-an-id"])
+def test_a_link_to_a_finding_with_no_earlier_record_is_refused(
+    target: str, repo: Path, state: Path,
+) -> None:
+    """C8. A link accepted on trust would count two defects as one."""
+    run_of(repo, state)
+    record(repo, state, three())
+    run_of(repo, state, SECURITY, reports={"s1": ["Severity: High"]})
+    record(repo, state, [entry("s1", 1, "unverified", "none", None)], "security")
+    commit(repo, "two")
+    run_of(repo, state)
+
+    assert "same_as" in refused(repo, state, three(same_as=target))
+
+
+def test_a_loop_of_links_is_refused(repo: Path, state: Path) -> None:
+    """C8."""
+    run_of(repo, state)
+    table = [entry("c1", 1, same_as="code/001/c2/1"), entry("c2", 1, same_as="code/001/c1/1"),
+             entry("c2", 2)]
+
+    assert "loop" in refused(repo, state, table)
+
+
+def test_a_link_to_an_earlier_run_is_stored(repo: Path, state: Path) -> None:
+    """C3's record half."""
+    run_of(repo, state)
+    record(repo, state, three())
+    commit(repo, "two")
+    second = run_of(repo, state)
+
+    record(repo, state, three(same_as="code/001/c2/1"))
+
+    assert by_id(second)["code/002/c1/1"]["same_as"] == "code/001/c2/1"
+
+
+# --- security findings ---------------------------------------------------------
+
+
+def withheld_off(tmp_path: Path, repo: Path) -> None:
+    trunk_setting(tmp_path, repo, {"file_security_findings": False})
+
+
+WITHHELD = ["summary", "evidence.ref", "rule", "commits"]
+HIGH = {"s1": ["Severity: High"]}
+
+
+@pytest.mark.parametrize("extra, said", [
+    ({"summary": "the guard lets a notes push through"}, "summary"),
+    ({"rule": "guard/notes-write"}, "rule"),
+    ({"evidence": {"kind": "test", "ref": "tests/test_guard.py::test_notes_push"}}, "evidence.ref"),
+], ids=["summary", "rule", "ref"])
+def test_a_security_entry_refuses_what_would_disclose_it(
+    extra: dict, said: str, tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """C9. W1 to W3: the record is pushed with the specs."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state, SECURITY, reports=HIGH)
+
+    text = refused(repo, state, [{**entry("s1", 1, "unverified", "test", None), **extra}], "security")
+
+    assert said in text and not (run.path / "findings.json").exists()
+
+
+def test_a_security_fix_stores_a_count_and_not_its_commit(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """C9, W4. A SHA beside a security finding names the fix before it ships."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state, SECURITY, reports=HIGH)
+
+    record(repo, state, [entry("s1", 1, "applied", "test", None, commits=[sha_of(repo)])], "security")
+
+    [found] = stored(run)["entries"]
+    assert found["commit_count"] == 1 and found["withheld"] == WITHHELD and found["security"] is True
+    assert "commits" not in found and sha_of(repo) not in (run.path / "findings.json").read_text()
+
+
+def test_a_security_fix_still_has_to_be_on_the_branch(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C9."""
+    withheld_off(tmp_path, repo)
+    run_of(repo, state, SECURITY, reports=HIGH)
+    table = [entry("s1", 1, "applied", "test", None, commits=[sha_of(repo, "main")])]
+
+    assert "isn't on this branch" in refused(repo, state, table, "security")
+
+
+@pytest.mark.parametrize("mark", [
+    {"security": True}, {"vulnerability": "confirmed"}, {"vulnerability": "weakness"},
+], ids=["marked", "confirmed", "weakness"])
+def test_a_code_finding_called_security_is_withheld(
+    mark: dict, tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """C34, C41. W5 and W6."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state)
+
+    assert "summary" in refused(repo, state, three(ref=None, kind="test", summary="injection", **mark))
+    fixed = entry("c1", 1, "applied", "test", None, commits=[sha_of(repo)], **mark)
+    record(repo, state, [fixed, *three()[1:]])
+
+    found = by_id(run)["code/001/c1/1"]
+    assert found["withheld"] == WITHHELD and found["commit_count"] == 1 and found["security"] is True
+
+
+def test_not_security_keeps_its_summary(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C34."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state)
+
+    record(repo, state, three(vulnerability="not-security", summary="a name"))
+
+    assert by_id(run)["code/001/c1/1"]["summary"] == "a name"
+    assert "security" not in by_id(run)["code/001/c1/1"]
+
+
+AUDIT = {"review": {"groups": [
+    {"group": "audit", "skill": "reviewing-security", "reviewers": [{"name": "claude", "count": 1}]}]}}
+AUDIT_GROUP = group_of("audit", "reviewing-security", 1)
+
+
+def test_a_security_group_the_branch_adds_still_withholds(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """C41, W7. The branch can only make the record hold less."""
+    withheld_off(tmp_path, repo)
+    commit(repo, "wfctl.json", json.dumps(AUDIT))
+    run_of(repo, state, AUDIT_GROUP, reports={"a1": ["Severity: High"]})
+
+    table = [entry("a1", 1, "unverified", "test", None, summary="x")]
+    assert "summary" in refused(repo, state, table, "audit")
+
+
+def test_a_wfctl_json_that_doesnt_parse_withholds_rather_than_opens(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """PR-044. A group lookup that returned nothing would let a security
+    group's details through."""
+    trunk_setting(tmp_path, repo, AUDIT)
+    commit(repo, "wfctl.json", "{ not json")
+    run_of(repo, state, AUDIT_GROUP, reports={"a1": ["Severity: High"]})
+
+    table = [entry("a1", 1, "unverified", "test", None, summary="x")]
+    assert "summary" in refused(repo, state, table, "audit")
+
+
+def test_a_duplicate_of_a_security_finding_is_one_too(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C42. It describes the same defect."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state)
+    table = [entry("c1", 1, "unverified", "test", None, security=True),
+             entry("c2", 1, "applied", "test", None, same_as="code/001/c1/1", commits=[sha_of(repo)]),
+             entry("c2", 2)]
+
+    assert "summary" in refused(repo, state, [table[0], {**table[1], "summary": "x"}, table[2]])
+    record(repo, state, table)
+
+    assert by_id(run)["code/001/c2/1"]["withheld"] == WITHHELD
+
+
+def test_a_security_finding_cant_be_deferred(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C27."""
+    withheld_off(tmp_path, repo)
+    run_of(repo, state, SECURITY, reports=HIGH)
+
+    said = refused(repo, state, [entry("s1", 1, "deferred", "issue", None)], "security")
+
+    assert "unverified" in said and "held" in said
+
+
+def test_a_filed_security_finding_records_with_no_ref(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C45."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state, SECURITY, reports=HIGH)
+
+    record(repo, state, [entry("s1", 1, "unverified", "issue", None)], "security")
+
+    assert by_id(run)["security/001/s1/1"]["evidence"] == {"kind": "issue"}
+
+
+def opted_entry(repo: Path) -> dict:
+    return entry("s1", 1, "applied", "test", "tests/test_g.py::t", commits=[sha_of(repo)],
+                 summary="the guard", rule="guard/notes-write")
+
+
+def test_an_opted_in_repository_keeps_the_full_record(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C59. The findings are public once filed. PR-050: it is still a security
+    finding, and still can't be deferred."""
+    trunk_setting(tmp_path, repo, {"file_security_findings": True})
+    run = run_of(repo, state, SECURITY, reports=HIGH)
+
+    record(repo, state, [opted_entry(repo)], "security")
+
+    [found] = stored(run)["entries"]
+    assert (found["summary"], found["rule"], found["commits"]) == (
+        "the guard", "guard/notes-write", [sha_of(repo)])
+    assert found["evidence"]["ref"] == "tests/test_g.py::t"
+    assert found["security"] is True and "withheld" not in found
+    deferred = {**opted_entry(repo), "disposition": "deferred", "evidence": {"kind": "issue", "ref": "#1"}}
+    assert "deferred" in refused(repo, state, [deferred], "security")
+
+
+def test_only_the_trunk_can_opt_a_repository_in(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C60, W9."""
+    withheld_off(tmp_path, repo)
+    commit(repo, "wfctl.json", json.dumps({"file_security_findings": True}))
+    run_of(repo, state, SECURITY, reports=HIGH)
+
+    assert "summary" in refused(repo, state, [opted_entry(repo)], "security")
+
+
+def test_a_trunk_wfctl_cant_read_withholds(tmp_path: Path, repo: Path, state: Path) -> None:
+    """C60, W10."""
+    trunk_setting(tmp_path, repo, {"file_security_findings": True})
+    run_of(repo, state, SECURITY, reports=HIGH)
+    git(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+
+    assert "summary" in refused(repo, state, [opted_entry(repo)], "security")
+
+
+# --- a format correction -------------------------------------------------------
+
+
+ORIGINAL = ["WARNING a", "**Medium — x**", "Severity: important — y",
+            "BLOCKER kept", "# Finding 9: z"]
+CORRECTED = ["WARNING a", "Severity: Medium — x", "Severity: Low — y",
+             "BLOCKER kept", "# Finding 9: z\nSeverity: Low"]
+
+
+def corrected_run(repo: Path, state: Path, corrected: list[str]) -> _review.Run:
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    (run.path / "c1.before-format.md").write_text(report_text(run.head, ORIGINAL))
+    (run.path / "c1.md").write_text(report_text(run.head, corrected))
+    return run
+
+
+def all_entries(n: int) -> list[dict]:
+    return [entry("c1", i) for i in range(1, n + 1)]
+
+
+def test_a_correction_that_only_changes_the_format_records(repo: Path, state: Path) -> None:
+    """C37, C56. The roster counts only `<slot>.md`."""
+    run = corrected_run(repo, state, CORRECTED)
+
+    record(repo, state, all_entries(5))
+
+    assert stored(run)["reports"]["c1"] == hashlib.sha256((run.path / "c1.md").read_bytes()).hexdigest()
+    assert [e.id for e in _review.check(state, "code").entries] == ["c1", "c2"]
+
+
+@pytest.mark.parametrize("corrected", [
+    ["NIT a", *CORRECTED[1:]],
+    [*CORRECTED, "BLOCKER added"],
+    [CORRECTED[0], "Severity: Low — x", *CORRECTED[2:]],
+    [CORRECTED[0], CORRECTED[1], "Severity: Low — changed", *CORRECTED[3:]],
+    [*CORRECTED[:3], "NIT kept", CORRECTED[4]],
+    CORRECTED[:4],
+], ids=["changes-a-line", "adds-a-finding", "lowers-the-word", "changes-the-text", "lowers-a-blocker",
+        "drops-a-finding"])
+def test_a_correction_that_changes_more_than_format_is_refused(
+    corrected: list[str], repo: Path, state: Path,
+) -> None:
+    """C56. wfctl compares, since the coordinator asked for the correction."""
+    corrected_run(repo, state, corrected)
+
+    said = refused(repo, state, all_entries(5))
+
+    assert "c1.before-format.md at line " in said
+
+
+def test_a_second_refusal_keeps_the_first_copy_and_publishes_none_of_it(
+    repo: Path, state: Path,
+) -> None:
+    """C61."""
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    first = report_text(run.head, ["**Medium — the seeded defect**", "**Low — second**"])
+    (run.path / "c1.md").write_text(first)
+    refused(repo, state, all_entries(2))
+    (run.path / "c1.md").write_text(report_text(
+        run.head, ["Severity: Medium — the seeded defect", "**Low — second**"]))
+
+    refused(repo, state, all_entries(2))
+    assert (run.path / "c1.before-format.md").read_text() == first
+
+    (run.path / "c1.md").write_text(report_text(
+        run.head, ["Severity: Medium — the seeded defect", "Severity: Low — second"]))
+    record(repo, state, all_entries(2))
+
+    assert "seeded defect" not in (run.path / "findings.json").read_text()
+    assert (run.path / "c1.before-format.md").exists()
+
+
+def test_recording_is_not_part_of_completing_a_run(repo: Path, state: Path) -> None:
+    """C50. The agent's sign-off reads a run the same way with neither file."""
+    run = run_of(repo, state)
+    before = _review.last_run_blocker(state, CODE)
+    (run.path / "c1.before-format.md").write_text("BLOCKER planted\n")
+
+    assert _review.last_run_blocker(state, CODE) == before
+    assert _review.check(state, "code").complete
