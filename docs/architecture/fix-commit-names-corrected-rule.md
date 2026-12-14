@@ -28,9 +28,10 @@ Left-open: the same refusal in the `doctor` report
 
 Before making a correction, the agent counts the earlier ones with `git log`,
 matching the `Corrects` line for the rule between the branch's merge base and
-`HEAD`. If the branch already has two commits naming the same rule, the agent
-reassesses the approach before making a third (M2). The commit that records the
-reassessment carries a `Reassessed` trailer, and the count restarts from it. If
+`HEAD`, plus any commit a `Counted` trailer names for the rule. If the count
+reaches two, the agent reassesses the approach before making a third (M2). The
+commit that records the reassessment carries a `Reassessed` trailer, and the
+count restarts from it, with that commit as the first correction after it. If
 git can't find the merge base, the count has not run, and the agent doesn't
 treat it as zero. A shallow clone is the same case. It can drop an earlier
 correction while every command still succeeds, so the agent checks for one
@@ -160,3 +161,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-13  amended     — the adoption judgment is a `Counted` trailer that later counts read, not a sentence in the body (code review of #1174, run 005)
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — the count includes `Counted` commits and the reassessing commit, as the core defines it (code review of #1174, run 006)

@@ -1,6 +1,7 @@
 # Reassessing after a second correction
 
-Two commits on the branch already corrected this rule, and it needs a third.
+The count for this rule reached two (`SKILL.md` step 4), and it needs a third
+correction.
 Patching case by case isn't converging, so look at the approach before you
 change the code again.
 
@@ -11,7 +12,7 @@ change the code again.
 2. The failure mechanism, or what remains uncertain: why cases keep turning
    up. Reproduce the failure before you explain it.
 3. The earlier corrections and the assumptions they made. Read each commit
-   the count listed, name the assumption the earlier fixes shared, and run one
+   the count includes (`SKILL.md` step 4), name the assumption the earlier fixes shared, and run one
    check whose result would differ if it were false. If that check can't tell
    the explanations apart, say so under item 2.
 4. The alternatives and why you chose one, including keeping the approach.

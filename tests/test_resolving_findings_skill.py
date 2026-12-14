@@ -534,7 +534,7 @@ def test_the_reassessment_reproduces_the_failure_and_tests_the_shared_assumption
 def test_a_rule_fixed_under_two_names_is_counted_under_both() -> None:
     """This branch corrected one rule under two names, and the count read one
     correction instead of two (code run 003, c1, c2 and c3)."""
-    _says(_CORE, "name both in each trailer from then on, `Reassessed` included")
+    _says(_CORE, "name both in each trailer from then on")
 
 
 def test_the_sources_pin_every_evaluated_upstream() -> None:
@@ -697,7 +697,7 @@ def test_a_later_count_reads_the_adoption_judgment_from_the_trailers(
     _says(
         _CORE,
         "run the listing only when this prints no line for the rule",
-        "if the count reaches two earlier corrections",
+        "if the count reaches two",
     )
     assert "Counted without a trailer" not in _CORE.read_text()
 

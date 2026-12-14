@@ -81,8 +81,9 @@ Name the rule the fix changes as `<component>/<rule>`, lowercase with hyphens,
 such as `guard/notes-write`. Reuse a rule name already in the branch's history
 when the finding is about the same rule. If an earlier commit fixed this rule
 under another name, pass a second `--grep` with the earlier name to the second
-and third commands, so a commit naming either counts once. Name both in each
-trailer from then on, `Reassessed` included.
+and third commands, and read `Counted` lines under either name, so a commit
+naming either counts once. Name both in each trailer from then on,
+`Reassessed` and `Counted` included.
 
 The count reads one line per commit, so make each correction of a rule its own
 commit, and don't squash or amend two corrections of one rule into one commit. It also needs the
@@ -114,7 +115,8 @@ git log <since>..HEAD ^<base> --oneline --basic-regexp --grep='^Corrects: <rule>
 2. The second prints the latest commit that reassessed the rule, or nothing.
 3. The third prints one line for each earlier correction. `<since>` is
    `<that commit>^` when the second command printed one, and `<base>`
-   otherwise.
+   otherwise. So the third command lists the commit that reassessed the rule,
+   and it counts: a reassessment restarts the count at one, not zero.
 
 A branch that installed this method partway, such as a worktree that took a
 snapshot mid-branch, has fix commits from before its first `Corrects` trailer.
@@ -144,10 +146,10 @@ line for each commit you counted, or `Counted: <rule> none` when none
 corrected it. A later count then reads the trailer instead of judging the
 same commits again.
 
-If the count reaches two earlier corrections, counting both the commits the
-third command lists and those a `Counted` trailer names for this rule, don't
-make a third correction yet. Read `references/reassessment.md` and do what it
-says first.
+The count is every commit the third command lists, plus every commit a
+`Counted` line names for this rule, each commit once. If the count reaches
+two, don't make a third correction yet. Read `references/reassessment.md` and
+do what it says first.
 
 ## 5. Dispositions
 
@@ -218,6 +220,7 @@ git interpret-trailers --parse` shows what git read.
 
 ```text
 Corrects: guard/notes-write
+Counted: guard/notes-write none
 Left-open: the same refusal in the `doctor` report
 ```
 
