@@ -346,10 +346,12 @@ When the count reaches two, write the reassessment before the third fix. Add a
 `### <first ID in the family>` subsection holding the five answers from
 `.agents/skills/resolving-engineering-findings/references/reassessment.md` and
 the choice of continue, redesign, or escalate. Write it before the approval
-table, so the table's row can carry its choice. If auto-approve is off, write
-the five answers and the choice into the table's row instead, and add the
-section to `plan.md` once the user answers, since an attended run edits
-`plan.md` for no MAJOR before the user answers. A finding that is deferred or
+table, so the table's row can carry its choice. If auto-approve is off and
+the finding is a MAJOR, write the five answers and the choice into the table's
+row instead, and add the section to `plan.md` once the user answers, since an
+attended run edits `plan.md` for no MAJOR before the user answers. A BLOCKER
+has no row in the table, so its reassessment goes into `plan.md` before the
+third fix in either mode. A finding that is deferred or
 rejected owes no reassessment, since nothing is fixed a third time.
 
 Item 3 of those answers reads the earlier findings in the family, and the

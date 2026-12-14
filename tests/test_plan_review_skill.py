@@ -1058,8 +1058,20 @@ def test_an_attended_reassessment_waits_for_the_users_answer_before_editing_the_
     revise = _revise()
     step = " ".join(revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")].split())
 
-    assert "If auto-approve is off, write the five answers and the choice into the table's row instead" in step
+    assert "write the five answers and the choice into the table's row instead" in step
     assert "add the section to `plan.md` once the user answers" in step
+
+
+def test_a_blocker_familys_reassessment_goes_into_the_plan_in_either_mode() -> None:
+    """Code review c1, run 002. Moving an attended reassessment into the
+    table's row left a BLOCKER family with nowhere to write one, since
+    BLOCKERs have no row, so the third fix went ahead with no reassessment
+    and the next review spent a round filing the Assumption Challenge."""
+    revise = _revise()
+    step = " ".join(revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")].split())
+
+    assert "If auto-approve is off and the finding is a MAJOR" in step
+    assert "its reassessment goes into `plan.md` before the third fix in either mode" in step
 
 
 def test_a_deferral_has_every_tracker_verb_writing_an_issue_runs() -> None:
