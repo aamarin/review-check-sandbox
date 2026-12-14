@@ -73,11 +73,13 @@ wfctl owns "what was this call doing, and which record shows it?". The agent sho
 
 The classification rules version moves to `classify 3`, and a summary under `classify 2` stays readable but isn't compared stage by stage with one under `classify 3`. `breakdowns.stage` keeps its name and its buckets, so a consumer that reads it keeps working, and each row now carries its calls and tokens by basis. The summary gains a `position` breakdown and an `attribution` block giving the recorded, inferred, and unattributed shares by calls and by tokens.
 
-The records gain evidence that wfctl already writes but the collector drops: the session on each event and the duration of each verify run. Commit records gain whether the commit carries a `Corrects` trailer. Records collected before this change lack those fields, so an older branch reclassified under `classify 3` has more unattributed calls than a new one, and the report says so.
+The records gain evidence that wfctl already writes but the collector drops: the duration of each verify run. Commit records gain whether the commit carries a `Corrects` trailer. An event keeps the record ID it had before this change, so collecting a branch again doesn't count its events twice. Records collected before this change lack those fields, so an older branch reclassified under `classify 3` has more unattributed calls than a new one, and the report says so.
 
 The `end` event's `step` field holds the status line, which can include a command. The records keep only the step's name, since measurement records never hold a command (`measurement-evidence-kept-with-specs`).
 
 ## Log
 
 - 2026-12-14  proposed    — #1180: stage figures overstated review and correction on every branch reviewed early
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — #1180: events keep no session, since no rule reads one, and keep their record IDs, since a new ID counts a re-collected event twice
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
