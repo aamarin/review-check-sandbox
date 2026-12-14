@@ -20,7 +20,8 @@ from wfctl import _review, _review_config, core
 # after `Severity` is text someone typed, such as a table's own header, and
 # a bare word in any other case is prose, such as "Warning: ...".
 _BARE = r"(BLOCKER|MAJOR|MINOR|WARNING|NIT)\b"
-_NAMED = r"(?i:(BLOCKER|MAJOR|MINOR|WARNING|NIT|CRITICAL|HIGH|MEDIUM|LOW))\b"
+_WORDS = "blocker|major|minor|warning|nit|critical|high|medium|low"
+_NAMED = rf"(?i:({_WORDS}))\b"
 _SEVERITY_LINE = re.compile(
     rf"^[\s*_`#>|\-\[(.\d)]*(?:(?i:Severity)[\s*_`]*[:|][\s*_`]*{_NAMED}|{_BARE})")
 
@@ -29,7 +30,7 @@ FORMAT = "findings 1"
 DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred", "escalated")
 KINDS = ("test", "check", "code", "issue", "held", "doc", "none")
 VULNERABILITIES = ("confirmed", "weakness", "not-security")
-SEVERITIES = ("blocker", "major", "minor", "warning", "nit", "critical", "high", "medium", "low")
+SEVERITIES = tuple(_WORDS.split("|"))
 _FIELDS = ("slot", "n", "disposition", "evidence", "same_as", "commits", "rule", "summary",
            "security", "vulnerability")
 WITHHELD = ("summary", "evidence.ref", "rule", "commits")
@@ -39,7 +40,6 @@ ID = re.compile(r"([a-z][a-z0-9-]*)/(\d{3,})/([a-z]\d+)/([1-9]\d*)")
 
 # The format check's three shapes (research.md R2), each run on lines the
 # numbering didn't match, outside fences and indented code.
-_WORDS = "blocker|major|minor|warning|nit|critical|high|medium|low"
 _OPENS_LIKE = re.compile(
     rf"^(?! {{4}})[\s*_#>|\-\[(.\d)]*"
     rf"(?:({_WORDS.upper()}|{_WORDS.title()})|(?<=\d\. )(?i:({_WORDS})))"
@@ -228,7 +228,7 @@ def _malformed(lines: list[str]) -> dict[int, int]:
         field = _SEVERITY_FIELD.match(line)
         if _OPENS_LIKE.match(line):
             flags[i] = 1
-        elif field and field.group(1).lower() not in _WORDS.split("|"):
+        elif field and field.group(1).lower() not in SEVERITIES:
             flags[i] = 2
         elif _FINDING_HEADING.match(line) and _lacks_severity(lines, free, i):
             flags[i] = 3
