@@ -338,3 +338,13 @@ def test_attribute_changes_no_record() -> None:
     before = copy.deepcopy(records)
     label(*records)
     assert records == before
+
+
+def test_two_sessions_overlapping_in_a_correction_window_are_concurrent() -> None:
+    """C7. A correction window uses the same overlap test as a run window, so
+    two sessions fixing at once can't both be read as this review's fix."""
+    found = label(IMPLEMENT, *REVIEWED,
+                  call("a1", "10:20:00", session="a"), call("a2", "10:30:00", session="a"),
+                  call("b1", "10:25:00", session="b"), call("b2", "10:35:00", session="b"))
+    assert {found[c] for c in ("a1", "a2", "b1", "b2")} == {
+        ("unattributed", "unattributed", "concurrent-sessions")}

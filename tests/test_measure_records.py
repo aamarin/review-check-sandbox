@@ -348,3 +348,16 @@ def test_a_reread_commit_and_call_take_the_new_corrects_and_measurement() -> Non
 
     assert merged.by_id[("commit", "abc")]["corrects"] is True
     assert merged.by_id[("call", "m1")]["measurement"] is False
+
+
+def test_a_stored_end_step_with_no_step_name_is_dropped(tmp_path: Path) -> None:
+    """C25. A status line that names no step has nothing safe to keep, and
+    the line can hold a command."""
+    path = tmp_path / "measurement-records.jsonl"
+    old = {"kind": "event", "id": "t/end/x", "ts": "2026-12-10T01:00:00Z", "source": "wfctl",
+           "event": "end", "step": "— run `wfctl status`"}
+    rec.write_records(path, rec.Records({("event", "t/end/x"): old}, {}, []))
+
+    after = collected(path)
+
+    assert "step" not in after.by_id[("event", "t/end/x")]
