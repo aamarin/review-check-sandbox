@@ -86,7 +86,8 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     # The value is a rule's name and is reduced to whether one is there.
     # `unfold` keeps a folded value on its commit's line, and the unit
     # separator keeps it apart from the parents.
-    listed = _git(repo_root, "log", "--first-parent",
+    # NUL ends each commit, since a trailer can hold any other line break.
+    listed = _git(repo_root, "log", "--first-parent", "-z",
                   "--format=%H %ct %P%x1f%(trailers:key=Corrects,valueonly,unfold,separator=%x2C)", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
     commits: list[dict] = []
@@ -94,7 +95,7 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     # record, but it is on the chain of first parents measure walks to tell
     # whether a verify's commit holds a fix. Each merge is listed, in order, on
     # the commit it was made on top of.
-    for line in reversed(listed.splitlines()):
+    for line in reversed([x for x in listed.split("\0") if x]):
         head, _, corrects = line.partition("\x1f")
         sha, at, *parents = head.split()
         if len(parents) > 1:
@@ -175,7 +176,8 @@ def pr_records(repo_root: Path, branch: str, seen: str) -> list[dict]:
 
 def _git(repo_root: Path, *args: str) -> str | None:
     """git's output, or None when it failed."""
-    result = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, encoding="utf-8",
+                            errors="replace")
     return result.stdout.strip() if result.returncode == 0 else None
 
 

@@ -42,6 +42,9 @@ class _Window:
     # planning inside its window.
     unknown: bool = False
 
+    # Sessions that only measured, whose calls overlap nobody's work.
+    measuring: frozenset[str] = frozenset()
+
     def holds(self, at: datetime) -> bool:
         return self.start <= at and (self.end is None or at < self.end)
 
@@ -51,7 +54,8 @@ class _Window:
         old session ended."""
         first, last = self.spans[session]
         return not any(o_first < last and first < o_last
-                       for other, (o_first, o_last) in self.spans.items() if other != session)
+                       for other, (o_first, o_last) in self.spans.items()
+                       if other != session and other not in self.measuring)
 
 
 def _at(record: dict) -> datetime:
@@ -83,13 +87,15 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
 
     run_windows = _run_windows(runs, events)
     correction_windows = _correction_windows(by_kind, events) + _pass_windows(by_kind, events)
+    measuring = _measuring_only(calls)
     for window in (*run_windows, *correction_windows):
+        window.measuring = measuring
         for c in coordinators:
             at = _at(c)
             if window.holds(at):
                 first, last = window.spans.get(c["session"], (at, at))
                 window.spans[c["session"]] = (min(first, at), max(last, at))
-    fixes = _fix_calls(coordinators, by_kind.get("commit", []), [at for at, _ in steps])
+    fixes = _fix_calls([c for c in coordinators if c["session"] not in measuring], by_kind.get("commit", []), [at for at, _ in steps])
     writers = {(p.get("session"), p.get("writer")) for p in by_kind.get("review-pass", [])
                if p.get("writer")}
 
@@ -115,6 +121,15 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
                                      coordinators, labels))
         labels[c["id"]] = Label(here, *found)
     return labels
+
+
+def _measuring_only(calls: list[dict]) -> frozenset[str]:
+    """The sessions that ran `wfctl measure` and never wrote, committed, or
+    verified. Their other calls, such as reading the report, carry no flag."""
+    ran = {c["session"] for c in calls if c.get("measurement")}
+    worked = {c["session"] for c in calls
+              if not c.get("measurement") and any(c.get(k) for k in ("writes", "commit", "verify"))}
+    return frozenset(ran - worked)
 
 
 _Found = tuple[str, str, "str | None"]

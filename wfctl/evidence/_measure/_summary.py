@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter, defaultdict
+from datetime import datetime
 
 from ._activity import RULES, SIGN_OFFS, Label, attribute
 from ._records import FORMAT, SCHEMA, Records, in_intervals, instant, total, unavailable, usage_gap, value
@@ -31,7 +32,7 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
     for (kind, _), record in records.by_id.items():
         by_kind[kind].append(record)
     for found in by_kind.values():
-        found.sort(key=lambda r: (r.get("ts") or "", r["id"]))
+        found.sort(key=_time_order)
 
     extractions = by_kind["extraction"]
     latest = extractions[-1] if extractions else {}
@@ -41,9 +42,12 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         return [r for r in by_kind[kind] if r.get("ts") and in_intervals(r["ts"], intervals)]
 
     calls, prompts, events = inside("call"), inside("prompt"), inside("event")
+    # The label is often added mid-step, so attribution reads every event.
+    all_events = by_kind["event"]
     delivery = [c for c in calls if not c.get("measurement")]
     compactions = _compactions(inside("compaction"))
-    agent_time, measuring_time, call_seconds = _agent_time(calls, prompts)
+    agent_time, measuring_time, call_seconds, uncertain = _agent_time(
+        calls, prompts, by_kind["final-context"])
     availability, gap = usage_gap(records)
 
     values = {}
@@ -55,7 +59,10 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
     # Subagents run inside a coordinator's turn, often side by side, so their
     # seconds count toward effort but not toward agent time.
     effort = sum(call_seconds.get(c["id"], 0) for c in delivery)
-    values["agent_effort"] = _usage(int(effort), "seconds", availability, gap, "inferred")
+    unsure = uncertain and availability == "measured"
+    values["agent_effort"] = _usage(int(effort), "seconds", "partial" if unsure else availability,
+                                    "subagent-time-uncertain" if unsure else gap, "inferred")
+    values["uncertain_effort"] = _usage(uncertain, "seconds", availability, gap, "inferred")
     values["measuring_time"] = _usage(measuring_time, "seconds", availability, gap, "inferred")
     values["waiting_time"] = _usage(_waiting(prompts, events), "seconds", availability, gap, "inferred")
     values["prompts"] = _usage(len(prompts), "prompts", availability, gap, "recorded")
@@ -75,7 +82,7 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
                            else unavailable("pr", "tracker", "no-open-pr-found"))
     values["context_split"] = unavailable("tokens", "agent", "not-attributable")
     values["active_effort"] = unavailable("seconds", "agent", "not-recorded")
-    evidence = {kind: (calls if kind == "call" else events if kind == "event" else by_kind[kind])
+    evidence = {kind: (calls if kind == "call" else all_events if kind == "event" else by_kind[kind])
                 for kind in _EVIDENCE}
     breakdowns = _breakdowns(calls, attribute(evidence), call_seconds, compactions,
                              by_kind["review-pass"])
@@ -111,12 +118,20 @@ def _usage(amount: float, unit: str, availability: str, reason: str | None, attr
     return value(amount, unit, "agent", availability=availability, attribution=attribution, reason=reason)
 
 
+def _time_order(record: dict) -> tuple[bool, datetime, str]:
+    """By instant, since `.900Z` sorts before `Z` as text. Untimed records first."""
+    ts = record.get("ts")
+    return (bool(ts), instant(ts) if ts else datetime.min, record["id"])
+
+
 def _seconds(start: str, end: str) -> float:
     return (instant(end) - instant(start)).total_seconds()
 
 
-def _agent_time(calls: list[dict], prompts: list[dict]) -> tuple[int, int, dict[str, float]]:
-    """Delivery and measuring seconds, and each call's share for the breakdowns.
+def _agent_time(calls: list[dict], prompts: list[dict],
+                notices: list[dict]) -> tuple[int, int, dict[str, float], int]:
+    """Delivery and measuring seconds, each call's share for the breakdowns,
+    and the delivery subagent seconds nobody can place.
 
     A turn runs from its prompt to the agent's last call before the next one.
     Each call takes the time since the step before it, so a breakdown's rows
@@ -137,24 +152,33 @@ def _agent_time(calls: list[dict], prompts: list[dict]) -> tuple[int, int, dict[
         previous = started.get(key)
         if previous is None:
             continue
-        for call in found:
-            shares[call["id"]] = _seconds(previous, call["ts"])
+        for call in sorted(found, key=_time_order):
+            # A copied record can predate its prompt.
+            shares[call["id"]] = max(0.0, _seconds(previous, call["ts"]))
             totals[bool(call.get("measurement"))] += shares[call["id"]]
-            previous = call["ts"]
+            if instant(call["ts"]) > instant(previous):
+                previous = call["ts"]
     # A subagent runs inside a coordinator's turn, so its time isn't added to
     # the turns' total. A subagent continued in a later turn keeps its id, so
-    # a prompt between two of its calls starts a new leg, and the first call
-    # of a leg takes no share, the same as its very first call. Otherwise the
-    # idle time between the legs would count as effort.
+    # a prompt between two of its calls may start a new leg, and that gap takes
+    # no share. Otherwise the idle time between legs would count as effort. The
+    # prompt may also be another task's notice, so unless this subagent's own
+    # completion notice is in the gap, the gap is reported as uncertain.
     turn_starts: dict[str, list[str]] = defaultdict(list)
     for p in prompts:
         turn_starts[p["session"]].append(p["ts"])
-    for found in subagents.values():
+    uncertain = 0.0
+    for subagent, found in subagents.items():
+        found.sort(key=_time_order)
         for before, call in zip([found[0], *found], found):
-            new_leg = any(instant(before["ts"]) < instant(t) <= instant(call["ts"])
-                          for t in turn_starts[call["session"]])
-            shares[call["id"]] = 0 if new_leg else _seconds(before["ts"], call["ts"])
-    return int(totals[0]), int(totals[1]), shares
+            low, high = instant(before["ts"]), instant(call["ts"])
+            prompted = any(low < instant(t) <= high for t in turn_starts[call["session"]])
+            shares[call["id"]] = 0 if prompted else _seconds(before["ts"], call["ts"])
+            stopped = any(n["subagent"] == subagent and low <= instant(n["ts"]) <= high
+                          for n in notices)
+            if prompted and not stopped and not call.get("measurement"):
+                uncertain += _seconds(before["ts"], call["ts"])
+    return int(totals[0]), int(totals[1]), shares, int(uncertain)
 
 
 def _waiting(prompts: list[dict], events: list[dict]) -> int:
@@ -167,11 +191,20 @@ def _waiting(prompts: list[dict], events: list[dict]) -> int:
 
 
 def _review_time(runs: list[dict]) -> dict:
-    parts = [value(int(_seconds(r["started"], r["completed"])), "seconds", "review")
-             if r.get("started") and r.get("completed")
-             else unavailable("seconds", "review", "start-not-utc" if r.get("completed") else "never-completed")
-             for r in runs]
+    parts = [_run_time(r) for r in runs]
     return total(parts, "seconds", "review") if parts else value(0, "seconds", "review")
+
+
+def _run_time(run: dict) -> dict:
+    started, completed = run.get("started"), run.get("completed")
+    if not completed:
+        return unavailable("seconds", "review", "never-completed")
+    if not started:
+        return unavailable("seconds", "review", "start-not-utc")
+    seconds = _seconds(started, completed)
+    if seconds < 0:
+        return unavailable("seconds", "review", "completed-before-start")
+    return value(int(seconds), "seconds", "review")
 
 
 def _compactions(found: list[dict]) -> list[dict]:
