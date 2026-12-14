@@ -193,7 +193,7 @@ cannot override a direct contradiction in the artifacts.
 ### 5. Review through independent lenses
 
 Apply the lenses in `references/review-rubric.md`. Every review uses at least
-these three:
+these four:
 
 1. **Requirements and traceability.** Can every important intent be traced into
    a concrete technical approach without invented scope?
@@ -203,6 +203,8 @@ these three:
 3. **Adversarial implementation and verification.** Where would a competent
    implementer still have to guess, and how could the design fail or become
    unverifiable?
+4. **Scope and simplicity.** What is the simplest approach that meets the
+   requirements, and does each addition beyond it say why it's needed?
 
 Add the security and reliability lens when the feature touches trust
 boundaries, authorization, secrets, sensitive data, destructive operations,

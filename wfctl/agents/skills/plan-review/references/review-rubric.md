@@ -144,7 +144,19 @@ can work under the known constraints.
 
 ## Lens 8: Scope and simplicity
 
-Ask:
+This lens runs on every review. First, work out the simplest approach that
+meets the requirements. Then check that each addition beyond it cites one of
+three justifications:
+
+1. a requirement in the spec
+2. a future need the repository has written down
+3. a cost that grows if the addition waits
+
+Read the plan's own table of justified complexity first, where the plan has
+one. A row whose rejected-alternative cell is empty, or only restates the
+need, is an addition with no justification.
+
+Also ask:
 
 - Is every new component needed for a current requirement?
 - Does the plan replace a local problem with a platform or framework project?
@@ -152,8 +164,9 @@ Ask:
 - Does the plan change unrelated architecture while it solves the feature?
 - Is there a smaller design that satisfies the same accepted constraints?
 
-File a speculative improvement as an `Enhancement Suggestion`, never as a
-BLOCKER.
+An addition that cites none of the three is a MAJOR `Scope Expansion` finding.
+File a suggestion as an `Enhancement Suggestion` only when it adds nothing to
+the plan, and never as a BLOCKER.
 
 ## Priority tests
 
@@ -185,6 +198,8 @@ Use MAJOR when one of these is true:
 - the plan crosses a significant boundary without defining the contract
 - implementation can proceed, but only by choosing among materially different
   interpretations
+- the plan adds a component, extension point, or mechanism that cites no
+  requirement, written future need, or growing cost
 
 ### MINOR
 
