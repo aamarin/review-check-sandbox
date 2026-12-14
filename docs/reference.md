@@ -385,7 +385,9 @@ rounds, except a sign-off of the first group alone, which resets none.
 Under auto-approve, the agent signs off itself once every group that owes
 commits has used its rounds (using `wfctl review agent-sign-off --head
 <sha>`). It refuses on a blocker or any security finding in a group's last
-completed run, and a second agent sign-off waits for a person's. The agent's
+completed run, and a second agent sign-off waits for a person's. Before it
+runs the command, the agent stops for you on a material finding that wasn't
+fixed or couldn't be checked, which wfctl can't detect. The agent's
 sign-off resets no rounds, and the review check on GitHub counts it only
 after recounting the rounds from the review notes.
 
@@ -733,8 +735,9 @@ it and only the implementation ships.
 | `store reviews` | Send the review notes to `origin`, joining them with `origin`'s when the push is rejected, then rerun the PR's failed `review` check. wfctl sends them itself when a review completes; this is for a send that failed |
 | `store state` | Commit everything that changed in the state dir, rebase onto its upstream, and push. It runs only if you've made the state dir a Git repository whose top folder is the state dir or `$XDG_STATE_HOME/wfctl`, and leaves a state dir inside another repository alone. If `WFCTL_STATE_DIR` is set, the top folder has to be that folder. It pushes only to a branch, so an upstream that names any other ref counts as no upstream. The worktree removal hook runs the same step, so this is for a push that failed there |
 | `log` | Print color-coded event timeline for the current session |
-| `state-dir` | Print the active XDG state directory path (`--branch` for another's) |
+| `state-dir` | Print the active XDG state directory path (`--branch` for another's). |
 | `feature-paths` | Print the active feature's `spec.md`/`plan.md`/`tasks.md` paths (used by the installed speckit scripts) |
+| `corrections <rule>` | Count this branch's earlier corrections of one rule from its fix commits' trailers, before the next fix. Exits 1 with no count when the clone is shallow, has no trunk, or shares no commit with it, and 3 while commits with no trailer wait on the agent's judgment, which `--counted` gives. After a rebase it asks for that judgment again. `--name` adds an earlier name of the rule |
 | `spec-root` | Show, set, or clear the directory this repo's spec dirs live under |
 | `arch-root` | Show the directory this repo's architecture records live under |
 | `arch context` | Print the in-force architectural contract — accepted records only (`--index` for the shorter form a session start loads) |
