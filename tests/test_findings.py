@@ -746,3 +746,62 @@ def test_the_command_refuses_with_a_line_for_each_problem(
 
     assert code == 1
     assert "✗ " in out and "Traceback" not in out
+
+
+# --- gap analysis: refusals no case above reaches -------------------------------
+
+
+@pytest.mark.parametrize("group, number, said", [
+    ("../code", None, "not a review group name"),
+    ("code", 7, "code has no run 7"),
+    ("security", None, "no security run is complete"),
+], ids=["bad-name", "no-such-run", "nothing-complete"])
+def test_a_run_that_cant_be_picked_is_refused(
+    group: str, number: int | None, said: str, repo: Path, state: Path,
+) -> None:
+    run_of(repo, state)
+
+    assert said in refused(repo, state, three(), group, number)
+
+
+@pytest.mark.parametrize("bad, said", [
+    (entry("c1", 1, ref=" "), "needs evidence.ref as text"),
+    (entry("c1", 1, security="yes"), "needs security as true or false"),
+    (entry("c1", 1, commits="abc1234"), "needs commits as a list"),
+    (entry("c1", 1, "deferred"), "deferred needs evidence kind issue"),
+], ids=["blank-ref", "security-text", "commits-text", "deferred-without-issue"])
+def test_a_field_of_the_wrong_shape_is_refused(
+    bad: dict, said: str, repo: Path, state: Path,
+) -> None:
+    run_of(repo, state)
+
+    assert said in refused(repo, state, [bad, *three()[1:]])
+
+
+@pytest.mark.parametrize("extra_in", ["before", "after"], ids=["line-dropped-from-the-end",
+                                                                "line-added-at-the-end"])
+def test_a_correction_that_changes_the_report_length_is_refused(
+    extra_in: str, repo: Path, state: Path,
+) -> None:
+    """A correction that drops or appends a line after the verdict would
+    otherwise pass the line-by-line comparison."""
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    original = report_text(run.head, ["**Medium — a**"])
+    corrected = report_text(run.head, ["Severity: Medium — a"])
+    if extra_in == "before":
+        original += "Extra.\n"
+    else:
+        corrected += "\nBLOCKER added\n\nVerdict: Request changes\n"
+    (run.path / "c1.before-format.md").write_text(original)
+    (run.path / "c1.md").write_text(corrected)
+
+    assert "c1.before-format.md" in refused(repo, state, [entry("c1", 1)])
+
+
+def test_a_fence_opened_with_more_marks_hides_a_shorter_one(repo: Path, state: Path) -> None:
+    """A quoted report can hold its own fence, and its lines aren't findings."""
+    run = run_of(repo, state, reports={"c1": []})
+    (run.path / "c1.md").write_text(
+        f"Reviewed: {run.head[:7]}\n\n````\n```\n**Medium — quoted**\n```\n````\n\nVerdict: Approve\n")
+
+    assert record(repo, state, []).count == 0
