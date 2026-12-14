@@ -872,3 +872,71 @@ def test_with_auto_approve_on_each_disposition_stays_traceable() -> None:
     assert "`## Reassessment` section of `plan.md`" in approval
     assert "The PR body doesn't list dispositions until #1159's finding record exists" in approval
     assert "the PR body lists" not in approval
+
+
+def _report_format() -> str:
+    return " ".join((_SKILL_DIR / "references" / "report-format.md").read_text().split())
+
+
+def test_the_report_format_defines_repeats_and_its_family() -> None:
+    """C8 (O8). Every reader of a `Repeats` link, the reviewer and the command,
+    needs one place that says what it names and how its family counts. When
+    five planning files each restated the rule, a fix to one left the other
+    four describing a chain instead of a family (#1039 PR-021)."""
+    text = _report_format()
+    fields = text[text.index("## A finding") :]
+
+    assert "`Corroborated by`, and the optional `Repeats`" in fields
+    assert "`- Repeats: PR-NNN`" in fields
+    assert "The family is every finding reachable through `Repeats` links in either direction" in fields
+    assert "The family's count is the number of its findings whose status is `fixed`" in fields
+    assert "A link to an ID that isn't in the report adds nothing to the count" in fields
+    example = _example()
+    pr002 = example[example.index("### PR-002") :]
+    assert "- Repeats: PR-001" in pr002
+
+
+def test_the_skill_marks_repeats_and_checks_for_a_reassessment() -> None:
+    """C9 (O9). The planning agent writes `## Reassessment`, so a heading with
+    nothing under it would satisfy a check that read the heading alone. The
+    definition lives in `report-format.md` only, so a second copy can't
+    drift from it."""
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+    step6 = skill[skill.index("### 6. Form findings") :]
+
+    assert "10. `Repeats`" in step6
+    assert "`references/report-format.md`" in step6[step6.index("10. `Repeats`") :]
+    assert "Whenever findings from an earlier report are carried forward, in a re-review or a full review" in step6
+    assert "A family with three `fixed` findings needs a `## Reassessment` subsection in `plan.md` headed `### <first ID in the family>`" in step6
+    assert "or its heading has no answers and choice under it, file a MAJOR `Assumption Challenge` finding" in step6
+    shipped = [p for p in _AGENTS.rglob("*.md") if "`Repeats` links in either direction" in " ".join(p.read_text().split())]
+    assert shipped == [_SKILL_DIR / "references" / "report-format.md"], shipped
+
+
+def test_the_command_writes_a_reassessment_before_the_third_fix() -> None:
+    """C10 (O10, O21). #622 ran 12 reviews fixing one kind of defect. The
+    count comes from the report, since plan edits are never commits and
+    `wfctl corrections` counts nothing for a plan."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+
+    assert "as `.agents/skills/plan-review/references/report-format.md` defines the family and its count" in step
+    assert "either direction" not in step
+    assert "When the count reaches two, write the reassessment before the third fix" in step
+    assert "one `### <first ID in the family>` subsection" in step
+    assert "`.agents/skills/resolving-engineering-findings/references/reassessment.md`" in step
+    assert "the `plan.md` identities in the report's `## Reviewed inputs` rows" in step
+    assert "`.agents/skills/design-levels/SKILL.md`" in step
+    assert "tell the user which link dangles" in step
+    for path in re.findall(r"`\.agents/skills/([^`]+)`", step):
+        assert (_AGENTS / "skills" / path).exists(), path
+
+
+def test_an_attended_run_puts_the_reassessment_choice_in_the_table() -> None:
+    """C19 (O19). A redesign or an escalation changes more than one finding,
+    so an attended run that acted on the choice alone would make the
+    decision the table exists to show the user."""
+    approval = _approval()
+
+    assert "its row also carries the reassessment's choice" in approval
+    assert "waits for the user's answer before acting on that choice" in approval
