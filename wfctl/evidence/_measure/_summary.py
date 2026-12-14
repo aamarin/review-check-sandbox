@@ -10,18 +10,18 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 
+from ._activity import RULES, SIGN_OFFS, Label, attribute
 from ._records import FORMAT, SCHEMA, Records, in_intervals, instant, total, unavailable, usage_gap, value
 
-RULES = "classify 2"
 TOKENS = ("input", "cache_write", "cache_read", "output")
-_PLANNING_STEPS = {"brainstorm", "specify", "clarify", "plan", "plan-review", "tasks",
-                   "test-planning", "analyze", "decompose"}
 # A prompt this close to a restart's keystrokes is the hook typing, not a person.
 _RESTART_MATCH = 3
 # A compaction summary this close to a recorded compaction is the same one.
 _COMPACTION_MATCH = 60
 _AGENT_SIGN_OFFS = {"review-agent-sign-off"}
-_SIGN_OFFS = {"review-sign-off", "review-first-sign-off", "review-agent-sign-off", "sign-off"}
+_SIGN_OFFS = SIGN_OFFS
+# The kinds the activity rules read.
+_EVIDENCE = ("call", "event", "review-run", "review-report", "review-pass", "commit")
 
 
 def summarize(records: Records, *, records_sha: str = "") -> dict:
@@ -69,6 +69,10 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
                            else unavailable("pr", "tracker", "no-open-pr-found"))
     values["context_split"] = unavailable("tokens", "agent", "not-attributable")
     values["active_effort"] = unavailable("seconds", "agent", "not-recorded")
+    evidence = {kind: (calls if kind == "call" else events if kind == "event" else by_kind[kind])
+                for kind in _EVIDENCE}
+    breakdowns = _breakdowns(calls, attribute(evidence), call_seconds, compactions,
+                             by_kind["review-pass"])
 
     summary = {
         "schema": SCHEMA,
@@ -80,7 +84,8 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
         "identity": _identity(by_kind, calls, latest),
         "values": values,
-        "breakdowns": _breakdowns(calls, events, call_seconds, compactions, by_kind["review-pass"]),
+        "breakdowns": breakdowns,
+        "attribution": _attribution(breakdowns["stage"], values["calls"]["availability"]),
         "reviews": _reviews(by_kind, calls),
         "outcome": _outcome(events, inside("review-report"), values["pr_opened"]),
         "unavailable": [{"name": name, "reason": v.get("reason")} for name, v in values.items()
@@ -161,26 +166,6 @@ def _compactions(found: list[dict]) -> list[dict]:
     return recorded + unmatched
 
 
-def _stage(call: dict, events: list[dict], review_began: str | None) -> str:
-    """The script's classification rules. They're rules, not measurements."""
-    if call.get("review"):
-        return "review"
-    if call.get("verify"):
-        return "verification"
-    # By instant, since a call's milliseconds sort before an event's whole
-    # second as text.
-    at = instant(call["ts"])
-    if review_began and at >= instant(review_began):
-        if call["role"] == "subagent" or call.get("writes") or call.get("commit"):
-            return "correction"
-        return "review"
-    steps = [e["step"] for e in events
-             if e["event"] in ("start", "resume") and e.get("step") and instant(e["ts"]) <= at]
-    if not steps:
-        return "unattributed"
-    return "planning" if steps[-1] in _PLANNING_STEPS else "implementation"
-
-
 def _row(rows: dict[str, Counter], key: str, record: dict, seconds: float = 0) -> None:
     rows[key]["calls"] += 1
     rows[key]["seconds"] += int(seconds)
@@ -188,20 +173,26 @@ def _row(rows: dict[str, Counter], key: str, record: dict, seconds: float = 0) -
         rows[key][name] += record.get(name) or 0
 
 
-def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
+def _breakdowns(calls: list[dict], labels: dict[str, Label], shares: dict[str, float],
                 compactions: list[dict], passes: list[dict]) -> dict:
     by_writer = {(p["session"], p["writer"]): p["id"] for p in passes if p.get("writer")}
-    began = next((e["ts"] for e in events if e["event"] == "review-start"), None)
     tables: dict[str, dict[str, Counter]] = {
-        name: defaultdict(Counter) for name in ("role", "stage", "model", "iteration")}
+        name: defaultdict(Counter) for name in ("role", "stage", "position", "model", "iteration")}
+    # Each stage row's split by basis, and the unattributed row's by reason.
+    parts: dict[str, dict[str, Counter]] = defaultdict(lambda: defaultdict(Counter))
     apart: dict[str, Counter] = {"measuring": Counter(), "compaction": Counter()}
     for call in calls:
         seconds = shares.get(call["id"], 0)
         if call.get("measurement"):
             _row(apart, "measuring", call, seconds)
             continue
+        label = labels[call["id"]]
         _row(tables["role"], call["role"], call, seconds)
-        _row(tables["stage"], _stage(call, events, began), call, seconds)
+        _row(tables["stage"], label.activity, call, seconds)
+        _row(tables["position"], label.position, call, seconds)
+        part = parts[label.activity][label.reason or label.basis]
+        part["calls"] += 1
+        part["output"] += call.get("output") or 0
         _row(tables["model"], str(call.get("model")), call, seconds)
         iteration = (f"{call['group']}/{call['run']}" if call.get("run") is not None
                      else by_writer.get((call["session"], call.get("subagent"))))
@@ -209,8 +200,26 @@ def _breakdowns(calls: list[dict], events: list[dict], shares: dict[str, float],
             _row(tables["iteration"], iteration, call, seconds)
     for compaction in compactions:
         _row(apart, "compaction", compaction)
-    return {**{name: {k: dict(v) for k, v in rows.items()} for name, rows in tables.items()},
-            **{name: dict(row) for name, row in apart.items()}}
+    found = {name: {k: dict(v) for k, v in rows.items()} for name, rows in tables.items()}
+    for activity, row in found["stage"].items():
+        row["reasons" if activity == "unattributed" else "basis"] = {
+            k: dict(v) for k, v in sorted(parts[activity].items())}
+    return {**found, **{name: dict(row) for name, row in apart.items()}}
+
+
+def _attribution(stage: dict[str, dict], usage: str) -> dict:
+    """The recorded, inferred, and unattributed shares, from the stage rows so
+    the two can't disagree."""
+    shares: dict[str, dict[str, int]] = {unit: {"recorded": 0, "inferred": 0, "unattributed": 0}
+                                         for unit in ("calls", "output")}
+    for activity, row in stage.items():
+        for basis, part in (row.get("basis") or {}).items():
+            for unit in shares:
+                shares[unit][basis] += part[unit]
+        if activity == "unattributed":
+            for unit in shares:
+                shares[unit]["unattributed"] += row[unit]
+    return {**shares, "usage": usage}
 
 
 def _intervals(enrollments: list[dict], calls: list[dict], cutoff: str | None) -> list[dict]:
@@ -433,7 +442,8 @@ def _linked(calls: list[dict]) -> dict:
 def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
     return {
         "verify": [{"ts": e["ts"], "verify_kind": e.get("verify_kind"), "exit": e.get("exit"),
-                    "sha": e.get("sha")} for e in events if e["event"] == "verify"],
+                    "sha": e.get("sha"), "seconds": e.get("seconds")}
+                   for e in events if e["event"] == "verify"],
         "verdicts": [{"group": r["group"], "run": r["run"], "slot": r["slot"],
                       "verdict": r.get("verdict")} for r in reports],
         "sign_offs": [{"ts": e["ts"], "event": e["event"],
