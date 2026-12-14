@@ -31,9 +31,9 @@ The planning agent names a rule for each plan fix, the way the shared method nam
 
 ## Decision
 
-The reviewer marks a new finding `Repeats PR-NNN` when it's the same kind of defect as an earlier finding in the report, using an #871 family name where one fits. The count for a finding is the number of `fixed` findings in its `Repeats` chain, read from the report.
+The reviewer marks a new finding `Repeats PR-NNN` when it's the same kind of defect as an earlier finding in the report, using an #871 family name where one fits. The links group findings into a family, and the count for a finding is the number of `fixed` findings in its family, read from the report. `references/report-format.md` is the one definition of which findings form a family and how they're counted.
 
-When the count reaches two, the agent writes the shared method's reassessment, `references/reassessment.md` unchanged, into a `## Reassessment` section of `plan.md` before the third fix. A re-review that finds a chain with three fixed findings and no reassessment for it in `plan.md` raises a MAJOR `Assumption Challenge` finding.
+When the count reaches two, the agent writes the shared method's reassessment, `references/reassessment.md` unchanged, into a `## Reassessment` section of `plan.md` before the third fix. A review that carries an earlier report's findings and finds a family with three fixed findings and no reassessment for it in `plan.md` raises a MAJOR `Assumption Challenge` finding.
 
 ## Diagram
 
@@ -60,7 +60,7 @@ Both graphs have the same two components and one divider. The baseline adds a lo
 - `wfctl corrections` over commits. We didn't choose this because plan edits are never commits on the branch, so the count is always empty, and the shared method says an absent count must not be read as zero.
 - The direct baseline, a rule name the agent writes. We didn't choose this because the agent that wrote the plan both names and counts its own corrections, so a new name restarts the count. The handoff is also shared by every branch when `WFCTL_STATE_DIR` is set.
 - A wfctl reader of the `Repeats` links that warns in `wfctl status`. This is sound, and `a-rule-is-expressed-as-a-check` prefers it. We didn't choose it now because `plan-edit-requires-new-review` fixes wfctl's reader of the report at two lines, and adding a third is a change to that record. It's the next step once the maintainer agrees to extend that record or #1159's finding record lands.
-- A new dispositions file in the spec folder holding the chain. We didn't choose this because the report already carries every finding forward by ID, and a second file overlaps #1159's record.
+- A new dispositions file in the spec folder holding the family. We didn't choose this because the report already carries every finding forward by ID, and a second file overlaps #1159's record.
 
 ## Consequences
 
@@ -72,8 +72,9 @@ The count depends on the reviewer's judgment, and the rule is checked by a revie
 
 - A test that `report-format.md` documents the `Repeats` field and the skill's step 6 lists it.
 - #1038's replay of #622: whether the reviewer links runs 2 - 10's findings to PR-004, and whether the reassessment comes at run 3.
-- Exercise a re-review on a fixture report with a chain of two fixed findings and a third open: the agent writes `## Reassessment` before editing for the third.
+- Exercise a re-review on a fixture report with a family of two fixed findings and a third open: the agent writes `## Reassessment` before editing for the third.
 
 ## Log
 
 - 2026-12-14  proposed  — #1039 plan-review convergence design
+- 2026-12-14  revised  — the count reads the whole family, defined once in `report-format.md`, after plan review round 3

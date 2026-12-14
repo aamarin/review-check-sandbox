@@ -41,8 +41,10 @@ The `/plan-review` review run continues into the revise steps when its report ha
 
 Who approves each disposition depends on the approval mode, read from `auto_approve` in `wfctl status --json`:
 
-1. If auto-approve is on, the agent sets each disposition itself, and the user reviews them in the PR body.
+1. If auto-approve is on, the agent sets each disposition itself. Each one stays traceable in an artifact that outlasts the session: the finding in `plan-review.md` under its ID, a deferral as a filed issue, and a reassessment as a section of `plan.md`. The PR body lists them once #1159's finding record exists.
 2. If auto-approve is off, the agent shows the user a table with each open MAJOR, the disposition it proposes, and the reason or check behind it. It applies none of them until the user answers. The user can accept a row, change it, or say a finding stands.
+
+In either mode, a decision reserved for the maintainer becomes an item in the plan's "Open for the maintainer" section, and the reviewer grades each unanswered item a BLOCKER. A material security weakness the plan leaves unresolved is a BLOCKER too. Both reuse wfctl's existing hold, which reads the report on disk, so the hold outlasts compaction and a restart, and auto-approve doesn't let the agent waive it.
 
 If the key is absent or the command fails, the agent treats auto-approve as off, since that mode keeps the user in the loop. This matches how brainstorm already moves approval to the PR only under auto-approve.
 
@@ -89,6 +91,8 @@ A review run can now edit `plan.md`. The skill stays read-only, since the edit h
 
 The rule is prose. A run that skips the MAJOR resolution leaves the report with an open MAJOR and no handoff line, and nothing deterministic reports that until #1159's record exists.
 
+The agent can still run `wfctl step sign-off`, which clears an open BLOCKER, and only the command text forbids it on a maintainer decision. Making that command wait for a person is #100's waiver-authority question.
+
 ## Verification
 
 - A test that the command's mode table and the report format still agree, extended to the new continuation.
@@ -100,3 +104,4 @@ The rule is prose. A run that skips the MAJOR resolution leaves the report with 
 
 - 2026-12-14  proposed  — #1039 plan-review convergence design
 - 2026-12-14  revised  — the maintainer asked that, with auto-approve off, the agent asks before acting on each MAJOR
+- 2026-12-14  revised  — after plan review round 3, the maintainer approved holding maintainer decisions and material security findings as BLOCKERs, and dropping the PR body until #1159
