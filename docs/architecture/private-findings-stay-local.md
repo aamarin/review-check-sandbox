@@ -53,9 +53,9 @@ flowchart LR
   finding -->|"pointer only"| handoff
   handoff --> stage
   stage --> upstream
-  private --x|"I1, I2: never staged"| stage
-  private --x|"I3: tracked, store refuses"| stage
-  handoff -.-x|"I4: details written here"| stage
+  private --x|"never stages a file in a folder named private (I1, I2)"| stage
+  private --x|"refuses to commit or push anything (I3)"| stage
+  handoff -.-x|"details written into the handoff (I4)"| stage
 ```
 
 A solid arrow is a write, and a dotted arrow is a read. Each crossed edge is a
