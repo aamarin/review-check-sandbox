@@ -12,6 +12,7 @@ The design record is `docs/architecture/design/354-end-records-the-handoff-hash.
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import types
@@ -169,6 +170,27 @@ def test_start_still_warns_after_a_question_is_recorded(
     assert _line(stop["ts"]) in _start(storyctl_dir)
 
 
+def test_a_write_that_creates_the_in_flight_section_is_not_a_refresh() -> None:
+    """A `worktree-handoff` document has no In Flight section, so the first
+    question recorded adds the heading and the blank line before it."""
+    created = HANDOFF + "\n## In Flight\n\n- Asked: run the review?\n"
+
+    assert _session.handoff_digest(created) == _session.handoff_digest(HANDOFF)
+
+
+def test_an_in_flight_entry_over_several_lines_is_not_a_refresh() -> None:
+    """A quoted question runs over lines, and some of them hold `##` without
+    being a section heading."""
+    longer = IN_FLIGHT_HANDOFF.replace(
+        "- Nothing; between tasks\n",
+        "- Asked the maintainer:\n  ## In the reply, pick one\n\n  run it, or hold?\n",
+    )
+
+    assert _session.handoff_digest(longer) == _session.handoff_digest(
+        IN_FLIGHT_HANDOFF
+    )
+
+
 def test_a_stop_recorded_before_the_in_flight_rule_still_warns(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
@@ -179,7 +201,9 @@ def test_a_stop_recorded_before_the_in_flight_rule_still_warns(
     events = _events(storyctl_dir)
     for e in events:
         if e is not None and e.get("event") == "end":
-            e["summary_sha256"] = _session.legacy_handoff_digest(IN_FLIGHT_HANDOFF)
+            e["summary_sha256"] = hashlib.sha256(
+                IN_FLIGHT_HANDOFF.rstrip("\n").encode("utf-8")
+            ).hexdigest()
     (storyctl_dir.agent_dir / "events.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in events)
     )
