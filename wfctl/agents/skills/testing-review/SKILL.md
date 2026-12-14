@@ -390,8 +390,10 @@ test plan.
 
 This section is for the agent running the panel, not the reviewer. It
 reconciles the testing group's findings at `fanning-out-code-review` Step 5,
-and a testing finding has one more disposition than a code finding,
-`escalated`, since some obligations only a person can close.
+by `.agents/skills/resolving-engineering-findings/SKILL.md` and the rules
+below. A testing finding has one more disposition than that skill lists,
+`escalated`, since some obligations only a person can close, and the rules
+below limit its `rejected` and say who accepts a risk.
 
 Before starting the testing group, run `wfctl verify --light`, or
 `wfctl verify` if the repository declares no light list, at the head. The
@@ -427,8 +429,8 @@ recorded there each report carries a `WARNING` that costs a round.
    that exempts it. An implementing agent's equivalence claim for a surviving
    mutant doesn't support a rejection, since the reviewer has to confirm
    equivalence from the code.
-5. **Only a person accepts a risk.** The coordinator never gives a testing
-   finding the disposition `accepted` on a person's behalf. When the plan
+5. **Only a person accepts a risk.** The coordinator never records a testing
+   finding's risk as accepted on a person's behalf. When the plan
    names the person and where they accepted it, the next run reads
    `accepted risk`.
 6. **A disagreement between testing reviewers is a finding.** When one

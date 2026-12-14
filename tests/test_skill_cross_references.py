@@ -939,6 +939,7 @@ def test_brainstorm_is_listed_once_as_its_command() -> None:
 # are what a stale pointer looks like.
 _DROPPED = re.compile(
     r"using-superpowers|verification-before-completion"
+    r"|requesting-code-review|receiving-code-review"
     r"|skills/brainstorm/|(?<![\w.])/brainstorm\b(?![-.])"
 )
 
@@ -954,10 +955,32 @@ def test_no_shipped_file_points_at_a_dropped_skill() -> None:
     stale = sorted(
         str(md.relative_to(_AGENTS))
         for md in _AGENTS.rglob("*.md")
-        if _DROPPED.search(md.read_text())
+        # A link to an upstream's copy cites a source; it sends no agent to a
+        # skill that ships here.
+        if _DROPPED.search(re.sub(r"https://github\.com/\S+", "", md.read_text()))
     )
 
     assert stale == []
+
+
+# A reviewer told to "follow the code-review skill" can reach a host's built-in
+# command of that name (#468), so every rubric is named by its path (#595).
+_RUBRIC_BY_NAME = re.compile(
+    r"follow (?:the )?`?(?:code-review|reviewing-security|testing-review)`? skill"
+)
+
+
+def test_no_shipped_file_sends_a_reviewer_to_a_rubric_by_name() -> None:
+    """A reviewer told to follow a rubric by name can load a host's
+    built-in skill of that name instead of the shipped rubric (#468),
+    so every rubric is named by its path (#595)."""
+    by_name = sorted(
+        str(md.relative_to(_AGENTS))
+        for md in _AGENTS.rglob("*.md")
+        if _RUBRIC_BY_NAME.search(" ".join(md.read_text().split()))
+    )
+
+    assert by_name == []
 
 
 def test_brainstorm_allows_the_commands_its_records_need() -> None:

@@ -30,7 +30,9 @@ them: `✗ to fix` first, then `⚠ needs a person`.
 
 Each problem under `✗ to fix` says what to do in its own lines, such as an `rm`
 that deletes a design exception a record now answers. Do what the lines say,
-commit any change to the repository, and run `wfctl pre-open` again. Repeat
+commit any change to the repository, and run `wfctl pre-open` again. A
+problem that needs a code fix is resolved by
+`.agents/skills/resolving-engineering-findings/SKILL.md`. Repeat
 until nothing is left to fix. An exception lives in the spec folder, which the
 repository doesn't commit, so deleting one usually leaves nothing to commit. If
 `git status` shows the deletion, commit it.
