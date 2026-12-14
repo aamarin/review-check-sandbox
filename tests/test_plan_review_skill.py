@@ -940,3 +940,28 @@ def test_an_attended_run_puts_the_reassessment_choice_in_the_table() -> None:
 
     assert "its row also carries the reassessment's choice" in approval
     assert "waits for the user's answer before acting on that choice" in approval
+
+
+def test_lens_8_runs_on_every_review_and_files_unjustified_additions_as_major() -> None:
+    """C11 (O11). Lens 8 ran only when a reviewer chose it, and filed what it
+    found as an `Enhancement Suggestion`, so a plan could add an extension
+    point with no caller and no review would grade it (#1040 finding 8). The
+    rubric stays pipeline-neutral, so the command names the plan's table."""
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+    step5 = skill[skill.index("### 5. Review through independent lenses") : skill.index("### 6. Form findings")]
+    rubric = " ".join(_RUBRIC.read_text().split())
+    lens8 = rubric[rubric.index("## Lens 8: Scope and simplicity") : rubric.index("## Priority tests")]
+    major = rubric[rubric.index("### MAJOR") : rubric.index("### MINOR")]
+
+    assert "Every review uses at least these four" in step5
+    assert "4. **Scope and simplicity.**" in step5
+    assert "This lens runs on every review" in lens8
+    assert "the simplest approach that meets the requirements" in lens8
+    for justification in ("a requirement in the spec", "a future need the repository has written down", "a cost that grows"):
+        assert justification in lens8, justification
+    assert "Read the plan's own table of justified complexity first" in lens8
+    assert "Complexity Tracking" not in rubric
+    assert "is a MAJOR `Scope Expansion` finding" in lens8
+    assert "`Enhancement Suggestion` only when it adds nothing to the plan" in lens8
+    assert "cites no requirement, written future need, or growing cost" in major
+    assert "`## Complexity Tracking`" in _flat("## 4. What this pipeline names", "## 5. Where the review writes")
