@@ -84,3 +84,4 @@ The `end` event's `step` field holds the status line, which can include a comman
 - 2026-12-14  amended     — #1180: events keep no session, since no rule reads one, and keep their record IDs, since a new ID counts a re-collected event twice
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — #1180: fixes after a plan review that found something count as correction, and the summary reports agent effort apart from agent time, from two criteria #1039 added
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
