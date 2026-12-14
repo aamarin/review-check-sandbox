@@ -6,15 +6,24 @@ was known: `recorded` when a record names the call, `inferred` when the rule
 reads it from timing or a flag, and `unattributed` with a reason when nothing
 does. The rules live here rather than in the summary so one rule's change
 touches one function (`docs/architecture/design/1180-activity-evidence-ladder.md`).
+
+Rule 8, task counts, is absent until `step-events-carry-task-counts` is
+accepted, so the case it would decide reads `no-evidence-after-review`.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import NamedTuple
+
+from ._records import instant
 
 RULES = "classify 3"
 PLANNING_STEPS = {"brainstorm", "specify", "clarify", "plan", "plan-review", "tasks",
                   "test-planning", "analyze", "decompose"}
 SIGN_OFFS = {"review-sign-off", "review-first-sign-off", "review-agent-sign-off", "sign-off"}
+_OWN_POSITIONS = {"review", "pre-open", "complete"}
 
 
 class Label(NamedTuple):
@@ -24,6 +33,221 @@ class Label(NamedTuple):
     reason: str | None
 
 
+@dataclass
+class _Window:
+    start: datetime
+    end: datetime | None
+    # Coordinator sessions with calls inside, each as (first, last).
+    spans: dict[str, tuple[datetime, datetime]] = field(default_factory=dict)
+    never_completed: bool = False
+    correction: bool = False
+
+    def holds(self, at: datetime) -> bool:
+        return self.start <= at and (self.end is None or at < self.end)
+
+    def alone(self, session: str) -> bool:
+        """No other session's span overlaps this one's. Spans that touch at one
+        second don't, since a restart can log its first call in the second the
+        old session ended."""
+        first, last = self.spans[session]
+        return not any(o_first < last and first < o_last
+                       for other, (o_first, o_last) in self.spans.items() if other != session)
+
+
+def _at(record: dict) -> datetime:
+    return instant(record["ts"])
+
+
+def position(step: str | None) -> str:
+    if step is None:
+        return "unknown"
+    if step in PLANNING_STEPS:
+        return "planning"
+    return step if step in _OWN_POSITIONS else "implementation"
+
+
 def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
-    return {c["id"]: Label("unknown", "unattributed", "unattributed", "no-step-event")
-            for c in by_kind.get("call", [])}
+    """Every call's label. Reads the records and changes none of them."""
+    calls = sorted(by_kind.get("call", []), key=lambda c: (_at(c), c["id"]))
+    events = sorted((e for e in by_kind.get("event", []) if e.get("ts")), key=_at)
+    runs = [r for r in by_kind.get("review-run", []) if r.get("started")]
+    coordinators = [c for c in calls if c["role"] == "coordinator"]
+
+    steps = [(_at(e), e["step"]) for e in events
+             if e["event"] in ("start", "resume") and e.get("step")]
+    began = [instant(r["started"]) for r in runs]
+    began += [_at(e) for e in events if e["event"] == "review-start"]
+    review_began = min(began) if began else None
+
+    run_windows = _run_windows(runs, events)
+    correction_windows = _correction_windows(by_kind, events)
+    for window in (*run_windows, *correction_windows):
+        for c in coordinators:
+            at = _at(c)
+            if window.holds(at):
+                first, last = window.spans.get(c["session"], (at, at))
+                window.spans[c["session"]] = (min(first, at), max(last, at))
+    fixes = _fix_calls(coordinators, by_kind.get("commit", []))
+    writers = {(p.get("session"), p.get("writer")) for p in by_kind.get("review-pass", [])
+               if p.get("writer")}
+
+    first_calls: dict[tuple, datetime] = {}
+    for c in calls:
+        first_calls.setdefault((c["session"], c.get("subagent")), _at(c))
+
+    labels: dict[str, Label] = {}
+    for c in calls:
+        at = _at(c)
+        here = position(next((s for t, s in reversed(steps) if t <= at), None))
+        if c["role"] == "coordinator":
+            found = (_verification(c) or _fix(c, fixes) or _run_window(c, at, run_windows)
+                     or _correction_window(c, at, correction_windows)
+                     or _position(here, at, review_began))
+        else:
+            found = (_report_link(c) or _pass_writer(c, writers) or _description(c)
+                     or _verification(c)
+                     or _coordinator(c, first_calls[(c["session"], c.get("subagent"))],
+                                     coordinators, labels))
+        labels[c["id"]] = Label(here, *found)
+    return labels
+
+
+_Found = tuple[str, str, "str | None"]
+
+
+def _unattributed(reason: str) -> _Found:
+    return ("unattributed", "unattributed", reason)
+
+
+def _report_link(c: dict) -> _Found | None:
+    """Rule 1. The reader linked the subagent to one run's report slot."""
+    return ("review", "recorded", None) if c.get("slot") is not None else None
+
+
+def _pass_writer(c: dict, writers: set[tuple]) -> _Found | None:
+    """Rule 2. The subagent wrote a plan or testing review pass."""
+    return ("review", "recorded", None) if (c["session"], c.get("subagent")) in writers else None
+
+
+def _description(c: dict) -> _Found | None:
+    """Rule 3. The subagent's description names a review."""
+    return ("review", "inferred", None) if c.get("review") else None
+
+
+def _verification(c: dict) -> _Found | None:
+    """Rule 4. The call ran a verification command, which counts an attempt."""
+    return ("verification", "inferred", None) if c.get("verify") else None
+
+
+def _fix(c: dict, fixes: set[str]) -> _Found | None:
+    """Rule 5. The call made the one commit carrying a `Corrects` trailer."""
+    return ("correction", "inferred", None) if c["id"] in fixes else None
+
+
+def _run_window(c: dict, at: datetime, windows: list[_Window]) -> _Found | None:
+    """Rule 6. Between a run's start and its completion."""
+    holding = [w for w in windows if w.holds(at)]
+    if not holding:
+        return None
+    if all(w.never_completed for w in holding):
+        return _unattributed("run-never-completed")
+    window = next(w for w in holding if not w.never_completed)
+    return ("review", "inferred", None) if window.alone(c["session"]) else _unattributed(
+        "concurrent-sessions")
+
+
+def _correction_window(c: dict, at: datetime, windows: list[_Window]) -> _Found | None:
+    """Rule 7. After a completed run that found something or was followed by a fix."""
+    holding = [w for w in windows if w.correction and w.holds(at)]
+    if not holding:
+        return None
+    if any(w.alone(c["session"]) for w in holding):
+        return ("correction", "inferred", None)
+    return _unattributed("concurrent-sessions")
+
+
+def _position(here: str, at: datetime, review_began: datetime | None) -> _Found:
+    """Rule 10. The pipeline position, the last evidence there is."""
+    if here == "unknown":
+        return _unattributed("no-step-event")
+    if review_began is not None and at >= review_began:
+        return _unattributed("no-evidence-after-review")
+    if here in _OWN_POSITIONS:
+        return _unattributed("no-activity-evidence")
+    return (here, "inferred", None)
+
+
+def _coordinator(c: dict, started: datetime, coordinators: list[dict],
+                 labels: dict[str, Label]) -> _Found:
+    """Rule 9. A subagent does what its coordinator was doing when it started,
+    so every call takes the label at the subagent's first call."""
+    before = [o for o in coordinators if o["session"] == c["session"] and _at(o) <= started]
+    if not before:
+        return _unattributed("no-step-event")
+    found = labels[before[-1]["id"]]
+    return (found.activity, found.basis, found.reason)
+
+
+def _run_windows(runs: list[dict], events: list[dict]) -> list[_Window]:
+    """A run that never completed ends at the next run start in its group, a
+    sign-off, or a step event, so it doesn't swallow every later call."""
+    windows = []
+    for r in runs:
+        start = instant(r["started"])
+        if r.get("completed"):
+            windows.append(_Window(start, instant(r["completed"])))
+            continue
+        closers = [instant(o["started"]) for o in runs
+                   if o["group"] == r["group"] and instant(o["started"]) > start]
+        closers += [_at(e) for e in events if _at(e) > start and (
+            e["event"] in SIGN_OFFS or e["event"] in ("start", "resume"))]
+        windows.append(_Window(start, min(closers, default=None), never_completed=True))
+    return windows
+
+
+def _correction_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> list[_Window]:
+    """After each completed run, up to the next `review-start`, a sign-off, or
+    the pipeline moving to `pre-open` or `complete`."""
+    found: dict[tuple, int] = defaultdict(int)
+    for r in by_kind.get("review-report", []):
+        found[(r["group"], r["run"])] += sum((r.get("severities") or {}).values())
+    corrects = [instant(c["ts"]) for c in by_kind.get("commit", []) if c.get("corrects")]
+    windows = []
+    for r in by_kind.get("review-run", []):
+        if not r.get("completed"):
+            continue
+        start = instant(r["completed"])
+        closers = [_at(e) for e in events if _at(e) > start and (
+            e["event"] == "review-start" or e["event"] in SIGN_OFFS
+            or (e["event"] in ("start", "resume") and e.get("step") in ("pre-open", "complete")))]
+        window = _Window(start, min(closers, default=None))
+        window.correction = (found[(r["group"], r["run"])] > 0
+                             or any(window.holds(t) for t in corrects))
+        windows.append(window)
+    return windows
+
+
+def _fix_calls(coordinators: list[dict], commits: list[dict]) -> set[str]:
+    """Committing calls matched to exactly one `Corrects` commit, by time to
+    the second: at or after the call, and no later than the session's next call.
+
+    A commit two sessions' calls both match goes to neither.
+    """
+    by_session: dict[str, list[dict]] = defaultdict(list)
+    for c in coordinators:
+        by_session[c["session"]].append(c)
+    matches: dict[str, list[dict]] = {}
+    for found in by_session.values():
+        for c, following in zip(found, [*found[1:], None]):
+            if not c.get("commit"):
+                continue
+            low = _at(c).replace(microsecond=0)
+            high = _at(following) if following else None
+            matches[c["id"]] = [m for m in commits
+                                if low <= _at(m) and (high is None or _at(m) <= high)]
+    claimed: dict[str, int] = defaultdict(int)
+    for found in matches.values():
+        for m in found:
+            claimed[m["id"]] += 1
+    return {cid for cid, found in matches.items()
+            if len(found) == 1 and found[0].get("corrects") and claimed[found[0]["id"]] == 1}
