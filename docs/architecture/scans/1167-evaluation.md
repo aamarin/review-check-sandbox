@@ -326,12 +326,21 @@ directly and through a side branch merged in later. Run on this branch, the
 old count listed nothing to judge for `resolving/count-commands`, and the
 fixed count listed 17 commits.
 
-A judgment now covers only the commits behind the fix commit that carries it,
-and the count reads every `Counted` commit in the window, not the newest one
+A judgment now covers only the commits behind the fix commit that carries it
 (`a1276013`). Trunk commits merged in stay out, and a commit two judgments name
 counts once. The record's consequence that accepted the gap was amended first
 (`58db2112`). The fix was the third correction of the rule, so its commit
 carries the reassessment.
+
+That first fix read every judgment and took their union, and code run 011 found
+it could fall after a rebase. A later `none` covered a commit an earlier, now
+stale, judgment had counted, so the total fell from 3 to 2 with nothing pending.
+Each set of `Counted` lines now restates every earlier judgment, and the count
+reads only the newest set, so a stale set asks about everything again
+(`7b2a4b6f`, `fc9ce9a`). The same round found the reassessing commit listed as
+pending when it had no `Corrects` trailer, since it was matched by object
+identity. That fix was a third correction since `a1276013`, so it carries a
+second reassessment.
 
 The same round fixed code run 010's two remaining findings. An unrelated trunk
 prints no remedy, since `git remote set-head origin --auto` doesn't fix an
