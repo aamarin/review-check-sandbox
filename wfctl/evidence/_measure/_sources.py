@@ -353,3 +353,8 @@ def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | No
         return None
     commit = _git(repo_root, "rev-list", "-1", f"--before={ts}", trunk_ref)
     return _git(repo_root, "rev-parse", "--verify", "--quiet", f"{commit}:wfctl.json") if commit else None
+
+
+def finding_records(agent_dir: Path) -> list[dict]:
+    """A stub, so the measure tests fail on what they assert."""
+    return []
