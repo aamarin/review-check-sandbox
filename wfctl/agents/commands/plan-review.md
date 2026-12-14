@@ -411,7 +411,9 @@ only the maintainer can make into one, whatever the approval mode:
    maintainer.
 4. When the maintainer answers, whichever session hears it records the answer
    under the item, with who gave it and where, such as the conversation or an
-   issue comment. The next review reads the answer.
+   issue comment. An issue comment counts only when the maintainer's own
+   account posted it, since anyone can comment on a public tracker. The next
+   review reads the answer.
 
 A revise run that could not change `plan.md` at all still hands back. The pass
 then reads the same BLOCKER count, and the pipeline's stall count is what stops
