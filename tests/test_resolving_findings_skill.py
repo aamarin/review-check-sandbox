@@ -735,3 +735,46 @@ def test_a_left_open_trailer_names_the_held_pointer_not_a_removed_file() -> None
     longer writes (code run 011, c2)."""
     _says(_CORE, "`left-open: private, until fixed 1167-x, 2026-12-14 1`")
     assert "private entry 2026-12-14 1" not in _prose(_CORE)
+
+
+def test_implement_grants_every_git_command_the_core_names() -> None:
+    """`allowed-tools` is the whole turn's ceiling, and the grant was kept by
+    hand as the core grew: the trailer check and the count's remedies were each
+    added after a review found them missing, and `git branch --show-current`,
+    which names the branch in a handoff entry, was missing too (CodeRabbit on
+    PR #1174). Reading the commands out of the core catches the next one."""
+    front = _IMPLEMENT.read_text().split("---")[1]
+    line = next(ln for ln in front.splitlines() if ln.startswith("allowed-tools:"))
+    grants = re.findall(r"Bash\(([^)]*)\)", line)
+    spans = re.findall(r"`(git [^`]*)`", _CORE.read_text())
+    commands = {" ".join(s.split()).rstrip(" |") for s in spans}
+    missing = [
+        c for c in sorted(commands)
+        if not any(c == g or (g.endswith("*") and c.startswith(g[:-1])) for g in grants)
+    ]
+    assert commands, "the core names no git command, so this test reads nothing"
+    assert missing == [], f"speckit.implement.md doesn't grant {missing}"
+
+
+def test_a_rejected_blocker_is_checked_again_against_the_plan_its_identity_names() -> None:
+    """The rejection was checked before this run's edits and recorded with the
+    edited plan's identity, so an edit for another BLOCKER that made the
+    rejected one hold still matched, and revise mode stopped on it (CodeRabbit
+    on PR #1174)."""
+    _says(
+        _PLAN_REVIEW,
+        "run each rejected blocker's check again against the edited `plan.md`",
+    )
+
+
+def test_a_closed_private_entry_keeps_its_check_out_of_the_handoff() -> None:
+    """End-session wrote the check that rejected a private case into `What We
+    Accomplished`, and that check can describe the case (CodeRabbit on PR
+    #1174)."""
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "for an entry that started with `private, until fixed:`, write the line as "
+        "`private:`, its pointer, and the commit or issue that closed it",
+        "for one rejected with its check, give the user the check and its result "
+        "in the conversation instead",
+    )
