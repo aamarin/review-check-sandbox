@@ -86,7 +86,8 @@ edit to the plan. A `deferred` entry counts at any identity, since the
 follow-up issue it names holds the finding whatever the plan now says.
 
 An *undecided* MAJOR is a MAJOR finding whose status in the report is `open`
-and that has no counting `deferred` or `rejected` entry. The revise rows, the
+and that has no counting `deferred` or `rejected` entry and isn't named by an
+"Open for the maintainer" item in `plan.md`. The revise rows, the
 continuation in section 8, and the table in section 3 read only undecided
 MAJORs, so a deferred MAJOR that stays open in later reports isn't filed
 again.
@@ -342,16 +343,25 @@ When the count reaches two, write the reassessment before the third fix. Add a
 `## Reassessment` section at the end of `plan.md` if it has none, with one
 `### <first ID in the family>` subsection holding the five answers from
 `.agents/skills/resolving-engineering-findings/references/reassessment.md` and
-the choice of continue, redesign, or escalate. Item 3 of those answers reads
-the earlier findings in the family and the `plan.md` identities in the
-report's `## Reviewed inputs` rows, since plan edits are not commits and
-`wfctl corrections` counts nothing for a plan. A redesign that moves a
-boundary or changes an accepted record goes to
-`.agents/skills/design-levels/SKILL.md` before any edit to `plan.md`. An
-`escalate` choice goes to the maintainer, as the last step of this section
-says.
+the choice of continue, redesign, or escalate. Write it before the approval
+table, so the table's row can carry its choice. A finding that is deferred or
+rejected owes no reassessment, since nothing is fixed a third time.
+
+Item 3 of those answers reads the earlier findings in the family, and the
+plan identities in the `Reviewed` lines of the earlier sections in
+`FEATURE_DIR/scans/plan-review.md`. The report keeps only the latest review's
+identities, and plan edits are not commits, so `wfctl corrections` counts
+nothing for a plan. A redesign that moves a boundary or changes an accepted
+record goes to `.agents/skills/design-levels/SKILL.md` before any other edit
+to `plan.md` for the finding. An `escalate` choice goes to the maintainer, as
+the last step of this section says.
 
 ### Approving MAJOR dispositions
+
+Read `auto_approve` from `wfctl status --json` again before this step, and
+read it the way section 1 does. The third plan review turns auto-approve off
+while the pass is outstanding, so the value section 1 read before the review
+can be out of date.
 
 If auto-approve is off, show the user one table before acting, with a row for
 each undecided MAJOR: the finding, the proposed disposition, and the reason or
@@ -362,6 +372,9 @@ answers each row in one of three ways:
 1. Accept: act on the row as proposed.
 2. A different disposition: act on that one instead.
 3. "Stands": treat the finding as material, and fix it or ask how.
+
+If the user hasn't answered yet, end the turn with the table and don't hand
+back. The next turn acts on the answer.
 
 When a reassessment was written for a finding, its row also carries the
 reassessment's choice, and the agent waits for the user's answer before acting

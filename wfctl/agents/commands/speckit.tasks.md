@@ -41,8 +41,9 @@ Before generating tasks, read `FEATURE_DIR/plan-review.md` and the
 An open
 MAJOR finding in the report needs a counting `deferred` or `rejected` line
 there, as section 1 of the `/plan-review` command defines them. If an open
-MAJOR has none, run `/plan-review` first and generate no tasks, since that run
-chooses a `revise` row and resolves it. Everything this step reads is on disk,
+MAJOR has none, run `/plan-review` first and generate no tasks. That run
+resolves the MAJOR, by revising or by a review that continues into revising,
+so run `/speckit.tasks` again once it hands back. Everything this step reads is on disk,
 so it works the same after a restart or a context compaction. It's an
 instruction rather than a wfctl check, and nothing else stops tasks on an
 undecided MAJOR until the durable finding record in #1159 exists.
