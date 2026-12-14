@@ -410,6 +410,9 @@ def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
     if not isinstance(reports, dict):
         return None
     for slot, digest in reports.items():
+        # A typed name isn't published, and a null byte can't name a file.
+        if not REVIEWER_ID.fullmatch(slot):
+            return None
         try:
             data = (folder / f"{slot}.md").read_bytes()
         except OSError:
