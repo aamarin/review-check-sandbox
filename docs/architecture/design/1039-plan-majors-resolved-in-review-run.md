@@ -23,6 +23,7 @@ Whether the pipeline holds on anything new is #100's decision, and this branch d
 - `wfctl/agents/commands/plan-review.md` section 7: "`satisfied` otherwise, however many MAJOR and MINOR findings are open."
 - `wfctl/_plan_review.py:89` `read_report` returns the plan identity and the open BLOCKER count, and nothing else.
 - `wfctl/agents/commands/plan-review.md` section 6 starts the plan reviewer in a fresh context and writes the scan file from its report afterwards, in the invoking session.
+- `.agents/skills/speckit-brainstorm/SKILL.md` reads `auto_approve` from `wfctl status --json`, treats any answer other than `true` as `false`, and moves the user's approval to the PR only when it's `true`.
 - The #1174 snapshot's revise step 2 checks each open BLOCKER with `resolving-engineering-findings`, and writes a rejected one under `## In Flight` in the handoff as `rejected: plan review <feature> <ID> "<title>" at plan.md <identity>: <check>`.
 
 ## Assumed
@@ -37,6 +38,13 @@ The revise row is widened from "a BLOCKER is open" to "a BLOCKER or a MAJOR is o
 ## Decision
 
 The `/plan-review` review run continues into the revise steps when its report has no open BLOCKER and has an open MAJOR. The planning session, not the reviewer, takes each open MAJOR through the shared method after the scan file is written. When a BLOCKER is open, the run hands back as today, and the revise row resolves the BLOCKERs and MAJORs together.
+
+Who approves each disposition depends on the approval mode, read from `auto_approve` in `wfctl status --json`:
+
+1. If auto-approve is on, the agent sets each disposition itself, and the user reviews them in the PR body.
+2. If auto-approve is off, the agent shows the user a table with each open MAJOR, the disposition it proposes, and the reason or check behind it. It applies none of them until the user answers. The user can accept a row, change it, or say a finding stands.
+
+If the key is absent or the command fails, the agent treats auto-approve as off, since that mode keeps the user in the loop. This matches how brainstorm already moves approval to the PR only under auto-approve.
 
 An applied fix edits `plan.md`, so the pass reads stale and the next run reviews it. A deferred or rejected MAJOR is a handoff line in #1174's form, and `plan.md` stays unchanged, so the pass reads done and no round is spent. wfctl reads nothing new.
 
@@ -68,12 +76,14 @@ The two graphs have the same components and the same divider, and wfctl's reader
 
 - A wfctl hold while an open MAJOR has no disposition. We didn't choose this because it adds a gate, which is #100's decision, and wfctl would have to read dispositions from the handoff, which is session state rather than evidence. It's the right shape once #1159's finding record gives wfctl a durable place to read them.
 - A warning on the done pass, per `check-rework-loop`. We didn't choose this because a warning doesn't change routing, so an unattended run still goes to tasks, and it would need a third report line in wfctl's reader.
+- The agent sets every disposition in both modes. We didn't choose this because, with auto-approve off, the user is present and expects to approve decisions about the plan, and a deferral or rejection made without them would only surface at the PR.
+- The agent asks about every disposition in both modes. We didn't choose this because an unattended run would stop at every MAJOR, which is the stall auto-approve exists to avoid.
 - The direct baseline. It's smaller, and it doesn't resolve the case the change exists for.
 - A dispositions file in the spec folder. We didn't choose this because it's new stored state that overlaps #1159's record, and #1174 already gives rejected findings a place in the handoff.
 
 ## Consequences
 
-Every open MAJOR gets a decision before tasks, and a material one is fixed or taken to the maintainer. A run with only nonmaterial MAJORs spends no extra round.
+Every open MAJOR gets a decision before tasks, and a material one is fixed or taken to the maintainer. A run with only nonmaterial MAJORs spends no extra round. With auto-approve off, the run waits for the user's answer on the table, so an attended review takes one exchange more than today.
 
 A review run can now edit `plan.md`. The skill stays read-only, since the edit happens in the planning session after the reviewer has finished, but a reader of the command has one more path to follow.
 
@@ -83,8 +93,10 @@ The rule is prose. A run that skips the MAJOR resolution leaves the report with 
 
 - A test that the command's mode table and the report format still agree, extended to the new continuation.
 - Exercise `/plan-review` on a fixture plan whose report has one MAJOR and no BLOCKER: a material MAJOR edits `plan.md` and the pass reads stale, and a rejected one leaves a handoff line and the pass reads done.
+- Exercise the same fixture with auto-approve off: the run shows the table and edits nothing until the user answers.
 - `wfctl measure` review counts on the next features that run it, compared under #1038.
 
 ## Log
 
 - 2026-12-14  proposed  — #1039 plan-review convergence design
+- 2026-12-14  revised  — the maintainer asked that, with auto-approve off, the agent asks before acting on each MAJOR
