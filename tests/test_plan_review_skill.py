@@ -977,3 +977,17 @@ def test_every_hand_back_lists_open_blockers_and_majors_with_dispositions() -> N
     assert "Every review-mode or revise-mode hand-back that leaves an open BLOCKER or MAJOR lists each one with its disposition" in hand_back
     assert "the third review's hand-back is the table the user reads at the cap" in hand_back
     assert "report-block" not in _wrapper()
+
+
+def test_the_source_notes_record_each_convergence_technique() -> None:
+    """C17 (O15). The #1040 evaluation weighed eight techniques for findings
+    7, 8, and 10, and the epic asks which ones the method adopts, adapts, or
+    rejects and why. Without the notes, the next change to the method can't
+    tell a deliberate adaptation from an omission."""
+    notes = (_SKILL_DIR / "references" / "open-source-notes.md").read_text()
+    assert "## Convergence (#1039)" in notes
+    section = notes[notes.index("## Convergence (#1039)") :]
+    for row in (16, 17, 19, 21, 22, 23, 25, 27):
+        assert f"### Row {row}:" in section, row
+        paragraph = section[section.index(f"### Row {row}:") :].split("\n### ")[0]
+        assert re.search(r"^(Adopt|Adapt|Reject)\.", paragraph.split("\n", 2)[2], re.M), row
