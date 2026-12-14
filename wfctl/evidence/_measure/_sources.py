@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import subprocess
 from collections import Counter
@@ -51,7 +52,10 @@ def event_records(events: list[dict]) -> list[dict]:
 
 
 def _number(found: object) -> bool:
-    return isinstance(found, (int, float)) and not isinstance(found, bool)
+    """A duration: a finite count of seconds, since JSON parses NaN and a
+    strict reader of the summary would refuse it."""
+    return (isinstance(found, (int, float)) and not isinstance(found, bool)
+            and math.isfinite(found) and found >= 0)
 
 
 def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict]:
