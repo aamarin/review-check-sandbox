@@ -2455,6 +2455,94 @@ def feature_paths_cmd() -> None:
         print(f"{name}='{val}'")
 
 
+@app.command("corrections")
+def corrections_cmd(
+    rule: str = typer.Argument(..., help="The rule the next fix changes, as `<component>/<rule>`."),
+    name: list[str] = typer.Option(
+        [], "--name", help="An earlier name of the same rule. Repeat for each.",
+    ),
+    counted: list[str] = typer.Option(
+        [], "--counted",
+        help="Your judgment of the commits listed as waiting: each one that "
+             "corrected the rule, or `none`.",
+    ),
+) -> None:
+    """Count this branch's earlier corrections of one rule, before you fix it.
+
+    Reads the `Corrects`, `Reassessed`, and `Counted` trailers git parses
+    from each commit the branch adds to the trunk. Two earlier corrections
+    mean the approach is reassessed before a third
+    (`resolving-engineering-findings` step 4).
+
+    Exits 0 with the count, 1 when there is no count, and 3 when commits
+    still wait on your judgment. There is no count when git can't show the
+    whole history, or when the command refuses a rule name or a `--counted`
+    answer, and the `✗` line says which. The commits that wait are every
+    commit with no `Corrects` trailer, merged in or not, so a fix from before
+    the branch adopted the trailers, or one that left its trailer off, is
+    read once. Then run the command again with `--counted`. Exit 2 is a
+    mistyped option, as for every command.
+    """
+    from wfctl import evidence
+
+    _, repo_root, _, _ = _resolve_context()
+    # A `Counted` line is read back as two words, the name and the commit, so
+    # a name with a space in it is a judgment no later count can find.
+    if any(not n or any(ch.isspace() for ch in n) for n in (rule, *name)):
+        print("✗ a rule name has no spaces, such as `guard/notes-write`")
+        raise typer.Exit(1)
+    if counted and ("none" in counted and len(counted) > 1):
+        print("✗ --counted takes commits or `none`, not both")
+        raise typer.Exit(1)
+    try:
+        found = evidence.count_corrections(repo_root, rule, name, counted or None)
+    except evidence.CountNotRun as e:
+        print(f"✗ the count has not run: {e.reason}. Don't read it as zero.")
+        if e.remedy:
+            print(f"  run: {e.remedy}, then count again")
+        raise typer.Exit(1)
+    except evidence.BadJudgment as e:
+        print(f"✗ {e}")
+        raise typer.Exit(1)
+
+    names = " or ".join(found.names)
+    if found.pending:
+        if found.stale:
+            print(f"… the judgment in {found.stale.short} names a commit this branch no longer "
+                  "has, such as after a rebase, so judge these again")
+        plural = "commit" if len(found.pending) == 1 else "commits"
+        verb = "waits" if len(found.pending) == 1 else "wait"
+        print(f"… {len(found.pending)} {plural} with no `Corrects` trailer {verb} on your judgment "
+              f"of {names}, once for this rule. Read each with `git log -1 -p <sha>`:")
+        for c in found.pending:
+            print(f"  {c.short} {c.subject}")
+        print("  then run this again with `--counted <sha>` for each one that corrected the rule, "
+              "or `--counted none`")
+        if found.tagged:
+            print(f"  {len(found.tagged)} tagged so far:")
+            for c in found.tagged:
+                print(f"  {c.short} {c.subject}")
+        raise typer.Exit(3)
+
+    since = f" since {found.reassessed_at.short} reassessed it" if found.reassessed_at else ""
+    noun = "correction" if found.total == 1 else "corrections"
+    mark = "⚠" if found.due else "✓"
+    print(f"{mark} {names}: {found.total} earlier {noun}{since}")
+    for c in found.tagged:
+        print(f"  {c.short} {c.subject}")
+    for c in found.judged:
+        judge = found.judged_by.get(c.sha)
+        where = f", judged in {judge.short}" if judge else ""
+        print(f"  {c.short} {c.subject} (no trailer{where})")
+    if found.due:
+        print("  reassess before the next correction: references/reassessment.md in "
+              "resolving-engineering-findings")
+    trailers = [f"Corrects: {n}" for n in found.names] + found.counted_trailers()
+    print("  the fix commit carries:")
+    for line in trailers:
+        print(f"    {line}")
+
+
 arch_app = typer.Typer(no_args_is_help=True, help="Architecture decision records.")
 # A group, not `arch-context`/`arch-none`: `arch-root` is named for `spec-root`,
 # which it mirrors, and renaming it into the group would break the one command
@@ -5633,7 +5721,15 @@ _MIRRORED_SKILLS = frozenset({
     # `wfctl arch context` and `wfctl arch-root`, both already in
     # `speckit.implement`'s ceiling, so nothing widens.
     "python-package-layout",
-    "receiving-code-review",
+    # Its description triggers on feedback arriving or a check failing, which
+    # nobody types a command for. Its count is `wfctl corrections`, and
+    # `speckit.implement`'s ceiling grants it, along with the two commands
+    # that recover the history it needs (`git fetch --unshallow` and `git
+    # remote set-head origin --auto`), `git interpret-trailers --parse` to
+    # check a commit's trailers, `wfctl state-dir` for the handoff, and `git
+    # hash-object` for a plan's identity. All of them read, or write only
+    # local refs.
+    "resolving-engineering-findings",
     # Its description triggers on a structural choice just settled in
     # conversation — a moment nobody types a command, the same reason
     # `fanning-out-code-review` is here (#124). So a typed route is not what
@@ -9550,7 +9646,7 @@ def review_agent_sign_off_cmd(
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
         f"  Name this sign-off and {short} in the PR body, with the issues filed "
-        "for unfixed findings."
+        "for unfixed nonmaterial findings."
     )
     if _record_review_note(
         repo_root, head, _review_notes.AGENT_SIGN_OFF_LINE, again,
@@ -9618,10 +9714,12 @@ def _cap_line_under_auto_approve(
     except _review.ReviewError:
         return _ASK_FOR_SIGN_OFF
     return (
-        "  Auto-approve is on: on a blocker, any security finding, an open "
+        "  Auto-approve is on: on a blocker, any security finding, a material finding "
+        "that wasn't fixed or couldn't be checked in any round since the user's last "
+        "sign-off, an open "
         "test-plan question, or a testing policy departure opening-a-change Step 1 "
-        "lists, ask the user and file nothing. Otherwise file the unfixed findings, "
-        "then run "
+        "lists, ask the user and file nothing. Otherwise file the nonmaterial findings "
+        "you didn't fix, then run "
         f"wfctl review agent-sign-off --head {head[:7]}."
     )
 

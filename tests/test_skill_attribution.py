@@ -645,3 +645,16 @@ def test_a_licence_other_than_wfctls_ships_its_text_beside_the_notice() -> None:
                     problems[heading] = f"{notice.name} doesn't name {text_file.name}"
 
     assert not problems, f"notice sections whose licence text doesn't ship: {problems}"
+
+
+def test_the_skills_notice_lists_the_skills_the_record_does() -> None:
+    """The notice ships and the record doesn't, so a skill dropped from one and
+    left in the other credits a file nobody receives, or omits one they do."""
+    noticed = set()
+    for section in NOTICES.read_text(encoding="utf-8").split("\n## ")[1:]:
+        upstream, _, body = section.partition("\n")
+        for name in re.findall(r"`([a-z0-9-]+)`", body.split("Licence:")[0]):
+            noticed.add((name, upstream.strip()))
+    listed = {(name, upstream) for name, upstream in _listed().items() if "/" not in name}
+
+    assert noticed == listed
