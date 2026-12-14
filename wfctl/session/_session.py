@@ -316,8 +316,7 @@ def _without_in_flight(lines: list[str]) -> list[str]:
     question would make an outdated handoff read as current, and the next
     session would quote its stale first action. The maintainer ruled that In
     Flight is left out of the check (#434 PR-041). A digest `end` recorded
-    before this rule matches no file afterward, which reads as "nothing to
-    say", the quiet direction.
+    before this rule is matched by `legacy_handoff_digest` instead.
     """
     kept: list[str] = []
     skipping = False
@@ -332,9 +331,9 @@ def _without_in_flight(lines: list[str]) -> list[str]:
     return kept
 
 
-def _handoff_body(text: str) -> str:
+def _handoff_body(text: str, *, keep_in_flight: bool = False) -> str:
     """The handoff without the restart's notes or In Flight, and without
-    trailing newlines.
+    trailing newlines. `keep_in_flight` gives the body an older wfctl hashed.
 
     Only the notes at the end of the file go, from the earliest heading that
     nothing but note lines follows. A note left by an earlier session stays put
@@ -349,7 +348,8 @@ def _handoff_body(text: str) -> str:
             break
         if lines[i] == RESTART_NOTE_HEADING:
             cut = i
-    return "\n".join(_without_in_flight(lines[:cut])).rstrip("\n")
+    body = lines[:cut] if keep_in_flight else _without_in_flight(lines[:cut])
+    return "\n".join(body).rstrip("\n")
 
 
 def handoff_digest(text: str) -> str:
@@ -360,6 +360,19 @@ def handoff_digest(text: str) -> str:
     The design record is `354-end-records-the-handoff-hash`.
     """
     return hashlib.sha256(_handoff_body(text).encode("utf-8")).hexdigest()
+
+
+def legacy_handoff_digest(text: str) -> str:
+    """The digest a stop recorded before In Flight was left out (#434).
+
+    Without it, a stop recorded by an older wfctl matches no handoff, and the
+    first session after the upgrade loses the stale warning on every branch
+    whose handoff was kept. It matches only an unchanged file, so an In Flight
+    edit after such a stop reads as a refresh, as it did before. The fallback
+    stops mattering once every branch's last stop is newer, and can go then.
+    """
+    body = _handoff_body(text, keep_in_flight=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def _read_handoff(summary_file: Path) -> str | None:
@@ -407,7 +420,9 @@ def stale_handoff_since(agent_dir: Path, branch: str) -> str | None:
     text = _read_handoff(agent_dir / "session-summary.md")
     if text is None or not _handoff_body(text).strip():
         return None
-    if names_no_first_action(text) or handoff_digest(text) != recorded:
+    if names_no_first_action(text):
+        return None
+    if recorded not in (handoff_digest(text), legacy_handoff_digest(text)):
         return None
     ts = stop.get("ts")
     return ts if isinstance(ts, str) else None
