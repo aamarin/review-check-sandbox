@@ -20,6 +20,7 @@ from wfctl._review import REASONS, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
+from .._findings import finding_lines
 from ._records import instant, is_utc
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
@@ -133,15 +134,6 @@ def _git(repo_root: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-# The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
-# testing reviews, BLOCKER, WARNING and NIT for code, each written bare in
-# capitals, and CRITICAL to LOW after `Severity:` for security. Any other word
-# after `Severity` is text someone typed, such as a table's own header, and
-# a bare word in any other case is prose, such as "Warning: ...".
-_BARE = r"(BLOCKER|MAJOR|MINOR|WARNING|NIT)\b"
-_NAMED = r"(?i:(BLOCKER|MAJOR|MINOR|WARNING|NIT|CRITICAL|HIGH|MEDIUM|LOW))\b"
-_SEVERITY_LINE = re.compile(
-    rf"^[\s*_`#>|\-\[(.\d)]*(?:(?i:Severity)[\s*_`]*[:|][\s*_`]*{_NAMED}|{_BARE})")
 _SECTION = re.compile(r"^## Review (\S+)\s*$", re.M)
 # A heading that isn't a time is no section wfctl wrote, though it still ends
 # the one before it.
@@ -190,12 +182,7 @@ def run_records(agent_dir: Path) -> list[dict]:
                 text = report.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            counts: dict[str, int] = {}
-            for line in text.splitlines():
-                found = _SEVERITY_LINE.match(line)
-                if found:
-                    severity = (found.group(1) or found.group(2)).lower()
-                    counts[severity] = counts.get(severity, 0) + 1
+            counts = dict(Counter(severity for _, severity in finding_lines(text)))
             records.append({
                 "kind": "review-report", "id": f"{group}/{number}/{reviewer['id']}", "ts": started,
                 "source": "review", "group": group, "run": number, "slot": reviewer["id"],
