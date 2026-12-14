@@ -9,7 +9,7 @@ handoffs:
     agent: speckit.implement
     prompt: Start the implementation in phases
     send: true
-allowed-tools: Read Glob Write Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl feature-paths*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
+allowed-tools: Read Glob Write Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
 ---
 
 ## User Input
@@ -33,6 +33,19 @@ them, which is below.
 **Before generating tasks**, not after. A task that reverses a recorded decision
 is a defect `/speckit.analyze` reports as pass G; writing it and catching it one
 step later is worse than not writing it.
+
+## Resolve undecided MAJORs before generating tasks
+
+Before generating tasks, read `FEATURE_DIR/plan-review.md` and the
+`## In Flight` lines of the handoff, `$(wfctl state-dir)/session-summary.md`.
+An open
+MAJOR finding in the report needs a counting `deferred` or `rejected` line
+there, as section 1 of the `/plan-review` command defines them. If an open
+MAJOR has none, run `/plan-review` first and generate no tasks, since that run
+chooses a `revise` row and resolves it. Everything this step reads is on disk,
+so it works the same after a restart or a context compaction. It's an
+instruction rather than a wfctl check, and nothing else stops tasks on an
+undecided MAJOR until the durable finding record in #1159 exists.
 
 ## Carry the test plan's obligations
 

@@ -166,6 +166,13 @@ Use BLOCKER only when one of these is true:
 - required behavior cannot be implemented without making a consequential product/architecture decision not present in the artifacts
 - a required state/data transition is internally impossible or undefined in a way that can corrupt, expose, or lose data
 - verification of a critical requirement is impossible as written
+- a material security weakness the plan leaves unresolved, where material
+  follows the materiality test the invoking command names. A security finding
+  that isn't material keeps the priority the other tests give it.
+- an item the plan reserves for a named decision-maker has no recorded answer
+  naming who gave it and where. This is a case of the third test above,
+  written out so it applies to every such item. An answer that doesn't name
+  who gave it and where counts as no answer.
 
 ### MAJOR
 
