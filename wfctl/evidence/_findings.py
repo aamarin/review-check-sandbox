@@ -707,6 +707,9 @@ def _run_findings(agent_dir: Path, group: str, number: int) -> RunFindings | Non
         record = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
         if (record["format"], record["group"], record["run"]) != (FORMAT, group, number):
             return None
+        # An empty object or string iterates as no entries, which is a clean run.
+        if not isinstance(record["entries"], list):
+            return None
         findings = tuple(_recorded(e, group, number) for e in record["entries"])
         return RunFindings(findings, _changed(folder, record["reports"]))
     # `start` treats any reader failure as unrecorded, and the parser raises
