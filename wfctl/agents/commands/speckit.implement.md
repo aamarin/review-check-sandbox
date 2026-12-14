@@ -1,6 +1,6 @@
 ---
 description: Execute the implementation plan by processing and executing all tasks defined in tasks.md
-allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(git rev-parse*) Bash(git diff*) Bash(git status*) Bash(git merge-base*) Bash(git log*) Bash(git interpret-trailers --parse) Bash(wfctl corrections*) Bash(git fetch --unshallow) Bash(git remote set-head origin --auto) Bash(wfctl feature-paths*) Bash(wfctl arch context*) Bash(wfctl arch-root*) Bash(wfctl verify*) Bash(wfctl step complete*) Bash(wfctl report-block*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(git rev-parse*) Bash(git branch --show-current) Bash(git diff*) Bash(git status*) Bash(git merge-base*) Bash(git log*) Bash(git interpret-trailers --parse) Bash(wfctl corrections*) Bash(git fetch --unshallow) Bash(git remote set-head origin --auto) Bash(wfctl feature-paths*) Bash(wfctl arch context*) Bash(wfctl arch-root*) Bash(wfctl verify*) Bash(wfctl step complete*) Bash(wfctl report-block*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
