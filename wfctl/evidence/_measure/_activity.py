@@ -231,9 +231,10 @@ def _correction_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> l
 
 def _fix_calls(coordinators: list[dict], commits: list[dict], steps: list[datetime]) -> set[str]:
     """Committing calls matched to exactly one `Corrects` commit, by time to
-    the second: at or after the call, and no later than the session's next call.
-    A session's last call ends at the next coordinator call of any session or
-    the next step event, since a restarted session goes on under a new one.
+    the second: at or after the call, and no later than the first sign the
+    session moved on. That's its next call or the next step event, whichever
+    comes first, and for a session's last call also the next coordinator call
+    of any session, since a restarted session goes on under a new one.
 
     A commit two calls both match goes to neither. That covers two calls of
     one session in the same second, since a commit's time has no fraction.
@@ -247,7 +248,7 @@ def _fix_calls(coordinators: list[dict], commits: list[dict], steps: list[dateti
             if not c.get("commit"):
                 continue
             low = _at(c).replace(microsecond=0)
-            high = _at(following) if following else _next(c, coordinators, steps)
+            high = _moved_on(c, following, coordinators, steps)
             matches[c["id"]] = [m for m in commits if m.get("corrects")
                                 and low <= _at(m) and (high is None or _at(m) <= high)]
     claimed: dict[str, int] = defaultdict(int)
@@ -258,7 +259,12 @@ def _fix_calls(coordinators: list[dict], commits: list[dict], steps: list[dateti
             if len(found) == 1 and claimed[found[0]["id"]] == 1}
 
 
-def _next(c: dict, coordinators: list[dict], steps: list[datetime]) -> datetime | None:
+def _moved_on(c: dict, following: dict | None, coordinators: list[dict],
+              steps: list[datetime]) -> datetime | None:
     at = _at(c)
-    later = [_at(o) for o in coordinators if _at(o) > at] + [s for s in steps if s > at]
+    later = [s for s in steps if s > at]
+    if following:
+        later.append(_at(following))
+    else:
+        later += [_at(o) for o in coordinators if _at(o) > at]
     return min(later, default=None)
