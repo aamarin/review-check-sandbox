@@ -421,3 +421,29 @@ def test_a_table_with_an_entry_that_cant_be_read_is_not_evidence(tmp_path: Path)
 
     assert runs(measured(tmp_path))["code 1"] == {
         "availability": "unavailable", "reason": "invalid-entry"}
+
+
+@pytest.mark.parametrize("verify_at", ["merge", "after-merge"])
+def test_a_verify_after_a_trunk_merge_still_holds_the_fix(
+    verify_at: str, tmp_path: Path, repo: Path,
+) -> None:
+    """Merge commits were left out of the parent chain, so a verify made after
+    merging the trunk couldn't reach a fix committed before the merge. Built
+    from a real repository, so the parents come from git rather than a fixture."""
+    from tests.test_review import commit, git, push_to_main
+    fix = commit(repo, "fix")
+    push_to_main(tmp_path, repo, "trunk-change")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
+    merge = git(repo, "rev-parse", "HEAD")
+    later = commit(repo, "later")
+    state = tmp_path / "s"
+    a_run(state, "code", 1, [found("code", 1, commits=[fix])])
+    head = {"merge": merge, "after-merge": later}[verify_at]
+
+    commits = _sources.commit_records(repo, "637-x", "origin/main")
+    verify = _sources.event_records([{"ts": "2099-01-01T00:00:00Z", "event": "verify", "kind": "full",
+                                      "exit": 0, "sha": head, "inconclusive": False}])[0]
+    summary = measured(state, *commits, verify)
+
+    assert any(c.get("parent") for c in commits)
+    assert effort(summary)["code/001/c1/1"]["verification"] == "verified"
