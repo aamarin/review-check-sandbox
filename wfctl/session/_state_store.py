@@ -32,7 +32,7 @@ from wfctl._spec_store import NETWORK_TIMEOUT, Git
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "private_inside",
+    "commit_failed",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -41,7 +41,7 @@ Outcome = Literal[
 # found nothing to store, and a removal treats them as fine.
 FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "private_inside",
+    "commit_failed",
 })
 
 
@@ -155,11 +155,6 @@ def report_line(result: StateStoreResult) -> list[str]:
             return lines
         case "commit_failed":
             return [f"⚠ couldn't commit in the state dir: {r.reason}"]
-        case "private_inside":
-            return [f"⚠ the state repository at {r.top} contains {r.file}, where unfixed "
-                    "security findings are kept, so nothing was committed or pushed",
-                    f"  Set WFCTL_STATE_DIR to a folder that doesn't contain {r.file}, or move "
-                    f"{r.file} out of {r.top}, then store again"]
 
 
 def _start_folder(repo_root: Path | None, branch: str | None) -> tuple[Path, list[Path]]:
@@ -352,10 +347,6 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     full = head.stdout.strip()
     check_repo(top)
 
-    inside = _private_inside(Path(top))
-    if inside is not None:
-        return run.result("private_inside", file=str(inside))
-
     stopped = _commit(run, repo_root, full)
     if stopped is not None:
         return stopped
@@ -401,40 +392,6 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     if not run.sending:
         return run.result("up_to_date")
     return _send(run, full, remote, merge, tracking)
-
-
-def _private_inside(top: Path) -> Path | None:
-    """The private folder or link that puts a finding inside the repository at
-    `top`, or None.
-
-    The private folders sit outside the state dir, so the store never stages
-    them (`private-findings-stay-local`). Three setups put them back inside it,
-    and `git add -A` would then commit every finding written there:
-
-    1. A pin to `$XDG_STATE_HOME` or above, so the repository contains the
-       private root.
-    2. A pin inside the private root, so the repository is one project's or
-       branch's private folder.
-    3. A link anywhere below the root, at the project, branch, or file level,
-       that points into the repository. `private_dir` and the agent's write
-       both follow it, so resolving only the root misses it.
-
-    Real paths find all three. The check runs before the first write and
-    whether or not a private file exists yet, since the next session would
-    create one there. The walk doesn't follow links, so a link out of the
-    root is checked once and not descended into.
-    """
-    real_top = top.resolve()
-    root = core.private_root()
-    real_root = root.resolve()
-    if real_root.is_relative_to(real_top) or real_top.is_relative_to(real_root):
-        return root
-    for folder, dirs, files in os.walk(root, followlinks=False):
-        for name in dirs + files:
-            path = Path(folder) / name
-            if path.is_symlink() and path.resolve().is_relative_to(real_top):
-                return path
-    return None
 
 
 def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
