@@ -196,7 +196,10 @@ fixes are redesigns the maintainer approved on 2026-12-14. The private folder
 that the handoff's privacy fix first used was dropped after it drew eight
 review findings in two rounds, and `private-findings-stay-local` was rejected.
 An unfiled security finding is now held for the maintainer, and where its
-details may be kept is decided in #1175.
+details may be kept is decided in #1175. This PR doesn't resolve the
+confidentiality of security storage: reviewer reports still reach a state
+repository's upstream, which can be public, as they did before #1167
+(finding 14).
 
 ### Coverage
 
@@ -205,8 +208,9 @@ details may be kept is decided in #1175.
 | Count reads trailers | An example trailer in a commit body neither restarts nor adds to the count | Clear (finding 12) |
 | Count with merges | A fix merged from a side branch is counted, and trunk commits merged in are left out | Clear (finding 12) |
 | Count completeness | A shallow clone or a missing trunk gives no count rather than zero, and implement can recover | Clear (finding 12) |
+| Count after a judgment | A commit with no trailer made or merged in after a `Counted` judgment or a reassessment waits on its own judgment | Clear (finding 16) |
 | M2 on the count | The count's own corrections were reassessed, not patched again | Clear (finding 13) |
-| Privacy | An unfixed security finding can't reach a public state upstream | Clear (finding 14) |
+| Privacy | An unfixed security finding can't reach a public state upstream | Open: the handoff carries only a pointer, but reviewer reports still sync, which predates #1167 and is #1175 (finding 14) |
 | Ruling identity | A maintainer's ruling stays on its own feature's finding through a renumbering | Clear (finding 15) |
 
 ### Findings
@@ -255,7 +259,7 @@ The same count found `plan-review/rejected-blocker` and
 `resolving/partial-fix-stays-open` at two corrections since their last
 reassessments. Both were reassessed before the fixes in findings 14 and 15.
 
-#### 14. Finding 11 was wrong, and the private entry now stays local
+#### 14. Finding 11 was wrong, and an unfiled security finding is held for the maintainer
 
 Finding 11 said a private entry stays in the user's own storage. Reading
 `_commit` in `wfctl/session/_state_store.py` showed `git add -A` and a push to
@@ -271,6 +275,27 @@ The first version kept that file in a `private` folder inside the state dir
 (`7b23479b`, `bb538502`). Code run 009 found the folder name matched ordinary
 state and let one branch delete another's entry, so the reassessment moved the
 file out of the repository.
+
+The folder outside the repository drew eight more findings in two review
+rounds, each a link or a path that pointed the agent's write back into the
+state repository. The maintainer chose a storage policy set during project
+configuration instead (#1175), so the folder was removed (`b9e1b961`), and
+`private-findings-stay-local` was rejected. Until #1175 lands, the agent gives
+an unfiled finding's details to the maintainer in the conversation and writes
+only a pointer (`78ea47c2`). Only the skill's text enforces that.
+
+Two kinds of exposure are separate here:
+
+1. Regressions #1167 introduced, neither of which reached `main`: the skill
+   wrote an unfixed finding's details into the handoff, and the private folder
+   could be pointed back into the state repository. Both are gone at
+   `4c71ee76`.
+2. Exposure that predates #1167 and stays open: every reviewer report,
+   including a relayed one, is written to the state dir, and `wfctl store
+   state` pushes it. A user whose state repository has a public upstream
+   publishes every security finding a review raises. Reports already pushed
+   stay in that repository's history. This PR doesn't change it, and #1175
+   tracks it.
 
 #### 15. A ruling stays on its own finding
 
@@ -289,14 +314,38 @@ outlives the edit it asks for.
 These are instruction changes, and the tests read the instructions. No agent has
 run them yet.
 
+#### 16. The count missed a commit made after a judgment
+
+The maintainer's targeted verification of PR #1174 asked whether `wfctl
+corrections` skipped a commit with no trailer made after a reassessment or a
+`Counted` judgment. It did. The function returned as soon as it found either
+one, so it never listed a later commit for judgment, and a fix that left its
+`Corrects` trailer off went uncounted. Five tests reproduce it in real
+repositories (`99e56ca3`): after a judgment and after a reassessment, each
+directly and through a side branch merged in later. Run on this branch, the
+old count listed nothing to judge for `resolving/count-commands`, and the
+fixed count listed 17 commits.
+
+A judgment now covers only the commits behind the fix commit that carries it,
+and the count reads every `Counted` commit in the window, not the newest one
+(`a1276013`). Trunk commits merged in stay out, and a commit two judgments name
+counts once. The record's consequence that accepted the gap was amended first
+(`58db2112`). The fix was the third correction of the rule, so its commit
+carries the reassessment.
+
+The same round fixed code run 010's two remaining findings. An unrelated trunk
+prints no remedy, since `git remote set-head origin --auto` doesn't fix an
+orphan or a declared trunk (`a1276013`). The core now tells a count that didn't
+run from a refused input by the text the command prints (`4c71ee76`).
+
 ## Acceptance criteria
 
 | Criterion | Status | Evidence |
 | --- | --- | --- |
 | M1 - M4 and evidence-backed rejection are in the method and its callers | Met | The core's steps 1 - 7, the callers' paths (C2), and finding 10, where agents tested both outcomes, left a case open, and rejected with a check |
-| Two corrections to one rule trigger reassessment before a third, across sessions and groups, and a distinct rule doesn't | Met | Findings 2 and 4 on history, finding 13 on this branch's own history, and `tests/test_corrections.py`, which runs the count against real repositories, including a distinct rule, a rename, a merge, a shallow clone, and a missing trunk |
+| Two corrections to one rule trigger reassessment before a third, across sessions and groups, and a distinct rule doesn't | Met | Findings 2 and 4 on history, findings 13 and 16 on this branch's own history, and `tests/test_corrections.py`, which runs the count against real repositories, including a distinct rule, a rename, a merge, a shallow clone, and a missing trunk |
 | The reassessment records the outcome, the failure, the alternatives, and the obligations, including a redesign | Met | Finding 3, scenario A's commit, and the three reassessment commits of finding 13, two of which chose redesign |
-| Material, unverified, and security findings can't be silently deferred or signed off, and nonessential work can be deferred | Met | Finding 6, the round-cap tests, scenarios A - C, and finding 14, which keeps an unfixed security finding off a public state upstream |
+| Material, unverified, and security findings can't be silently deferred or signed off, and nonessential work can be deferred | Met | Finding 6, the round-cap tests, scenarios A - C, and finding 14, which keeps an unfixed finding's details out of the handoff. Reviewer reports still reach a public state upstream, as before #1167, and #1175 tracks that |
 | Tests show both outcomes of a changed rule and each obligation, including partial fixes that keep open cases | Met for the method's own tests and for a fresh agent's partial fix, with the historical replay for the maintainer | Scenario C. The historical replay of a partial fix (finding 7) found no case to replay, since the sample's partial fixes were missed copies. The maintainer decides whether scenario C meets the obligation |
 | The #595 consolidation keeps independent review and rubric paths, migrates callers and installer tests, prunes on upgrade, and keeps provenance | Met | C13 - C18, C29, and C30 |
 | A maintainer-approved snapshot has a commit and a bundle identity, installs into another worktree with no hand edits, and has a rollback | Partly met | The snapshot the maintainer approved at `f543fded` predates the fixes since. A new snapshot needs the maintainer's approval, and its install into a consuming worktree hasn't run yet |
