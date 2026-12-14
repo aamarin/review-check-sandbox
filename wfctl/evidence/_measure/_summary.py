@@ -49,6 +49,10 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
                                           "inferred")
     values["calls"] = _usage(len(delivery), "calls", availability, gap, "recorded")
     values["agent_time"] = _usage(agent_time, "seconds", availability, gap, "inferred")
+    # Subagents run inside a coordinator's turn, often side by side, so their
+    # seconds count toward effort but not toward agent time.
+    effort = sum(call_seconds.get(c["id"], 0) for c in delivery)
+    values["agent_effort"] = _usage(int(effort), "seconds", availability, gap, "inferred")
     values["measuring_time"] = _usage(measuring_time, "seconds", availability, gap, "inferred")
     values["waiting_time"] = _usage(_waiting(prompts, events), "seconds", availability, gap, "inferred")
     values["prompts"] = _usage(len(prompts), "prompts", availability, gap, "recorded")

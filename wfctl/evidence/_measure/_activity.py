@@ -41,6 +41,9 @@ class _Window:
     spans: dict[str, tuple[datetime, datetime]] = field(default_factory=dict)
     never_completed: bool = False
     correction: bool = False
+    # A pass that states no finding counts, so nobody can tell a fix from
+    # planning inside its window.
+    unknown: bool = False
 
     def holds(self, at: datetime) -> bool:
         return self.start <= at and (self.end is None or at < self.end)
@@ -80,7 +83,7 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
     review_began = min(began) if began else None
 
     run_windows = _run_windows(runs, events)
-    correction_windows = _correction_windows(by_kind, events)
+    correction_windows = _correction_windows(by_kind, events) + _pass_windows(by_kind, events)
     for window in (*run_windows, *correction_windows):
         for c in coordinators:
             at = _at(c)
@@ -159,9 +162,12 @@ def _run_window(c: dict, at: datetime, windows: list[_Window]) -> _Found | None:
 
 
 def _correction_window(c: dict, at: datetime, windows: list[_Window]) -> _Found | None:
-    """Rule 7. After a completed run that found something or was followed by a fix."""
+    """Rule 7. After a completed run, or a finished plan review pass, that found
+    something or was followed by a fix."""
     holding = [w for w in windows if w.correction and w.holds(at)]
     if not holding:
+        if any(w.unknown and w.holds(at) for w in windows):
+            return _unattributed("pass-findings-not-recorded")
         return None
     if any(w.alone(c["session"]) for w in holding):
         return ("correction", "inferred", None)
@@ -225,6 +231,35 @@ def _correction_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> l
         window = _Window(start, min(closers, default=None))
         window.correction = (found[(r["group"], r["run"])] > 0
                              or any(window.holds(t) for t in corrects))
+        windows.append(window)
+    return windows
+
+
+def _pass_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> list[_Window]:
+    """After each finished plan or testing pass, up to the next finished pass,
+    a `review-start`, a sign-off, or the pipeline moving to another step.
+
+    A plan pass states its finding counts, so its window is correction when
+    they sum to more than zero. A testing pass states none, so its window
+    marks the calls in it as unknown rather than guessing either way. A
+    `start` for the step the pass ran in is a session restart, and the fix
+    goes on across it.
+    """
+    passes = sorted((p for p in by_kind.get("review-pass", [])
+                     if p.get("recorded") and p.get("ts")), key=_at)
+    windows = []
+    for p in passes:
+        start = _at(p)
+        here = next((e.get("step") for e in reversed(events)
+                     if e["event"] in ("start", "resume") and _at(e) <= start), None)
+        closers = [_at(o) for o in passes if _at(o) > start]
+        closers += [_at(e) for e in events if _at(e) > start and (
+            e["event"] == "review-start" or e["event"] in SIGN_OFFS
+            or (e["event"] in ("start", "resume") and e.get("step") != here))]
+        window = _Window(start, min(closers, default=None))
+        severities = p.get("severities")
+        window.correction = severities is not None and sum(severities.values()) > 0
+        window.unknown = severities is None
         windows.append(window)
     return windows
 

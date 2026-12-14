@@ -819,8 +819,11 @@ $ wfctl install-skills --agent claude
 ## Measuring a delivery (`measure`)
 
 `wfctl measure` reports what a branch's delivery cost and how each review ran:
-tokens, agent time, time spent waiting on a person, and each review run's
-reason, findings, and cost. It reads the agent's session logs, the branch's
+tokens, agent time, agent effort, time spent waiting on a person, and each
+review run's reason, findings, and cost. Agent time runs from each prompt to
+the agent's last call before the next one. Agent effort adds the time each
+subagent spent working, so it's larger than agent time when subagents run
+side by side or inside a coordinator's turn. It reads the agent's session logs, the branch's
 event log and review runs, and git, and makes no model call. It writes three
 files to the branch's spec folder:
 

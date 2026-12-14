@@ -70,6 +70,7 @@ def compact(summary: dict, folder: str) -> str:
         f"✓ measured {summary['branch']} ({len(intervals)} {plural}{open_note})",
         f"  tokens out {_shown(values['tokens.output']['value'])} · "
         f"agent time {_duration(values['agent_time']['value'])} · "
+        f"effort {_duration(values['agent_effort']['value'])} · "
         f"waiting {_duration(values['waiting_time']['value'])}",
         f"  reviews {len(summary['reviews'])}" + (f" ({counted})" if counted else "")
         + f" · from earlier fixes: {sum(fixes) if fixes else 'unavailable'}",
