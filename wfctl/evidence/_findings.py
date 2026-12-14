@@ -236,6 +236,14 @@ def _malformed(lines: list[str]) -> dict[int, int]:
     return flags
 
 
+def _silent(text: str) -> bool:
+    """Whether a report asks for changes and no line of it is a finding or looks
+    like one, so only an added line can number its concern. The refusal and the
+    correction check both ask here, so wfctl never advises a line it refuses."""
+    return (not finding_lines(text) and not _malformed(text.splitlines())
+            and _review.verdict_at_end(text) == "request changes")
+
+
 def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
     """Refuse a report holding a finding wfctl can't number, keeping the
     original so that a correction can be checked against it."""
@@ -257,7 +265,7 @@ def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
         flags = _malformed(lines)
         problems += [f"{slot}.md line {i + 1} is a finding in a form wfctl can't number: "
                      f"{lines[i].strip()}" for i in flags]
-        silent = not report.severities and _review.verdict_at_end(report.text) == "request changes"
+        silent = _silent(report.text)
         if silent:
             problems.append(
                 f'{slot}.md ends "Verdict: Request changes" with no finding wfctl can number. '
@@ -285,8 +293,7 @@ def _first_change(original: str, corrected: str) -> tuple[int, str] | None:
     """
     before, after = original.splitlines(), corrected.splitlines()
     flags = _malformed(before)
-    silent = (not flags and not finding_lines(original)
-              and _review.verdict_at_end(original) == "request changes")
+    silent = _silent(original)
     i = j = 0
     waiting = False  # a flagged heading with no severity line yet
     added = False  # the last line was an added one, so a blank may follow it

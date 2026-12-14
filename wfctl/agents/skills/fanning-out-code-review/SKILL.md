@@ -612,9 +612,9 @@ it refuses, and each `✗` line names what to fix:
 1. A line that opens like a finding in a form wfctl can't number, or a `Request
    changes` verdict with no numbered finding. wfctl keeps the original as
    `<slot>.before-format.md`. Ask the reviewer to rewrite only the format of the
-   lines it named, and run the command again. Don't start a new review. For a
-   verdict with no numbered finding, ask it to keep every line and add a
-   severity line for each concern.
+   lines it named, and run the command again. Don't start a new review. If the
+   `✗` line says to add a severity line, ask it to keep every line and add one
+   for each concern.
 2. A report that differs from its `.before-format.md` copy in more than those
    lines, or no longer counts. Restore the original, then start a new run.
 3. A missing or wrong entry. Fix the table and run again.
