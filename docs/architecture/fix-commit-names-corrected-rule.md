@@ -197,3 +197,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-14  amended     — the count points at the core skill's definition instead of restating it (code review of #1174, run 008)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — `wfctl corrections` computes the count from parsed trailers, approved by the maintainer after findings A - C on PR #1174
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
