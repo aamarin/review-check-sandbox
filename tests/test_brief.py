@@ -221,7 +221,7 @@ def test_no_field_of_a_finding_record_leaves_its_line() -> None:
     assert headings == ["# Earlier rounds of code on b", "## Runs", "## Findings",
                         "## This run's commits"]
     assert "\n" not in brief.line
-    assert "  corrected by  ## Ru (rewritten)" in brief.text.splitlines()
+    assert '  corrected by " ## Ru" (rewritten)' in brief.text.splitlines()
 
 
 def test_a_record_value_longer_than_one_token_is_quoted() -> None:
@@ -292,7 +292,7 @@ def test_a_reviewer_id_from_an_earlier_run_stays_on_one_line() -> None:
     assert [line for line in text.splitlines() if line.startswith("#")] == [
         "# Earlier rounds of code on b", "## Runs", "## Findings",
     ]
-    assert "- run 001 · 1 commit · c1 ## Findings - F-9 · rejected · not completed" in text
+    assert '- run 001 · 1 commit · "c1 ## Findings - F-9 · rejected" · not completed' in text
 
 
 def test_the_earlier_line_counts_the_dispositions_the_brief_lists() -> None:

@@ -178,7 +178,7 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
 def _run_line(run: EarlierRun) -> str:
     if not run.readable:
         return f"- run {run.number:03d} · unreadable"
-    reviewers = " ".join(run.reviewers) or "no expected reviewers"
+    reviewers = " ".join(_field(r) for r in run.reviewers) or "no expected reviewers"
     status = "completed" if run.completed else "not completed"
     return f"- run {run.number:03d} · {_plural(run.commits, 'commit')} · {reviewers} · {status}"
 
@@ -190,7 +190,19 @@ _BREAKS = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
 
 
 def _flat(text: str) -> str:
-    return _BREAKS.sub(" ", text)
+    # `json.loads` accepts a lone surrogate that UTF-8 can't encode, and the
+    # brief is written as UTF-8, so one would refuse every later start.
+    return _BREAKS.sub(" ", text).encode("utf-8", "replace").decode("utf-8")
+
+
+# A value that is one plain token, such as `F-0001`, `wfctl/_review.py`, or
+# `#1200`. It can't carry a sentence, so it prints bare, and every other value
+# from a record is quoted, which is what the framing calls data.
+_TOKEN = re.compile(r"[\w./:#@+-]+")
+
+
+def _field(text: str) -> str:
+    return text if _TOKEN.fullmatch(text) else _quote(text)
 
 
 def _flat_run(run: EarlierRun) -> EarlierRun:
@@ -245,16 +257,21 @@ def _where(ref: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
 def _finding_lines(
     f: Finding, commits: Sequence[str], rewritten: frozenset[str],
 ) -> list[str]:
-    where = f.path + (f":{f.line}" if f.line is not None else "")
-    head = " · ".join((f.id, f"run {f.run:03d}", where, f.priority, f.disposition))
+    where = _field(f.path) + (f":{f.line}" if f.line is not None else "")
+    head = " · ".join(
+        (_field(f.id), f"run {f.run:03d}", where, _field(f.priority), _field(f.disposition))
+    )
     # A rejected finding carries the check that settled it, which a reviewer
     # reruns at the head to see whether it still holds (FR-005).
     label = "check" if f.disposition == "rejected" else "reason"
     lines = [f"- {head}", f"  {_quote(f.summary)}", f"  {label}: {_quote(f.reason)}"]
     if f.issue:
-        lines.append(f"  issue: {f.issue}")
+        lines.append(f"  issue: {_field(f.issue)}")
     if f.corrected_by:
-        marked = ", ".join(f"{c[:7]} ({_where(c, commits, rewritten)})" for c in f.corrected_by)
+        marked = ", ".join(
+            f"{c[:7] if is_commit_id(c) else _field(c)} ({_where(c, commits, rewritten)})"
+            for c in f.corrected_by
+        )
         lines.append(f"  corrected by {marked}")
     return lines
 
@@ -277,7 +294,7 @@ def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list
     none = "no recorded finding" if any(r.findings is None for r in earlier) else "no earlier finding"
     def correcting(commit: str) -> list[str]:
         return [
-            f.id for f in recorded_findings(earlier)
+            _field(f.id) for f in recorded_findings(earlier)
             if any(_names(ref, commit) for ref in f.corrected_by)
         ]
 
