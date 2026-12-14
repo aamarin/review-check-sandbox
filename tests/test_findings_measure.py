@@ -371,3 +371,15 @@ def test_a_report_name_that_is_no_reviewer_id_reads_partial(name: str, tmp_path:
     [table] = [r for r in _sources.finding_records(tmp_path) if r["kind"] == "finding-table"]
 
     assert (table["availability"], table["slots"]) == ("partial", ["c1"])
+
+
+def test_a_later_run_whose_report_changed_doesnt_verify_a_fix(tmp_path: Path) -> None:
+    """A partial table was counted as a clean later run, so a fix could read
+    verified on a report edited after it was recorded."""
+    a_run(tmp_path, "code", 1, [found("code", 1, commits=[SHA])])
+    folder = a_run(tmp_path, "code", 2, [], commits=[SHA])
+    (folder / "c1.md").write_text("edited\n")
+
+    summary = measured(tmp_path, commit_at(SHA, 8))
+
+    assert effort(summary)["code/001/c1/1"]["verification"] == "unverified"

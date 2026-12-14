@@ -17,7 +17,7 @@ from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence import _findings
-from wfctl.evidence._measure import _sources
+from wfctl.evidence._measure import _records as rec, _sources, _summary
 
 # The report texts the measure tests use, and the severity counts measure gave
 # for each before the parser moved out of `_sources.py`.
@@ -929,3 +929,23 @@ def test_only_a_report_that_takes_added_lines_is_told_to_add_them(
     said = refused(repo, state, all_entries(1))
 
     assert ("add a severity line" in said) is advised
+
+
+def test_opting_in_keeps_every_security_disposition_rule(
+    tmp_path: Path, repo: Path, state: Path,
+) -> None:
+    """TR-022. Opting in changes only what is stored. An opted-in entry that
+    read as an ordinary finding would lose its mark and could be deferred."""
+    trunk_setting(tmp_path, repo, {"file_security_findings": True})
+    run = run_of(repo, state, SECURITY, reports=HIGH)
+    unmarked = {**entry("s1", 1, "deferred", "issue", "#1")}
+
+    assert "deferred" in refused(repo, state, [unmarked], "security")
+
+    record(repo, state, [entry("s1", 1, "unverified", "held", "private, until fixed")], "security")
+
+    [found] = stored(run)["entries"]
+    assert found["security"] is True and found["evidence"]["kind"] == "held"
+    counted = _summary.summarize(rec.merge(rec.Records(), [
+        *_sources.run_records(state), *_sources.finding_records(state)]))["findings"]["security"]
+    assert counted["by_disposition"] == {"unverified": 1}
