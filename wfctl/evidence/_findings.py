@@ -750,7 +750,9 @@ def _recorded(entry: dict, group: str, number: int) -> Finding:
         disposition=entry["disposition"], evidence_kind=evidence["kind"],
         evidence_ref=evidence.get("ref"), summary=entry.get("summary"), rule=entry.get("rule"),
         corrected_by=tuple(commits), commit_count=count,
-        commits_withheld="commits" in withheld and not commits,
+        # A security entry lists `commits` as withheld even when it had none,
+        # and only `commit_count` says there was something to withhold.
+        commits_withheld="commits" in withheld and not commits and count is not None,
         same_as=entry.get("same_as"),
         security=bool(
             entry.get("security") or withheld

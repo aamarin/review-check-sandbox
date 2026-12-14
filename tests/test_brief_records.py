@@ -124,6 +124,26 @@ def test_a_security_findings_withheld_details_stay_withheld(tmp_path: Path, repo
     assert not any("report-marker" in line for line in lines)
 
 
+def test_a_security_finding_never_corrected_claims_no_withheld_commit(
+    tmp_path: Path, repo: Path,  # noqa: F811
+) -> None:
+    """The record marks `commits` withheld on every security finding, so the
+    brief reported a correction for one that was rejected with none."""
+    head = commit(repo, "a")
+    complete(tmp_path, "security", head, {"s1": ["Severity: HIGH"]})
+    later = commit(repo, "b")
+    record(tmp_path, "security", [entry("s1", ref=None)])
+
+    start("security")
+    lines = brief(tmp_path, "security")
+
+    assert findings_of(lines) == [
+        "- security/001/s1/1 · run 001 · high · rejected · security",
+        "  details withheld",
+    ]
+    assert f"- {later[:7]} · no earlier finding" in lines
+
+
 def test_an_opted_in_security_findings_text_stays_out_of_the_brief(tmp_path: Path, repo: Path) -> None:  # noqa: F811
     """The opt-in lets the record hold the text. The brief is one more copy,
     and the finding-record contract keeps a reader off a security summary."""
