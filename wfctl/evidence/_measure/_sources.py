@@ -41,6 +41,9 @@ def event_records(events: list[dict]) -> list[dict]:
         # The ID hashes the fields kept before #1180, so a stored event and its
         # re-read stay one record. The fields below are kept outside the hash.
         digest = hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:8]
+        # JSON parses NaN and Infinity, which a strict reader of the summary refuses.
+        kept = {name: v for name, v in kept.items()
+                if not (isinstance(v, float) and not math.isfinite(v))}
         kept.pop("step", None)
         if step_name(event.get("step")):
             kept["step"] = step_name(event.get("step"))
@@ -55,7 +58,7 @@ def _number(found: object) -> bool:
     """A duration: a finite count of seconds, since JSON parses NaN and a
     strict reader of the summary would refuse it."""
     return (isinstance(found, (int, float)) and not isinstance(found, bool)
-            and math.isfinite(found) and found >= 0)
+            and (isinstance(found, int) or math.isfinite(found)) and found >= 0)
 
 
 def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict]:
