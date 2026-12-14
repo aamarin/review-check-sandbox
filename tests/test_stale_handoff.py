@@ -118,6 +118,57 @@ def test_the_amend_and_the_digest_share_one_heading() -> None:
     assert _session.handoff_digest(near_miss) != _session.handoff_digest(HANDOFF)
 
 
+# A handoff whose In Flight section sits between two others, as the end-session
+# template puts it, so a cut that runs to the end of the file would show.
+IN_FLIGHT_HANDOFF = (
+    "This is a handoff written before the branch existed.\n\n"
+    "## In Flight\n\n"
+    "- Nothing; between tasks\n\n"
+    "## Where to start\n"
+    "Rebase onto main, then run the suite.\n"
+)
+
+
+def _with_question(handoff: str) -> str:
+    return handoff.replace(
+        "- Nothing; between tasks\n",
+        "- Asked the maintainer: run the review? No answer yet.\n",
+    )
+
+
+def test_recording_a_question_in_in_flight_is_not_a_refresh() -> None:
+    """#434 PR-041. The agent writes a question it asks to In Flight in the same
+    turn (FR-015). If that write changed the digest, an outdated handoff would
+    read as current the moment a question is recorded, and the next session
+    would quote its stale first action. The maintainer ruled that In Flight is
+    left out of the check."""
+    assert _session.handoff_digest(IN_FLIGHT_HANDOFF) == _session.handoff_digest(
+        _with_question(IN_FLIGHT_HANDOFF)
+    )
+
+
+def test_an_edit_outside_in_flight_still_counts_as_a_refresh() -> None:
+    """The exclusion ends at the next section. A cut that ran to the end of the
+    file would hide a rewritten first action, which is the refresh the check
+    exists to see."""
+    rewritten = IN_FLIGHT_HANDOFF.replace("Rebase onto main", "Open the PR")
+
+    assert _session.handoff_digest(rewritten) != _session.handoff_digest(
+        IN_FLIGHT_HANDOFF
+    )
+
+
+def test_start_still_warns_after_a_question_is_recorded(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """The end-to-end case: a kept handoff, then a question written to In Flight
+    before the next start. The warning has to survive the write."""
+    stop = _stop_over(storyctl_dir, IN_FLIGHT_HANDOFF)
+    _summary(storyctl_dir).write_text(_with_question(IN_FLIGHT_HANDOFF))
+
+    assert _line(stop["ts"]) in _start(storyctl_dir)
+
+
 # --- which stop is last ------------------------------------------------------
 
 
