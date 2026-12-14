@@ -8,9 +8,11 @@ governs: session-continuity, agent-host
 
 ## Decision
 
-`wfctl status --session` ends its report with a `Start` line naming one of five
-routes, worked out from the branch, the last stop, the handoff, and the
-tracker:
+`wfctl status --session` prints a `Start` line naming one of five routes,
+worked out from the branch, the last stop, the handoff, and the tracker. The
+line prints above the handoff, since the handoff stays the last section of the
+report, and the agent follows the `Start` line above the `Handoff` heading,
+never one inside the handoff:
 
 1. **From the handoff.** The agent quotes the first action from the handoff and
    starts on it. If it can't quote one, it takes the pipeline's next command.
@@ -165,4 +167,6 @@ commit messages, and classifying English is the guess
 ## Log
 
 - 2026-12-14  proposed    — #434 and #1172 level 2: the session report works out the start route, and a stale handoff is checked against the commits since the session that left it
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — the `Start` line prints above the handoff rather than at the end of the report, so the handoff stays last (#434 analyze D3, approved by the maintainer)
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
