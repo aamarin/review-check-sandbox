@@ -160,20 +160,30 @@ A left-open case of a material or security finding is still that finding,
 unfixed, so step 3 applies. Its row reads `unverified` and names the case
 left.
 
-Until it's fixed, write an unfixed security case nowhere public: not in a
-commit, a pull request, a comment, an issue, or a file you push, unless the
-maintainer says where to put it. Tell the maintainer in the conversation and
-append it under `## In Flight` (step 8 says where). Start the entry with
-`private, until fixed:`, so a later session that reads only the handoff
-doesn't publish it, and carry it into each later handoff until it's fixed,
-rejected with the check that settled it, or filed where the maintainer said.
+Until it's fixed, an unfixed security case goes in one of two places,
+depending on whether the repository has opted in to filing security findings
+(`private-findings-stay-local`):
 
-The handoff is private because it stays in the state dir, which stays on this
-machine or syncs only to the state repository the user set up (`wfctl store
-state`). Don't copy a private entry anywhere that syncs somewhere else. That
-includes the spec folder, which `wfctl store specs` pushes to the spec store,
-so a scan file, the test plan, and every other file there are out, and so is
-any file in the worktree.
+1. File it through the `writing-an-issue` skill, which passes `--security`.
+   wfctl files it only when the trunk's `wfctl.json` sets
+   `file_security_findings` to `true`. Under `## In Flight` (step 8 says
+   where), write only the issue number, such as `open security finding: #1234`.
+   It's a filed finding from then on, so it closes when the issue does.
+2. If wfctl refuses the filing, write the details to `$(wfctl
+   state-dir)/private/security-findings.md`, under a heading of your own, such
+   as `## notes write through an alias`. `wfctl store state` never stages a
+   folder named `private`, so the details stay on this machine. Under `## In
+   Flight`, write only a pointer, such as `private, until fixed:
+   private/security-findings.md, notes write through an alias`, and tell the
+   maintainer in the conversation. Carry the pointer into each later handoff
+   until the finding is fixed, rejected with the check that settled it, or
+   filed where the maintainer said, and then delete its entry from the file.
+
+Either way, keep the details out of everything that leaves the machine: a
+commit, a pull request, a comment, an issue the setting didn't allow, the
+handoff, and every file you push. That includes the spec folder, which `wfctl
+store specs` pushes to the spec store, so a scan file and the test plan are
+out too, and so is any file in the worktree.
 
 **Trailers.** Every fix commit carries a `Corrects:` trailer for each rule it
 changes, in the commit's last paragraph. Put it in the same paragraph as any

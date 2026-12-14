@@ -88,10 +88,13 @@ pointer through `commands/speckit.implement.md`, the wrapper wfctl owns.
 Two kinds of handoff line carry a finding's state between sessions, and both
 sit under `## In Flight` in the state dir's `session-summary.md`:
 
-1. A line starting `private, until fixed:` holds an unfixed security case. It
-   stays in the state dir and out of everything that syncs elsewhere, as the
-   core's step 6 lists. When it closes, `end-session` writes the closing line
-   under `What We Accomplished` starting with `private:`.
+1. A line starting `private, until fixed:` points at an unfixed security
+   case, with no details. The details sit in `private/security-findings.md`
+   in the state dir, which `wfctl store state` never stages
+   (`private-findings-stay-local`). In a repository that opted in to filing
+   security findings, the case is filed instead, and the line names only its
+   issue. When it closes, `end-session` writes the closing line under `What
+   We Accomplished` starting with `private:`.
 2. A line starting `rejected: plan review <ID> at plan.md <identity>:` records
    a BLOCKER the revise mode rejected with its check. `commands/plan-review.md`
    reads it to choose the mode that stops for the maintainer instead of
@@ -181,3 +184,4 @@ decision, and in the baseline it shares a file with the method.
 - 2026-12-13  amended  — the handoff lines that carry a private case and a rejected plan BLOCKER (security review of #1174)
 - 2026-12-13  amended  — the stands: line, and where private: is written (code review of #1174, run 005)
 - 2026-12-14  amended  — the stands: line outlives the edit it asks for, and any session writes it (code review of #1174, run 006)
+- 2026-12-14  amended  — the private line is a pointer, and its details stay in a folder the state store never stages (review of PR #1174)

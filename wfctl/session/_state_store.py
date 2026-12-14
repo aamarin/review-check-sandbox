@@ -32,7 +32,7 @@ from wfctl._spec_store import NETWORK_TIMEOUT, Git
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed",
+    "commit_failed", "private_tracked",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -41,8 +41,17 @@ Outcome = Literal[
 # found nothing to store, and a removal treats them as fine.
 FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed",
+    "commit_failed", "private_tracked",
 })
+
+# A folder named `private`, at any depth, holds an unfixed security finding's
+# details (`private-findings-stay-local`). The state repository's upstream is
+# whatever the user chose for backups and can be public, so these files never
+# leave the machine. A pathspec on wfctl's own `git add` rather than a
+# `.gitignore` rule, since the user owns that file and a rule there can be
+# deleted with no error.
+_PRIVATE = ":(glob)**/private/**"
+_NOT_PRIVATE = ":(exclude,glob)**/private/**"
 
 
 class StateStoreResult(NamedTuple):
@@ -155,6 +164,10 @@ def report_line(result: StateStoreResult) -> list[str]:
             return lines
         case "commit_failed":
             return [f"⚠ couldn't commit in the state dir: {r.reason}"]
+        case "private_tracked":
+            return [f"⚠ the state repository tracks {r.file}, which holds an unfixed security "
+                    "finding, so nothing was committed or pushed",
+                    f"  Run git -C {r.top} rm --cached -r -- '{r.file}', then store again"]
 
 
 def _start_folder(repo_root: Path | None, branch: str | None) -> tuple[Path, list[Path]]:
@@ -396,8 +409,18 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
 
 def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
     """Stage every change in the repository and commit it, or return the
-    outcome that stopped the commit."""
-    added = run("add", "-A")
+    outcome that stopped the commit.
+
+    A private file an earlier commit tracks would reach the upstream with that
+    commit whatever this run stages, so the whole run stops on one.
+    """
+    tracked = run("ls-files", "-z", "--", _PRIVATE)
+    if tracked.returncode:
+        return run.failure(tracked)
+    named = [name for name in tracked.stdout.split("\0") if name]
+    if named:
+        return run.result("private_tracked", file=named[0])
+    added = run("add", "-A", "--", ".", _NOT_PRIVATE)
     if added.returncode:
         return run.failure(added)
     staged = run("diff", "--cached", "--name-only", "-z")

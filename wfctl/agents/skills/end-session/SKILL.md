@@ -185,9 +185,12 @@ same close as the hook; nothing here can tell the two apart, and it does not try
 
    Then copy each open finding the last handoff carried under `## In Flight`,
    word for word, below this session's lines, including any entry that starts
-   with `private, until fixed:`. `resolving-engineering-findings` keeps an
-   open finding there until it's fixed, filed, or rejected with the check that
-   settled it, and rewriting the section from this session alone drops it.
+   with `private, until fixed:`. That entry is a pointer to
+   `private/security-findings.md` in the state dir, so copy the pointer and
+   never the file's contents, since the handoff is stored with the rest of the
+   state dir. `resolving-engineering-findings` keeps an open finding there
+   until it's fixed, filed, or rejected with the check that settled it, and
+   rewriting the section from this session alone drops it.
    Leave an entry out only once its finding is fixed, filed, or rejected with
    the check that settled it. Then say how it closed in `What We Accomplished`:
    the commit, the issue, or the check and its result. For an entry that

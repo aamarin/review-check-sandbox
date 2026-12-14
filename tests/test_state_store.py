@@ -2055,3 +2055,60 @@ def test_store_state_prints_the_line_and_exits_with_its_code(
 
     assert result.exit_code == 1
     assert "but the push failed (" in result.output
+
+
+# An unfixed security finding (`private-findings-stay-local`) ------------------
+
+
+def test_a_private_file_is_never_staged_and_the_rest_is_stored(
+    env: types.SimpleNamespace,
+) -> None:
+    """I1, I2 and L1. A state repository's upstream can be public, and the
+    store pushed every file in it, so an unfixed security finding the handoff
+    held was published by the next backup (PR #1174). The private folder stays
+    on this machine, in this branch's state dir and in any other one, while
+    the handoff beside it is still stored."""
+    _write(env.state, "wfctl/40-x/session-summary.md", "pointer only\n")
+    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
+    _write(env.state, "wfctl/41-y/private/security-findings.md", "another\n")
+    _write(env.state, "private/top.md", "at the top\n")
+
+    result = _run()
+
+    assert result.outcome == "stored", _lines(result)
+    assert result.files == 1
+    pushed = _git(env.remote, "ls-tree", "-r", "--name-only", "main")
+    assert "wfctl/40-x/session-summary.md" in pushed
+    assert "private/" not in pushed
+    assert (env.state / "wfctl/40-x/private/security-findings.md").read_text() == "the exploit\n"
+
+
+def test_a_file_whose_name_only_contains_private_is_stored(env: types.SimpleNamespace) -> None:
+    """L2. The exclusion is a folder named exactly `private`, so a note that
+    only has the word in its name is backed up as before."""
+    _write(env.state, "wfctl/40-x/private-notes.md", "kept\n")
+
+    result = _run()
+
+    assert result.outcome == "stored", _lines(result)
+    assert "wfctl/40-x/private-notes.md" in _git(env.remote, "ls-tree", "-r", "--name-only", "main")
+
+
+def test_a_tracked_private_file_refuses_the_whole_store(env: types.SimpleNamespace) -> None:
+    """I3. A private file an earlier commit tracks would be pushed with the
+    next commit's history whatever this run stages, so the store commits and
+    pushes nothing and names the command that stops tracking it."""
+    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
+    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
+    _git(env.state, "commit", "-q", "-m", "an old store")
+    remote_before = _git(env.remote, "rev-parse", "main")
+    _write(env.state, "wfctl/40-x/session-summary.md", "changed\n")
+
+    result = _run()
+
+    assert result.outcome == "private_tracked"
+    assert result.exit_code == 1
+    assert _git(env.remote, "rev-parse", "main") == remote_before
+    line = _lines(result)
+    assert "wfctl/40-x/private/security-findings.md" in line
+    assert "git -C" in line and "rm --cached" in line

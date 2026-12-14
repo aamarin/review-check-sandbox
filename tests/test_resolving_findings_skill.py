@@ -162,14 +162,12 @@ def test_the_core_keeps_a_left_open_security_or_material_case_open() -> None:
     _says(
         _CORE,
         "a left-open case of a material or security finding is still that finding, unfixed",
-        "until it's fixed, write an unfixed security case nowhere public",
-        "not in a commit, a pull request, a comment, an issue, or a file you push",
-        "unless the maintainer says where to put it",
-        "start the entry with `private, until fixed:`",
+        "keep the details out of everything that leaves the machine",
+        "a commit, a pull request, a comment, an issue the setting didn't allow",
+        "`private, until fixed:",
         "its row reads `unverified`",
         "couldn't show the fix covers it",
-        "append it under `## in flight`",
-        "carry it into each later handoff until it's fixed",
+        "carry the pointer into each later handoff until the finding is fixed",
     )
 
 
@@ -526,7 +524,8 @@ def test_a_private_case_closes_on_the_same_terms_as_any_handoff_finding() -> Non
     review of #1174, run 005)."""
     _says(
         _CORE,
-        "carry it into each later handoff until it's fixed, rejected with the check that settled it, or filed where the maintainer said",
+        "until the finding is fixed, rejected with the check that settled it, or "
+        "filed where the maintainer said",
     )
 
 
@@ -543,15 +542,29 @@ def test_a_handoff_finding_closes_when_it_is_rejected_with_its_check() -> None:
     assert "until it's fixed or filed" not in _prose(_CORE)
 
 
-def test_a_private_case_stays_out_of_everything_that_syncs_beyond_the_state_dir() -> None:
-    """The spec folder is pushed to the spec store, which is public in this
-    repository, and the core named no place a private entry must not be
-    copied to (maintainer review of #1174, gap 4)."""
+def test_a_private_case_is_filed_where_allowed_and_otherwise_kept_out_of_synced_state() -> None:
+    """The handoff held the details, and `wfctl store state` pushes the handoff
+    to whatever upstream the user chose, which can be public. The core also
+    ignored `file_security_findings`, so a repository that opted in to filing
+    security findings still kept them in the handoff (PR #1174). The details
+    now go to the tracker or the private folder, and the handoff and the spec
+    folder carry only a pointer."""
     _says(
         _CORE,
+        "file it through the `writing-an-issue` skill, which passes `--security`",
+        "`file_security_findings` to `true`",
+        "write only the issue number",
+        "if wfctl refuses the filing, write the details to",
+        "/private/security-findings.md`",
+        "`wfctl store state` never stages a folder named `private`",
+        "write only a pointer",
         "`wfctl store specs` pushes",
-        "a scan file, the test plan",
-        "only to the state repository the user set up",
+        "a scan file and the test plan",
+    )
+    assert "the handoff is private because" not in _prose(_CORE)
+    _says(
+        _SKILLS / "end-session" / "SKILL.md",
+        "copy the pointer and never the file's contents",
     )
 
 
