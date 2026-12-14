@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER findings the last review left open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -47,13 +47,32 @@ the entry in its `sub_steps` whose `name` is `plan-review`, and read that entry'
 | The pass reads | Mode |
 | --- | --- |
 | `in_progress` or `done`, annotation `no scan file`, `scan file has no verdict`, or `scan file has no coverage rows` | scan |
-| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, and every open BLOCKER that cites `test-plan.md` also cites `plan.md` | revise |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and the handoff holds a `rejected` entry for every open BLOCKER at the current `plan.md` identity | none: say the rejected BLOCKERs wait on the maintainer, as section 3 says, write nothing, and stop without handing back |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and an open BLOCKER has no `rejected` entry at the current `plan.md` identity | revise |
 | `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER cites `test-plan.md` and not `plan.md` | review |
 | `in_progress`, annotation `N BLOCKER findings open`, and a checked input row does not match its file now | review |
 | `in_progress` with no annotation, or with `no review recorded`, `the review records no plan.md identity`, `stale; plan.md changed since the review`, or `the review records no BLOCKER count` | review |
 | `done` with no annotation, every checked input row matches its file now, and no testing review is owed | none: say nothing changed since the last review, write nothing, and hand back |
 | `done` with no annotation, and a checked input row does not match its file now or a testing review is owed | review of the same plan, which the method runs as a re-review when the plan copy matches and in full otherwise |
 | `skipped`, `pending`, or no `plan-review` entry at all | review |
+
+The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`
+and `stands` entries are the lines under `## In Flight` that section 3 writes.
+An entry belongs to an open BLOCKER only when its feature is the last folder
+of this run's `FEATURE_DIR`, and its ID and title both match that finding in
+the report. Every branch shares one handoff when `WFCTL_STATE_DIR` is set, and
+IDs are unique only within one feature, so another feature's `PR-001` must not
+carry its ruling over to this one. An entry whose ID matches but whose title
+doesn't is about a different finding, so it doesn't count, and you tell the
+user about it instead of applying it.
+If the maintainer has said a rejected BLOCKER stands, replace its line with the
+`stands` line before choosing, as section 3 describes. Take the current
+identity from `cat plan.md | git hash-object --stdin` in `FEATURE_DIR`. A
+`rejected` entry for an older identity doesn't count, since the plan has
+changed since that rejection. A `stands` entry counts whatever the `plan.md`
+identity, since it records the maintainer's ruling on the BLOCKER and not on
+one version of the plan. A BLOCKER with a `stands` entry has no `rejected`
+entry, so it chooses revise.
 
 `no review recorded` means `tasks.md` was written before any review of the
 plan, and the review runs as for any other `in_progress` reading. A feature
@@ -214,9 +233,38 @@ Reached only when section 1 chose it.
 
 1. Read `FEATURE_DIR/plan-review.md`, and take each finding under `## Findings`
    whose priority is BLOCKER and whose status is `open`.
-2. Edit `FEATURE_DIR/plan.md` so that each such finding's evidence no longer
+2. Check each such finding before editing, by
+   `.agents/skills/resolving-engineering-findings/SKILL.md`. Its checking,
+   materiality, and disposition steps apply here, and its commit trailers
+   don't. Edit `FEATURE_DIR/plan.md` so that each finding's evidence no longer
    holds, following its suggested response where it gives one.
-3. Edit `plan.md` and nothing else. Reading an input a finding cites, such as
+
+   A BLOCKER the check doesn't bear out is `rejected` with the check that
+   settled it, and this run's first edits leave it out. Don't clear it
+   yourself either. The plan's author rejecting its reviewer's BLOCKER isn't
+   an independent review, so don't run `wfctl step sign-off` for it. Instead,
+   once this run's edits are done, run each rejected BLOCKER's check again
+   against the edited `plan.md`, since an edit for another BLOCKER can make
+   it hold. A BLOCKER that holds now is no longer rejected, so edit for it
+   like any other BLOCKER. That edit can make another rejected BLOCKER hold,
+   so repeat the pass until it edits nothing. Each pass either edits for at
+   least one rejected BLOCKER or ends the loop, so it ends. For each one
+   still rejected, append one line under
+   `## In Flight` in `$(wfctl state-dir)/session-summary.md`, as
+   `rejected: plan review <feature> <ID> "<title>" at plan.md <identity>:
+   <the check and its result>`. `<feature>` is the last folder of the
+   `FEATURE_DIR` that `wfctl feature-paths` prints, `<title>` is the finding's
+   heading in the report after its ID, and the identity comes from `cat
+   plan.md | git hash-object --stdin`. If the file or its `## In Flight`
+   heading is missing, add it. Then tell the user. The maintainer decides
+   whether to sign off the plan with the rejection as the reason (using `wfctl
+   step sign-off plan.plan-review`), or to say the BLOCKER stands. If it
+   stands, whichever session hears the ruling replaces its line with `stands:
+   plan review <feature> <ID> "<title>": <who said so, and where>`. A revise
+   run edits `plan.md` for a BLOCKER with a `stands` entry, without rejecting
+   it again.
+3. Edit `plan.md`, and the handoff's `## In Flight` for a rejected BLOCKER, and
+   nothing else. Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
    file, `spec.md`, `design.md`, the design records, and every other planning
    artifact exactly as they are.
@@ -238,6 +286,12 @@ Reached only when section 1 chose it.
 A revise run that could not change `plan.md` at all still hands back. The pass
 then reads the same BLOCKER count, and the pipeline's stall count is what stops
 a run that repeats a pass which changes nothing.
+
+A revise run that rejected every open BLOCKER and changed nothing stops instead
+of handing back, since another revise would read the same BLOCKERs and change
+nothing again. A later run on the same plan stops at section 1 the same way. If
+the run edited `plan.md` for some BLOCKERs and rejected others, it hands back as
+usual, and the next review reads the edited plan.
 
 Nothing checks that a revise run left the report alone. The rule is prose, and
 a revise run that rewrote the report would change the report's hash, which the
@@ -320,9 +374,10 @@ The method names no pipeline, so the review run supplies these to it:
 5. When `spec.md` or `plan.md` is missing, the review cannot run. The method
    still writes its report for a review that could not run, and this command
    makes no plan copy. Write the scan file section with the verdict
-   `inconclusive`, naming the missing input, and stop. This exit and section
-   6's stop when this session wrote the test plan and no reviewer could start
-   are the two that don't hand back.
+   `inconclusive`, naming the missing input, and stop. This exit, section 6's
+   stop when this session wrote the test plan and no reviewer could start, and
+   the stop on BLOCKERs that wait on the maintainer (sections 1 and 3) are the
+   three that don't hand back.
 6. The testing reviewer writes the test plan's `Assessment` section, as
    `.agents/skills/testing-review/SKILL.md` says, and this review doesn't. A
    plan review finding that cites `test-plan.md` and carries no `TR` ID stays
@@ -516,9 +571,11 @@ Don't commit it. Check that wfctl read it as `writing-a-scan-file` says.
 ## 8. Hand back
 
 Invoke `speckit-orchestrate` once the scan file section is written, or, in the
-revise mode, once `plan.md` is edited. On a `done` pass where nothing changed
-since the last review, invoke it right away, once the run has said so. Whether
-the pipeline stops before `tasks` is the payload's answer, not this command's.
+revise mode, once `plan.md` is edited. A revise run that rejected every open
+BLOCKER and edited nothing doesn't hand back, as section 3 says. On a `done`
+pass where nothing changed since the last review, invoke it right away, once
+the run has said so. Whether the pipeline stops before `tasks` is the
+payload's answer, not this command's.
 
 ## What this command does not say
 

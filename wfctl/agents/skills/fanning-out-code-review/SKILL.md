@@ -1,6 +1,6 @@
 ---
 name: fanning-out-code-review
-description: 'Review a change with a panel of independent reviewers instead of one: start each review group with wfctl, dispatch one fresh-context reviewer per id it prints, let wfctl confirm every one of them reported, then reconcile and verify the findings yourself. Use when asked to review this, review the PR, review a diff, check something before merge, and after finishing an implementation. Layers over requesting-code-review (the trigger and the hand-off), code-review (the rubric) and receiving-code-review (verify before implementing); it owns none of those.'
+description: 'Review a change with a panel of independent reviewers instead of one: start each review group with wfctl, dispatch one fresh-context reviewer per id it prints, let wfctl confirm every one of them reported, then reconcile and verify the findings yourself. Use when asked to review this, review the PR, review a diff, check something before merge, and after finishing an implementation. Layers over code-review (the rubric) and resolving-engineering-findings (what to do with each finding); it owns neither.'
 # No `disable-model-invocation`, for #124's reason: the moment a panel is most
 # worth running — a change about to be opened or merged — is a moment nobody
 # types a command. `install-skills` names this skill among those it mirrors into
@@ -32,13 +32,12 @@ review panel over this change."
 
 | Skill | Owns |
 | --- | --- |
-| `.agents/skills/requesting-code-review/SKILL.md` | when to request a review, and the hand-off rules for dispatching one |
 | `.agents/skills/code-review/SKILL.md` | the rubric: the passes, the severities, the report format |
-| `.agents/skills/receiving-code-review/SKILL.md` | verifying feedback before implementing it |
+| `.agents/skills/resolving-engineering-findings/SKILL.md` | what to do with a finding: checking it, its disposition, fixing it, and when to stop patching |
 
-Read them. Don't edit them, and don't restate them here. This skill adds three
-things none of them has: the fan-out, reading wfctl's check that every reviewer
-reported, and the reconciliation.
+Read them. Don't restate them here. This skill adds three things neither of
+them has: the fan-out, reading wfctl's check that every reviewer reported, and
+the reconciliation.
 
 ### The axes are not the split
 
@@ -138,32 +137,33 @@ at the cap, stop and follow `opening-a-change` Step 1, which asks the user for a
 sign-off.
 
 Under auto-approve, the refusal's second line says so, and the cap ends the
-review instead. In every round before that, don't defer a blocker or a
-security finding: fix it on this branch. If the fix doesn't belong on this
-branch, stop and ask the user, who decides whether to fix it first in a
-separate worktree. If the refusal's second line names `wfctl review start
-<group>`, run that group's next round and file nothing yet, even when its last
-round had a blocker, since that round reviews your fix. If the line asks the
-user to sign off, stop and ask. Once the line names `wfctl review
-agent-sign-off`, read each group's last round. If a
-group's last round has a blocker, or a group reported a blocker or a security
-finding you didn't fix in any round since the user's last sign-off, stop and
-ask the user, without filing anything. An issue on a public tracker can
-describe an exploit before its fix ships, and a PR signed off over a blocker
-is one the user shouldn't merge. Each round reviews only the commits since
-the round before, so a finding you deferred in an early round doesn't show
-up in the last one. Stop and ask the same way, whatever its priority, for a
-question in the test plan only a person answers, or a finding that the change
-departs from the testing policy, as `opening-a-change` Step 1 lists them.
-Filing an issue doesn't answer one. Otherwise file an issue for
-each finding you accepted and didn't fix, through the `writing-an-issue` skill
-as agent-initiated, and link each issue in its finding's row of the disposition
-table. A security finding stops the run before anything is filed, so this path
-never passes `--security`. If `writing-an-issue` judges a finding from any
-group to be a security finding, it hands the finding back unfiled. Stop and ask
-the user, the same as for a security group's finding. A finding you
-rejected isn't filed. Then run `wfctl review agent-sign-off --head <sha>` with
-the branch's head commit, as `opening-a-change` Step 1 says.
+review instead. In every round before that, don't defer a blocker, a security
+finding, or a material finding: fix it on this branch. If the fix doesn't
+belong on this branch, stop and ask the user, who decides whether to fix it
+first in a separate worktree. If the refusal's second line names `wfctl review
+start <group>`, run that group's next round and file nothing yet, even when
+its last round had a blocker, since that round reviews your fix. If the line
+asks the user to sign off, stop and ask. Once the line names `wfctl review
+agent-sign-off`, read each group's last round. If a group's last round has a
+blocker, or a group reported a blocker or a security finding you didn't fix in
+any round since the user's last sign-off, stop and ask the user, without
+filing anything. Do the same for a material finding that wasn't fixed or
+couldn't be checked in any round since the user's last sign-off. An issue on a
+public tracker can describe an exploit before its fix ships, and a PR signed
+off over a blocker is one the user shouldn't merge. Each round reviews only
+the commits since the round before, so a finding you deferred in an early
+round doesn't show up in the last one. Stop and ask the same way, whatever its
+priority, for a question in the test plan only a person answers, or a finding
+that the change departs from the testing policy, as `opening-a-change` Step 1
+lists them. Filing an issue doesn't answer one. Otherwise file an issue for
+each nonmaterial finding you didn't fix, through the `writing-an-issue` skill
+as agent-initiated, and link each issue in its finding's row of the
+disposition table. A security finding stops the run before anything is filed,
+so this path never passes `--security`. If `writing-an-issue` judges a finding
+from any group to be a security finding, it hands the finding back unfiled.
+Stop and ask the user, the same as for a security group's finding. A finding
+you rejected isn't filed. Then run `wfctl review agent-sign-off --head <sha>`
+with the branch's head commit, as `opening-a-change` Step 1 says.
 
 A line with `✗ unavailable` names a reviewer whose model's command isn't on
 `PATH`, or whose model has no command in the trunk's `wfctl.json`. wfctl leaves
@@ -186,10 +186,13 @@ trunk branch to build one from. `run.json` already holds the commits, and a
 range built with `git diff` or `git log` includes merge commits and the commits
 a merge brought in from the trunk, which wfctl leaves out.
 
-Per `requesting-code-review`'s hand-off rules, each reviewer also gets what the
-change is supposed to do and the project's rules. Never give it your session
-history, and never another reviewer's findings. A reviewer primed with the
-first reviewer's report is not a second opinion.
+Each reviewer also gets what the change is supposed to do, such as its spec,
+plan, or issue, and the
+project's rules. Never give it your session history, and never another
+reviewer's findings. A reviewer primed with your reasoning or with the first
+reviewer's report is not a second opinion. If your host can't start a
+reviewer with a clean context, write no report under its id, tell the person
+you're working for, and leave the run incomplete for them to decide.
 
 Every dispatch instruction carries these six:
 
@@ -468,11 +471,13 @@ of them and nothing else. Then group the findings:
   disagree, which means the code supports two readings. That is a finding in
   itself.
 
-Then verify each finding yourself. Don't delegate this or fan it out, since
-checking findings from several reviewers against one codebase is the
-synthesis a parent can't hand off. Follow `receiving-code-review`: check each
-finding against the code before acting on it, and push back with a
-demonstration rather than an argument.
+Then resolve each finding by
+`.agents/skills/resolving-engineering-findings/SKILL.md`. Don't delegate this
+or fan it out, since checking findings from several reviewers against one
+codebase is the synthesis a parent can't hand off.
+
+Check each fix commit's `Corrects` name against the finding it fixed. A rule
+given two names slips past the count that stops a third correction.
 
 In the real run, this step changed the disposition of half the findings, and
 two of the four would have been wrong to apply as written.
@@ -498,32 +503,36 @@ reviewer by its id and model, such as `s3 codex`.
 | 1 | s2 claude | the guard reads the hook's own directory, not the payload's `cwd` | applied — reproduced it first |
 | 2 | s3 codex | `--auto` merges a head the check never judged | applied — confirmed `gh` accepts it |
 | 3 | c1 claude | the mirror-membership test is near-tautological | accepted — for a sharper reason than the one given (see below) |
-| 4 | c2 claude | the `_MIRRORED_SKILLS` comment rationale doesn't apply here | rejected — the rationale is about #124's failure mode, which this entry has |
+| 4 | c2 claude | the `_MIRRORED_SKILLS` comment rationale doesn't apply here | rejected — ran test_the_pinned_set_is_the_whole_intersection, which fails without the entry |
 | — | s1 claude | no findings — both security reviews over the 2 commits in run 003 | clean |
 | — | c3 claude | no findings — eight passes over the installer, the fence, and its tests | clean |
 
 roster: s1 ✓  s2 ✓  s3 ✓ relayed: read-only sandbox  c1 ✓  c2 ✓  c3 ✓ (c2 re-asked once)
 ```
 
-A finding gets one of three dispositions, each with a reason on its line:
-**applied**, **accepted** (with the reason you accepted it for, when it differs
-from the one given), and **rejected** (with the reason). A run where every
-finding was applied hasn't exercised the reconciliation, and it has only
-relayed three reports. `clean` is a fourth value in that column but not a
-fourth disposition, since it disposes of no finding and carries no reason.
+A finding gets one of the five dispositions in
+`resolving-engineering-findings`: **applied**, **accepted**, **rejected**,
+**unverified**, or **deferred**. A rejected row names the check that settled
+it, the file and line you read or the test you ran and its result. A finding
+you can't check in this run is **unverified**, names the check that would
+settle it, and counts as open. A run where every finding was applied hasn't
+exercised the reconciliation, and it has only relayed three reports. `clean`
+also appears in that column but isn't a disposition, since it disposes of no
+finding and carries no reason.
 
 A group whose skill is `testing-review` reconciles by that skill's
-`### Reconciling post-code findings`, not by the three dispositions alone. A
-testing finding can also take `escalated`, a fourth disposition for testing
+`### Reconciling post-code findings`, not by the five dispositions alone. A
+testing finding can also take `escalated`, a disposition for testing
 findings only, when an obligation needs a person to close it. Read that
 section before giving any testing finding a disposition, since it rules out
-some rejections and every acceptance a person didn't make.
+some rejections and bars recording a risk as accepted unless a person
+accepted it.
 
 Under auto-approve, a blocker or a security finding you verified is applied
-in the same round, never accepted and left for later. wfctl reads only each
+in the same round, never deferred or left for later. wfctl reads only each
 group's last round, so a finding left in an earlier round isn't caught by
 anything but you. If the fix doesn't belong on this branch, stop and ask the
-user, as Step 1 says.
+user, as Step 1 says. A material finding is the same: apply it or ask.
 
 **A reviewer that found nothing gets a row, not a tick.** Its `#` cell holds
 `—`, not a number or an empty cell, since there is nothing to number and a

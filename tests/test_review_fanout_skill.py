@@ -150,14 +150,11 @@ def test_the_panel_skill_names_every_skill_it_layers_over() -> None:
     """The whole layering is carried by these three references and nothing else.
 
     Drop one and the panel quietly becomes a second account of what that skill
-    owns — the reviewer hand-off, the rubric, or verify-before-implementing —
-    which is the duplication `knowledge-placement` and #50 are about. Not
-    `vendor-upstream-skills`: it lists two of the three as superpowers-derived
-    and not the third, so it explains why two of them are layered over rather
-    than edited — not why the panel defers to all three.
+    owns — the rubric, or how a finding is resolved —
+    which is the duplication `knowledge-placement` and #50 are about.
     """
     named = set(_REFERENCE.findall(_SKILL.read_text()))
-    for skill in ("requesting-code-review", "code-review", "receiving-code-review"):
+    for skill in ("code-review", "resolving-engineering-findings"):
         assert skill in named, skill
 
 
@@ -314,7 +311,7 @@ def test_the_skills_fold_a_blocker_or_security_fix_into_the_branch(skill: Path) 
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])
-def test_the_skills_file_only_accepted_findings_and_link_each_issue(skill: Path) -> None:
+def test_the_skills_file_only_unfixed_nonmaterial_findings_and_link_each_issue(skill: Path) -> None:
     """The skills told the agent to file every finding it didn't fix, which
     filed the ones it rejected too. Each filed issue is linked in its row of
     the disposition table, so the user can match the issue to the finding at
@@ -322,7 +319,7 @@ def test_the_skills_file_only_accepted_findings_and_link_each_issue(skill: Path)
     prose = " ".join(skill.read_text().split())
     at_cap = prose[prose.index("auto-approve"):]
 
-    assert "finding you accepted and didn't fix" in at_cap
+    assert "nonmaterial finding you didn't fix" in at_cap
     assert "A finding you rejected isn't filed" in at_cap
     assert "link each issue in its finding's row of the disposition table" in at_cap.lower()
 
@@ -332,9 +329,9 @@ def test_the_panel_applies_a_blocker_or_security_finding_in_the_same_round() -> 
     alone left it free to accept a blocker and leave it for a later round
     (code review c2 on #905, run 003)."""
     prose = " ".join(_SKILL.read_text().split())
-    step5 = prose[prose.index("A finding gets one of three dispositions"):]
+    step5 = prose[prose.index("A finding gets one of the five dispositions"):]
 
-    assert "applied in the same round, never accepted and left for later" in step5
+    assert "applied in the same round, never deferred or left for later" in step5
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])
@@ -346,3 +343,41 @@ def test_the_skills_file_no_blocker_deferred_from_an_earlier_round(skill: Path) 
     at_cap = prose[prose.index("auto-approve"):]
 
     assert "a blocker or a security finding you didn't fix in any round" in at_cap
+
+
+def _step(start: str, end: str) -> str:
+    return " ".join(_SKILL.read_text().split(start)[1].split(end)[0].split())
+
+
+def test_a_rejected_row_names_the_check_that_settled_it() -> None:
+    """#951. Step 5 asked for a reason, and in #945 a reason without a check
+    let a real defect through."""
+    step = _step("## Step 5", "## Step 6")
+
+    assert "names the check that settled it" in step
+    assert "can't check" in step and "**unverified**" in step
+    rows = [r for r in step.split("|") if r.strip().startswith("rejected —")]
+    assert rows, "the example table has no rejected row"
+    assert all(re.search(r"test_\w+|\w+\.py:\d+", r) for r in rows), rows
+
+
+def test_the_hand_off_rules_are_the_panel_s_own() -> None:
+    """The hand-off rules lived in `requesting-code-review`, which #595
+    retired. Without them here, a reviewer could get the session's
+    history or another reviewer's findings and stop being independent."""
+    step = _step("## Step 2", "## Step 3")
+
+    assert "what the change is supposed to do" in step
+    assert "Never give it your session history" in step
+    assert "never another reviewer's findings" in step
+    assert "requesting-code-review" not in _SKILL.read_text()
+
+
+def test_the_panel_never_counts_the_author_as_a_reviewer() -> None:
+    """A report the coordinator wrote under an expected id counts like any
+    other, so the guard would pass a change nobody else read (security review
+    s1 on #1167)."""
+    prose = " ".join(_SKILL.read_text().split())
+
+    assert "write no report under its id" in prose
+    assert "cold pass" not in prose
