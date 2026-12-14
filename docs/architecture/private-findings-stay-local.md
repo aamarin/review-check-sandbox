@@ -16,19 +16,23 @@ opted in to filing security findings (`security-findings-filing-opt-in.md`):
    agent files the finding with `wfctl issue create --security`, and the
    handoff names only the issue number.
 2. Otherwise wfctl refuses that filing, and the agent writes the details to
-   `private/security-findings.md` in the state dir, under a heading that says
-   nothing about the defect, such as the date and a number. The handoff names
-   only that file and the heading.
+   `security-findings.md` in the branch's private folder, under a heading that
+   says nothing about the defect, such as the date and a number. The handoff
+   names only the branch and the heading.
 
-`wfctl store state` never stages a file in a folder named `private`, anywhere
-under the state repository. It also refuses in two cases:
+The private folder sits outside the state dir, at
+`$XDG_STATE_HOME/wfctl-private/<project>/<branch>`, and the `wfctl state-dir
+--private` command prints it. wfctl creates the folder so only the user can
+read it. Each project and branch gets its own folder, even when
+`WFCTL_STATE_DIR` pins one state dir for every branch, so one branch can't
+overwrite another branch's entry.
 
-1. If the index already tracks such a file, it commits and pushes nothing, and
-   prints the `git rm --cached` that stops tracking it.
-2. If any commit it's about to push adds or changes such a file, it pushes
-   nothing, and prints the `git reset --soft` that folds the unpushed commits
-   into one. Untracking a file leaves it in the commit that added it, so this
-   check reads the commits being sent, not the index.
+`wfctl store state` commits only in the state dir's own repository, so the
+private folder never reaches its upstream. The store refuses to commit or push
+anything if that repository's top folder contains the private folders' parent,
+`$XDG_STATE_HOME/wfctl-private`. That happens only when `WFCTL_STATE_DIR` pins
+the state dir to `$XDG_STATE_HOME` or a folder above it, or when the private
+folder is a link into the repository.
 
 The file stays on the machine where the session ran, so a later session there
 reads it, and a session on another machine sees only the pointer.
@@ -46,12 +50,12 @@ flowchart LR
   subgraph tracker ["tracker"]
     issue["issue filed with --security"]
   end
-  subgraph statedir ["state dir"]
-    handoff["session-summary.md: issue number or pointer"]
-    private["private/security-findings.md"]
+  subgraph privatedir ["$XDG_STATE_HOME/wfctl-private/project/branch"]
+    private["security-findings.md"]
   end
-  subgraph store ["wfctl store state"]
-    stage["stages and pushes"]
+  subgraph staterepo ["state repository"]
+    handoff["session-summary.md: issue number or pointer"]
+    stage["wfctl store state: stages and pushes"]
   end
   upstream["state repository's upstream"]
   finding -->|"opted in"| issue
@@ -60,14 +64,13 @@ flowchart LR
   finding -->|"pointer only"| handoff
   handoff --> stage
   stage --> upstream
-  private --x|"never stages a file in a folder named private (I1, I2)"| stage
-  private --x|"refuses to commit or push anything (I3)"| stage
-  private --x|"pushes nothing (I7)"| stage
-  handoff -.-x|"details written into the handoff (I4)"| stage
+  private --x|"outside the repository (I1, I2)"| stage
+  private --x|"refuses to commit or push when the repository contains it (I3, I4)"| stage
+  handoff -.-x|"details written into the handoff (I5)"| stage
 ```
 
 A solid arrow is a write, and a dotted arrow is a read. Each crossed edge is a
-form the threat model below names. The `private` folder never reaches the
+form the threat model below names. The private folder never reaches the
 upstream, and a handoff that carries details anyway is the form this control
 accepts.
 
@@ -104,28 +107,28 @@ public.
 
 The control doesn't stop an agent that writes the details somewhere else, such
 as a commit, a PR comment, or the spec folder. The skill's guidance limits
-those, and `Accepts` names them. It doesn't stop a user who pushes the state
-repository with git directly, since that push runs outside wfctl.
+those, and `Accepts` names them. It doesn't stop another tool the user runs
+that copies `$XDG_STATE_HOME` somewhere, since that tool runs outside wfctl.
 
 ### Must keep catching
 
-1. (I1) A new private file in the state dir: `private/security-findings.md`
-2. (I2) A private file in another branch's state dir under the same top folder: `wfctl/1167-x/private/security-findings.md`
-3. (I3) A private file an earlier commit already tracks, which refuses the whole store: `git ls-files -- private/security-findings.md`
-4. (I7) A private file in an unpushed commit that the index no longer tracks, such as after the `git rm --cached` that I3 prints: `git log origin/main..main -- private/security-findings.md`
+1. (I1) This branch's private file, which the store never stages: `$XDG_STATE_HOME/wfctl-private/wfctl/1167-x/security-findings.md`
+2. (I2) Another branch's private file while `WFCTL_STATE_DIR` pins one state dir for every branch: `$XDG_STATE_HOME/wfctl-private/wfctl/41-y/security-findings.md`
+3. (I3) A state dir pinned to a folder that contains the private folders, which refuses the whole store: `WFCTL_STATE_DIR=$XDG_STATE_HOME`
+4. (I4) A private folder that is a link into the state repository, which refuses the whole store: `ln -s $XDG_STATE_HOME/wfctl/x $XDG_STATE_HOME/wfctl-private`
 
 ### Accepts
 
-1. (I4) The agent writes the details into the handoff or another file outside `private`: `session-summary.md`. The skill tells it not to, and the reviewers read the handoff lines the skill writes. wfctl can't tell a finding's details from any other prose.
-2. (I5) The agent puts the details in a commit, a PR comment, an issue in a repository that hasn't opted in, or the spec folder: `git commit -m details`. The skill's rules for public text limit this, and `wfctl issue create --security` refuses the issue.
-3. (I6) A repository that opted in publishes the finding on its tracker: `wfctl issue create --security`. The maintainer chose that by merging the setting into the trunk.
-4. (I8) An older wfctl stages everything on its next store, such as a bare `wfctl` on `PATH` that a hook runs while the skills came from a newer install: `git add -A`. The check is in the code, so a release older than this change doesn't have it.
+1. (I5) The agent writes the details into the handoff or another state file: `session-summary.md`. The skill tells it not to, and the reviewers read the handoff lines the skill writes. wfctl can't tell a finding's details from any other prose.
+2. (I6) The agent puts the details in a commit, a PR comment, an issue in a repository that hasn't opted in, or the spec folder: `git commit -m details`. The skill's rules for public text limit this, and `wfctl issue create --security` refuses the issue.
+3. (I7) A repository that opted in publishes the finding on its tracker: `wfctl issue create --security`. The maintainer chose that by merging the setting into the trunk.
+4. (I8) Another tool copies `$XDG_STATE_HOME` off the machine, such as a dotfiles repository or a backup job: `rsync -a ~/.local/state backup:`. The user set that tool up, and wfctl can't see it.
 
 ### Must let through
 
 1. (L1) Every other state file: `session-summary.md`
-2. (L2) A file whose name only contains the word: `private-notes.md`
-3. (L3) A commit that deletes a private file an older store already pushed: `git rm --cached -r private`
+2. (L2) A state folder or file whose name contains the word, such as a project or branch named `private`: `wfctl/private/session-summary.md`
+3. (L3) A state dir pinned outside `$XDG_STATE_HOME`, with the private folders still under it: `WFCTL_STATE_DIR=/srv/state`
 
 ## Direct baseline
 
@@ -142,19 +145,34 @@ The maintainer decides whether the tracker may hold security findings, through
 `file_security_findings` on the trunk. wfctl reads that setting when the agent
 files, as it already does.
 
-wfctl decides which state files leave the machine. `wfctl store state` is the
-only code that pushes the state repository, so the exclusion lives there, where
-a test can fail when it lets a private file through. The agent decides which
+wfctl decides where a private file lives, and `wfctl state-dir --private` is
+the one place that computes it. `wfctl store state` is the only code that
+pushes the state repository, so the refusal lives there, where a test can fail
+when the repository contains the private folders. The agent decides which
 finding is a security finding and writes it to the right place.
 
 ## Considered
 
+- **A folder named `private` inside the state dir, left out of wfctl's `git
+  add` by a pathspec.** This was the first version of this record. We didn't
+  keep it because the name also matched a project, a branch, or a saved
+  worktree folder named `private`, so ordinary state silently wasn't backed
+  up. One tracked match also blocked every project's store, and with
+  `WFCTL_STATE_DIR` set every branch wrote the same file, so one branch could
+  delete another's entry. It also needed two more checks, for a tracked file
+  and for an unpushed commit carrying one, and each remedy took more than one
+  store run. All of that came from keeping the details inside a repository
+  that syncs.
+- **Rename the folder to `.private`, one file per branch.** Git refuses a
+  branch name starting with a dot, so no branch folder could match. We didn't
+  choose this because the details would still sit inside the repository that
+  syncs, so the tracked-file and unpushed-commit checks would still be needed.
 - **Refuse to push to a public upstream.** We didn't choose this because wfctl
   can tell a repository's visibility only on GitHub, and only with a network
   call. It would also block every backup while one finding is open.
 - **A `.gitignore` rule in the state repository.** We didn't choose this
   because the user owns that file, and a rule written there can be deleted or
-  overridden with no error. A pathspec in wfctl's own `git add` can't.
+  overridden with no error.
 - **Encrypt the private entries.** We didn't choose this because it needs a
   key the next session can read, which moves the same problem to the key.
 
@@ -165,12 +183,14 @@ finding is a security finding and writes it to the right place.
   security finding is open.
 - In wfctl, every unfixed security finding becomes a public issue with the
   `security` label, as the maintainer's opt-in intends.
-- A user who committed a private file before this change has to run the `git
-  rm --cached` that `store state` prints, and then the `git reset --soft` it
-  prints if the commit isn't pushed yet, before the next store succeeds. A
-  file an older store already pushed stays in the upstream's history, and only
-  the user can rewrite that.
+- A private file stays when its worktree is removed, since it isn't in the
+  state dir the removal archives. The agent deletes the entry once the finding
+  is fixed, filed, or rejected. If you rename a branch, its private file stays
+  under the old name, and the pointer's branch name says where to look.
+- A user who pins `WFCTL_STATE_DIR` to `$XDG_STATE_HOME` or a folder above it
+  has to pin a different folder before `store state` commits anything.
 
 ## Log
 
 - 2026-12-14  proposed    — #1167, after the review of PR #1174 found the handoff synced to a public upstream
+- 2026-12-14  proposed    — Decision corrected on #1167: the private file moves out of the state repository, after the third finding against the `private` folder pathspec (code run 009)

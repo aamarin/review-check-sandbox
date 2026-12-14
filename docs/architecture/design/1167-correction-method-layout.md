@@ -89,8 +89,9 @@ Two kinds of handoff line carry a finding's state between sessions, and both
 sit under `## In Flight` in the state dir's `session-summary.md`:
 
 1. A line starting `private, until fixed:` points at an unfixed security
-   case, with no details. The details sit in `private/security-findings.md`
-   in the state dir, which `wfctl store state` never stages
+   case, with no details, and names the branch. The details sit in
+   `security-findings.md` in the branch's private folder, which `wfctl
+   state-dir --private` prints and which sits outside the state repository
    (`private-findings-stay-local`). In a repository that opted in to filing
    security findings, the case is filed instead, and the line names only its
    issue. When it closes, `end-session` writes the closing line under `What

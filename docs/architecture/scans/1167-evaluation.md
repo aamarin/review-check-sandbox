@@ -263,11 +263,12 @@ whether a repository's tracker may hold a security finding.
 
 The fix follows the opt-in. In a repository that opted in, such as wfctl, the
 agent files the finding with `--security` and the handoff names the issue. In
-one that hasn't, the details go to `private/security-findings.md` in the state
-dir, which `wfctl store state` never stages, and the handoff holds only a
-pointer. A private file an earlier commit tracks stops the whole store. Three
-store tests failed before the change and pass after it, and two more check that
-ordinary state files are still stored (`7b23479b`).
+one that hasn't, the details go to a private file outside the state
+repository, one per project and branch, and the handoff holds only a pointer.
+The first version kept that file in a `private` folder inside the state dir
+(`7b23479b`, `bb538502`). Code run 009 found the folder name matched ordinary
+state and let one branch delete another's entry, so the reassessment moved the
+file out of the repository.
 
 #### 15. A ruling stays on its own finding
 
