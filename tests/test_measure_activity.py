@@ -388,3 +388,14 @@ def test_a_last_committing_call_ends_at_the_next_step_event() -> None:
                   call("c1", "10:40:00", commit=True), commit("plain", "10:40:01", corrects=False),
                   event("resume", "10:50:00", step="pre-open"), commit("fix", "11:00:00"))
     assert found["c1"] != ("correction", "inferred", None)
+
+
+def test_a_step_event_ends_a_committing_calls_window_mid_session_too() -> None:
+    """C4. A step event says the session moved on wherever it falls, so a
+    fix after it isn't the earlier call's, whether or not the session calls
+    again later."""
+    clean = (run("security", 1, "10:00:00", "10:10:00"), report("security", 1, "s1"))
+    found = label(IMPLEMENT, *clean, event("start", "10:30:00", step="pre-open"),
+                  call("c1", "10:40:00", commit=True), event("resume", "10:50:00", step="pre-open"),
+                  commit("fix", "11:00:00"), call("c2", "11:10:00"))
+    assert found["c1"] != ("correction", "inferred", None)
