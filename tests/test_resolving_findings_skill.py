@@ -695,3 +695,19 @@ def test_end_session_judges_only_its_own_entries_in_a_shared_handoff() -> None:
         "carry every other entry word for word, including one that names neither",
     )
     _says(_CORE, "name this branch in each entry")
+
+
+def test_the_core_tells_a_count_that_did_not_run_from_a_refused_input() -> None:
+    """The core said a `✗` line with no remedy refused the rule name or the
+    `--counted` answer. A missing trunk, a failed `git log`, and an unrelated
+    trunk also print `✗ the count has not run:` with no remedy, so an agent
+    read them as a mistyped name and kept retrying with new names instead of
+    stopping (code run 010, c2). The split now follows the text the command
+    prints."""
+    _says(
+        _CORE,
+        "a `✗` line that says the count has not run",
+        "if it names none, or you can't run it, stop and report it as step 8 says",
+        "any other `✗` line refused your rule name or your `--counted` answer",
+    )
+    assert "a `✗` line with no remedy refused" not in _prose(_CORE)

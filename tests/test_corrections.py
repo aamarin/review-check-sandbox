@@ -371,3 +371,163 @@ def test_a_rule_name_with_a_space_is_refused(branch: Path, monkeypatch: pytest.M
         result = runner.invoke(app, args)
         assert result.exit_code == 1, result.output
         assert "earlier correction" not in result.output
+
+
+# Targeted verification of PR #1174 ------------------------------------------
+#
+# The count returned as soon as it found a reassessment or a `Counted`
+# judgment, so a commit with no trailer made after either one was never listed
+# for judgment. A fix that left its `Corrects` trailer off then went uncounted,
+# and a third correction of one rule could go through with no reassessment.
+
+
+def test_a_commit_with_no_trailer_after_a_judgment_waits_on_its_own_judgment(
+    branch: Path,
+) -> None:
+    """A `Counted` line judges the commits that came before it, so it can't
+    have judged one made afterward."""
+    early = _commit(branch, "fix(guard): an early fix with no trailer")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} {early[:8]}")
+    late = _commit(branch, "fix(guard): a later fix that left its trailer off")
+
+    found = count_corrections(branch, _RULE)
+    assert [c.sha for c in found.pending] == [late]
+    assert [c.sha for c in found.judged] == [early]
+
+    judged = count_corrections(branch, _RULE, answer=[late])
+    assert judged.total == 3
+    assert judged.counted_trailers() == [f"Counted: {_RULE} {late[:8]}"]
+
+
+def test_a_commit_with_no_trailer_merged_in_after_a_judgment_waits_on_its_judgment(
+    branch: Path,
+) -> None:
+    """A side branch started before the judgment and merged after it carries
+    commits the judgment never saw, even though they're older than it."""
+    base = _git(branch, "rev-parse", "HEAD")
+    early = _commit(branch, "fix(guard): an early fix with no trailer")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} {early[:8]}")
+    _git(branch, "checkout", "-q", "-b", "side", base)
+    side = _commit(branch, "fix(guard): a side fix that left its trailer off")
+    _git(branch, "checkout", "-q", "work")
+    _git(branch, "merge", "-q", "--no-edit", "side")
+
+    found = count_corrections(branch, _RULE)
+    assert [c.sha for c in found.pending] == [side]
+
+
+def test_a_commit_with_no_trailer_after_a_reassessment_waits_on_its_judgment(
+    branch: Path,
+) -> None:
+    """A reassessment restarts the count, and a fix after it that left its
+    trailer off is still a correction since the restart."""
+    _fix(branch, _RULE)
+    _fix(branch, _RULE)
+    _fix(branch, _RULE, reassessed=_RULE)
+    late = _commit(branch, "fix(guard): a fix after the reassessment, no trailer")
+
+    found = count_corrections(branch, _RULE)
+    assert [c.sha for c in found.pending] == [late]
+
+    judged = count_corrections(branch, _RULE, answer=[late])
+    assert judged.total == 2
+    assert judged.due
+    assert judged.counted_trailers() == [f"Counted: {_RULE} {late[:8]}"]
+    assert count_corrections(branch, _RULE, answer=["none"]).counted_trailers() == [
+        f"Counted: {_RULE} none",
+    ]
+
+
+def test_a_commit_with_no_trailer_merged_in_after_a_reassessment_waits_on_its_judgment(
+    branch: Path,
+) -> None:
+    """The reassessment didn't see a side branch merged after it, so the
+    side branch's untagged commit waits like any other since the restart.
+    Commits from before the reassessment stay out."""
+    before = _commit(branch, "test: from before the reassessment")
+    base = _git(branch, "rev-parse", "HEAD")
+    _fix(branch, _RULE, reassessed=_RULE)
+    _git(branch, "checkout", "-q", "-b", "side", base)
+    side = _commit(branch, "fix(guard): a side fix with no trailer")
+    _git(branch, "checkout", "-q", "work")
+    _git(branch, "merge", "-q", "--no-edit", "side")
+
+    found = count_corrections(branch, _RULE)
+    assert [c.sha for c in found.pending] == [side]
+    assert before not in {c.sha for c in found.pending}
+
+
+def test_a_judgment_after_a_reassessment_is_read_back_and_counted_once(
+    branch: Path,
+) -> None:
+    """Once a fix after the reassessment records its judgment, a later count
+    reads it and asks nothing. A commit two judgments both name counts once."""
+    _fix(branch, _RULE, reassessed=_RULE)
+    late = _commit(branch, "fix(guard): a fix after the reassessment, no trailer")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} {late[:8]}")
+    _fix(branch, "other/rule", extra=f"Counted: {_RULE} {late[:8]}")
+
+    found = count_corrections(branch, _RULE)
+    assert found.pending == []
+    assert [c.sha for c in found.judged] == [late]
+    assert found.total == 3
+    assert found.counted_trailers() == []
+
+
+def test_trunk_commits_merged_in_after_a_judgment_are_not_asked_about(
+    branch: Path, remote: Path, tmp_path: Path,
+) -> None:
+    """The trunk's work reaches the branch through a merge, and asking the
+    agent to judge it would count work the branch never did."""
+    early = _commit(branch, "fix(guard): an early fix with no trailer")
+    _fix(branch, _RULE, extra=f"Counted: {_RULE} {early[:8]}")
+    _push_to_trunk(remote, tmp_path, "fix(guard): the trunk's own fix, no trailer")
+    _git(branch, "fetch", "-q")
+    _git(branch, "merge", "-q", "--no-edit", "origin/main")
+
+    found = count_corrections(branch, _RULE)
+    assert found.pending == []
+    assert found.total == 2
+
+
+def test_an_answer_with_nothing_waiting_after_a_reassessment_is_refused(
+    branch: Path,
+) -> None:
+    """With every commit since the restart tagged, there is nothing to judge,
+    and taking an answer anyway would record a judgment of nothing."""
+    _fix(branch, _RULE, reassessed=_RULE)
+    with pytest.raises(BadJudgment):
+        count_corrections(branch, _RULE, answer=["none"])
+
+
+# Code review run 010 ---------------------------------------------------------
+
+
+def test_an_unrelated_trunk_gives_no_count_and_no_remedy_that_cant_fix_it(
+    remote: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The remedy was always `git remote set-head origin --auto`, which
+    changes nothing for a real orphan or a trunk declared in `wfctl.json`, so
+    an agent ran it and counted again in a loop (code run 010, c2). With no
+    remedy, the skill says to stop and report."""
+    work = _clone(remote, tmp_path / "work3")
+    _fix(work, _RULE)
+    orphan = tmp_path / "orphan3"
+    orphan.mkdir()
+    _git(orphan, "init", "-q", "-b", "main")
+    _git(orphan, "config", "user.email", "t@example.com")
+    _git(orphan, "config", "user.name", "t")
+    _commit(orphan, "unrelated root")
+    _git(orphan, "push", "-q", "--force", f"file://{remote}", "main")
+    _git(work, "fetch", "-q", "origin")
+    _git(work, "branch", "-q", "-D", "main")
+
+    with pytest.raises(CountNotRun, match="shares no commit") as info:
+        count_corrections(work, _RULE)
+    assert info.value.remedy is None
+
+    monkeypatch.chdir(work)
+    result = runner.invoke(app, ["corrections", _RULE], env={**os.environ, "NO_COLOR": "1"})
+    assert result.exit_code == 1
+    assert "has not run" in result.output
+    assert "run:" not in result.output
