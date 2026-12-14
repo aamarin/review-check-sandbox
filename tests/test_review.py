@@ -4081,6 +4081,28 @@ def test_the_earlier_line_counts_what_the_written_brief_lists(repo: Path, state:
     assert sorted(listed) == ["applied", "applied", "rejected"]
 
 
+def test_an_unreadable_run_is_never_handed_to_the_reader(repo: Path, state: Path) -> None:
+    """Nothing is known about a run whose `run.json` won't read, so findings a
+    reader returned for it would describe a run nobody can check (FR-011)."""
+    from wfctl.evidence._brief import RunFindings
+
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    (run_dir(state, 1) / "run.json").write_text("{")
+    asked: list[int] = []
+
+    def reader(group: str, number: int) -> RunFindings:
+        asked.append(number)
+        return RunFindings(())
+
+    started = _review.start(repo, state, SECURITY, cap=9, findings=reader)
+
+    assert asked == [2]
+    assert started.run is not None and started.run.record["brief"]["runs"] == [  # type: ignore[index]
+        {"run": 1, "findings": "unreadable"}, {"run": 2, "findings": "recorded"},
+    ]
+
+
 def test_a_brief_line_above_the_verdict_still_counts() -> None:
     """The dispatch bullet puts `Brief:` above `Reviewed:` because `judge`
     counts a report only when it ends on its verdict. This pins `judge` as it
