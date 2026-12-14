@@ -162,3 +162,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-13  amended     — the adoption judgment is a `Counted` trailer that later counts read, not a sentence in the body (code review of #1174, run 005)
 - 2026-12-13  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — the count includes `Counted` commits and the reassessing commit, as the core defines it (code review of #1174, run 006)
+- 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
