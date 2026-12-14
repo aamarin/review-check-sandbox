@@ -929,6 +929,7 @@ def test_start_writes_the_run_record(repo: Path, state: Path) -> None:
     record = json.loads(path.read_text())
     assert record == {
         "group": "security",
+        "skill": "reviewing-security",
         "run": 1,
         "base": git(repo, "merge-base", "HEAD", "origin/main"),
         "head": second,

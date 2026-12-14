@@ -16,13 +16,18 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from wfctl._review import REASONS, verdict_at_end
+from wfctl._review import REASONS, REVIEWER_ID, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
+from .._findings import (
+    DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
+)
 from ._records import instant, is_utc
 
-_EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued")
+_EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
+                 "layer", "wfctl_version", "content_hash", "source_kind", "source_commit",
+                 "inconclusive")
 
 
 def event_records(events: list[dict]) -> list[dict]:
@@ -37,7 +42,10 @@ def event_records(events: list[dict]) -> list[dict]:
             kept["verify_kind"] = event["kind"]
         if name == "session-restart-send":
             kept["restart"] = event.get("text") == "/clear" and event.get("exit") == 0
-        digest = hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:8]
+        # `inconclusive` was read later than the rest, so it stays out of the
+        # identity: a verify stored without it must merge with its re-read.
+        named = {field: value for field, value in kept.items() if field != "inconclusive"}
+        digest = hashlib.sha256(json.dumps(named, sort_keys=True).encode()).hexdigest()[:8]
         records.append({"kind": "event", "id": f"{ts}/{name}/{digest}", "ts": ts, "source": "wfctl",
                         "event": name, **kept})
     return records
@@ -55,10 +63,21 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     if found is None or not trunk:
         return []
     ref, _ = found
-    listed = _git(repo_root, "log", "--first-parent", "--no-merges", "--format=%H %ct", ref,
+    listed = _git(repo_root, "log", "--first-parent", "--format=%H %ct %P", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
-    return [{"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
-            for sha, at in (line.split() for line in listed.splitlines())]
+    commits: list[dict] = []
+    # Oldest first. A merge isn't a commit of the branch's own, so it isn't a
+    # record, but it is on the chain of first parents measure walks to tell
+    # whether a verify's commit holds a fix. Each merge is listed, in order, on
+    # the commit it was made on top of.
+    for sha, at, *parents in reversed([line.split() for line in listed.splitlines()]):
+        if len(parents) > 1:
+            if commits:
+                commits[-1].setdefault("merges", []).append(sha)
+            continue
+        record = {"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
+        commits.append({**record, "parent": parents[0]} if parents else record)
+    return commits[::-1]
 
 
 def _branch_ref(repo_root: Path, branch: str) -> tuple[str, str] | None:
@@ -133,15 +152,6 @@ def _git(repo_root: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-# The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
-# testing reviews, BLOCKER, WARNING and NIT for code, each written bare in
-# capitals, and CRITICAL to LOW after `Severity:` for security. Any other word
-# after `Severity` is text someone typed, such as a table's own header, and
-# a bare word in any other case is prose, such as "Warning: ...".
-_BARE = r"(BLOCKER|MAJOR|MINOR|WARNING|NIT)\b"
-_NAMED = r"(?i:(BLOCKER|MAJOR|MINOR|WARNING|NIT|CRITICAL|HIGH|MEDIUM|LOW))\b"
-_SEVERITY_LINE = re.compile(
-    rf"^[\s*_`#>|\-\[(.\d)]*(?:(?i:Severity)[\s*_`]*[:|][\s*_`]*{_NAMED}|{_BARE})")
 _SECTION = re.compile(r"^## Review (\S+)\s*$", re.M)
 # A heading that isn't a time is no section wfctl wrote, though it still ends
 # the one before it.
@@ -190,12 +200,7 @@ def run_records(agent_dir: Path) -> list[dict]:
                 text = report.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            counts: dict[str, int] = {}
-            for line in text.splitlines():
-                found = _SEVERITY_LINE.match(line)
-                if found:
-                    severity = (found.group(1) or found.group(2)).lower()
-                    counts[severity] = counts.get(severity, 0) + 1
+            counts = dict(Counter(finding_lines(text)))
             records.append({
                 "kind": "review-report", "id": f"{group}/{number}/{reviewer['id']}", "ts": started,
                 "source": "review", "group": group, "run": number, "slot": reviewer["id"],
@@ -338,16 +343,25 @@ def _method_at(records: list[dict], ts: str, config_at: Callable[[str], str | No
     # By instant, since a pass's milliseconds sort before an install's whole
     # second as text.
     at = instant(ts)
-    before = sorted((r for r in records if r["kind"] in ("extraction", "install") and instant(r["ts"]) <= at),
+    before = sorted((r for r in records
+                     if (r["kind"] in ("extraction", "install") or _is_install_event(r))
+                     and instant(r["ts"]) <= at),
                     key=lambda r: instant(r["ts"]))
     wfctl_version = bundle = None
     for record in before:
+        if _is_install_event(record):
+            wfctl_version, bundle = record.get("wfctl_version"), record.get("content_hash")
+            continue
         if record["kind"] == "install":
             wfctl_version = record["version"]
             continue
         wfctl_version = str(record["extractor"]).removeprefix("wfctl ")
         bundle = ((record.get("layers") or {}).get("base") or {}).get("content_hash")
     return {"wfctl": wfctl_version, "bundle": bundle, "trunk_config": config_at(ts)}
+
+
+def _is_install_event(record: dict) -> bool:
+    return record["kind"] == "event" and record.get("event") == "install"
 
 
 def _text_of(record: dict, name: str) -> str | None:
@@ -366,3 +380,98 @@ def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | No
         return None
     commit = _git(repo_root, "rev-list", "-1", f"--before={ts}", trunk_ref)
     return _git(repo_root, "rev-parse", "--verify", "--quiet", f"{commit}:wfctl.json") if commit else None
+
+
+def finding_records(agent_dir: Path) -> list[dict]:
+    """Each run's finding table, as one `finding-table` record and one `finding`
+    record per entry.
+
+    Neither a summary nor an evidence ref is copied, since both are text someone
+    typed and the records are published with the specs.
+    """
+    records: list[dict] = []
+    for path in sorted(agent_dir.glob("reviews/*/runs/*/findings.json")):
+        run = _json_object(path.parent / "run.json")
+        group, number = run.get("group"), run.get("run")
+        if not path.is_file() or not isinstance(group, str) or not isinstance(number, int):
+            continue
+        table = _json_object(path)
+        readable = (table.get("format") == FORMAT and isinstance(table.get("entries"), list)
+                    and isinstance(table.get("reports"), dict))
+        ts = _utc_of(table, "recorded_at") or _utc_of(run, "completed_at")
+        if ts is None:
+            continue
+        record = {"kind": "finding-table", "id": f"{group}/{number}", "ts": ts, "source": "review",
+                  "group": group, "run": number}
+        if not readable:
+            reason = "unknown-format" if table.get("format", FORMAT) != FORMAT else "unparsable"
+            records.append({**record, "availability": "unavailable", "reason": reason})
+            continue
+        slots = _unchanged_slots(path.parent, table.get("reports"))
+        if slots is None:
+            records.append({**record, "availability": "partial", "reason": "report-changed",
+                            "slots": sorted(filter(REVIEWER_ID.fullmatch, table["reports"]))})
+        else:
+            records.append({**record, "availability": "measured", "slots": slots})
+        findings = [_finding(entry, group, number) for entry in table["entries"]]
+        if None in findings:
+            # A dropped entry would read as a finding nobody raised, and the
+            # table would replace the run's stored findings with fewer.
+            records[-1] = {**record, "availability": "unavailable", "reason": "invalid-entry"}
+            continue
+        records += [{**finding, "ts": ts} for finding in findings if finding is not None]
+    return records
+
+
+def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
+    """The slots the table numbered, or None when a report no longer matches."""
+    if not isinstance(reports, dict):
+        return None
+    for slot, digest in reports.items():
+        # A typed name isn't published, and a null byte can't name a file.
+        if not REVIEWER_ID.fullmatch(slot):
+            return None
+        try:
+            data = (folder / f"{slot}.md").read_bytes()
+        except OSError:
+            return None
+        if hashlib.sha256(data).hexdigest() != digest:
+            return None
+    return sorted(reports)
+
+
+def _finding(entry: object, group: str, number: int) -> dict | None:
+    """One entry's published fields, each held to the values wfctl writes, since
+    `findings.json` is a file anyone can edit."""
+    if not isinstance(entry, dict) or not ID.fullmatch(str(entry.get("id"))):
+        return None
+    evidence = entry.get("evidence")
+    allowed = {
+        "slot": lambda v: isinstance(v, str) and bool(REVIEWER_ID.fullmatch(v)),
+        "severity": lambda v: v in SEVERITIES,
+        "disposition": lambda v: v in DISPOSITIONS,
+        "same_as": lambda v: isinstance(v, str) and bool(ID.fullmatch(v)),
+        "security": lambda v: v is True,
+        "vulnerability": lambda v: v in VULNERABILITIES,
+        "rule": lambda v: isinstance(v, str) and bool(RULE.fullmatch(v)),
+        "commits": lambda v: isinstance(v, list) and all(
+            isinstance(c, str) and SHA.fullmatch(c) for c in v),
+        "commit_count": lambda v: isinstance(v, int) and v >= 0,
+        "withheld": lambda v: isinstance(v, list) and all(w in WITHHELD for w in v),
+    }
+    kept = {name: entry[name] for name, ok in allowed.items() if name in entry and ok(entry[name])}
+    if isinstance(evidence, dict) and evidence.get("kind") in KINDS:
+        kept["evidence_kind"] = evidence["kind"]
+    return {"kind": "finding", "id": entry["id"], "source": "review", "group": group, "run": number,
+            **kept}
+
+
+def _json_object(path: Path) -> dict:
+    # Opening a pipe waits for a writer and raises nothing.
+    if not path.is_file():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
