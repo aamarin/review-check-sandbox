@@ -264,7 +264,8 @@ def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
         silent = not report.severities and _review.verdict_at_end(report.text) == "request changes"
         if silent:
             problems.append(
-                f'{slot}.md ends "Verdict: Request changes" with no finding wfctl can number')
+                f'{slot}.md ends "Verdict: Request changes" with no finding wfctl can number. '
+                "Keep every line and add a severity line for each concern.")
         if flags or silent:
             refused.append(slot)
     if not problems:
@@ -280,24 +281,43 @@ def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
 
 def _first_change(original: str, corrected: str) -> tuple[int, str] | None:
     """The first line, numbered as in the corrected report, that changes more
-    than the format of a line the check flagged in the original."""
+    than the format of a line the check flagged in the original.
+
+    A flagged `Finding N` heading also takes one added severity line, and a
+    silent report takes one for each concern it wrote as prose. Neither lets a
+    line of the original change or go.
+    """
     before, after = original.splitlines(), corrected.splitlines()
     flags = _malformed(before)
+    silent = (not flags and not finding_lines(original)
+              and _review.verdict_at_end(original) == "request changes")
     i = j = 0
-    while i < len(before) and j < len(after):
-        shape = flags.get(i)
-        if shape in (1, 2):
-            if not _rewrites(before[i], after[j], shape):
-                return j + 1, after[j]
-        elif before[i] != after[j]:
-            return j + 1, after[j]
-        elif shape == 3:
-            following = before[i + 1] if i + 1 < len(before) else None
-            if j + 1 < len(after) and after[j + 1] != following and _SEVERITY_LINE.match(after[j + 1]):
-                j += 1
-        i, j = i + 1, j + 1
-    if j < len(after):
-        return j + 1, after[j]
+    waiting = False  # a flagged heading with no severity line yet
+    added = False  # the last line was an added one, so a blank may follow it
+    while j < len(after):
+        old = before[i] if i < len(before) else None
+        new, shape = after[j], flags.get(i)
+        severity = bool(_SEVERITY_LINE.match(new))
+        blank = not new.strip()
+        if new != old and shape not in (1, 2) and (
+                (severity and (waiting or silent)) or (blank and (waiting or silent or added))):
+            waiting, added = waiting and not severity, True
+            j += 1
+            continue
+        if old is None:
+            return j + 1, new
+        elif shape in (1, 2):
+            if not _rewrites(old, new, shape):
+                return j + 1, new
+            i, waiting = i + 1, False
+        elif old != new:
+            return j + 1, new
+        else:
+            # A blank line leaves the heading still waiting for its severity.
+            waiting = shape == 3 or (waiting and not old.strip())
+            i += 1
+        added = False
+        j += 1
     if i < len(before):
         return j + 1, f"missing: {before[i]}"
     return None
