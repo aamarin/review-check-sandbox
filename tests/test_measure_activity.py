@@ -407,7 +407,7 @@ def plan_pass(pid: str, clock: str, *, recorded: bool = True,
             "writer": f"w-{pid}", "recorded": recorded, "severities": severities}
 
 
-PLANNING = event("start", "08:00:00", step="plan-review")
+PLANNING = event("start", "08:00:00", step="plan")
 
 
 def test_coordinator_edits_after_a_plan_review_that_found_something_are_correction() -> None:
@@ -449,7 +449,7 @@ def test_a_session_restart_inside_a_plan_fix_keeps_the_correction_label() -> Non
     """A restart logs `start` for the step it was already on, and the fix goes on."""
     found = label(PLANNING, plan_pass("p1", "08:30:00", severities={"major": 1}),
                   call("c1", "08:40:00", session="a"),
-                  event("start", "08:41:00", step="plan-review"),
+                  event("start", "08:41:00", step="plan"),
                   call("c2", "08:42:00", session="b"))
     assert found["c2"] == ("correction", "inferred", None)
 
@@ -464,3 +464,18 @@ def test_work_after_a_testing_review_is_unattributed_since_its_findings_are_not_
                   event("start", "09:00:00", step="analyze"), call("c2", "09:10:00"))
     assert found["c1"] == ("unattributed", "unattributed", "pass-findings-not-recorded")
     assert found["c2"] == ("planning", "inferred", None)
+
+
+def test_a_testing_review_on_the_no_spec_route_leaves_the_build_as_implementation() -> None:
+    """Code review round 4 on #1180. The design passes run the testing review at
+    `implement` and send no step event before code, so a window ended only by a
+    step change covered the whole build and read it as unattributed."""
+    found = label(IMPLEMENT, plan_pass("t1", "09:30:00", kind="testing"),
+                  call("c1", "09:40:00", writes=True), call("c2", "10:00:00", commit=True),
+                  commit("abc", "10:00:01", corrects=False),
+                  event("resume", "10:30:00", step="implement"),
+                  call("c3", "11:00:00", writes=True),
+                  event("review-start", "12:00:00", group="security"))
+    assert found["c1"] == ("implementation", "inferred", None)
+    assert found["c2"] == ("implementation", "inferred", None)
+    assert found["c3"] == ("implementation", "inferred", None)

@@ -427,3 +427,18 @@ def test_measuring_calls_count_toward_neither_effort_nor_agent_time() -> None:
         call("a2", 5, role="subagent", measurement=True)))["values"]
 
     assert values["agent_effort"]["value"] == values["agent_time"]["value"] == 2 * 60
+
+
+def test_a_continued_subagent_counts_neither_leg_s_idle_gap_as_effort() -> None:
+    """Code review round 4 on #1180. A subagent continued in a later turn keeps
+    its id, so its first call there took the whole gap since its last one as
+    effort, and effort came out longer than the wall clock."""
+    values = _summary.summarize(make(
+        enrollment(), prompt(0, 1), call("m1", 1),
+        call("a1", 2, role="subagent"), call("a2", 5, role="subagent"), call("m2", 6),
+        prompt(50, 2, wait=2640.0), call("m3", 51, turn=2),
+        call("a3", 52, role="subagent"), call("a4", 54, role="subagent"),
+        call("m4", 55, turn=2)))["values"]
+
+    assert values["agent_time"]["value"] == 6 * 60 + 5 * 60
+    assert values["agent_effort"]["value"] == 6 * 60 + 5 * 60 + 3 * 60 + 2 * 60
