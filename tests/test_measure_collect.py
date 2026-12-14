@@ -485,17 +485,27 @@ def test_the_head_is_the_branchs_not_a_tags_of_the_same_name(branch: Branch) -> 
 
 def test_a_plan_review_section_stays_after_its_scan_is_gone(branch: Branch) -> None:
     """Passes are rebuilt on every collection, so a section that was never kept
-    as a record lost its verdict and counts when the scan file went away."""
+    as a record lost its verdict and counts when the scan file went away.
+
+    Two sections, because #1038 compares plan review rounds per branch before
+    and after #1039, and a count that kept only the last section would read
+    every branch as one round."""
     scan = branch.folder / "scans" / "plan-review.md"
     scan.parent.mkdir(parents=True)
-    scan.write_text("## Review 2026-12-10T01:00Z\n\n- Verdict: satisfied\n- Open: BLOCKER 0 · MAJOR 2\n")
+    scan.write_text(
+        "## Review 2026-12-10T01:00Z\n\n- Verdict: unsatisfied\n- Open: BLOCKER 1 · MAJOR 3\n\n"
+        "## Review 2026-12-10T02:00Z\n\n- Verdict: satisfied\n- Open: BLOCKER 0 · MAJOR 2\n"
+    )
     _collect.collect(branch.repo, BRANCH)
     before = [r for r in _collect.collect(branch.repo, BRANCH).summary["reviews"] if r["type"] == "plan"]
     scan.unlink()
 
     after = [r for r in _collect.collect(branch.repo, BRANCH).summary["reviews"] if r["type"] == "plan"]
 
-    assert [(r["ended"], r["findings"]) for r in after] == [("satisfied", {"blocker": 0, "major": 2})]
+    assert [(r["ended"], r["findings"]) for r in after] == [
+        ("unsatisfied", {"blocker": 1, "major": 3}),
+        ("satisfied", {"blocker": 0, "major": 2}),
+    ]
     assert after == before
 
 
