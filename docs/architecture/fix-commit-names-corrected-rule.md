@@ -49,7 +49,9 @@ command again with `--counted` naming each commit that corrected the rule, or
 `none`. The fix commit carries the `Counted` lines the command prints, and a
 later count reads them instead of judging the same commits again. Those lines
 judge only the commits behind that fix commit, so the next count lists a
-commit with no trailer made or merged in after it. A rebase
+commit with no trailer made or merged in after it. Each set of lines restates
+every commit judged so far, so the newest set is the whole record and the
+count reads only that one. A rebase
 gives each commit a new id, so if a `Counted` line names a commit the branch
 no longer has, the command asks for the judgment again rather than dropping
 it. A trunk that shares no commit with the branch gives no count, the same as
@@ -210,3 +212,4 @@ it can arrive at a different count than the session that made the fix.
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-14  amended     — a `Counted` line judges only the commits behind it, so a commit with no trailer after a judgment or a reassessment is listed for judgment, after the maintainer's targeted verification of PR #1174
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-14  amended     — each set of `Counted` lines restates every earlier judgment, so a later `none` can't cover a commit a stale judgment counted (code review run 011 on PR #1174)
