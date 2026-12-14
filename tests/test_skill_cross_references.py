@@ -1836,3 +1836,48 @@ def test_the_tracker_scaffold_documents_attach_and_what_it_relies_on() -> None:
     assert "| `content`" in changes
     assert "first line" in text
     assert "blank line" in text
+
+
+def test_reading_design_records_also_reads_the_decisions_in_force() -> None:
+    """#1078. The session start loads only an index entry for a record that
+    governs some contexts. Three review rounds each found another step that
+    never reloaded the decisions: implement, then plan, then tasks. Every one
+    of those steps already follows `reading-design-records` before its own
+    work, so the reload lives there once, and a step that starts in a fresh
+    session reads the decisions it is about to write against."""
+    text = " ".join((_AGENTS / "skills" / "reading-design-records" / "SKILL.md").read_text().split())
+    section = text[text.index("## Read the decisions in force too") :]
+    section = section[: section.index(" ## ")]
+
+    assert "run `wfctl arch context`" in section
+    assert "--index" in section
+
+
+def test_a_restarted_implement_run_reads_the_records_before_it_goes_on() -> None:
+    """#1078 code review round 4. Implement reads the records at the point its
+    wrapper names. "Before the first task" reads as already past to a run
+    restarted after its first task, which then works from the index alone, so
+    the wrapper names the first task this run executes. The skill's checklist
+    lists the reload too, since a step checks its work against that list."""
+    implement = " ".join((_AGENTS / "commands" / "speckit.implement.md").read_text().split())
+    skill = " ".join((_AGENTS / "skills" / "reading-design-records" / "SKILL.md").read_text().split())
+    checklist = skill[skill.index("## Verification") :]
+
+    assert "Before executing the first task this run executes" in implement
+    assert "`wfctl arch context` ran" in checklist
+
+
+def test_every_step_that_reads_design_records_can_run_arch_context() -> None:
+    """The section above tells each step that follows the skill to run
+    `wfctl arch context`. A wrapper without the grant would stop on a
+    permission prompt that nobody answers in an unattended run, which is how
+    the step would end up working from titles."""
+    wrappers = [
+        path for path in sorted((_AGENTS / "commands").glob("*.md"))
+        if "reading-design-records/SKILL.md" in path.read_text()
+    ]
+    assert len(wrappers) >= 5, [p.name for p in wrappers]
+
+    for path in wrappers:
+        front = path.read_text().split("---")[1]
+        assert "Bash(wfctl arch context*)" in front, path.name

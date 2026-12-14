@@ -32,9 +32,18 @@ session, so leave it unopened unless you are changing this skill.
 
 2. **Load the architectural contract:**
    ```bash
-   wfctl arch context
+   wfctl arch context --index
    ```
    These records bind the work you are about to do. An empty set is normal.
+
+   The output has two parts:
+
+   1. Each record that binds every change prints its decision in full. Follow
+      these in every edit.
+   2. Every other record prints one entry: its slug, the contexts it governs,
+      and its title. Before work in one of those contexts, run `wfctl arch
+      context` and read the decision of each entry naming it. Each pipeline
+      step that writes or checks against the records runs it when it starts.
 
    When the branch's `design.md` lists the contexts it changes, only the
    records for those contexts print, plus every record that binds every change.

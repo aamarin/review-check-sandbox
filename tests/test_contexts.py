@@ -392,3 +392,32 @@ def test_select_never_loses_a_record_from_the_count() -> None:
         selection = _contexts.select(names, listed, _ACCEPTED)
 
         assert len(selection.records) + selection.left_out == len(_ACCEPTED)
+
+
+# --- binds_every_change -----------------------------------------------------
+
+
+def test_binds_every_change_is_true_only_where_select_keeps_a_record_on_every_branch() -> None:
+    """`arch context --index` prints a record's decision in full when it binds
+    every change, and `select` keeps that same record on every branch. If the
+    two tests disagreed, a record could print as a one-line entry on a branch
+    that `select` kept it on only because nobody can tell which context it
+    belongs to, which is the record most likely to be read wrongly from a title.
+    So the predicate is checked against `select` with a list naming no context,
+    where the only records kept are the ones that bind every change."""
+    mixed = _rec("mixed", "install-and-drift", "session-continuty")
+    unknown = _rec("unknown", "old-name")
+    records = (*_ACCEPTED, mixed, unknown)
+    kept_everywhere = set(_slugs(_contexts.select(_NAMES, ("workmux",), records))) - {"both"}
+
+    binding = {r.slug for r in records if _contexts.binds_every_change(_NAMES, r)}
+
+    assert binding == {"everywhere", "mixed", "unknown"}
+    assert binding == kept_everywhere
+
+
+def test_binds_every_change_holds_for_every_record_without_a_name_list() -> None:
+    """With no name list wfctl can't tell whether a `governs` field names a real
+    context, so every record binds every change, and `--index` prints the same
+    output as the default form."""
+    assert all(_contexts.binds_every_change(None, r) for r in _ACCEPTED)

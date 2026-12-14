@@ -158,6 +158,20 @@ class Selection(NamedTuple):
         return len(self.records) + self.left_out
 
 
+def binds_every_change(names: frozenset[str] | None, record: _records.Record) -> bool:
+    """Whether `record` applies to every branch, whatever contexts it lists.
+
+    True when the record has no `governs` field, which is how its author says
+    it binds every change, and when wfctl can't tell which context it belongs
+    to: the repo has no name list, or the field names something off the domain
+    page. `select` keeps these records on every branch, and `arch context
+    --index` prints their decisions in full rather than as an index entry,
+    since a record nobody can place is the one a title is least likely to
+    describe. Both call this function so they can't disagree about a record.
+    """
+    return names is None or not record.governs or not names.issuperset(record.governs)
+
+
 def select(
     names: frozenset[str] | None,
     listed: tuple[str, ...] | None,
@@ -187,7 +201,6 @@ def select(
         return Selection(held, 0, (), False, unknown)
     wanted = set(listed)
     kept = tuple(
-        r for r in held
-        if not r.governs or wanted.intersection(r.governs) or not names.issuperset(r.governs)
+        r for r in held if binds_every_change(names, r) or wanted.intersection(r.governs)
     )
     return Selection(kept, len(held) - len(kept), listed, False, None)

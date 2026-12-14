@@ -16,7 +16,15 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ._contexts import Selection, contexts, listed, malformed, names, select
+    from ._contexts import (
+        Selection,
+        binds_every_change,
+        contexts,
+        listed,
+        malformed,
+        names,
+        select,
+    )
     from ._records import (
         AGENT_ACCEPT,
         AGENT_BLOCKERS,
@@ -67,12 +75,14 @@ if TYPE_CHECKING:
         superseded_by,
         successors,
         successors_named,
+        title,
         validate,
     )
     from ._views import VIEW_KINDS, Freshness, RequiredView, for_branch, freshness, required_views
 
 _LAZY = {
     "Selection": "._contexts",
+    "binds_every_change": "._contexts",
     "contexts": "._contexts",
     "listed": "._contexts",
     "malformed": "._contexts",
@@ -127,6 +137,7 @@ _LAZY = {
     "superseded_by": "._records",
     "successors": "._records",
     "successors_named": "._records",
+    "title": "._records",
     "validate": "._records",
     "VIEW_KINDS": "._views",
     "Freshness": "._views",
@@ -138,6 +149,7 @@ _LAZY = {
 
 __all__ = [
     "Selection",
+    "binds_every_change",
     "contexts",
     "listed",
     "malformed",
@@ -192,6 +204,7 @@ __all__ = [
     "superseded_by",
     "successors",
     "successors_named",
+    "title",
     "validate",
     "VIEW_KINDS",
     "Freshness",

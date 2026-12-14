@@ -21,7 +21,8 @@ Follow `.agents/skills/reading-design-records/SKILL.md` (or
 states, and how they are reported. What it does not own is when this step reads
 them, which is below.
 
-**Before executing the first task**, not while reviewing the last. The records
+**Before executing the first task this run executes**, not while reviewing
+the last. A run restarted partway through reads them again before it goes on. The records
 hold the structural decisions the code is supposed to be written against; a
 record read after the code exists describes whatever got built.
 

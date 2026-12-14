@@ -53,6 +53,21 @@ def test_the_skill_runs_the_four_session_commands() -> None:
     assert "wfctl status --session" in body
 
 
+def test_step_two_loads_the_record_index() -> None:
+    """#1078. The session start ran the default form, which prints every
+    decision and repeats at each restart. Step 2 loads the index, and has to
+    say what its two parts mean and which command prints the rest, or an agent
+    reads a one-line entry as the whole of the record."""
+    body = _body()
+    step = " ".join(
+        body[body.index("2. **Load the architectural contract:**") : body.index("3. **")].split()
+    )
+
+    assert "wfctl arch context --index" in step
+    assert "binds every change" in step
+    assert "run `wfctl arch context`" in step
+
+
 def test_the_skill_loads_no_repository_wide_list() -> None:
     """FR-016, in the steps and in the grants. The steps are what an agent
     runs, and the grants are what lets a list command come back unprompted."""

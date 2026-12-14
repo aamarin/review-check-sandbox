@@ -2490,6 +2490,14 @@ def arch_context_cmd(
         "--all",
         help="Print every accepted record and component view, whatever the branch lists.",
     ),
+    index: bool = typer.Option(
+        False,
+        "--index",
+        help=(
+            "Print the decision of each record that binds every change, and one "
+            "entry with the slug, contexts and title for every other record."
+        ),
+    ),
 ) -> None:
     """Print the architectural decisions currently in force.
 
@@ -2506,6 +2514,16 @@ def arch_context_cmd(
     This command reports what is in force; it does not judge whether the set is
     correct, and an empty or unreadable set is not an error.
 
+    `--index` is what a session start loads (`session-start-loads-record-index`).
+    It prints the same selection, so a record is never left out of it, and only
+    splits it: a record `binds_every_change` keeps its decision, and every other
+    one prints its slug, its contexts and its title. The steps that apply records
+    read the decisions with the default form when their work starts. The name
+    list comes from the domain page here rather than from the selection, since
+    `--all` selects with no names and every record would then print in full.
+    With no index entry to print, neither lead line prints and the output is the
+    default form's, so a repo with no name list sees no difference.
+
     Falsification test (`plan.md`): this exists instead of a seeded
     `grep -l "^status: accepted"` because `install-config` is seed-once, so a
     fix to a seeded hook reaches only repos seeded afterwards. If in a year this
@@ -2513,8 +2531,6 @@ def arch_context_cmd(
     counts, no unreadable-record reporting that the grep lacks — it did not need
     to exist, and retiring it is the right call rather than inheriting it.
     """
-    import textwrap
-
     from rich.markup import escape
 
     from wfctl import _evidence
@@ -2552,28 +2568,34 @@ def arch_context_cmd(
         console.print("# Architectural contract — no accepted decisions\n")
         if not records:
             console.print(f"{location}/ holds no records yet.")
-    for record in selection.records:
-        console.print(escape(record.slug))
-        decision = _arch.decision_text(record)
-        if decision:
-            paragraph, _, block = decision.partition("\n\n")
-            # Wrapped here rather than left to rich, which re-wraps at the
-            # terminal edge and drops the indent on continuation lines — the
-            # second line of one decision then lines up with the next slug.
-            # break_on_hyphens=False keeps "re-derivation" in one piece.
-            console.print(escape(textwrap.fill(
-                paragraph, 74, initial_indent="  ", subsequent_indent="  ",
-                break_on_hyphens=False,
-            )))
-            if block:
-                # What a dangling colon points at is a drawing or a table
-                # (#226), and reflowing it loses the alignment that is its
-                # content. soft_wrap is the half that is easy to miss: the
-                # paragraph above dodges rich by arriving pre-filled, and
-                # without this the block is re-wrapped at the terminal edge
-                # instead — below about 78 columns, which is one tmux split.
-                console.print()
-                console.print(escape(textwrap.indent(block, "  ")), soft_wrap=True)
+    full = list(selection.records)
+    entries: list[Record] = []
+    if index:
+        names = _arch.names(root)
+        full = [r for r in selection.records if _arch.binds_every_change(names, r)]
+        entries = [r for r in selection.records if not _arch.binds_every_change(names, r)]
+    if entries and full:
+        console.print("Every record that binds every change prints in full:\n")
+    for record in full:
+        _print_decision(record)
+    if entries:
+        # Under `--all` the entries include records for contexts the branch
+        # doesn't list, which the narrowed form leaves out, so the command the
+        # line names has to be the one that prints them.
+        full_form = "wfctl arch context --all" if every else "wfctl arch context"
+        console.print(
+            "Every other record that applies prints as an index entry. Before work "
+            f"in a context, run `{full_form}` and read the decision of each "
+            "entry naming that context:\n",
+            soft_wrap=True, markup=False,
+        )
+        for record in entries:
+            console.print(
+                escape(f"{record.slug} ({', '.join(record.governs)})"), soft_wrap=True
+            )
+            title = _arch.title(record)
+            if title:
+                console.print(escape(f"  {title}"), soft_wrap=True)
         console.print()
 
     if selection.narrowed:
@@ -2626,6 +2648,41 @@ def arch_context_cmd(
         )
 
     _print_views(repo_root, branch, root, every)
+
+
+def _print_decision(record: "Record") -> None:
+    """One record as `arch context` prints it in full: the slug, then the
+    decision indented below it, then a blank line. Both forms of the command
+    print a full entry through here, so `--index` can't drift from the
+    default form for the records it keeps whole."""
+    import textwrap
+
+    from rich.markup import escape
+
+    from wfctl import arch as _arch
+
+    console.print(escape(record.slug))
+    decision = _arch.decision_text(record)
+    if decision:
+        paragraph, _, block = decision.partition("\n\n")
+        # Wrapped here rather than left to rich, which re-wraps at the
+        # terminal edge and drops the indent on continuation lines — the
+        # second line of one decision then lines up with the next slug.
+        # break_on_hyphens=False keeps "re-derivation" in one piece.
+        console.print(escape(textwrap.fill(
+            paragraph, 74, initial_indent="  ", subsequent_indent="  ",
+            break_on_hyphens=False,
+        )))
+        if block:
+            # What a dangling colon points at is a drawing or a table
+            # (#226), and reflowing it loses the alignment that is its
+            # content. soft_wrap is the half that is easy to miss: the
+            # paragraph above dodges rich by arriving pre-filled, and
+            # without this the block is re-wrapped at the terminal edge
+            # instead — below about 78 columns, which is one tmux split.
+            console.print()
+            console.print(escape(textwrap.indent(block, "  ")), soft_wrap=True)
+    console.print()
 
 
 def _print_views(repo_root: Path, branch: str, root: Path, every: bool) -> None:

@@ -1452,6 +1452,20 @@ def decision_text(record: Record) -> str:
     return ""
 
 
+def title(record: Record) -> str:
+    """A record's title, the text of its first `# ` heading, or "".
+
+    `arch context --index` prints it beside the slug of each record that binds
+    only some contexts. Read through `_unfenced`, like `decision_text`, so a
+    `#` comment in the frontmatter and a fenced `# <the decision>` template
+    line aren't taken for the title.
+    """
+    for _, stripped in _unfenced(record.body.splitlines()):
+        if stripped.startswith("# "):
+            return stripped[2:].strip()
+    return ""
+
+
 def excluded_by_status(records: list[Record]) -> Counter[str]:
     """Counts of what the projection left out, keyed by status ("" = unreadable).
 

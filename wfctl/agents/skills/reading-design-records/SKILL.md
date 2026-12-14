@@ -1,18 +1,19 @@
 ---
 name: 'reading-design-records'
-description: 'Resolve the level-3 design records a feature was written against, from the list its design.md carries. Use when /speckit.plan, /speckit.tasks, /speckit.implement or /speckit.analyze needs the structural decisions the brainstorm pass recorded, before doing its own work.'
+description: 'Resolve the level-3 design records a feature was written against, from the list its design.md carries, and read the accepted decisions in force beside them. Use when /speckit.plan, /speckit.tasks, /speckit.implement, /speckit.analyze or /plan-review needs the structural decisions the brainstorm pass recorded, before doing its own work.'
 ---
 
 # Reading a feature's design records
 
 `/speckit.brainstorm` writes one level-3 record per structural choice that
 weighed a credible alternative, and `idea-refine` lists their paths in the
-feature's `design.md`. Four steps downstream have to read that list, and until
+feature's `design.md`. Five steps downstream have to read that list, and until
 they did, a plan was written against decisions its author could not see.
 
-This skill owns *how the list is resolved and reported*. What it does not own is
-what each step then does with the records — that stays in the wrapper that sent
-you here, because it is the one part the four steps do not share.
+This skill owns *how the list is resolved and reported*, and the read of the
+accepted decisions beside it. What it does not own is what each step then does
+with the records — that stays in the wrapper that sent you here, because it is
+the one part the five steps do not share.
 
 **Here rather than in `speckit-plan/SKILL.md` and its three siblings.** Those are
 `github/spec-kit`-derived, and `vendor-upstream-skills` prefers a layer to an
@@ -132,6 +133,22 @@ argument that `design-md-indexes-the-records` rejects for `design.md`.
 Report paths, never a summary. A digest of a record is a second copy of it, and
 the copy is what drifts — `design.md`'s own rule, one step downstream.
 
+## Read the decisions in force too
+
+The design records are this feature's own, and the accepted records bind it
+too. Once the list is resolved, run `wfctl arch context` and read the decision
+of each record that governs a context this branch changes. When it prints
+every record because the branch lists no contexts, read every decision.
+
+The session start runs `wfctl arch context --index`, which prints only the slug
+and title of a record that governs some contexts. A step that starts in a new
+session, such as one restarted partway through, has no other copy of the
+decisions it is about to write or check against
+(`session-start-loads-record-index`). Reading them here covers every step that
+sends you to this skill, at the point its wrapper names, so a wrapper doesn't
+repeat the instruction. A review method that says which records its reviewer
+reads, such as `plan-review`'s, decides that for its own reviewer.
+
 ## Verification
 
 - [ ] The list came from `design.md`'s bullet entries, not from a glob and not
@@ -140,3 +157,5 @@ the copy is what drifts — `design.md`'s own rule, one step downstream.
 - [ ] The report names every path, and states which of the four states was found.
 - [ ] `none` and `unknown` were not collapsed, and a missing section reported
       `unknown`.
+- [ ] `wfctl arch context` ran, and the decision of each record governing a
+      context this branch changes was read.
