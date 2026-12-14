@@ -87,7 +87,7 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
             if window.holds(at):
                 first, last = window.spans.get(c["session"], (at, at))
                 window.spans[c["session"]] = (min(first, at), max(last, at))
-    fixes = _fix_calls(coordinators, by_kind.get("commit", []))
+    fixes = _fix_calls(coordinators, by_kind.get("commit", []), [at for at, _ in steps])
     writers = {(p.get("session"), p.get("writer")) for p in by_kind.get("review-pass", [])
                if p.get("writer")}
 
@@ -229,9 +229,11 @@ def _correction_windows(by_kind: dict[str, list[dict]], events: list[dict]) -> l
     return windows
 
 
-def _fix_calls(coordinators: list[dict], commits: list[dict]) -> set[str]:
+def _fix_calls(coordinators: list[dict], commits: list[dict], steps: list[datetime]) -> set[str]:
     """Committing calls matched to exactly one `Corrects` commit, by time to
     the second: at or after the call, and no later than the session's next call.
+    A session's last call ends at the next coordinator call of any session or
+    the next step event, since a restarted session goes on under a new one.
 
     A commit two calls both match goes to neither. That covers two calls of
     one session in the same second, since a commit's time has no fraction.
@@ -245,7 +247,7 @@ def _fix_calls(coordinators: list[dict], commits: list[dict]) -> set[str]:
             if not c.get("commit"):
                 continue
             low = _at(c).replace(microsecond=0)
-            high = _at(following) if following else None
+            high = _at(following) if following else _next(c, coordinators, steps)
             matches[c["id"]] = [m for m in commits if m.get("corrects")
                                 and low <= _at(m) and (high is None or _at(m) <= high)]
     claimed: dict[str, int] = defaultdict(int)
@@ -254,3 +256,9 @@ def _fix_calls(coordinators: list[dict], commits: list[dict]) -> set[str]:
             claimed[m["id"]] += 1
     return {cid for cid, found in matches.items()
             if len(found) == 1 and claimed[found[0]["id"]] == 1}
+
+
+def _next(c: dict, coordinators: list[dict], steps: list[datetime]) -> datetime | None:
+    at = _at(c)
+    later = [_at(o) for o in coordinators if _at(o) > at] + [s for s in steps if s > at]
+    return min(later, default=None)
