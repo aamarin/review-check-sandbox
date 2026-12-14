@@ -2112,3 +2112,83 @@ def test_a_tracked_private_file_refuses_the_whole_store(env: types.SimpleNamespa
     line = _lines(result)
     assert "wfctl/40-x/private/security-findings.md" in line
     assert "git -C" in line and "rm --cached" in line
+
+
+def _printed_command(line: str) -> list[str]:
+    """The `git -C …` command a report line tells the user to run, as argv."""
+    import shlex
+
+    start = line.index("Run git -C ") + len("Run ")
+    end = line.index(", then store again", start)
+    return shlex.split(line[start:end])
+
+
+def _remote_paths(env: types.SimpleNamespace) -> str:
+    return _git(env.remote, "log", "--all", "--name-only", "--format=")
+
+
+def test_following_each_printed_remedy_never_pushes_the_private_file(
+    env: types.SimpleNamespace,
+) -> None:
+    """I3, unpushed. Untracking the file, as the first refusal says, left it
+    in the unpushed commit that added it, and the next store pushed that
+    commit with the finding in it (PR #1174, security run 009). Each line
+    wfctl prints is run as written, and the remote's history never holds the
+    file while the handoff still reaches it."""
+    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
+    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
+    _git(env.state, "commit", "-q", "-m", "an old store")
+    _write(env.state, "wfctl/40-x/session-summary.md", "changed\n")
+
+    first = _run()
+    assert first.outcome == "private_tracked"
+    subprocess.run(_printed_command(_lines(first)), check=True, capture_output=True)
+
+    second = _run()
+    assert second.outcome == "private_unpushed", _lines(second)
+    assert second.exit_code == 1
+    assert "private/" not in _remote_paths(env)
+    assert "reset --soft" in _lines(second)
+    subprocess.run(_printed_command(_lines(second)), check=True, capture_output=True)
+
+    third = _run()
+    assert third.outcome == "stored", _lines(third)
+    assert "private/" not in _remote_paths(env)
+    assert _git(env.remote, "show", "main:wfctl/40-x/session-summary.md") == "changed\n"
+    assert (env.state / "wfctl/40-x/private/security-findings.md").read_text() == "the exploit\n"
+
+
+def test_a_private_file_added_and_removed_before_any_store_is_not_pushed(
+    env: types.SimpleNamespace,
+) -> None:
+    """I3, unpushed. A file committed and then deleted by hand is in neither
+    the index nor the folder, and the commit that added it is still sent with
+    the rest."""
+    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
+    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
+    _git(env.state, "commit", "-q", "-m", "by hand")
+    _git(env.state, "rm", "-q", "-r", "wfctl/40-x/private")
+    _git(env.state, "commit", "-q", "-m", "removed by hand")
+
+    result = _run()
+
+    assert result.outcome == "private_unpushed", _lines(result)
+    assert "private/" not in _remote_paths(env)
+
+
+def test_removing_a_private_file_an_older_store_pushed_still_goes_through(
+    env: types.SimpleNamespace,
+) -> None:
+    """L3. An older wfctl staged everything, so a private file may already be
+    on the upstream. Deleting it is the cleanup, and a check that refused
+    every commit naming the path would block it for good."""
+    _write(env.state, "wfctl/40-x/private/security-findings.md", "the exploit\n")
+    _git(env.state, "add", "-f", "wfctl/40-x/private/security-findings.md")
+    _git(env.state, "commit", "-q", "-m", "an older wfctl")
+    _git(env.state, "push", "-q", "origin", "main")
+    _git(env.state, "rm", "-q", "--cached", "-r", "wfctl/40-x/private")
+
+    result = _run()
+
+    assert result.outcome == "stored", _lines(result)
+    assert "private/" not in _git(env.remote, "ls-tree", "-r", "--name-only", "main")

@@ -16,15 +16,22 @@ opted in to filing security findings (`security-findings-filing-opt-in.md`):
    agent files the finding with `wfctl issue create --security`, and the
    handoff names only the issue number.
 2. Otherwise wfctl refuses that filing, and the agent writes the details to
-   `private/security-findings.md` in the state dir. The handoff names only that
-   file and the entry's heading, with no details.
+   `private/security-findings.md` in the state dir, under a heading that says
+   nothing about the defect, such as the date and a number. The handoff names
+   only that file and the heading.
 
 `wfctl store state` never stages a file in a folder named `private`, anywhere
-under the state repository. If an earlier commit already tracks such a file,
-the command refuses to commit or push anything, and names the file and the
-`git rm --cached` that stops tracking it. The file stays on the machine where
-the session ran, so a later session there reads it, and a session on another
-machine sees only the pointer.
+under the state repository. It also refuses in two cases:
+
+1. If the index already tracks such a file, it commits and pushes nothing, and
+   prints the `git rm --cached` that stops tracking it.
+2. If any commit it's about to push adds or changes such a file, it pushes
+   nothing, and prints the `git reset --soft` that folds the unpushed commits
+   into one. Untracking a file leaves it in the commit that added it, so this
+   check reads the commits being sent, not the index.
+
+The file stays on the machine where the session ran, so a later session there
+reads it, and a session on another machine sees only the pointer.
 
 ## Boundary
 
@@ -55,6 +62,7 @@ flowchart LR
   stage --> upstream
   private --x|"never stages a file in a folder named private (I1, I2)"| stage
   private --x|"refuses to commit or push anything (I3)"| stage
+  private --x|"pushes nothing (I7)"| stage
   handoff -.-x|"details written into the handoff (I4)"| stage
 ```
 
@@ -104,17 +112,20 @@ repository with git directly, since that push runs outside wfctl.
 1. (I1) A new private file in the state dir: `private/security-findings.md`
 2. (I2) A private file in another branch's state dir under the same top folder: `wfctl/1167-x/private/security-findings.md`
 3. (I3) A private file an earlier commit already tracks, which refuses the whole store: `git ls-files -- private/security-findings.md`
+4. (I7) A private file in an unpushed commit that the index no longer tracks, such as after the `git rm --cached` that I3 prints: `git log origin/main..main -- private/security-findings.md`
 
 ### Accepts
 
 1. (I4) The agent writes the details into the handoff or another file outside `private`: `session-summary.md`. The skill tells it not to, and the reviewers read the handoff lines the skill writes. wfctl can't tell a finding's details from any other prose.
 2. (I5) The agent puts the details in a commit, a PR comment, an issue in a repository that hasn't opted in, or the spec folder: `git commit -m details`. The skill's rules for public text limit this, and `wfctl issue create --security` refuses the issue.
 3. (I6) A repository that opted in publishes the finding on its tracker: `wfctl issue create --security`. The maintainer chose that by merging the setting into the trunk.
+4. (I8) An older wfctl stages everything on its next store, such as a bare `wfctl` on `PATH` that a hook runs while the skills came from a newer install: `git add -A`. The check is in the code, so a release older than this change doesn't have it.
 
 ### Must let through
 
 1. (L1) Every other state file: `session-summary.md`
 2. (L2) A file whose name only contains the word: `private-notes.md`
+3. (L3) A commit that deletes a private file an older store already pushed: `git rm --cached -r private`
 
 ## Direct baseline
 
@@ -155,7 +166,10 @@ finding is a security finding and writes it to the right place.
 - In wfctl, every unfixed security finding becomes a public issue with the
   `security` label, as the maintainer's opt-in intends.
 - A user who committed a private file before this change has to run the `git
-  rm --cached` that `store state` prints before the next store succeeds.
+  rm --cached` that `store state` prints, and then the `git reset --soft` it
+  prints if the commit isn't pushed yet, before the next store succeeds. A
+  file an older store already pushed stays in the upstream's history, and only
+  the user can rewrite that.
 
 ## Log
 

@@ -32,7 +32,7 @@ from wfctl._spec_store import NETWORK_TIMEOUT, Git
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "private_tracked",
+    "commit_failed", "private_tracked", "private_unpushed",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -41,7 +41,7 @@ Outcome = Literal[
 # found nothing to store, and a removal treats them as fine.
 FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "private_tracked",
+    "commit_failed", "private_tracked", "private_unpushed",
 })
 
 # A folder named `private`, at any depth, holds an unfixed security finding's
@@ -69,6 +69,7 @@ class StateStoreResult(NamedTuple):
     unpushed: int = 0
     abort_failed: bool = False
     lock_file: str | None = None
+    base: str | None = None
 
     @property
     def exit_code(self) -> int:
@@ -168,6 +169,15 @@ def report_line(result: StateStoreResult) -> list[str]:
             return [f"⚠ the state repository tracks {r.file}, which holds an unfixed security "
                     "finding, so nothing was committed or pushed",
                     f"  Run git -C {r.top} rm --cached -r -- '{r.file}', then store again"]
+        case "private_unpushed":
+            lines = [f"⚠ a commit that isn't on {r.upstream} yet carries {r.file}, which holds "
+                     "an unfixed security finding, so nothing was pushed"]
+            if r.base:
+                lines.append(f"  Run git -C {r.top} reset --soft {r.base}, then store again. This "
+                             "combines the unpushed commits into one and leaves your files unchanged")
+            else:
+                lines.append(f"  Remove {r.file} from every commit in {r.top}, then store again")
+            return lines
 
 
 def _start_folder(repo_root: Path | None, branch: str | None) -> tuple[Path, list[Path]]:
@@ -587,6 +597,18 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
         return run.failure(carried)
     if not run.files:
         run.unpushed = carried
+    # If you untrack a private file, the commits that added it still hold it,
+    # and the push sends every commit the upstream doesn't have. That's why
+    # this check reads the commits being sent, not the index `_commit` reads.
+    # A deletion doesn't count, since it removes a file that an older wfctl
+    # may already have pushed.
+    sending = f"{upstream}..{held}" if upstream else held
+    carrying = run("log", "--format=", "--name-only", "--diff-filter=d", "-z", sending, "--", _PRIVATE)
+    if carrying.returncode:
+        return run.failure(carrying)
+    found = [name.strip() for name in carrying.stdout.split("\0") if name.strip()]
+    if found:
+        return run.result("private_unpushed", file=found[0], base=run.short(upstream) if upstream else None)
     # A remote-tracking branch left behind, such as by a push to the URL,
     # counted commits the remote then showed the upstream already has.
     if upstream and not carried and not run.files:
