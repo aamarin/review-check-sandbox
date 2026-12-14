@@ -949,3 +949,26 @@ def test_opting_in_keeps_every_security_disposition_rule(
     counted = _summary.summarize(rec.merge(rec.Records(), [
         *_sources.run_records(state), *_sources.finding_records(state)]))["findings"]["security"]
     assert counted["by_disposition"] == {"unverified": 1}
+
+
+
+def test_recording_again_keeps_the_runs_own_security_mark(repo: Path, state: Path) -> None:
+    """The run's first record wasn't read, so a second table that left the mark
+    off stored the summary and ref the first one withheld."""
+    run_of(repo, state, reports={"c1": ["WARNING x"]})
+    record(repo, state, [entry("c1", 1, "unverified", "held", None, security=True)])
+    again = entry("c1", 1, "rejected", "code", "wfctl/cli.py:1", summary="the guard")
+
+    assert "summary" in refused(repo, state, [again])
+
+
+def test_recording_again_after_a_report_changed_is_refused(repo: Path, state: Path) -> None:
+    """A finding inserted ahead of another took that finding's ID, and a later
+    run's `same_as` then named the wrong defect."""
+    run = run_of(repo, state, reports={"c1": ["WARNING a"]})
+    record(repo, state, all_entries(1))
+    record(repo, state, [entry("c1", 1, "unverified", ref="wfctl/cli.py:2")])
+
+    (run.path / "c1.md").write_text(report_text(run.head, ["WARNING inserted", "WARNING a"]))
+
+    assert "c1.md changed since" in refused(repo, state, all_entries(2))

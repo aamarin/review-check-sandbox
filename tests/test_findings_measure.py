@@ -213,13 +213,17 @@ def test_a_table_with_no_time_to_give_emits_nothing(tmp_path: Path) -> None:
     assert runs(measured(tmp_path))["code 1"]["reason"] == "not-recorded"
 
 
-def commit_at(sha: str, minute: int) -> dict:
-    return {"kind": "commit", "id": sha, "ts": ts(minute), "source": "git", "sha": sha}
+def commit_at(sha: str, minute: int, parent: str | None = None) -> dict:
+    found = {"kind": "commit", "id": sha, "ts": ts(minute), "source": "git", "sha": sha}
+    return found if parent is None else {**found, "parent": parent}
 
 
-def verified_at(minute: int, exit_code: int = 0, kind: str = "full") -> dict:
-    return _sources.event_records([{"ts": ts(minute), "event": "verify", "kind": kind, "exit": exit_code,
-                                    "sha": "f00"}])[0]
+def verified_at(minute: int, exit_code: int = 0, kind: str = "full", sha: str = SHA,
+                inconclusive: bool | None = False) -> dict:
+    event = {"ts": ts(minute), "event": "verify", "kind": kind, "exit": exit_code, "sha": sha}
+    if inconclusive is not None:
+        event["inconclusive"] = inconclusive
+    return _sources.event_records([event])[0]
 
 
 def effort(summary: dict) -> dict[str, dict]:
@@ -320,7 +324,8 @@ def test_an_opted_in_security_finding_keeps_its_rule_and_commits(
     [finding] = [r for r in _sources.finding_records(state) if r["kind"] == "finding"]
     summary = measured(state, commit_at(sha_of(repo), 1),
                        _sources.event_records([{"ts": "2099-01-01T00:00:00Z", "event": "verify",
-                                                "kind": "full", "exit": 0}])[0])
+                                                "kind": "full", "exit": 0, "sha": sha_of(repo),
+                                                "inconclusive": False}])[0])
 
     assert finding["rule"] == "guard/notes-write" and finding["commits"] == [sha_of(repo)]
     assert "summary" not in finding and "evidence_ref" not in finding and "ref" not in finding
@@ -383,3 +388,36 @@ def test_a_later_run_whose_report_changed_doesnt_verify_a_fix(tmp_path: Path) ->
     summary = measured(tmp_path, commit_at(SHA, 8))
 
     assert effort(summary)["code/001/c1/1"]["verification"] == "unverified"
+
+
+DESCENDANT = "d" * 40
+PARENT = "e" * 40
+
+
+@pytest.mark.parametrize("event, expected", [
+    (verified_at(30, sha=DESCENDANT), "verified"),
+    (verified_at(30, sha=PARENT), "unverified"),
+    (verified_at(30, inconclusive=True), "unverified"),
+    (verified_at(30, inconclusive=None), "unverified"),
+], ids=["descendant", "parent-of-the-fix", "inconclusive", "no-inconclusive-field"])
+def test_a_full_verify_counts_only_when_conclusive_and_containing_the_fix(
+    event: dict, expected: str, tmp_path: Path,
+) -> None:
+    """A verify cut short by a tree change, or run on a commit without the fix,
+    counted because only its time and exit were read."""
+    a_run(tmp_path, "code", 1, [found("code", 1, commits=[SHA])])
+
+    summary = measured(tmp_path, commit_at(PARENT, 7), commit_at(SHA, 8, PARENT),
+                       commit_at(DESCENDANT, 9, SHA), event)
+
+    assert effort(summary)["code/001/c1/1"]["verification"] == expected
+
+
+def test_a_table_with_an_entry_that_cant_be_read_is_not_evidence(tmp_path: Path) -> None:
+    """The dropped entry vanished from the counts, and the table still read as
+    complete, so the run's stored findings were replaced by fewer."""
+    folder = a_run(tmp_path, "code", 1, None)
+    write_table(folder, "code", 1, [found("code", 1), None], recorded=ts(16))
+
+    assert runs(measured(tmp_path))["code 1"] == {
+        "availability": "unavailable", "reason": "invalid-entry"}
