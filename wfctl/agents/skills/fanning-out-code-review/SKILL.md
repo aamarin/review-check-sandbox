@@ -474,9 +474,12 @@ of them and nothing else. Then group the findings:
 `wfctl review findings` numbers each finding by its severity line, such as
 `WARNING file:L4 — …` or `* Severity: High`. Read each report for a concern
 written any other way, such as one raised only in prose under `Verdict:
-Approve`. If you find one, copy the report to `<slot>.before-format.md` beside
-it, unless that copy exists. Then ask that reviewer to rewrite only the format,
-without starting a new review.
+Approve`. If you find one, ask that reviewer to rewrite only the format, so the
+concern gets its own severity line, without starting a new review. If the
+reviewer has already exited, start the same model again with its report and
+that one instruction. Check that no finding was added, removed, or changed.
+Don't make a `<slot>.before-format.md` copy yourself. `wfctl` writes it when it
+refuses a report, and it then accepts changes only on the lines it flagged.
 
 Then resolve each finding by
 `.agents/skills/resolving-engineering-findings/SKILL.md`. Don't delegate this
@@ -604,9 +607,9 @@ It takes the group's latest completed run, or `--run N`. Nothing is written when
 it refuses, and each `✗` line names what to fix:
 
 1. A line that opens like a finding in a form wfctl can't number, or a `Request
-   changes` verdict with no numbered finding. Copy that report to
-   `<slot>.before-format.md`, unless that copy exists, ask the reviewer to
-   rewrite only the format, and run the command again. Don't start a new review.
+   changes` verdict with no numbered finding. wfctl keeps the original as
+   `<slot>.before-format.md`. Ask the reviewer to rewrite only the format of the
+   lines it named, and run the command again. Don't start a new review.
 2. A report that differs from its `.before-format.md` copy in more than those
    lines, or no longer counts. Restore the original, then start a new run.
 3. A missing or wrong entry. Fix the table and run again.
