@@ -356,3 +356,50 @@ def test_a_call_half_a_second_after_a_step_event_takes_that_steps_stage() -> Non
         enrollment(), extraction(), *events, call("m1", 2, ts="2026-12-10T01:02:00.500Z")))
 
     assert set(summary["breakdowns"]["stage"]) == {"implementation"}
+
+def test_position_rows_add_up_to_the_totals_and_differ_from_the_activity() -> None:
+    """C11. A fix made while the pipeline still says `implement` is correction
+    work at position implementation, and the report has to show both."""
+    summary = _summary.summarize(make(*mixed(), call("m0", 0, ts="2026-12-09T23:00:00Z")))
+    position, values = summary["breakdowns"]["position"], summary["values"]
+
+    assert set(position) <= {"planning", "implementation", "review", "pre-open", "complete",
+                             "unknown"}
+    assert position["unknown"]["calls"] == 1
+    assert sum(r["calls"] for r in position.values()) == values["calls"]["value"]
+    assert sum(r["output"] for r in position.values()) == values["tokens.output"]["value"]
+    assert summary["breakdowns"]["stage"]["correction"]["calls"] == 1
+    assert position["implementation"]["calls"] == 5
+
+
+def test_the_report_shows_the_basis_the_reasons_the_usage_and_the_position() -> None:
+    """C12. The figures are only useful if a person reading `measurement.md`
+    can see which were recorded and which a rule inferred."""
+    from wfctl.evidence._measure import _render
+    summary = _summary.summarize(make(*mixed()))
+
+    report = _render.render(summary)
+    lines = _render.compact(summary, "specs/x")
+
+    assert "| Stage | Calls | Output tokens | Recorded | Inferred | Seconds |" in report
+    assert "| review | 2 | 6 | 4 | 2 |" in report
+    assert "- Attributed: 48% of output tokens (13% recorded, 35% inferred)" in report
+    assert "- Unattributed: no-evidence-after-review 16" in report
+    assert "- Usage collection: measured" in report
+    assert "| Position | Calls | Output tokens | Seconds |" in report
+    assert "  attributed 48% of output tokens (13% recorded)" in lines
+
+
+def test_the_report_says_when_there_are_no_calls_and_when_usage_is_partial() -> None:
+    """C12. With no calls a percentage would divide by zero, and partial
+    usage is about collection, not classification."""
+    from wfctl.evidence._measure import _render
+    empty = _summary.summarize(make(enrollment(), extraction()))
+    records = make(*mixed())
+    records.skipped["unreadable lines"] = 1
+    partial = _summary.summarize(records)
+
+    assert "- Attributed: no calls" in _render.render(empty)
+    assert "  attribution: no calls" in _render.compact(empty, "specs/x")
+    assert "- Usage collection: partial (unreadable-lines)" in _render.render(partial)
+    assert "- Attributed: 48% of output tokens" in _render.render(partial)
