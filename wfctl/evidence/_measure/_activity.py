@@ -6,9 +6,6 @@ was known: `recorded` when a record names the call, `inferred` when the rule
 reads it from timing or a flag, and `unattributed` with a reason when nothing
 does. The rules live here rather than in the summary so one rule's change
 touches one function (`docs/architecture/design/1180-activity-evidence-ladder.md`).
-
-Rule 8, task counts, is absent until `step-events-carry-task-counts` is
-accepted, so the case it would decide reads `no-evidence-after-review`.
 """
 from __future__ import annotations
 
@@ -81,6 +78,8 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
     began = [instant(r["started"]) for r in runs]
     began += [_at(e) for e in events if e["event"] == "review-start"]
     review_began = min(began) if began else None
+    done = [instant(r["completed"]) for r in runs if r.get("completed")]
+    first_review_done = min(done) if done else None
 
     run_windows = _run_windows(runs, events)
     correction_windows = _correction_windows(by_kind, events) + _pass_windows(by_kind, events)
@@ -107,6 +106,7 @@ def attribute(by_kind: dict[str, list[dict]]) -> dict[str, Label]:
         if c["role"] == "coordinator":
             found = (_verification(c) or _fix(c, fixes) or _run_window(c, at, run_windows)
                      or _correction_window(c, at, correction_windows)
+                     or _task_counts(at, events, first_review_done)
                      or _position(here, at, review_began))
         else:
             found = (_report_link(c) or _pass_writer(c, writers) or _description(c)
@@ -172,6 +172,29 @@ def _correction_window(c: dict, at: datetime, windows: list[_Window]) -> _Found 
     if any(w.alone(c["session"]) for w in holding):
         return ("correction", "inferred", None)
     return _unattributed("concurrent-sessions")
+
+
+def _task_counts(at: datetime, events: list[dict],
+                 first_review_done: datetime | None) -> _Found | None:
+    """Rule 8. `implement` reopened after a completed review with a task left
+    to do. A later review start or sign-off makes the counts stale. It sits
+    after every rule that reads what was done, so an open task never overrides
+    a fix or a review."""
+    if first_review_done is None:
+        return None
+    for e in reversed(events):
+        when = _at(e)
+        if when > at:
+            continue
+        if e["event"] == "review-start" or e["event"] in SIGN_OFFS:
+            return None
+        if e["event"] in ("start", "resume") and e.get("step"):
+            left = e.get("tasks_incomplete")
+            reopening = e["step"] == "implement" and when >= first_review_done
+            if reopening and type(left) is int and left > 0:
+                return ("implementation", "inferred", None)
+            return None
+    return None
 
 
 def _position(here: str, at: datetime, review_began: datetime | None) -> _Found:

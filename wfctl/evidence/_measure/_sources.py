@@ -47,6 +47,9 @@ def event_records(events: list[dict]) -> list[dict]:
             kept["step"] = step_name(event.get("step"))
         if name == "verify" and _number(event.get("seconds")):
             kept["seconds"] = event["seconds"]
+        for count in ("tasks_total", "tasks_incomplete"):
+            if type(event.get(count)) is int and event[count] >= 0:
+                kept[count] = event[count]
         records.append({"kind": "event", "id": f"{ts}/{name}/{digest}", "ts": ts, "source": "wfctl",
                         "event": name, **kept})
     return records
