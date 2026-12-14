@@ -101,14 +101,15 @@ The rule doesn't defend against the reports themselves. A security report in the
 8. (W8) Measurement copying a summary or evidence ref from any finding record into the published records: `a code entry's summary in measurement-records.jsonl`
 9. (W9) A branch that turns `file_security_findings` on in its own `wfctl.json` while the trunk leaves it off: `the branch's wfctl.json sets it to true, and a security entry carries a summary`
 10. (W10) A trunk whose setting wfctl can't read, such as a clone with no default branch on `origin`: `a security entry carries a summary and the trunk read fails`
+11. (W11) A run recorded again with a table that leaves off a security mark the run's earlier record held: `code/003/c1/1 first recorded with "security": true, then again without it and with a summary`
 
 ### Accepts
 
-11. (A1) A security finding's severity, slot, disposition, evidence kind, and commit count, which show that a security finding exists and how serious it was: `security/002/s1/1 high applied commit_count 1`
-12. (A2) An agent that leaves `security` and `vulnerability` off a security concern raised in another group: `a code entry describing an injection with no security marker`
-13. (A3) A filed finding's issue number, which the withheld `ref` would have held, since the issue is public once filed: `Left-open: #1234 in a commit trailer`
-14. (A4) The details in the security reports in the run folder, which #1175 decides: `s1.md naming the defect`
-15. (A5) The full record of a security finding, summary and commit SHAs included, in a repository whose trunk turns `file_security_findings` on, since that repository already publishes its security findings to the tracker: `security/002/s1/1 with its summary and commits in findings.json`
+12. (A1) A security finding's severity, slot, disposition, evidence kind, and commit count, which show that a security finding exists and how serious it was: `security/002/s1/1 high applied commit_count 1`
+13. (A2) An agent that leaves `security` and `vulnerability` off a security concern raised in another group: `a code entry describing an injection with no security marker`
+14. (A3) A filed finding's issue number, which the withheld `ref` would have held, since the issue is public once filed: `Left-open: #1234 in a commit trailer`
+15. (A4) The details in the security reports in the run folder, which #1175 decides: `s1.md naming the defect`
+16. (A5) The full record of a security finding, summary and commit SHAs included, in a repository whose trunk turns `file_security_findings` on, since that repository already publishes its security findings to the tracker: `security/002/s1/1 with its summary and commits in findings.json`
 
 wfctl can't catch A2, since deciding whether a code finding is a security concern takes reading it, and that's the agent's part. The reviewing skills ask the reviewer to mark it, and the user reads the disposition table in the conversation.
 
@@ -119,3 +120,4 @@ wfctl can't catch A2, since deciding whether a code finding is a security concer
 - 2026-12-14  accepted    — approved at the permission prompt
 - 2026-12-14  amended     — #1159: the maintainer added plan review and testing review findings to the issue's acceptance criteria, so those reviews use the same record, identified by the reviewer's own ID and stored one file per round in the spec folder, and ship in a later PR
 - 2026-12-14  accepted    — approved at the permission prompt
+- 2026-12-14  amended     — #1159: the PR review found that recording a run again could drop a security mark the first record held, so W11 names that case, and test_recording_again_keeps_the_runs_own_security_mark checks it

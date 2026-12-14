@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: evidence-and-derivation
 ---
 
@@ -82,3 +82,4 @@ Moving the parser changes no count, so `measurement.json` from before the move s
 
 - 2026-12-14  proposed  — #1159: depends on the maintainer's choice in `finding-records-beside-reports`
 - 2026-12-14  proposed  — #1159: the PR review found that recording a run again after a report changed reassigned IDs, so that is now refused
+- 2026-12-14  approved  — Andre, in the #1159 session on 2026-12-14 — https://claude.ai/code/session_01MHpF52ZCRV4Gumnapj4ZYe
