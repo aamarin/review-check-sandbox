@@ -163,7 +163,10 @@ and say in the report's review scope why: no earlier report, no plan copy, or a
 copy whose identity does not match the earlier report's `plan.md` row. A copy
 that does not match is treated as missing, because a diff against it would
 describe changes the review never saw. When an earlier report exists, still
-carry its findings forward and mark each one `fixed` or `open`.
+carry its findings forward under their earlier IDs and titles, mark each one
+`fixed` or `open`, and give a new finding the next unused ID. A maintainer's
+ruling on a BLOCKER is keyed on its ID and title, so a full review that
+renumbered the findings would attach that ruling to a different one.
 
 ### 4. Run the deterministic checks first
 

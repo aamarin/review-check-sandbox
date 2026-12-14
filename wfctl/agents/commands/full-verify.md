@@ -29,9 +29,10 @@ next. Go to section 4.
 
 ## 3. When it fails or is inconclusive
 
-A failed full run is a problem the light runs missed. Fix it and commit the
-fix. The fix is new code nobody has reviewed, so the branch goes back through
-the same order it took the first time:
+A failed full run is a problem the light runs missed. Fix it by
+`.agents/skills/resolving-engineering-findings/SKILL.md` and commit the fix.
+The fix is new code nobody has reviewed, so the branch goes back through the
+same order it took the first time:
 
 1. Run `wfctl verify --light`, which finishes `implement` again. If it
    refuses because the repository declares no light list, or because the

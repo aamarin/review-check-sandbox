@@ -183,6 +183,40 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    carries the context a one-line TODO cannot hold; the TODO carries the
    instruction.
 
+   Then copy each open finding the last handoff carried under `## In Flight`,
+   word for word, below this session's lines, including any entry that starts
+   with `private, until fixed:`. That entry is a pointer with no details, so
+   copy the pointer word for word and add nothing to it, since the handoff is
+   stored with the rest of the state dir. `resolving-engineering-findings`
+   keeps an open finding under `## In Flight` until it's fixed, filed, or
+   rejected with the check that settled it, and rewriting the section from
+   this session alone drops it.
+   If `WFCTL_STATE_DIR` is set, every branch shares one handoff. Then judge
+   only an entry that names this branch (`git branch --show-current`) or this
+   feature, the last folder of the `FEATURE_DIR` that `wfctl feature-paths`
+   prints, and carry every other entry word for word, including one that
+   names neither.
+   Leave an entry out only once its finding is fixed, filed, or rejected with
+   the check that settled it. Then say how it closed in `What We Accomplished`:
+   the commit, the issue, or the check and its result. For an entry that
+   started with `private, until fixed:`, write the line as `private:`, its
+   pointer, and the commit or issue that closed it, since a check can describe
+   the case. For one rejected with its check, write `private:`, its pointer,
+   and `rejected`, and give the user the check and its result in the
+   conversation, so the handoff still says how the entry closed. Keep the line out of the progress
+   comment in step 7. A `rejected: plan review`
+   entry is the exception. It waits on the maintainer, so carry it until the
+   maintainer signs off the plan or says the BLOCKER stands. If the maintainer
+   said it stands, carry the `stands: plan review` line in its place, as
+   `commands/plan-review.md` section 3 writes it. Drop a `rejected:
+   plan review` entry once its `plan.md` identity no longer matches `cat
+   <path> | git hash-object --stdin`, with `plan.md` in that `FEATURE_DIR` as
+   the path, since plan review no longer counts it.
+   The spec folder can sit outside the worktree, and a `cat` that finds no
+   file still prints a hash, so read `cat`'s error before dropping an entry. Drop a
+   `stands: plan review` entry once a plan review marks that BLOCKER fixed or
+   the maintainer signs off the plan.
+
    "Nothing; between tasks" is a real answer and the common one. A session that
    ends at a clean stopping point had nothing in flight, and saying so is not
    the same as leaving the section unfilled.
@@ -261,6 +295,10 @@ same close as the hook; nothing here can tell the two apart, and it does not try
 
    # Reconcile any secondary issues noted in step 2 the same way.
    ```
+
+   An issue comment is public, so leave an unfixed security case out of it,
+   including every `private, until fixed:` entry in the handoff, as
+   `resolving-engineering-findings` step 6 says.
 
    **A progress comment follows the `writing-an-issue` skill's section
    "Commenting on an existing issue".** When the comment changes the issue's

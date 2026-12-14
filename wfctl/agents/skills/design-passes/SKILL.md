@@ -308,6 +308,10 @@ this is the last point before a reviewer reads the section. A later fix, such
 as one for a review finding, updates the section as `implementing-the-plan.md`
 says.
 
+Resolve a failing check or a finding by
+`.agents/skills/resolving-engineering-findings/SKILL.md` before the next
+fix.
+
 ### 6. Hand off
 
 Open the change with `.agents/skills/opening-a-change`. The "Needs a spec?"

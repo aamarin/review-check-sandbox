@@ -24,8 +24,7 @@ against each other by `tests/test_skill_attribution.py`.
 ## obra/superpowers
 
 <https://github.com/obra/superpowers> — `brainstorming`,
-`finishing-a-development-branch`, `receiving-code-review`,
-`requesting-code-review`.
+`finishing-a-development-branch`.
 
 Licence: MIT
 

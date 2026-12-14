@@ -11,8 +11,12 @@ supersedes: review-round-cap
 
 Under auto-approve, the round cap ends the review, not the run. Once every
 review group that still owes commits has used the trunk's cap, the agent files
-an issue for each verified finding it didn't fix, and wfctl signs off on the
-branch's HEAD so the run goes on to open the PR. The default cap is now 4.
+an issue for each verified nonmaterial finding it didn't fix, and wfctl signs
+off on the branch's HEAD so the run goes on to open the PR. The default cap is
+now 4. If there's a material finding that wasn't fixed or couldn't be checked in any round
+since the user's last sign-off, the run stops for the user and nothing is filed
+for it. wfctl can't tell whether a finding is material, so this stop relies on
+the agent.
 
 The agent asks for this sign-off with a command of its own, `wfctl review
 agent-sign-off --head <sha>`. wfctl runs its own checks before it signs off:
@@ -288,10 +292,12 @@ lists, since it would be grading its own change.
 - `wfctl review agent-sign-off` is a new command with no `ask` rule, and the
   worktree guard leaves it alone. Its refusals say why and name the person's
   sign-off as the way forward.
-- The review skill files the unfixed findings with the repository's issue
-  template once the review ends, and links each issue in the disposition table.
-  It runs the sign-off only after filing. A blocker, or any security finding,
-  stops the run instead.
+- The review skill files each unfixed nonmaterial finding with the
+  repository's issue template once the review ends, and links each issue in
+  the disposition table. It runs the sign-off only after filing. A blocker,
+  any security finding, or a material finding that wasn't fixed or couldn't be checked
+  stops the run instead. wfctl checks the first two, and only the agent can
+  tell the third.
 - `wfctl check-body` reports a PR body with no line naming the agent's
   sign-off and the commit it covers, as it does for an agent's accept. It
   can't tell which issues the agent filed, so the review skill names them in
@@ -330,3 +336,5 @@ lists, since it would be grading its own change.
 - 2026-12-06  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:b28aae957296
 - 2026-12-10  amended     — #1109's security review runs 005 - 007: `check-body` reads only the text GitHub shows outside comments and `<details>` blocks, so a sign-off inside one is caught (R3), a sign-off GitHub hides another way is accepted (R4), and the check's known false refusals are named under Accepts.
 - 2026-12-10  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
+- 2026-12-13  amended     — #1167: only nonmaterial findings are filed at the cap, and an unfixed or unchecked material finding stops for the user.
+- 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
