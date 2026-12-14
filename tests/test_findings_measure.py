@@ -447,3 +447,15 @@ def test_a_verify_after_a_trunk_merge_still_holds_the_fix(
 
     assert any(c.get("parent") for c in commits)
     assert effort(summary)["code/001/c1/1"]["verification"] == "verified"
+
+
+def test_a_verify_stored_without_its_conclusive_flag_is_not_listed_twice() -> None:
+    """Measurements stored before `inconclusive` was read hold the same verify
+    without it. A new ID would add a second record beside the stored one."""
+    event = {"ts": "2026-12-14T10:00:00Z", "event": "verify", "kind": "full", "exit": 0,
+             "sha": "a" * 40}
+    stored = rec.merge(rec.Records(), _sources.event_records([event]))
+
+    merged = rec.merge(stored, _sources.event_records([{**event, "inconclusive": False}]))
+
+    assert [r.get("inconclusive") for r in merged.by_id.values()] == [False]
