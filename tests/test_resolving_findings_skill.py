@@ -743,18 +743,48 @@ def test_implement_grants_every_git_command_the_core_names() -> None:
     hand as the core grew: the trailer check and the count's remedies were each
     added after a review found them missing, and `git branch --show-current`,
     which names the branch in a handoff entry, was missing too (CodeRabbit on
-    PR #1174). Reading the commands out of the core catches the next one."""
+    PR #1174). Reading the commands out of the core catches the next one.
+
+    It read only spans starting with `git `, so the remedies, written as
+    `run: git …, then count again`, were skipped, and a pipeline matched as one
+    command against the grant for its first half (code run 013, c1 and c2)."""
     front = _IMPLEMENT.read_text().split("---")[1]
     line = next(ln for ln in front.splitlines() if ln.startswith("allowed-tools:"))
     grants = re.findall(r"Bash\(([^)]*)\)", line)
-    spans = re.findall(r"`(git [^`]*)`", _CORE.read_text())
-    commands = {" ".join(s.split()).rstrip(" |") for s in spans}
+    commands = _git_commands(_CORE.read_text())
     missing = [
         c for c in sorted(commands)
         if not any(c == g or (g.endswith("*") and c.startswith(g[:-1])) for g in grants)
     ]
-    assert commands, "the core names no git command, so this test reads nothing"
     assert missing == [], f"speckit.implement.md doesn't grant {missing}"
+
+
+def _git_commands(text: str) -> set[str]:
+    # A span can hold a git command after a prefix (`run: git …`), trailing
+    # prose after a comma, or a pipeline whose halves are granted separately.
+    commands = set()
+    for span in re.findall(r"`([^`]*)`", text):
+        span = " ".join(span.split())
+        start = span.find("git ")
+        if start < 0:
+            continue
+        for part in span[start:].split("|"):
+            command = part.split(",")[0].strip()
+            if command.startswith("git "):
+                commands.add(command)
+    return commands
+
+
+def test_the_grant_test_reads_each_command_the_core_names() -> None:
+    """A test that reads too little passes on every grant list, which is how
+    the two remedies and the pipeline's second half went unchecked (code run
+    013, c1 and c2)."""
+    assert _git_commands(_CORE.read_text()) >= {
+        "git fetch --unshallow",
+        "git remote set-head origin --auto",
+        "git interpret-trailers --parse",
+        "git branch --show-current",
+    }
 
 
 def test_a_rejected_blocker_is_checked_again_against_the_plan_its_identity_names() -> None:
