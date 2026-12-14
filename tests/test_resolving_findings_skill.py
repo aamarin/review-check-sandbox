@@ -99,7 +99,7 @@ def test_the_core_says_what_each_exit_of_the_count_means() -> None:
     judge as a final count, makes a third correction with no reassessment."""
     _says(
         _CORE,
-        "exit 1 means the count has not run",
+        "exit 1 with a `✗` line that says the count has not run",
         "don't read it as zero",
         "exit 3 lists the commits with no `corrects` trailer",
         "after a rebase, the commits have new ids",

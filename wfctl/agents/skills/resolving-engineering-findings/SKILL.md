@@ -98,11 +98,12 @@ exits:
 
 1. Exit 0 prints the count and the trailers the fix commit carries. A
    reassessment restarts the count, and the reassessing commit counts as one.
-2. Exit 1 means the count has not run, such as in a shallow clone, a clone
-   with no trunk, or a trunk that shares no commit with the branch. Don't read
-   it as zero. Run the remedy it prints, such as `git fetch --unshallow`, and
-   count again. If you can't run the remedy, stop and report it as step 8
-   says. A `✗` line with no remedy refused your rule name or your `--counted`
+2. Exit 1 with a `✗` line that says the count has not run means there is no
+   count, such as in a shallow clone, a clone with no trunk, or a trunk that
+   shares no commit with the branch. Don't read it as zero. If the line under
+   it names a remedy, such as `git fetch --unshallow`, run it and count
+   again. If it names none, or you can't run it, stop and report it as step 8
+   says. Any other `✗` line refused your rule name or your `--counted`
    answer, so correct it and count again.
 3. Exit 3 lists the commits with no `Corrects` trailer, which come from before
    the branch adopted the trailers or left their trailer off. Read each one
