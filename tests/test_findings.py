@@ -864,3 +864,51 @@ def test_a_correction_cant_drop_a_line_that_stops_the_sign_off(repo: Path, state
     (run.path / "c1.md").write_text(report_text(run.head, ["NIT — x"]))
 
     assert "c1.before-format.md at line " in refused(repo, state, all_entries(1))
+
+
+# --- corrections a reviewer is likely to make -----------------------------------
+
+
+def corrected_after_refusal(
+    repo: Path, state: Path, original: list[str], corrected: list[str],
+) -> _review.Run:
+    """A run whose `c1` report was refused for its format and then rewritten."""
+    run = run_of(repo, state, reports={"c1": ["WARNING x"]})
+    path = run.path / "c1.md"
+    path.write_text(report_text(run.head, original, "Request changes"))
+    refused(repo, state, all_entries(1))
+    path.write_text(report_text(run.head, corrected, "Request changes"))
+    return run
+
+
+PROSE = "The lock is never released."
+
+
+@pytest.mark.parametrize("original, corrected", [
+    ([PROSE], [PROSE, "Severity: Medium — the lock"]),
+    (["# Finding 9: z", "body"], ["# Finding 9: z", "Severity: Low", "body"]),
+    (["# Finding 9: z\nSeverity: important"], ["# Finding 9: z\nSeverity: Low"]),
+], ids=["prose-only-concern", "blank-line-before-the-severity", "bad-word-under-the-heading"])
+def test_a_likely_format_correction_records(
+    original: list[str], corrected: list[str], repo: Path, state: Path,
+) -> None:
+    """Each was refused, which left every finding in the run unrecordable."""
+    run = corrected_after_refusal(repo, state, original, corrected)
+
+    record(repo, state, all_entries(1))
+
+    assert len(stored(run)["entries"]) == 1
+
+
+@pytest.mark.parametrize("original, corrected", [
+    ([PROSE], ["Severity: Medium — the lock"]),
+    ([PROSE], [PROSE, "Severity: Medium — the lock", "more prose"]),
+    (["# Finding 9: z", "body"], ["# Finding 9: z", "Severity: Low", "Severity: Low", "body"]),
+    (["# Finding 9: z", "body"], ["# Finding 9: z", "an added line", "body"]),
+], ids=["drops-the-prose", "adds-prose", "two-lines-under-one-heading", "adds-prose-under-a-heading"])
+def test_a_correction_that_adds_or_drops_text_is_still_refused(
+    original: list[str], corrected: list[str], repo: Path, state: Path,
+) -> None:
+    corrected_after_refusal(repo, state, original, corrected)
+
+    assert "c1.before-format.md at line " in refused(repo, state, all_entries(1))

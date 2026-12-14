@@ -325,3 +325,32 @@ def test_an_opted_in_security_finding_keeps_its_rule_and_commits(
     assert finding["rule"] == "guard/notes-write" and finding["commits"] == [sha_of(repo)]
     assert "summary" not in finding and "evidence_ref" not in finding and "ref" not in finding
     assert effort(summary)["security/001/s1/1"]["verification"] == "verified"
+
+
+# --- a finding record someone edited by hand ------------------------------------
+
+
+def test_reports_that_are_not_an_object_read_unparsable(tmp_path: Path) -> None:
+    """It raised `TypeError`, so `wfctl measure` showed nothing at all."""
+    folder = a_run(tmp_path, "code", 1, None)
+    write_table(folder, "code", 1, [found("code", 1)], recorded=ts(16), reports=5)
+
+    assert runs(measured(tmp_path))["code 1"] == {"availability": "unavailable", "reason": "unparsable"}
+
+
+def test_a_typed_report_name_is_not_published_as_a_slot(tmp_path: Path) -> None:
+    folder = a_run(tmp_path, "code", 1, None)
+    write_table(folder, "code", 1, [found("code", 1)], recorded=ts(16),
+                reports={"the lock is never released": "0", "c1": "0"})
+
+    [table] = [r for r in _sources.finding_records(tmp_path) if r["kind"] == "finding-table"]
+
+    assert table["slots"] == ["c1"]
+
+
+@pytest.mark.parametrize("edit", [{"withheld": [[]]}, {"commit_count": 2}],
+                         ids=["withheld-holds-a-list", "a-count-with-no-commits"])
+def test_an_edited_entry_is_measured_without_a_crash(edit: dict, tmp_path: Path) -> None:
+    a_run(tmp_path, "code", 1, [found("code", 1, **edit)])
+
+    measured(tmp_path)

@@ -234,3 +234,25 @@ def test_a_run_takes_its_bundle_from_the_latest_install_before_it(
     [run] = summarized(*records)["reviews"]
 
     assert run["method"]["bundle"] == bundle
+
+
+@pytest.mark.parametrize("editable", [True, False], ids=["editable", "copied"])
+def test_only_an_editable_directory_install_names_its_checkouts_commit(
+    editable: bool, tmp_path_factory: pytest.TempPathFactory, agent_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copied install's checkout moves on, so its HEAD isn't what was built.
+    The space checks that the `file:` URL is decoded."""
+    from wfctl.install import _provenance
+
+    where = source(tmp_path_factory.mktemp("with space"), "# x\n")
+    git(where, "init", "-q")
+    git(where, "add", "-A")
+    git(where, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")
+    origin = _provenance.Origin(_provenance.Kind.DIRECTORY, where.as_uri(), editable=editable)
+    monkeypatch.setattr(_provenance, "read", lambda: origin)
+
+    installed()
+
+    expected = git(where, "rev-parse", "HEAD") if editable else None
+    assert events(agent_dir)[0].get("source_commit") == expected
