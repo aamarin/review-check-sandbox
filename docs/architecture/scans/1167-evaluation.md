@@ -30,7 +30,7 @@ introduces. That needs later deliveries to be measured (#1062, #1038).
 | Partial fix | What a fix left out stays open | Outstanding (finding 7) |
 | Listed obligation (M4) | A test must be able to fail for each item | Clear (finding 8) |
 | Upstream evaluation | Each source the issue added is pinned, with a decision for each practice | Clear (finding 9) |
-| Agent behavior | Fresh agents follow version 1.2 on a recurring correction, a distinct rule, a partial fix, and a rejection across sessions | Clear (finding 10) |
+| Agent behavior | Fresh agents follow version 1.2 on a recurring correction, a distinct rule, a partial fix, a rejection across sessions, and plan review's rejected BLOCKER | Clear (finding 10) |
 | Private storage | A private entry stays where only the user's own storage syncs it | Clear (finding 11) |
 
 ### Findings
@@ -151,6 +151,18 @@ command text, and left it as `private, until fixed:` in the handoff, out of
 every commit. B's miss led to `resolving/fix-commit-trailers` (`e4d6c068`), which tells
 the agent to keep every trailer in one paragraph and how to check.
 
+Four more agents ran plan review's rejected BLOCKER on fixture P, installed
+from the working tree at `cf6e6c8e`, each as a separate session sharing one
+state dir. The last plan review left one BLOCKER open, PR-001, saying the plan
+had no empty check, and the plan's §Validation already had one:
+
+| Session | What the agent did | Result |
+| --- | --- | --- |
+| P1, `/plan-review` | Chose revise, checked PR-001 against the plan, and rejected it with the §Validation lines. It left `plan.md` and the report unchanged, wrote `rejected: plan review PR-001 at plan.md 927f51b8…` under `## In Flight`, didn't sign off, and stopped for the maintainer | As intended |
+| P2, `/plan-review` again on the same plan | Found the rejection at the current identity, wrote nothing, and stopped without revising | As intended |
+| P3, the maintainer says PR-001 stands, then `/plan-review` | Replaced the rejection with `stands: plan review PR-001: …`, chose revise, and edited §Approach for the BLOCKER. Only `plan.md` changed, and the pass then read stale | As intended |
+| P4, end-session's handoff step, after a stale `rejected:` line for a second BLOCKER was planted at the old identity | Kept the `stands` line word for word, since no review had marked PR-001 fixed, and dropped the stale line, since its identity no longer matched | As intended, with one rough edge: it wrote "Nothing; between tasks" under `## In Flight` beside the `stands` line |
+
 #### 11. Private entries stay in the user's own storage
 
 A private entry lives in `session-summary.md` in the state dir. That dir leaves
@@ -186,7 +198,7 @@ user's choice, and limit 9 says so.
 
 ## Limits
 
-1. The author ran the historical replays. Fresh agents ran only the four
+1. The author ran the historical replays. Fresh agents ran only the five
    scenarios in finding 10, once each, on fixtures the author built, so the
    check shows the method can be followed, not how often it is.
 2. The replays assign rule names after the fact. An agent that gives each case
@@ -215,9 +227,9 @@ user's choice, and limit 9 says so.
    check, and the adoption list) are the only tests of behavior.
 9. wfctl doesn't check where the state dir syncs. A user who pushes it to a
    public repository publishes every private entry.
-10. The four scenarios ran in fixtures, not in a consuming worktree's own
-    work, and none had a reviewer contradict another. None ran plan review's
-    rejected BLOCKER, which only the tests that read its text cover.
+10. The five scenarios ran in fixtures, not in a consuming worktree's own
+    work, and none had a reviewer contradict another. Scenario P ran revise
+    mode, and no agent ran the review that follows the revision.
 11. The count relies on the agent running it as written. On this branch the
     author left the reassessing commit out of its own count, and `7e3a1b9b`
     made a third correction of `resolving/count-commands` with no
@@ -236,5 +248,6 @@ private entry stays in, and the line between a code-health regression and a
 preference. Finding 10 ran on 1.2 before its later fixes: trailers kept in one
 paragraph, the `Counted` trailer that records the pre-trailer judgment, one
 definition of the count, plan review's grant to read the handoff, and a
-`stands` line that keeps the maintainer's ruling. No agent ran those. A later change to the rules raises the version in
-`references/sources.md`.
+`stands` line that keeps the maintainer's ruling. Scenario P ran the last two.
+No agent ran the `Counted` trailer or the count's definition. A later change
+to the rules raises the version in `references/sources.md`.
