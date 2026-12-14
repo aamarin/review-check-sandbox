@@ -100,10 +100,10 @@ exits:
    reassessment restarts the count, and the reassessing commit counts as one.
 2. Exit 1 with a `✗` line that says the count has not run means there is no
    count, such as in a shallow clone, a clone with no trunk, or a trunk that
-   shares no commit with the branch. Don't read it as zero. If the line under
-   it names a remedy, such as `git fetch --unshallow`, run it and count
-   again. If it names none, or you can't run it, stop and report it as step 8
-   says. Any other `✗` line refused your rule name or your `--counted`
+   shares no commit with the branch. Don't read it as zero. Run the remedy
+   it names, in the line or under it, such as `git fetch --unshallow` or `git
+   remote set-head origin --auto`, and count again. If it names none, or you
+   can't run it, stop and report it as step 8 says. Any other `✗` line refused your rule name or your `--counted`
    answer, so correct it and count again.
 3. Exit 3 lists the commits with no `Corrects` trailer, which come from before
    the branch adopted the trailers or left their trailer off. Read each one
@@ -161,8 +161,8 @@ passes on a rerun with nothing changed is `unverified`.
 **What's left (M3).** When a fix handles only some of the cases a finding
 named, name each case it didn't handle in its own `Left-open` trailer. The
 next round reads those as open. For a security case, the trailer names only
-where the case is recorded, such as `Left-open: #1234` or `Left-open: private
-entry 2026-12-14 1`, and never the case itself.
+where the case is recorded, such as `Left-open: #1234` or `Left-open:
+private, until fixed 1167-x, 2026-12-14 1`, and never the case itself.
 
 A left-open case of a material or security finding is still that finding,
 unfixed, so step 3 applies. Its row reads `unverified` and names the case

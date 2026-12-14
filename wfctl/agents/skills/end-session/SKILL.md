@@ -187,9 +187,10 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    word for word, below this session's lines, including any entry that starts
    with `private, until fixed:`. That entry is a pointer with no details, so
    copy the pointer word for word and add nothing to it, since the handoff is
-   stored with the rest of the state dir. `resolving-engineering-findings` keeps an open finding there
-   until it's fixed, filed, or rejected with the check that settled it, and
-   rewriting the section from this session alone drops it.
+   stored with the rest of the state dir. `resolving-engineering-findings`
+   keeps an open finding under `## In Flight` until it's fixed, filed, or
+   rejected with the check that settled it, and rewriting the section from
+   this session alone drops it.
    If `WFCTL_STATE_DIR` is set, every branch shares one handoff. Then judge
    only an entry that names this branch (`git branch --show-current`) or this
    feature, the last folder of the `FEATURE_DIR` that `wfctl feature-paths`

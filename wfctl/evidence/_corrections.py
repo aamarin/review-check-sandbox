@@ -105,10 +105,12 @@ class Count:
 
     def counted_trailers(self) -> list[str]:
         """The `Counted` lines the fix commit records, one per name, when this
-        run made a judgment rather than reading one."""
+        run made a judgment rather than reading one. They restate every
+        commit judged so far, so a later count reads the newest judgment as
+        the whole record."""
         if self.answered is None:
             return []
-        shas = [c.short for c in self.answered] or [_NONE]
+        shas = [c.short for c in self.judged] or [_NONE]
         return [f"Counted: {name} {sha}" for name in self.names for sha in shas]
 
 
@@ -230,32 +232,37 @@ def count_corrections(
     # Every commit in the window with no trailer at all, merged in or not,
     # since a fix made on a side branch can join the branch after a judgment
     # was made. A merge commit carries no fix of its own, and the reassessing
-    # commit already counts.
+    # commit already counts. The two reads of history give different objects
+    # for one commit, so commits are matched by id.
+    reassessed = result.reassessed_at.sha if result.reassessed_at else None
     candidates = [
         c for c in window
-        if not c.corrects and len(c.parents) < 2 and c is not result.reassessed_at
+        if not c.corrects and len(c.parents) < 2 and c.sha != reassessed
     ]
-    by_sha = {c.sha: c for c in window}
-    covered: set[str] = set()
-    for judge in window:
-        named = _counted(judge, names)
-        if not named:
-            continue
-        judged = [_resolve(repo_root, ref, by_sha) for ref in named if ref != _NONE]
-        if any(c is None for c in judged):
+    waiting = candidates
+    # Each judgment restates every earlier one, so the newest is the whole
+    # record. A judgment that covered only the commits new since the last one
+    # let a later `none` cover a commit an earlier judgment counted, once a
+    # rebase made that judgment stale.
+    judge = next((c for c in window if _counted(c, names)), None)
+    if judge is not None:
+        by_sha = {c.sha: c for c in window}
+        named = [_resolve(repo_root, ref, by_sha) for ref in _counted(judge, names) if ref != _NONE]
+        if any(c is None for c in named):
             # A rebase or an amend gives each commit a new id. Dropping the
-            # ids the branch no longer has would lower the count, so the
-            # commits this judgment covered are asked about again.
-            result.stale = result.stale or judge
-            continue
-        # A judgment covers only the commits behind the fix commit carrying
-        # it. One made later, or merged in later, was never in front of it.
-        covered |= {c.sha for c in _read(repo_root, judge.sha, "--not", *behind)}
-        for c in judged:
-            if c is not None and c.sha not in result.judged_by:
-                result.judged.append(c)
-                result.judged_by[c.sha] = judge
-    waiting = [c for c in candidates if c.sha not in covered]
+            # ids the branch no longer has would lower the count, so every
+            # commit is asked about again.
+            result.stale = judge
+        else:
+            for c in named:
+                if c is not None and c.sha not in result.judged_by:
+                    result.judged.append(c)
+                    result.judged_by[c.sha] = judge
+            # A judgment covers only the commits behind the fix commit that
+            # carries it. One made later, or merged in later, was never in
+            # front of it.
+            covered = {c.sha for c in _read(repo_root, judge.sha, "--not", *behind)}
+            waiting = [c for c in candidates if c.sha not in covered]
 
     if answer is None:
         result.pending = waiting
