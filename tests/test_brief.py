@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from wfctl.evidence._brief import EarlierRun, RunFindings, build_brief
+from wfctl.evidence._brief import EarlierRun, Finding, RunFindings, build_brief
 
 FRAMING = (
     "This is context, not a verdict. Review every commit in run.json under the\n"
@@ -119,3 +119,106 @@ def test_the_same_inputs_build_the_same_bytes() -> None:
 
     assert first.text == second.text
     assert first.text.endswith("\n") and not first.text.endswith("\n\n")
+
+
+# --- findings (User Story 2) ----------------------------------------------------
+
+A, B, C = "a" * 40, "b" * 40, "c" * 40
+
+
+def finding(fid: str, disposition: str, *, run: int = 1, corrected: tuple[str, ...] = (),
+            reason: str = "fixed in place", issue: str | None = None) -> Finding:
+    return Finding(fid, run, "wfctl/_review.py", 1340, "start writes run.json first",
+                   "warning", disposition, reason, corrected, issue)
+
+
+def test_each_finding_is_listed_with_its_disposition_and_settling_check() -> None:
+    """A reviewer told a finding was rejected needs the check that rejected it,
+    to tell whether that check still holds at the head (FR-005)."""
+    recorded = RunFindings((
+        finding("F-0001", "applied", corrected=(A,)),
+        finding("F-0002", "rejected", reason="ran the test without the change; it failed"),
+        finding("F-0003", "deferred", issue="#1200"),
+    ))
+
+    text = build_brief("code", "b", [done(1, findings=recorded)], [A, B]).text
+
+    assert section(text, "## Findings") == [
+        "- F-0001 · run 001 · wfctl/_review.py:1340 · warning · applied",
+        '  "start writes run.json first"',
+        '  reason: "fixed in place"',
+        "  corrected by aaaaaaa (in this run)",
+        "- F-0002 · run 001 · wfctl/_review.py:1340 · warning · rejected",
+        '  "start writes run.json first"',
+        '  check: "ran the test without the change; it failed"',
+        "- F-0003 · run 001 · wfctl/_review.py:1340 · warning · deferred",
+        '  "start writes run.json first"',
+        '  reason: "fixed in place"',
+        "  issue: #1200",
+    ]
+
+
+def test_each_commit_is_marked_by_the_finding_it_corrects() -> None:
+    """The per-commit list is what tells a reviewer which commits to check
+    against which finding, and which get the whole skill with no hint (FR-006)."""
+    recorded = RunFindings((finding("F-0001", "applied", corrected=(A,)),
+                            finding("F-0002", "applied", corrected=(A,))))
+
+    text = build_brief("code", "b", [done(1, findings=recorded)], [A, B]).text
+
+    assert section(text, "## This run's commits") == [
+        "- aaaaaaa · corrects F-0001, F-0002",
+        "- bbbbbbb · no earlier finding",
+    ]
+
+
+def test_a_commit_beside_an_unrecorded_run_has_no_recorded_finding() -> None:
+    """"No earlier finding" next to a run whose findings nobody recorded would
+    claim something nobody knows (FR-006, FR-007)."""
+    recorded = RunFindings((finding("F-0001", "applied", corrected=(A,)),))
+
+    both = build_brief("code", "b", [done(1, findings=recorded), done(2)], [A, B]).text
+    none = build_brief("code", "b", [done(1), lost(2)], [A, B]).text
+
+    assert section(both, "## This run's commits") == [
+        "- aaaaaaa · corrects F-0001",
+        "- bbbbbbb · no recorded finding",
+    ]
+    assert "## This run's commits" not in none
+    assert none.endswith(
+        "\nFindings are unrecorded for every earlier run, so no commit here is "
+        "matched to a finding.\n"
+    )
+
+
+def test_text_from_a_finding_record_stays_on_one_line() -> None:
+    """Every field comes from text the coordinating agent wrote. A line break
+    in one could start a heading that reads as wfctl's own (FR-013, R-008)."""
+    breaks = "x\ny\rz\x0bw\x0cv\x85u\u2028t\u2029s"
+    hostile = Finding(f"F-1\n## Runs{breaks}", 1, f"p\n## Findings{breaks}", None,
+                      f'say "hi" \\ there\n## This run\'s commits{breaks}',
+                      f"high\n# x{breaks}", "rejected", f"r\n## y{breaks}", (), None)
+
+    text = build_brief("code", "b", [done(1, findings=RunFindings((hostile,)))], [A]).text
+
+    headings = [line for line in text.splitlines() if line.startswith("#")]
+    assert headings == ["# Earlier rounds of code on b", "## Runs", "## Findings",
+                        "## This run's commits"]
+    assert '  "say \\"hi\\" \\\\ there ## This run\'s commits x y z w v u t s"' in text
+
+
+def test_the_earlier_line_counts_the_dispositions_the_brief_lists() -> None:
+    """The coordinator reads the line and a reviewer reads the brief, so the
+    two must agree on what was found (C7)."""
+    recorded = RunFindings((finding("F-1", "rejected"), finding("F-2", "applied"),
+                            finding("F-3", "applied"), finding("F-4", "deferred")))
+
+    brief = build_brief("code", "b", [done(1, findings=recorded), done(2)], [A])
+    listed = [line.rsplit(" · ", 1)[1] for line in section(brief.text, "## Findings")
+              if line.startswith("- F-")]
+
+    assert brief.line == (
+        "runs 001-002 · 4 findings (2 applied, 1 rejected, 1 deferred) · "
+        "findings unrecorded for run 002 · brief.md"
+    )
+    assert sorted(listed) == sorted(d for d in brief.counts for _ in range(brief.counts[d]))

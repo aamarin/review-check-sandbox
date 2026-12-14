@@ -3971,3 +3971,89 @@ def test_completing_a_run_keeps_its_brief_field(repo: Path, state: Path) -> None
 
     assert before is not None
     assert json.loads(path.read_text()).get("brief") == before
+
+
+def reader_for(findings: dict[int, object]) -> object:
+    """A stand-in for #1159's reader: a run's findings by number, raising
+    where the value is an exception."""
+    def read(group: str, number: int) -> object:
+        value = findings.get(number)
+        if isinstance(value, Exception):
+            raise value
+        return value
+    return read
+
+
+def test_a_correcting_commit_is_marked_by_where_it_is_now(repo: Path, state: Path) -> None:
+    """A rebase can drop the commit that corrected a finding, and the brief
+    must still list the finding and say the commit is gone (FR-014)."""
+    from wfctl.evidence._brief import Finding, RunFindings
+
+    earlier_fix = commit(repo, "a")
+    start_runs(repo, state, 1)
+    git(repo, "checkout", "-q", "-b", "side")
+    dropped = commit(repo, "side")
+    git(repo, "checkout", "-q", "637-x")
+    this_fix = commit(repo, "b")
+    corrected = (this_fix, earlier_fix, dropped, "f" * 40)
+    reader = reader_for({1: RunFindings((Finding(
+        "F-0001", 1, "x.py", None, "s", "nit", "applied", "r", corrected,
+    ),))})
+
+    _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    text = (run_dir(state, 2) / "brief.md").read_text()
+
+    assert (
+        f"  corrected by {this_fix[:7]} (in this run), {earlier_fix[:7]} (earlier), "
+        f"{dropped[:7]} (rewritten), fffffff (rewritten)"
+    ) in text.splitlines()
+
+
+def test_a_reader_that_fails_reads_as_unrecorded(repo: Path, state: Path) -> None:
+    """The brief is optional context, so a failed read of the finding records
+    costs that run's findings and never the start (FR-011)."""
+    commit(repo, "a")
+    start_runs(repo, state, 1)
+    reader = reader_for({1: OSError("records unreadable")})
+
+    started = _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+
+    assert started.brief is not None
+    assert "findings unrecorded" in started.brief.line
+    assert started.run is not None and started.run.record["brief"]["runs"] == [  # type: ignore[index]
+        {"run": 1, "findings": "unrecorded"},
+    ]
+
+
+def test_a_disposition_recorded_mid_round_reaches_the_next_brief(
+    repo: Path, state: Path,
+) -> None:
+    """The current round's reviewers keep the text they started with, and the
+    next round gets what the coordinator decided (FR-010, US2 scenario 5)."""
+    from wfctl.evidence._brief import Finding, RunFindings
+
+    commit(repo, "a")
+    start_runs(repo, state, 2)
+    before = (run_dir(state, 2) / "brief.md").read_bytes()
+    reader = reader_for({1: RunFindings((Finding(
+        "F-0001", 1, "x.py", None, "s", "nit", "rejected", "checked", (),
+    ),))})
+
+    _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+
+    assert (run_dir(state, 2) / "brief.md").read_bytes() == before
+    assert "- F-0001 · run 001 · x.py · nit · rejected" in (
+        run_dir(state, 3) / "brief.md"
+    ).read_text()
+
+
+def test_an_earlier_run_lists_only_its_expected_reviewers(repo: Path, state: Path) -> None:
+    """A reviewer whose model couldn't run was never part of that round."""
+    commit(repo, "a")
+    start_runs(repo, state, 1)
+    path = run_dir(state, 1) / "run.json"
+    record = json.loads(path.read_text())
+    record["reviewers"][2]["state"] = "unavailable"
+    path.write_text(json.dumps(record))
+
+    assert _review.earlier_runs(state, "security")[0].reviewers == ("s1", "s2")
