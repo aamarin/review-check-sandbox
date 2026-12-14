@@ -178,7 +178,7 @@ def _line(earlier: Sequence[EarlierRun], counts: Mapping[str, int]) -> str:
 def _run_line(run: EarlierRun) -> str:
     if not run.readable:
         return f"- run {run.number:03d} · unreadable"
-    reviewers = " ".join(_field(r) for r in run.reviewers) or "no expected reviewers"
+    reviewers = " ".join(_field(r, _REVIEWER) for r in run.reviewers) or "no expected reviewers"
     status = "completed" if run.completed else "not completed"
     return f"- run {run.number:03d} · {_plural(run.commits, 'commit')} · {reviewers} · {status}"
 
@@ -195,14 +195,21 @@ def _flat(text: str) -> str:
     return _BREAKS.sub(" ", text).encode("utf-8", "replace").decode("utf-8")
 
 
-# A value that is one plain token, such as `F-0001`, `wfctl/_review.py`, or
-# `#1200`. It can't carry a sentence, so it prints bare, and every other value
-# from a record is quoted, which is what the framing calls data.
-_TOKEN = re.compile(r"[\w./:#@+-]+")
+# The shape wfctl expects of each field a record or `run.json` supplies. A
+# value in its field's shape prints bare, and every other value is quoted,
+# which is what the framing calls data. One shape for every field let
+# underscores and non-ASCII letters carry a sentence as a single token, so
+# each shape is ASCII and as narrow as its field. A path has no shape, since
+# any text can be a file name, and is always quoted.
+_ID = re.compile("[A-Z]{1,4}-[0-9]{1,6}", re.ASCII)
+_PRIORITY = re.compile("[A-Za-z]{1,12}", re.ASCII)
+_ISSUE = re.compile("#[0-9]{1,9}", re.ASCII)
+_REVIEWER = re.compile("[a-z][0-9]{1,2}", re.ASCII)
+_DISPOSITION = re.compile("|".join(DISPOSITIONS))
 
 
-def _field(text: str) -> str:
-    return text if _TOKEN.fullmatch(text) else _quote(text)
+def _field(text: str, shape: re.Pattern[str] | None) -> str:
+    return text if shape is not None and shape.fullmatch(text) else _quote(text)
 
 
 def _flat_run(run: EarlierRun) -> EarlierRun:
@@ -257,19 +264,22 @@ def _where(ref: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
 def _finding_lines(
     f: Finding, commits: Sequence[str], rewritten: frozenset[str],
 ) -> list[str]:
-    where = _field(f.path) + (f":{f.line}" if f.line is not None else "")
+    where = _quote(f.path) + (f":{f.line}" if f.line is not None else "")
     head = " · ".join(
-        (_field(f.id), f"run {f.run:03d}", where, _field(f.priority), _field(f.disposition))
+        (
+            _field(f.id, _ID), f"run {f.run:03d}", where,
+            _field(f.priority, _PRIORITY), _field(f.disposition, _DISPOSITION),
+        )
     )
     # A rejected finding carries the check that settled it, which a reviewer
     # reruns at the head to see whether it still holds (FR-005).
     label = "check" if f.disposition == "rejected" else "reason"
     lines = [f"- {head}", f"  {_quote(f.summary)}", f"  {label}: {_quote(f.reason)}"]
     if f.issue:
-        lines.append(f"  issue: {_field(f.issue)}")
+        lines.append(f"  issue: {_field(f.issue, _ISSUE)}")
     if f.corrected_by:
         marked = ", ".join(
-            f"{c[:7] if is_commit_id(c) else _field(c)} ({_where(c, commits, rewritten)})"
+            f"{c[:7] if is_commit_id(c) else _quote(c)} ({_where(c, commits, rewritten)})"
             for c in f.corrected_by
         )
         lines.append(f"  corrected by {marked}")
@@ -294,7 +304,7 @@ def _commit_lines(earlier: Sequence[EarlierRun], commits: Sequence[str]) -> list
     none = "no recorded finding" if any(r.findings is None for r in earlier) else "no earlier finding"
     def correcting(commit: str) -> list[str]:
         return [
-            _field(f.id) for f in recorded_findings(earlier)
+            _field(f.id, _ID) for f in recorded_findings(earlier)
             if any(_names(ref, commit) for ref in f.corrected_by)
         ]
 

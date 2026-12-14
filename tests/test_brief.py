@@ -144,14 +144,14 @@ def test_each_finding_is_listed_with_its_disposition_and_settling_check() -> Non
     text = build_brief("code", "b", [done(1, findings=recorded)], [A, B]).text
 
     assert section(text, "## Findings") == [
-        "- F-0001 · run 001 · wfctl/_review.py:1340 · warning · applied",
+        '- F-0001 · run 001 · "wfctl/_review.py":1340 · warning · applied',
         '  "start writes run.json first"',
         '  reason: "fixed in place"',
         "  corrected by aaaaaaa (in this run)",
-        "- F-0002 · run 001 · wfctl/_review.py:1340 · warning · rejected",
+        '- F-0002 · run 001 · "wfctl/_review.py":1340 · warning · rejected',
         '  "start writes run.json first"',
         '  check: "ran the test without the change; it failed"',
-        "- F-0003 · run 001 · wfctl/_review.py:1340 · warning · deferred",
+        '- F-0003 · run 001 · "wfctl/_review.py":1340 · warning · deferred',
         '  "start writes run.json first"',
         '  reason: "fixed in place"',
         "  issue: #1200",

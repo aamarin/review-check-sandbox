@@ -4042,7 +4042,7 @@ def test_a_disposition_recorded_mid_round_reaches_the_next_brief(
     _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
 
     assert (run_dir(state, 2) / "brief.md").read_bytes() == before
-    assert "- F-0001 · run 001 · x.py · nit · rejected" in (
+    assert '- F-0001 · run 001 · "x.py" · nit · rejected' in (
         run_dir(state, 3) / "brief.md"
     ).read_text()
 
@@ -4121,7 +4121,7 @@ def test_a_correcting_commit_that_reads_as_an_option_is_rewritten(
     started = _review.start(repo, state, SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
 
     assert started.brief is not None
-    assert "  corrected by --help (rewritten)" in started.brief.text.splitlines()
+    assert '  corrected by "--help" (rewritten)' in started.brief.text.splitlines()
 
 
 def test_the_brief_on_disk_is_the_utf_8_its_hash_names(repo: Path, state: Path) -> None:
