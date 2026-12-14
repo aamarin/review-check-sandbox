@@ -366,8 +366,10 @@ def _verified(finding: dict, findings: dict[str, dict], by_kind: dict[str, list[
     the group that covered it and didn't raise the defect again, or by a full
     verify that passed after the commit."""
     made = {c["sha"]: c["ts"] for c in by_kind["commit"]}
+    # Only a table whose reports still match can show the defect wasn't raised
+    # again. A partial one may number findings in a report that has changed.
     tables = {(t["group"], t["run"]) for t in by_kind["finding-table"]
-              if t["availability"] != "unavailable"}
+              if t["availability"] == "measured"}
     root = _root(findings, finding["id"])
 
     def held(run: dict) -> bool:
