@@ -488,6 +488,61 @@ def test_a_list_saved_with_no_final_newline_still_sends_its_own_reports(env: Env
     assert_sent(env)
 
 
+def test_an_indented_line_still_names_its_checkout(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The store asks the user to edit the list by hand. A line that started
+    with a space was skipped, so the store sent the other checkout's finding."""
+    env.sync()
+    env.review()
+    theirs = another_project(env, monkeypatch, PROJECT)
+    held = CliRunner().invoke(app, ["review", "hold", "--title", "theirs"], input="details\n")
+    assert held.exit_code == 0, held.output
+    monkeypatch.chdir(env.repo)
+    listed = env.private / ".checkouts"
+    ours, other = listed.read_text().splitlines()
+    listed.write_text(f"{ours}\n {other}\n")
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    assert (
+        f"⚠ {STAYED}another checkout, {theirs.repo}, also wrote to {BRANCH}'s private folder"
+        in stored.lines
+    )
+    assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
+
+
+def test_the_printed_line_works_with_the_space_before_it(env: Env) -> None:
+    """The store prints the line after a colon and a space, and copying the
+    space too made it refuse the folder again with the same line."""
+    env.sync()
+    env.review()
+    listed = env.private / ".checkouts"
+    listed.write_text(f" {listed.read_text()}")
+
+    assert_sent(env)
+
+
+def test_a_review_folder_in_a_scratch_copy_stays_without_failing_the_store(env: Env) -> None:
+    """A reviewer's copy of the source can hold a `reviews` folder. The store
+    took the copy for a branch, exited 1 every time, and printed a fix that
+    would have sent the copy."""
+    env.sync()
+    folder = env.review()
+    copied = folder / "scratch-s1" / "src" / "reviews" / "x.ts"
+    copied.parent.mkdir(parents=True)
+    copied.write_text("x\n")
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 0, stored.text
+    there = files_at(env.remote)
+    assert sent() <= there and not [f for f in there if f.endswith("x.ts")]
+    assert any(x.startswith(f"ℹ {STAYED}") and "scratch-s1/src" in x for x in stored.lines)
+    assert ".checkouts" not in stored.text
+
+
 def test_reports_from_before_a_deleted_list_stay_local(env: Env) -> None:
     """The next review wrote a new list that named only its own checkout, and
     the store took every older report for that checkout's."""

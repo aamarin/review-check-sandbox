@@ -306,6 +306,7 @@ def test_a_folder_that_only_shares_the_name_still_syncs(env: Env, path: str, unp
     """A worktree's unsaved `src/reviews/` was left out of the push while the
     store said the remote had everything. The worktree is gone by then, so this
     machine had the only copy."""
+    env.write(f"{PROJECT}/{BRANCH}/events.jsonl", "{}\n")
     if unpushed:
         env.committed(path)
     else:
@@ -317,11 +318,49 @@ def test_a_folder_that_only_shares_the_name_still_syncs(env: Env, path: str, unp
     assert path in files_at(env.remote)
 
 
-@pytest.mark.parametrize("name", ["reviews", "held-findings"])
+@pytest.mark.parametrize("branch", ["feat/unsaved", "feat/unsaved/x", "feat/unsaved.staging"])
+@pytest.mark.parametrize("file", ["reviews/r1.md", "reviews/security/runs/s1-scratch/probe.py"])
+@pytest.mark.parametrize("unpushed", [False, True])
+def test_a_branch_named_like_a_save_keeps_its_review_files(
+    env: Env, branch: str, file: str, unpushed: bool,
+) -> None:
+    """The store took `feat/unsaved` for files saved from a worktree of `feat`,
+    where a `reviews` folder is usually source code, and pushed the branch's
+    reports with sync off."""
+    env.write(f"{PROJECT}/{branch}/events.jsonl", "{}\n")
+    path = f"{PROJECT}/{branch}/{file}"
+    if unpushed:
+        env.committed(path)
+        assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+        return
+    env.write(path)
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert handoff in files_at(env.remote) and path not in files_at(env.remote)
+
+
+def test_a_save_that_no_branch_is_beside_stays_and_is_listed(env: Env) -> None:
+    """With no `events.jsonl` on disk, `feat/unsaved` can be a branch or a save
+    of `feat`'s. A pushed report can't be taken back, and a file that stays is
+    still here to send."""
+    path = f"{PROJECT}/feat/unsaved/reviews/r1.md"
+    env.write(path)
+
+    stored = env.store()
+
+    assert path not in files_at(env.remote)
+    assert any(x.startswith("ℹ 1 file stayed on this machine") and path in x for x in stored.lines)
+
+
+@pytest.mark.parametrize("name", ["a/reviews/b", "a/held-findings/b", "a/reviews", "a/held-findings"])
 def test_a_branch_with_the_folders_name_in_it_still_syncs(env: Env, name: str) -> None:
     """A branch called `a/reviews/b` was taken for a review of branch `a`, so
-    its handoff was never backed up (FR-013)."""
-    branch = f"{PROJECT}/a/{name}/b"
+    its handoff was never backed up (FR-013). The first fix missed a name that
+    ends there, such as `a/reviews`."""
+    branch = f"{PROJECT}/{name}"
     env.write(f"{branch}/events.jsonl", "{}\n")
     env.write(f"{branch}/session-summary.md")
     env.write(f"{branch}/unsaved/src/x.py")
