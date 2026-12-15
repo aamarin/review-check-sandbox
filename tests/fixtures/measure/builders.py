@@ -86,8 +86,9 @@ def write_subagent(folder: Path, session: str, agent_id: str, entries: list[dict
 
 
 def write_events(state_dir: Path, events: list[dict]) -> Path:
+    """Each event is `BRANCH`'s own unless it names another branch."""
     state_dir.mkdir(parents=True, exist_ok=True)
-    return write_log(state_dir / "events.jsonl", events)
+    return write_log(state_dir / "events.jsonl", [{"branch": BRANCH, **e} for e in events])
 
 
 def write_run(state_dir: Path, group: str, run: int, *, reports: dict[str, str] | None = None,

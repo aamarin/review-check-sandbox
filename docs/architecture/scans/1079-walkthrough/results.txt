@@ -1,0 +1,52 @@
+== Lean Approval: exit 0
+'Approval.bound_safe' depends on axioms: [propext]
+'Approval.any_unsafe' depends on axioms: [propext]
+'Approval.bound_starts' does not depend on any axioms
+'Approval.never_safe' depends on axioms: [propext]
+== Lean Broken: exit 1
+Broken.lean:35:6: error: Type mismatch
+== Lean Sorry: exit 0
+Sorry.lean:24:8: warning: declaration uses `sorry`
+'Approval.any_safe' depends on axioms: [sorryAx]
+== Lean Ledger: exit 0
+'Ledger.total_all' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ledger.import_twice' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ledger.unique_ids' depends on axioms: [propext, Classical.choice, Quot.sound]
+== Lean Sorry, warnings as errors: exit 1
+Sorry.lean:24:8: error: declaration uses `sorry`
+'Approval.any_safe' depends on axioms: [sorryAx]
+== Python search bound: exit 0
+25 states; holds
+== Python search any: exit 1
+15 states; violated: sign -> edit -> start
+== TLC Approval bound: exit 0
+Model checking completed. No error has been found.
+40 states generated, 25 distinct states found, 0 states left on queue.
+== TLC Approval any: exit 12
+Error: Invariant Safe is violated.
+16 states generated, 13 distinct states found, 6 states left on queue.
+== TLC Approval never: exit 0
+Model checking completed. No error has been found.
+35 states generated, 20 distinct states found, 0 states left on queue.
+== TLC Approval never_reach: exit 0
+Model checking completed. No error has been found.
+35 states generated, 20 distinct states found, 0 states left on queue.
+== TLC Approval bound_reach: exit 12
+Error: Invariant NeverStarts is violated.
+8 states generated, 7 distinct states found, 3 states left on queue.
+== TLC Approval huge: exit 124
+4,240,620 states generated (4,240,620 s/min), 2,123,381 distinct states found (2,123,381 ds/min), 2,060 states left on queue.
+== TLC Ledger ledger: exit 0
+Model checking completed. No error has been found.
+14762 states generated, 7381 distinct states found, 0 states left on queue.
+== TLC Ledger ledger_perbatch: exit 0
+Model checking completed. No error has been found.
+14762 states generated, 7381 distinct states found, 0 states left on queue.
+== TLC Ledger ledger_perbatch_unique: exit 12
+Error: Invariant UniqueIds is violated by the initial state:
+== TLC Ledger ledger_invalid: exit 255
+Error: TLC threw an unexpected exception.
+: TLC found an error in the configuration file at line 5
+== Hypothesis: exit 1
+FAILED test_import_matches_the_model[divergent]
+1 failed, 3 passed

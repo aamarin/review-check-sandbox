@@ -126,3 +126,21 @@ def test_main_exits_zero_on_a_plan_it_cannot_read() -> None:
     process goes nowhere useful."""
     assert _restart_send.main(["not json"]) == 0
     assert _restart_send.main([]) == 0
+
+
+def test_each_send_names_the_branch_its_plan_gives(tmp_path: Path, workmux) -> None:
+    """Several branches can share one log, and a send that names none is left
+    out of every branch's measurement (#1196)."""
+    workmux()
+    _restart_send.run({**_plan(tmp_path, [CLEAR_TEXT, START_TEXT], _exited_pid()), "branch": "371-x"})
+
+    assert [e.get("branch") for e in _events(tmp_path)] == ["371-x", "371-x"]
+
+
+def test_a_plan_with_no_branch_still_records_its_sends(tmp_path: Path, workmux) -> None:
+    """wfctl can be upgraded between the hook and the worker it starts."""
+    workmux()
+    _restart_send.run(_plan(tmp_path, [END_TEXT], _exited_pid()))
+
+    [event] = _events(tmp_path)
+    assert event["text"] == END_TEXT and "branch" not in event

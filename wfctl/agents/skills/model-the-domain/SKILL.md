@@ -112,7 +112,7 @@ outside the capability, set `State` to `accepted` and fill the `Contexts` and
 lowercase letters and digits joined by single hyphens, such as
 `session-continuity`, because wfctl turns each name into a folder name. Don't
 fill the lines while the contexts are still proposed, since wfctl reads names
-only from an accepted page.
+only from an accepted page (`references/evidence.md`, *Which lines wfctl reads*).
 
 ## When to use
 
@@ -136,9 +136,11 @@ moves no boundary, whatever its kind or size. Such a change skips this method
 and goes on to level 3 of the skill that sent it here. A bug fix that changes
 what a modeled term means belongs here, and `.agents/skills/design-passes`
 sends one. Not for work whose language and boundaries an accepted record or
-spec already settles. Not for a capability the table above leaves in the right
-column. Not for quality drivers, which go to `architecture-design`. Not for how
-code expresses a settled model, which is `.agents/skills/clean-code`.
+spec already settles, except to update the domain page, which
+`references/evidence.md` covers in *Keeping an accepted page current*. Not for a
+capability the table above leaves in the right column. Not for quality drivers,
+which go to `architecture-design`. Not for how code expresses a settled model,
+which is `.agents/skills/clean-code`.
 
 ## Authority
 
@@ -161,6 +163,7 @@ code expresses a settled model, which is `.agents/skills/clean-code`.
 | to choose a construct or name a Context Map relationship | [references/ddd-heuristics.md](references/ddd-heuristics.md) |
 | to draw a Context Map, timeline or Aggregate | [references/visual-language.md](references/visual-language.md) |
 | to judge whether a claim is strong enough to hand on | [references/evidence.md](references/evidence.md) |
+| to update an accepted page, or see which of its lines wfctl reads | [references/evidence.md](references/evidence.md), its last two sections |
 | to write the durable model | copy [domain-model-template.md](domain-model-template.md) |
 | which book chapter a reference carries | [references/source-map.md](references/source-map.md) |
 
@@ -171,7 +174,7 @@ Depth sets how much of the loop runs. It never picks between this skill and
 
 | Depth | Use when | Smallest output | `process.md` sections |
 | --- | --- | --- | --- |
-| Explore | the problem or the language is unclear | scenarios, language tensions, one sketch, questions | 1–2 |
+| Explore | the problem or the language is unclear | scenarios, language tensions, a sketch if one answers a question, questions | 1–2 |
 | Strategic | scope, ownership or integration changes | contexts, Context Map, a record or `wfctl arch none` | 1–3, 5–6 |
 | Tactical | rules or transaction boundaries change | invariants, Aggregate candidates, code feedback | 1–2, 4–6 |
 | Review | a model already exists | evidence trace, challenged assumptions, corrected sketches | whichever the model covers |

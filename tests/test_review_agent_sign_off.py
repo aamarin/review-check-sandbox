@@ -122,6 +122,18 @@ def test_at_the_cap_it_signs_off_writes_its_note_and_sends_it(
     assert _review.pending_at_head(repo, "637-x").pending == {}
 
 
+def test_the_agents_sign_off_names_its_branch_in_the_log(tmp_path: Path, repo: Path) -> None:
+    """A shared `WFCTL_STATE_DIR` log is split by the branch each event names,
+    so without one the sign-off is missing from the branch's measurement (#1196)."""
+    grant(tmp_path)
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+    lines = (state(tmp_path) / "events.jsonl").read_text().splitlines()
+    assert [e.get("branch") for e in map(json.loads, lines)
+            if e["event"] == "review-agent-sign-off"] == ["637-x"]
+
+
 def test_help_names_the_persons_sign_off() -> None:
     """FR-016. An agent reading the help learns the person's command is the
     way out when this one refuses."""

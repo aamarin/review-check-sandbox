@@ -88,6 +88,8 @@ def run(
     parent = plan["parent"]
     handle = plan["handle"]
     session = plan["session"]
+    # A hook from before the field, still running as wfctl is upgraded, sends none.
+    named = {"branch": plan["branch"]} if plan.get("branch") else {}
     state_dir = Path(plan["state_dir"])
     texts = plan["texts"]
     wait_cap = float(plan.get("wait_cap", WAIT_CAP))
@@ -104,7 +106,7 @@ def run(
         if i:
             sleep(gap)
         code = _send(handle, text, timeout)
-        append_event(state_dir, SEND_EVENT, session=session, text=text, exit=code)
+        append_event(state_dir, SEND_EVENT, **named, session=session, text=text, exit=code)
         if code != 0:
             return
 

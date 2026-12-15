@@ -887,6 +887,13 @@ fails. A failure prints one `⚠` line and doesn't change the command's exit
 code. Removing the label stops these collections, and what was already
 collected stays.
 
+If `WFCTL_STATE_DIR` is set, every branch writes to one event log, and
+measure counts only the events that name the branch it measures. It leaves out
+an event that names no branch, such as an install recorded before wfctl added
+the field, since nothing shows which branch wrote it. Without
+`WFCTL_STATE_DIR`, each branch has its own log, and every event in it counts.
+Review runs don't name a branch, so a shared folder still mixes them.
+
 If the branch was never labelled, `--recover START END` adds a range you name,
 as two ISO 8601 times in UTC. On a branch you haven't measured before, that run
 measures only the range. A later run with no option measures the whole branch

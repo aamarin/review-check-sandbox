@@ -10,10 +10,16 @@ green unless a test here reads the shipped files.
 """
 from __future__ import annotations
 
+import json
 import re
+import shlex
+import subprocess
 from importlib.resources import files
 from pathlib import Path
 
+import pytest
+
+from tests.test_review import commit, push_to_main, review_repo
 from wfctl.arch import _records as _arch
 from wfctl._plan_review import COPY_NAME, REPORT_NAME, read_report
 
@@ -549,3 +555,775 @@ def test_the_revise_mode_passes_the_finding_id_for_the_test_plan_half() -> None:
     revise = _flat("## 3. The revise mode", "## 4.")
     assert "run `/test-planning` with that finding's ID for the test plan's half" in revise
     assert "run `/test-planning` with the finding for" not in revise
+
+
+# #1039: plan review gives every open BLOCKER and undecided MAJOR a
+# disposition before tasks. Each test reads the shipped command, skill, or
+# rubric, since that prose is what the agent follows and nothing else reads it.
+
+_RUBRIC = _SKILL_DIR / "references" / "review-rubric.md"
+_TASKS_COMMAND = _AGENTS / "commands" / "speckit.tasks.md"
+
+
+def _revise() -> str:
+    return _flat("## 3. The revise mode", "## 4. What this pipeline names")
+
+
+def _hand_back() -> str:
+    return _flat("## 8. Hand back", "## What this command does not say")
+
+
+def _section1() -> str:
+    return _flat("## 1. Which run this is", "## 2. The method")
+
+
+def _blocker_tests() -> str:
+    text = " ".join(_RUBRIC.read_text().split())
+    return text[text.index("### BLOCKER") : text.index("### MAJOR")]
+
+
+def test_the_revise_steps_take_majors_through_the_shared_method() -> None:
+    """C1 (O1). The revise steps took BLOCKERs alone, so a MAJOR nobody read
+    and a MAJOR the agent chose not to fix looked the same in every report,
+    finding 7 of the #1040 evaluation."""
+    revise = _revise()
+    step1 = revise[revise.index("1. Read `FEATURE_DIR/plan-review.md`") : revise.index("2. Check each")]
+
+    assert "undecided MAJOR" in step1
+    assert "`.agents/skills/resolving-engineering-findings/SKILL.md`" in revise
+    assert "apply to BLOCKERs and MAJORs alike" in revise
+
+
+def test_a_review_with_no_blocker_continues_into_revise_for_its_majors() -> None:
+    """C2 (O2). With no BLOCKER open the pass reads `done`, and the pipeline
+    sends the plan straight to tasks, so widening the revise row alone never
+    reaches a MAJOR with no BLOCKER beside it (record
+    `1039-plan-majors-resolved-in-review-run`)."""
+    hand_back = _hand_back()
+
+    assert "once the scan file section is written" in hand_back
+    assert "no open BLOCKER and an undecided MAJOR is open" in hand_back
+    assert "continue into section 3 for the undecided MAJORs in this session before handing back" in hand_back
+
+
+def test_every_place_that_named_one_way_into_revise_names_the_continuation() -> None:
+    """C34 (O2). Five sentences said the revise row was the only way into
+    section 3. Left as they were, an agent following the continuation would
+    read the command telling it not to revise."""
+    text = _wrapper()
+    head = " ".join(text.split("The method lives in")[0].split())
+    description = _arch._frontmatter(text).get("description", "")
+    revise = _revise()
+
+    assert "continuation" in description
+    assert "continuation" in head[head.index("2. A **revision**") : head.index("3. A **scan**")]
+    assert "continuation" in _section1()
+    assert "continuation" in revise[: revise.index("1. Read")]
+    assert "in the revise mode or the continuation" in _hand_back()
+    assert "Only the `revise` row revises" not in " ".join(text.split())
+    assert "Reached only when section 1 chose it" not in " ".join(text.split())
+
+
+def test_an_open_blocker_hands_back_and_revise_takes_both_priorities() -> None:
+    """C3 (O3). A review that left a BLOCKER and a MAJOR open must not revise
+    in the session that loaded the skill. It hands back, and the revise row
+    resolves both together."""
+    hand_back = _hand_back()
+
+    assert "If the report has an open BLOCKER, hand back as usual" in hand_back
+    assert "takes the BLOCKERs and the undecided MAJORs together" in hand_back
+
+
+def test_a_fix_makes_the_pass_stale_and_a_deferral_leaves_the_plan() -> None:
+    """C4 (O4). A fix counts toward the cap of 3, and a deferral or rejection
+    must not, or every nonmaterial MAJOR would cost a review round."""
+    revise = _revise()
+
+    assert "A fix makes the pass read stale" in revise
+    assert "counts toward the review cap of 3" in revise
+    assert "only deferred or rejected MAJORs leaves `plan.md` unchanged" in revise
+    assert "the pass reads `done`" in revise
+
+
+def test_a_deferred_or_rejected_major_is_one_handoff_line() -> None:
+    """C7 (O7, O16). A deferral with no issue loses the finding at the next
+    session, a rejection with no check is the agent grading its own plan,
+    and a security MAJOR set aside by the agent alone is what the shared
+    method forbids."""
+    revise = _revise()
+
+    assert "`rejected: plan review <feature> <ID> \"<title>\" at plan.md <identity>: <the check and its result>`" in revise
+    assert "`.agents/skills/writing-an-issue/SKILL.md`" in revise
+    assert "the `rejected` line below, with the check that settled it" in revise
+    assert "A security MAJOR is fixed in this round or put to the user" in revise
+    assert "never defers or rejects one alone" in revise
+    assert "A rejected MAJOR doesn't make the run stop" in revise
+
+
+def test_a_deferred_line_names_its_issue_and_counts_at_any_identity() -> None:
+    """C18 (O18). A `deferred` line that counted only at one identity would
+    file the same follow-up again after every plan edit, and a `rejected`
+    MAJOR that counted at any identity would survive an edit that makes it
+    hold."""
+    section1 = _section1()
+
+    assert "`deferred: plan review <feature> <ID> \"<title>\" to #<n>`" in _revise()
+    assert "A `deferred` entry counts at any identity" in section1
+    assert "A `rejected` entry counts only at the `plan.md` identity it names, whether it is for a BLOCKER or a MAJOR" in section1
+
+
+def test_revise_takes_blocker_and_major_only() -> None:
+    """C24 (O24). The maintainer kept this branch to BLOCKER and MAJOR and
+    moved MINOR dispositions to #1184, so a MINOR step here would add a
+    review obligation nobody approved."""
+    revise = _revise()
+
+    assert "This mode takes BLOCKER and MAJOR findings only" in revise
+    assert "this mode gives it no disposition" in revise
+    assert "each undecided MINOR" not in revise
+
+
+def test_only_undecided_majors_reach_revise_the_continuation_and_the_table() -> None:
+    """C25 (O25). A deferred MAJOR stays `open` in every later report, since
+    the reviewer doesn't read the handoff, so a step that read every open
+    MAJOR would file its follow-up again on each run."""
+    section1 = _section1()
+
+    assert "An *undecided* MAJOR is a MAJOR finding whose status in the report is `open` and that has no counting `deferred` or `rejected` entry" in section1
+    assert "The revise rows, the continuation in section 8, and the table in section 3 read only undecided MAJORs" in section1
+    assert "undecided MAJOR" in _hand_back()
+
+
+def test_the_stop_row_needs_no_undecided_major_and_revising_ends_one_of_two_ways() -> None:
+    """C26 (O26). With every BLOCKER rejected and a MAJOR open, the stop row
+    and the revise row both matched one report. The stop row now needs no
+    undecided MAJOR, and the revise run then hands back or stops depending
+    on whether the MAJOR dispositions edited the plan."""
+    stop = [r for r in _mode_rows() if _outcome(r).startswith("none: name the rejected BLOCKERs")]
+    revise = _revise()
+
+    assert len(stop) == 1, stop
+    assert "no undecided MAJOR is open" in stop[0]
+    assert "If those dispositions edited `plan.md`, the run hands back" in revise
+    assert "If they left `plan.md` unchanged, the run stops for the rejected BLOCKERs" in revise
+
+
+def test_the_command_may_file_an_issue_and_every_skill_it_names_ships() -> None:
+    """C27 (O27). A deferral the agent isn't granted to file is a permission
+    prompt nobody answers under auto-approve, and a skill path that resolves
+    nowhere is an instruction nobody can follow. `writing-an-issue` records a
+    refused create with `report-block issue-create`, so without that grant an
+    unattended run could neither file nor record the refusal, and retried
+    until it stalled (#1194). Only that form is granted, since round 3 took
+    `report-block` out as a way to hold a decision."""
+    text = _wrapper()
+    allowed = _arch._frontmatter(text).get("allowed-tools", "")
+
+    assert "Bash(wfctl issue create*)" in allowed
+    assert "Bash(wfctl report-block issue-create*)" in allowed
+    assert allowed.count("report-block") == 1
+    names = set(re.findall(r"\.agents/skills/([a-z0-9-]+)/", text))
+    assert {"writing-an-issue", "resolving-engineering-findings"} <= names
+    missing = [n for n in sorted(names) if not (_AGENTS / "skills" / n / "SKILL.md").exists()]
+    assert not missing, missing
+
+
+def test_an_in_place_review_hands_back_its_majors_for_the_next_run() -> None:
+    """C28 (O28). A session that ran the review itself loaded the skill, and
+    revising there would put the reviewer and the fixer in one context,
+    which `plan-review-boundaries` forbids."""
+    independence = _flat("## 6. Independence", "## 7. Write the scan file")
+
+    assert "continuation doesn't run after an in-place review" in independence
+    assert "hands back with the undecided MAJORs listed" in independence
+    assert "the next `/plan-review` resolves them" in independence
+    assert "the review ran in a fresh context (section 6)" in _hand_back()
+
+
+def test_a_test_plan_only_major_goes_to_test_planning() -> None:
+    """C32 (O36). Revise edits only `plan.md`, so a MAJOR whose evidence is all
+    in `test-plan.md` would be revised with nothing to change, as a BLOCKER
+    was before #1174 routed it."""
+    revise = _revise()
+
+    assert "An undecided MAJOR that cites `test-plan.md` and not `plan.md` goes to `/test-planning` with that finding's ID" in revise
+    assert "this run edits `plan.md` for none of it" in revise
+
+
+def test_a_test_plan_only_major_still_puts_its_maintainer_decision_in_the_plan() -> None:
+    """The C12 walkthrough's sixth run followed "edits `plan.md` for none of
+    it" and left a decision reserved for the maintainer in `test-plan.md`
+    alone. wfctl holds on the BLOCKER the reviewer grades from `plan.md`'s
+    "Open for the maintainer" section, so nothing was sure to hold it."""
+    revise = _revise()
+    route = revise[revise.index("An undecided MAJOR that cites `test-plan.md` and not `plan.md`") :]
+    route = route[: route.index("4. Do not run `setup-plan.sh`")]
+    step = revise[revise.index("### A decision only the maintainer makes") :]
+
+    assert "except its \"Open for the maintainer\" item" in route
+    assert "`Decides` names the maintainer" in route
+    assert "before running `/test-planning`" in route
+    assert "even when the finding cites only `test-plan.md`" in step
+    assert "points to the test plan's entry instead of repeating it" in step
+
+
+def test_every_open_escalation_gets_an_item_whichever_run_wrote_it() -> None:
+    """Code review c1, run 004. A BLOCKER citing only `test-plan.md` goes to
+    review mode, where `/test-planning` escalates it and the testing reviewer
+    accepts that, so the revise mode's rule never ran and nothing held the
+    decision. Seven commands run `/test-planning`, so the rule reads the test
+    plan's entries instead of following each route."""
+    step = _revise()
+    step = step[step.index("### A decision only the maintainer makes") :]
+    names = _flat("## 4. What this pipeline names", "## 5. Where the review writes")
+
+    assert "Read the test plan's `Escalations` after every `/test-planning` run this command makes, and in a review before the testing reviewer starts" in step
+    assert "whose `Decides` names the maintainer, with no `answered:` line and no item, needs an item, whichever run wrote it" in step
+    assert "update the `plan.md` row of the test plan's `Inputs` table" in step
+    assert "add an item for each open maintainer escalation, as section 3's step on maintainer decisions says" in names
+
+
+def _security_text() -> str:
+    revise = _revise()
+    return revise[revise.index("### What a security finding puts in the plan files") :]
+
+
+def test_one_rule_says_what_a_security_finding_puts_in_the_plan_files() -> None:
+    """Security review s1, runs 003 and 004, and code review c1, run 004.
+    Three fixes each added an exception where a reviewer had found one, and
+    the next review found another place. The rule lists every place once. The
+    testing rubric accepts an escalation only when it says who decides and
+    what holds until then, so the entry keeps both."""
+    rule = _security_text()
+
+    assert "`plan.md` and `test-plan.md` are both pushed" in rule
+    assert "neither one describes a weakness that isn't fixed" in rule
+    assert "The \"Open for the maintainer\" item names only the finding's ID" in rule
+    assert "The `Escalations` entry gives the ID in place of the question, and keeps `Decides: maintainer` and a `Held` that doesn't describe the weakness" in rule
+    assert "The reassessment holds only the finding IDs, the choice, and a line saying the maintainer has the five answers" in rule
+    assert "under the item or on the test plan's `answered:` line, says only that it was answered, by whom, and where" in rule
+    assert _revise().count("a `Held` that doesn't describe the weakness") == 1
+
+
+def _trunk_read() -> str:
+    """The one command in the security rule's fenced block."""
+    section = _wrapper().split("### What a security finding puts in the plan files")[1]
+    blocks = re.findall(r"```bash\n(.*?)```", section.split("\n## ")[0], re.DOTALL)
+    assert len(blocks) == 1, f"expected one command in the security rule, found {blocks}"
+    return blocks[0].strip()
+
+
+def test_the_security_rule_is_off_only_where_the_trunk_reads_true() -> None:
+    """The maintainer, 2026-12-15: a repository that files security findings on
+    its tracker writes them in its plan files too. Code review run 006 found
+    the rule named no read and no default, so an agent could read the branch's
+    copy, and a branch could turn the rule off for itself (#1190, gap 6)."""
+    rule = _security_text()
+
+    assert "never from the working tree, since a branch can edit its own copy" in rule
+    assert "This rule is off only when every copy you read sets `file_security_findings` to `true`" in rule
+    assert "It stays on for anything else: a missing file or key, any other value, such as `\"yes\"`, or a read that fails or can't run" in rule
+    assert "If that copy's `trunk` names another branch, read `git show origin/<trunk>:wfctl.json` too" in rule
+    assert rule.index("This rule is off only") < rule.index("`plan.md` and `test-plan.md` are both pushed")
+
+
+def test_the_security_rules_read_is_granted_where_the_rule_is_followed() -> None:
+    """`allowed-tools` is a ceiling on the turn, so a read with no grant stops
+    at a prompt nobody answers in an unattended run. `/speckit.tasks` records
+    answers under the same rule, so it needs the read too."""
+    assert _trunk_read() == "git show origin/HEAD:wfctl.json"
+    for command in (_WRAPPER, _TASKS_COMMAND):
+        allowed = _arch._frontmatter(command.read_text()).get("allowed-tools", "")
+        assert "Bash(git show origin/*:wfctl.json)" in allowed, command.name
+
+
+@pytest.mark.parametrize(("trunk", "branch", "off"), [
+    pytest.param({"file_security_findings": True}, {}, True, id="trunk-true"),
+    pytest.param({}, {"file_security_findings": True}, False, id="only-the-branch-true"),
+    pytest.param(None, {"file_security_findings": True}, False, id="no-file-on-the-trunk"),
+])
+def test_the_security_rules_read_answers_from_the_trunk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    trunk: dict[str, bool] | None, branch: dict[str, bool], off: bool,
+) -> None:
+    """Runs the command the rule names in a clone whose branch and trunk
+    disagree. A read that answered from the branch would let a branch turn the
+    rule off for itself (`security-findings-filing-opt-in`, E1)."""
+    repo = review_repo(tmp_path, monkeypatch)
+    if trunk is not None:
+        push_to_main(tmp_path, repo, "wfctl.json", json.dumps(trunk))
+    commit(repo, "wfctl.json", json.dumps(branch))
+
+    read = subprocess.run(shlex.split(_trunk_read()), cwd=repo, capture_output=True, text=True)
+    setting = json.loads(read.stdout).get("file_security_findings") if read.returncode == 0 else None
+
+    assert (setting is True) is off
+
+
+def test_tasks_records_a_security_answer_by_the_same_rule() -> None:
+    """The tasks step tells the session to record the maintainer's answer in
+    `plan.md`, which is pushed. With no pointer to the rule, a repository that
+    keeps findings private would push the answer in full (#1190, gap 3)."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    gate = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+
+    assert "An answer about a security finding follows \"What a security finding puts in the plan files\" in the `/plan-review` command" in gate
+
+
+def test_an_answer_closes_the_item_and_its_escalation() -> None:
+    """Code review c1, run 005. An answer recorded only under the item left
+    the escalation it points to open, and `opening-a-change` and the post-code
+    testing review read only the test plan, so both would ask again."""
+    revise = _revise()
+    step = revise[revise.index("### A decision only the maintainer makes") :]
+
+    assert "If the item points to an `Escalations` entry, add its `answered:` line under the test plan's `Open clarifications` too" in step
+    assert "and the one `plan.md` row of the test plan's `Inputs` table that \"A decision only the maintainer makes\" names" in revise
+
+
+def test_a_session_that_missed_a_security_answer_asks_for_it_again() -> None:
+    """Security review s1, run 004. The recorded answer leaves out what was
+    decided, so a session started after a restart could guess it."""
+    rule = _security_text()
+
+    assert "A session that finds such an answer and wasn't in that conversation asks the maintainer for it again, and never infers it" in rule
+
+
+def test_tasks_stop_on_an_open_maintainer_escalation() -> None:
+    """Code review c1, run 004. The tasks step runs `/test-planning` itself
+    when an input changed, after the last plan review, so it checks the test
+    plan's entries as well as `plan.md`."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    gate = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+    carry = tasks[tasks.index("## Carry the test plan's obligations") :]
+
+    assert "An `Escalations` entry in `test-plan.md` whose `Decides` names the maintainer stops this step the same way while it has no `answered:` line and no answered item" in gate
+    assert "A plan sign-off answers neither" in gate
+    assert "After that run, check its `Escalations` again" in carry
+
+
+def test_a_done_pass_with_an_undecided_major_revises_only_when_nothing_is_owed() -> None:
+    """C35 (O38, TR-034). A `done` pass with an undecided MAJOR left by a run
+    that stopped early must revise, and a `done` pass with a changed input or
+    an owed testing review must still review. If the new row left out either
+    condition, two rows would match one report."""
+    done = [r for r in _mode_rows() if r.startswith("| `done` ")]
+    none_row = [r for r in done if _outcome(r).startswith("none:")]
+    revise_row = [r for r in done if _outcome(r) == "revise"]
+    review_row = [r for r in done if _outcome(r).startswith("review of the same plan")]
+
+    assert len(none_row) == len(revise_row) == len(review_row) == 1, done
+    assert "no undecided MAJOR is open" in none_row[0]
+    assert "every checked input row matches its file now" in revise_row[0]
+    assert "no testing review is owed" in revise_row[0]
+    assert "an undecided MAJOR is open" in revise_row[0]
+    assert "does not match" in review_row[0] and "a testing review is owed" in review_row[0]
+    assert "the three `done` rows" in _input_check()
+    assert "the two `done` rows" not in _input_check()
+
+
+def test_the_stop_row_matches_blockers_that_wait_on_the_maintainer() -> None:
+    """C37 (O40). A BLOCKER for an unanswered maintainer item can't be fixed
+    by a revise run, so without a stop the pipeline would repeat an empty
+    revise until the stall count stopped it."""
+    stop = [r for r in _mode_rows() if _outcome(r).startswith("none: name the rejected BLOCKERs")]
+
+    assert len(stop) == 1, stop
+    assert "is an unanswered \"Open for the maintainer\" item" in stop[0]
+    assert "\"Open for the maintainer\" items that wait on the maintainer" in _outcome(stop[0])
+
+
+def test_a_maintainer_decision_becomes_a_blocker_the_agent_never_clears() -> None:
+    """C30 (O34). wfctl holds the pass only on an open BLOCKER. A decision the
+    agent put to the maintainer, left in the conversation, ends with the
+    session, and an agent that answered it or signed it off would make the
+    decision the maintainer reserved."""
+    revise = _revise()
+    step = revise[revise.index("### A decision only the maintainer makes") :]
+
+    assert "a reassessment chooses `escalate`" in step
+    assert "\"Open for the maintainer\" section" in step
+    assert "A security finding follows the rule at the end of this section instead" in step
+    assert "Never answer an item, edit `plan.md` to make one moot, or run `wfctl step sign-off`" in step
+    assert "with auto-approve on or off" in step
+    assert "A revise run leaves such a BLOCKER, as step 5 says" in step
+    assert "with who gave it and where" in step
+    assert "unanswered \"Open for the maintainer\" item is another finding this run can't fix" in revise
+
+
+def test_the_rubric_grades_security_and_reserved_decisions_as_blockers() -> None:
+    """C31 (O35). The rubric's BLOCKER tests are what turn a security weakness
+    and a maintainer decision into the BLOCKER wfctl holds on. The rubric
+    stays pipeline-neutral (`plan-review-boundaries`), so the command names
+    the section and the materiality test it means."""
+    blockers = _blocker_tests()
+    rubric = _RUBRIC.read_text()
+    names = _flat("## 4. What this pipeline names", "## 5. Where the review writes")
+
+    assert "a material security weakness the plan leaves unresolved" in blockers
+    assert "A security finding that isn't material keeps the priority the other tests give it" in blockers
+    assert "an item the plan reserves for a named decision-maker has no recorded answer naming who gave it and where" in blockers
+    assert "An answer that doesn't name who gave it and where counts as no answer" in blockers
+    assert "Open for the maintainer" not in rubric
+    assert "resolving-engineering-findings" not in rubric
+    assert "\"Open for the maintainer\" section" in names
+    assert "step 2 of `.agents/skills/resolving-engineering-findings/SKILL.md`" in names
+
+
+def test_the_tasks_command_sends_an_undecided_major_back_to_plan_review() -> None:
+    """C36 (O39). A run that stopped between the scan file and the
+    dispositions leaves a `done` pass with an undecided MAJOR, and nothing
+    in wfctl reports it until #1159. The tasks command reads the report and
+    the handoff from disk, so the check survives a restart and a
+    compaction."""
+    text = " ".join(_TASKS_COMMAND.read_text().split())
+    allowed = _arch._frontmatter(_TASKS_COMMAND.read_text()).get("allowed-tools", "")
+    step = text[text.index("## Resolve undecided MAJORs before generating tasks") : text.index("## Carry the test plan's obligations")]
+
+    assert "Before generating tasks, read `FEATURE_DIR/plan-review.md`" in step
+    assert "`## In Flight` lines" in step
+    assert "counting `deferred` or `rejected` line" in step
+    assert "run `/plan-review` first and generate no tasks" in step
+    assert "Bash(wfctl state-dir*)" in allowed
+
+
+def _approval() -> str:
+    revise = _revise()
+    return revise[revise.index("### Approving MAJOR dispositions") : revise.index("### A decision only the maintainer makes")]
+
+
+def test_the_command_reads_auto_approve_and_treats_silence_as_off() -> None:
+    """C5 (O5). An agent that read a missing key or a failed command as
+    auto-approve on would set dispositions an attended user expected to
+    approve, the way brainstorm guards against."""
+    section1 = _section1()
+    allowed = _arch._frontmatter(_wrapper()).get("allowed-tools", "")
+
+    assert "read `auto_approve`" in section1
+    assert "Anything other than `true`, including an absent key or a failed command, means auto-approve is off" in section1
+    assert "Run `wfctl status --json`" in section1
+    assert "Bash(wfctl status*)" in allowed
+
+
+def test_with_auto_approve_off_the_agent_shows_the_table_and_waits() -> None:
+    """C6 (O6, O32). The maintainer asked for this split on 2026-12-14: an
+    attended run that set MAJOR dispositions itself would make decisions the
+    user expects to make."""
+    approval = _approval()
+
+    assert "If auto-approve is off, show the user one table before acting" in approval
+    assert "the finding, the proposed disposition, and the reason or check behind it" in approval
+    assert "Act on no row until the user answers" in approval
+    assert "BLOCKERs stay out of the table" in approval
+    assert "Accept: act on the row as proposed" in approval
+    assert "A different disposition: act on that one instead" in approval
+    assert "\"Stands\": treat the finding as material, and fix it or ask how" in approval
+    assert "follow the approval step below" in _revise()
+
+
+def test_with_auto_approve_on_each_disposition_stays_traceable() -> None:
+    """C21 (O22). An unattended run's dispositions end with the session unless
+    each one sits in something that outlasts it, and the PR body can't carry
+    them until #1159's finding record exists, so naming it would promise a
+    channel nobody built."""
+    approval = _approval()
+
+    assert "If auto-approve is on, set each disposition without asking, except a decision only the maintainer makes" in approval
+    assert "the finding stays in `plan-review.md` under its ID" in approval
+    assert "a deferral is a filed issue" in approval
+    assert "`## Reassessment` section of `plan.md`" in approval
+    assert "The PR body doesn't list dispositions until #1159's finding record exists" in approval
+    assert "the PR body lists" not in approval
+
+
+def _report_format() -> str:
+    return " ".join((_SKILL_DIR / "references" / "report-format.md").read_text().split())
+
+
+def test_the_report_format_defines_repeats_and_its_family() -> None:
+    """C8 (O8). Every reader of a `Repeats` link, the reviewer and the command,
+    needs one place that says what it names and how its family counts. When
+    five planning files each restated the rule, a fix to one left the other
+    four describing a chain instead of a family (#1039 PR-021)."""
+    text = _report_format()
+    fields = text[text.index("## A finding") :]
+
+    assert "`Corroborated by`, and the optional `Repeats`" in fields
+    assert "`- Repeats: PR-NNN`" in fields
+    assert "The family is every finding reachable through `Repeats` links in either direction" in fields
+    assert "The family's count is the number of its findings whose status is `fixed`" in fields
+    assert "A link to an ID that isn't in the report adds nothing to the count" in fields
+    example = _example()
+    pr002 = example[example.index("### PR-002") :]
+    assert "- Repeats: PR-001" in pr002
+
+
+def test_the_skill_marks_repeats_and_checks_for_a_reassessment() -> None:
+    """C9 (O9). The planning agent writes `## Reassessment`, so a heading with
+    nothing under it would satisfy a check that read the heading alone. The
+    definition lives in `report-format.md` only, so a second copy can't
+    drift from it."""
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+    step6 = skill[skill.index("### 6. Form findings") :]
+
+    assert "10. `Repeats`" in step6
+    assert "`references/report-format.md`" in step6[step6.index("10. `Repeats`") :]
+    assert "Whenever findings from an earlier report are carried forward, in a re-review or a full review" in step6
+    assert "A family with three `fixed` findings needs a `## Reassessment` subsection in `plan.md` headed `### <first ID in the family>`" in step6
+    assert "or its heading has no answers and choice under it, file a MAJOR `Assumption Challenge` finding" in step6
+    shipped = [p for p in _AGENTS.rglob("*.md") if "`Repeats` links in either direction" in " ".join(p.read_text().split())]
+    assert shipped == [_SKILL_DIR / "references" / "report-format.md"], shipped
+
+
+def test_the_command_writes_a_reassessment_before_the_third_fix() -> None:
+    """C10 (O10, O21). #622 ran 12 reviews fixing one kind of defect. The
+    count comes from the report, since plan edits are never commits and
+    `wfctl corrections` counts nothing for a plan."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+
+    assert "as `.agents/skills/plan-review/references/report-format.md` defines the family and its count" in step
+    assert "either direction" not in step
+    assert "When the count reaches two, write the reassessment before the third fix" in step
+    assert "one `### <first ID in the family>` subsection" in step
+    assert "`.agents/skills/resolving-engineering-findings/references/reassessment.md`" in step
+    assert "the `Reviewed` lines of the earlier sections in `FEATURE_DIR/scans/plan-review.md`" in step
+    assert "report's `## Reviewed inputs` rows" not in step
+    assert "`.agents/skills/design-levels/SKILL.md`" in step
+    assert "tell the user which link dangles" in step
+    for path in re.findall(r"`\.agents/skills/([^`]+)`", step):
+        assert (_AGENTS / "skills" / path).exists(), path
+
+
+def test_an_attended_run_puts_the_reassessment_choice_in_the_table() -> None:
+    """C19 (O19). A redesign or an escalation changes more than one finding,
+    so an attended run that acted on the choice alone would make the
+    decision the table exists to show the user."""
+    approval = _approval()
+
+    assert "its row also carries the reassessment's choice" in approval
+    assert "waits for the user's answer before acting on that choice" in approval
+
+
+def test_lens_8_runs_on_every_review_and_files_unjustified_additions_as_major() -> None:
+    """C11 (O11). Lens 8 ran only when a reviewer chose it, and filed what it
+    found as an `Enhancement Suggestion`, so a plan could add an extension
+    point with no caller and no review would grade it (#1040 finding 8). The
+    rubric stays pipeline-neutral, so the command names the plan's table."""
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+    step5 = skill[skill.index("### 5. Review through independent lenses") : skill.index("### 6. Form findings")]
+    rubric = " ".join(_RUBRIC.read_text().split())
+    lens8 = rubric[rubric.index("## Lens 8: Scope and simplicity") : rubric.index("## Priority tests")]
+    major = rubric[rubric.index("### MAJOR") : rubric.index("### MINOR")]
+
+    assert "Every review uses at least these four" in step5
+    assert "4. **Scope and simplicity.**" in step5
+    assert "This lens runs on every review" in lens8
+    assert "the simplest approach that meets the requirements" in lens8
+    for justification in ("a requirement in the spec", "a future need the repository has written down", "a cost that grows"):
+        assert justification in lens8, justification
+    assert "Read the plan's own table of justified complexity first" in lens8
+    assert "Complexity Tracking" not in rubric
+    assert "is a MAJOR `Scope Expansion` finding" in lens8
+    assert "`Enhancement Suggestion` only when it adds nothing to the plan" in lens8
+    assert "cites no requirement, written future need, or growing cost" in major
+    assert "`## Complexity Tracking`" in _flat("## 4. What this pipeline names", "## 5. Where the review writes")
+
+
+def test_every_hand_back_lists_open_blockers_and_majors_with_dispositions() -> None:
+    """C13 (O12). At the cap of 3 the user has to see why the review didn't
+    converge, and wfctl turns auto-approve off there with no table of its
+    own, so the third review's hand-back is the table. `report-block` left
+    the design in round 3, since the agent can lift its own hold. The one
+    grant left records a refused create for `writing-an-issue`, and the
+    command's own steps name no `report-block` hold."""
+    hand_back = _hand_back()
+    text = _wrapper()
+
+    assert "Every review-mode or revise-mode hand-back that leaves an open BLOCKER or MAJOR lists each one with its disposition" in hand_back
+    assert "the third review's hand-back is the table the user reads at the cap" in hand_back
+    assert "report-block" not in text[text.index("## User Input") :]
+
+
+def test_the_source_notes_record_each_convergence_technique() -> None:
+    """C17 (O15). The #1040 evaluation weighed eight techniques for findings
+    7, 8, and 10, and the epic asks which ones the method adopts, adapts, or
+    rejects and why. Without the notes, the next change to the method can't
+    tell a deliberate adaptation from an omission."""
+    notes = (_SKILL_DIR / "references" / "open-source-notes.md").read_text()
+    assert "## Convergence (#1039)" in notes
+    section = notes[notes.index("## Convergence (#1039)") :]
+    for row in (16, 17, 19, 21, 22, 23, 25, 27):
+        assert f"### Row {row}:" in section, row
+        paragraph = section[section.index(f"### Row {row}:") :].split("\n### ")[0]
+        assert re.search(r"^(Adopt|Adapt|Reject)\.", paragraph.split("\n", 2)[2], re.M), row
+
+
+# The paper walkthrough of the installed command (C12) found these. Each
+# would have let an agent following the text do the wrong thing.
+
+
+def test_the_approval_step_reads_auto_approve_again_after_the_review() -> None:
+    """The third plan review turns auto-approve off while the pass is
+    outstanding, and section 1 read the mode before that review ran, so the
+    agent would set dispositions at the cap without the user's table."""
+    approval = _approval()
+
+    assert "Read `auto_approve` from `wfctl status --json` again before this step" in approval
+
+
+def test_an_attended_run_with_an_unanswered_table_waits_without_handing_back() -> None:
+    """Section 8 hands back once the dispositions are done, and said nothing
+    about a table the user hasn't answered, so an agent could invoke the
+    orchestrator and move on past its own question."""
+    approval = _approval()
+
+    assert "end the turn with the table and don't hand back" in approval
+
+
+def test_the_reassessment_comes_before_the_table_and_only_before_a_fix() -> None:
+    """The walkthrough couldn't tell whether to write the reassessment before
+    or after the table, or whether a deferral owes one. A redesign also said
+    "before any edit to `plan.md`", which the reassessment itself is."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+
+    assert "Write it before the approval table, so the table's row can carry its choice" in step
+    assert "A finding that is deferred or rejected owes no reassessment" in step
+    assert "before any other edit to `plan.md` for the finding" in step
+
+
+def test_a_major_put_to_the_maintainer_is_no_longer_undecided() -> None:
+    """A MAJOR put to the maintainer under auto-approve became an "Open for
+    the maintainer" item and stayed undecided, so the next run chose revise
+    for it again beside the item's BLOCKER, and could add a second item."""
+    section1 = _section1()
+
+    assert "and isn't named by an unanswered \"Open for the maintainer\" item in `plan.md`" in section1
+
+
+def test_an_answered_maintainer_item_sends_its_major_back_to_revise() -> None:
+    """Code review c1, run 001. An answered item still named the MAJOR, so
+    `/plan-review` kept it decided and handed back while `/speckit.tasks`,
+    which had no such exclusion, sent the run back to `/plan-review`. The two
+    looped until the auto-continue hook gave up, and nothing applied the
+    answer."""
+    section1 = _section1()
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+
+    assert "Once the maintainer answers the item, the MAJOR is undecided again, so a revise run applies the answer" in section1
+    assert "A MAJOR whose item the maintainer has answered needs a line like any other" in tasks
+
+
+def test_the_tasks_command_stops_on_an_unanswered_maintainer_item() -> None:
+    """`/speckit.tasks` let a MAJOR through when an unanswered item named it,
+    counting on the review to hold the pass. Run by hand, or after a review
+    that missed the item, it generated tasks with the decision still open."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    step = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+
+    assert "If `plan.md` has an unanswered \"Open for the maintainer\" item, generate no tasks" in step
+    assert "with auto-approve on or off" in step
+    assert "doesn't name who gave it and where counts as no answer" in step
+    assert "unless an unanswered" not in step
+    assert step.index("unanswered \"Open for the maintainer\" item") < step.index("counting `deferred` or `rejected` line")
+
+
+def test_an_attended_reassessment_waits_for_the_users_answer_before_editing_the_plan() -> None:
+    """Code review c1, run 001. The reassessment went into `plan.md` before
+    the table, so an attended run edited the plan for a MAJOR before the user
+    answered, which spec US2 scenario 1 and SC-004 rule out."""
+    revise = _revise()
+    step = " ".join(revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")].split())
+
+    assert "write the five answers and the choice into the table's row instead" in step
+    assert "add the section to `plan.md` once the user answers" in step
+
+
+def test_a_blocker_familys_reassessment_goes_into_the_plan_in_either_mode() -> None:
+    """Code review c1, run 002. Moving an attended reassessment into the
+    table's row left a BLOCKER family with nowhere to write one, since
+    BLOCKERs have no row, so the third fix went ahead with no reassessment
+    and the next review spent a round filing the Assumption Challenge."""
+    revise = _revise()
+    step = " ".join(revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")].split())
+
+    assert "If auto-approve is off and the finding is a MAJOR" in step
+    assert "its reassessment goes into `plan.md` before the third fix in either mode" in step
+
+
+def test_a_security_familys_reassessment_keeps_the_mechanism_out_of_the_plan() -> None:
+    """Security review s1, run 003. The five answers describe how a defect
+    works, and `plan.md` is pushed to `specs-trunk`, so a repeating security
+    defect would be published before its fix. The reviewer has to accept the
+    short form, or the next review files it as a missing reassessment."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+
+    assert "A security family's subsection follows the rule under \"What a security finding puts in the plan files\"" in step
+    assert "A security family's subsection needs only the finding IDs, the choice, and a line saying the maintainer has the answers" in skill
+
+
+def test_a_deferral_has_every_tracker_verb_writing_an_issue_runs() -> None:
+    """Code review c1, run 001. `writing-an-issue` searches before it files,
+    comments on a match, and adds a label after the create, so a command
+    granted only `issue create` prompted on every deferral, and nobody answers
+    that prompt under auto-approve."""
+    allowed = _arch._frontmatter(_wrapper()).get("allowed-tools", "")
+
+    for verb in ("create", "search", "comment", "edit", "label"):
+        assert f"Bash(wfctl issue {verb}*)" in allowed, verb
+
+
+def test_the_tasks_command_doesnt_promise_which_row_resolves_the_major() -> None:
+    """`/speckit.tasks` said `/plan-review` chooses a revise row, which is false
+    when a testing review is owed or an input changed. Either route resolves
+    the MAJOR, so the command names the outcome."""
+    text = " ".join(_TASKS_COMMAND.read_text().split())
+
+    assert "since that run chooses a `revise` row" not in text
+    assert "run `/speckit.tasks` again once it hands back" in text
+
+
+def test_end_session_keeps_a_deferred_major_while_its_finding_is_open() -> None:
+    """end-session drops a filed finding, and a deferred MAJOR is filed, so a
+    restart lost the line and the next run asked for the same ruling again
+    (PR #1195)."""
+    text = " ".join((_AGENTS / "skills" / "end-session" / "SKILL.md").read_text().split())
+
+    assert "A `deferred: plan review` entry is an exception too" in text
+    assert "carry it until a plan review marks that finding fixed" in text
+    assert "Leave an entry out only once its finding is fixed, filed, or rejected" in text
+
+
+def test_a_major_citing_both_plans_gets_its_test_plan_half_fixed() -> None:
+    """Only a BLOCKER citing both plans reached `/test-planning`, so a MAJOR
+    citing both had half its evidence left in `test-plan.md` (PR #1195)."""
+    revise = _revise()
+
+    assert "A BLOCKER, or a MAJOR this run fixes, that cites both `plan.md` and `test-plan.md`" in revise
+    assert "An undecided MAJOR that cites `test-plan.md` and not `plan.md` goes to `/test-planning`" in revise
+
+
+def test_the_reassessment_count_includes_this_runs_own_fixes() -> None:
+    """A revise run leaves the report unchanged, so two open findings of one
+    family were both fixed at a count of one and the third fix had no
+    reassessment (PR #1195)."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+
+    assert "add each finding of the family that this run has already fixed, or will fix ahead of this one" in step
+    assert "When the count reaches two, write the reassessment before the third fix" in step
+
+
+def test_a_full_review_keeps_earlier_findings_so_repeat_counts_survive() -> None:
+    """#1190 item 1. A full review that dropped the earlier `fixed` findings
+    left each `Repeats` link naming an absent ID, so a defect fixed twice
+    counted zero and skipped its reassessment. The skill already carries the
+    findings forward in a full review, and this keeps it doing so."""
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+    full = skill[skill.index("Run a full review of the whole of `spec.md` and `plan.md`") : skill.index("### 4. Run the deterministic checks first")]
+
+    assert "When an earlier report exists, still carry its findings forward under their earlier IDs and titles" in full
+    assert "mark each one `fixed` or `open`" in full

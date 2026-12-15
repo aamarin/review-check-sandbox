@@ -219,10 +219,12 @@ def commit_at(sha: str, minute: int, parent: str | None = None) -> dict:
 
 
 def verified_at(minute: int, exit_code: int = 0, kind: str = "full", sha: str = SHA,
-                inconclusive: bool | None = False) -> dict:
+                inconclusive: bool | None = False, dirty: object = False) -> dict:
     event = {"ts": ts(minute), "event": "verify", "kind": kind, "exit": exit_code, "sha": sha}
     if inconclusive is not None:
         event["inconclusive"] = inconclusive
+    if dirty is not None:
+        event["dirty"] = dirty
     return _sources.event_records([event])[0]
 
 
@@ -325,7 +327,7 @@ def test_an_opted_in_security_finding_keeps_its_rule_and_commits(
     summary = measured(state, commit_at(sha_of(repo), 1),
                        _sources.event_records([{"ts": "2099-01-01T00:00:00Z", "event": "verify",
                                                 "kind": "full", "exit": 0, "sha": sha_of(repo),
-                                                "inconclusive": False}])[0])
+                                                "inconclusive": False, "dirty": False}])[0])
 
     assert finding["rule"] == "guard/notes-write" and finding["commits"] == [sha_of(repo)]
     assert "summary" not in finding and "evidence_ref" not in finding and "ref" not in finding
@@ -413,6 +415,50 @@ def test_a_full_verify_counts_only_when_conclusive_and_containing_the_fix(
     assert effort(summary)["code/001/c1/1"]["verification"] == expected
 
 
+@pytest.mark.parametrize("dirty", [True, None, 0, ""],
+                         ids=["dirty", "no-dirty-field", "zero", "empty-string"])
+def test_a_full_verify_counts_only_when_its_event_says_the_tree_was_clean(
+    dirty: object, tmp_path: Path,
+) -> None:
+    """A tree that was dirty before and after the run reads as conclusive, so a
+    verify of uncommitted changes confirmed a fix (#1199). An event written
+    before the flag was recorded can't say which code it ran on, so it doesn't
+    count either."""
+    a_run(tmp_path, "code", 1, [found("code", 1, commits=[SHA])])
+
+    summary = measured(tmp_path, commit_at(SHA, 8), commit_at(DESCENDANT, 9, SHA),
+                       verified_at(30, sha=DESCENDANT, dirty=dirty))
+
+    assert effort(summary)["code/001/c1/1"]["verification"] == "unverified"
+
+
+@pytest.mark.parametrize("edited, expected", [(True, "unverified"), (False, "verified")],
+                         ids=["dirty-throughout", "clean"])
+def test_measure_reads_the_dirty_flag_verify_writes(
+    edited: bool, expected: str, tmp_path: Path, repo: Path,
+) -> None:
+    """Runs `wfctl verify`'s own code, so the two sides can't use different
+    names for the flag while each one's tests pass (#1199)."""
+    from tests.test_review import git
+    from wfctl import _verify
+    (repo / "wfctl.json").write_text(json.dumps({"verify": [["true"]]}))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "fix")
+    fix = git(repo, "rev-parse", "HEAD")
+    state = tmp_path / "measured-state"
+    state.mkdir()
+    a_run(state, "code", 1, [found("code", 1, commits=[fix])])
+    if edited:
+        (repo / "uncommitted.txt").write_text("x")
+
+    assert _verify.perform(state, repo, "637-x") == 0
+
+    events = [json.loads(line) for line in (state / "events.jsonl").read_text().splitlines()]
+    summary = measured(state, *_sources.commit_records(repo, "637-x", "origin/main"),
+                       *_sources.event_records(events))
+    assert effort(summary)["code/001/c1/1"]["verification"] == expected
+
+
 def test_a_table_with_an_entry_that_cant_be_read_is_not_evidence(tmp_path: Path) -> None:
     """The dropped entry vanished from the counts, and the table still read as
     complete, so the run's stored findings were replaced by fewer."""
@@ -442,7 +488,8 @@ def test_a_verify_after_a_trunk_merge_still_holds_the_fix(
 
     commits = _sources.commit_records(repo, "637-x", "origin/main")
     verify = _sources.event_records([{"ts": "2099-01-01T00:00:00Z", "event": "verify", "kind": "full",
-                                      "exit": 0, "sha": head, "inconclusive": False}])[0]
+                                      "exit": 0, "sha": head, "inconclusive": False,
+                                      "dirty": False}])[0]
     summary = measured(state, *commits, verify)
 
     assert any(c.get("parent") for c in commits)
@@ -459,3 +506,15 @@ def test_a_verify_stored_without_its_conclusive_flag_is_not_listed_twice() -> No
     merged = rec.merge(stored, _sources.event_records([{**event, "inconclusive": False}]))
 
     assert [r.get("inconclusive") for r in merged.by_id.values()] == [False]
+
+
+def test_a_verify_stored_without_its_dirty_flag_is_not_listed_twice() -> None:
+    """An older wfctl can store a verify whose event already holds the flag.
+    A new ID would add a second record beside the stored one (#1199)."""
+    event = {"ts": "2026-12-14T10:00:00Z", "event": "verify", "kind": "full", "exit": 0,
+             "sha": "a" * 40, "inconclusive": False}
+    stored = rec.merge(rec.Records(), _sources.event_records([event]))
+
+    merged = rec.merge(stored, _sources.event_records([{**event, "dirty": False}]))
+
+    assert [r.get("dirty") for r in merged.by_id.values()] == [False]

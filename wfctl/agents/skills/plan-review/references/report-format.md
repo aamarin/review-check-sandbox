@@ -119,6 +119,7 @@ finding is about retry behavior the plan leaves to the implementer.
 - Suggested response: State the write order and what the next run does when the
   copy does not match.
 - Corroborated by: single reviewer
+- Repeats: PR-001 (a partial result reads as complete)
 
 One entry per finding, open and fixed alike.
 
@@ -171,9 +172,25 @@ does not match the earlier report's `plan.md` row.
 
 Each finding carries these fields, in this order: `Priority` (BLOCKER, MAJOR, or
 MINOR), `Category`, `Status` (`open` or `fixed`), `Evidence`, `Finding`, `Why it
-matters`, `Suggested response`, and `Corroborated by`. A finding keeps its ID
-across re-reviews, and a fixed finding stays in the report with its status
-changed, so a reader can see what the revision addressed.
+matters`, `Suggested response`, `Corroborated by`, and the optional `Repeats`.
+A finding keeps its ID across re-reviews, and a fixed finding stays in the
+report with its status changed, so a reader can see what the revision
+addressed.
+
+A finding carries `Repeats` when it's the same kind of defect as an earlier
+finding that a revision fixed. It's written `- Repeats: PR-NNN`, with an
+optional family name in parentheses, such as `- Repeats: PR-004 (stale
+cross-reference)`, and it names the most recent earlier finding of that kind.
+This section is the one definition of the field and of how its family is
+counted:
+
+1. The family is every finding reachable through `Repeats` links in either
+   direction.
+2. The family's count is the number of its findings whose status is `fixed`.
+3. A link to an ID that isn't in the report adds nothing to the count.
+
+Counting the whole family, rather than one chain of links, means a reviewer
+who links each new instance to the first finding still reaches the count.
 
 ## A review that could not run
 

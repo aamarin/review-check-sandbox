@@ -216,6 +216,9 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    file still prints a hash, so read `cat`'s error before dropping an entry. Drop a
    `stands: plan review` entry once a plan review marks that BLOCKER fixed or
    the maintainer signs off the plan.
+   A `deferred: plan review` entry is an exception too. Its finding is filed,
+   but plan review reads the entry to know the finding is decided, so carry it
+   until a plan review marks that finding fixed.
 
    "Nothing; between tasks" is a real answer and the common one. A session that
    ends at a clean stopping point had nothing in flight, and saying so is not
