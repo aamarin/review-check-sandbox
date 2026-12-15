@@ -117,7 +117,8 @@ def test_a_folder_a_repository_tracks_is_refused_whatever_git_inherits(
         monkeypatch.setenv("GIT_DIR", str(other / ".git"))
         monkeypatch.setenv("GIT_WORK_TREE", str(home))
 
-    with pytest.raises(PrivateFolderRefused):
+    # The reason too, since a check that git rejects outright also refuses.
+    with pytest.raises(PrivateFolderRefused, match="doesn't ignore it"):
         open_private_folder(folder, tmp_path / "state", timeout=10)
 
 
@@ -134,7 +135,7 @@ def test_a_check_that_runs_out_of_time_is_a_refusal(
     monkeypatch.setenv("PATH", f"{slow.parent}{os.pathsep}{os.environ['PATH']}")
     folder = private_root() / "work"
 
-    with pytest.raises(PrivateFolderRefused):
+    with pytest.raises(PrivateFolderRefused, match="didn't answer within 0.2s"):
         open_private_folder(folder, tmp_path / "state", timeout=0.2)
 
     assert not folder.exists()
