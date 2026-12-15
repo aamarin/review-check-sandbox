@@ -191,9 +191,7 @@ def read_merged(repo_root: Path, began: str | None) -> bool:
     question instead of work done twice. True too when git or the log can't say.
     """
     base = _branch_base(repo_root)
-    if base is None:
-        return False
-    if began is None:
+    if base is None or began is None:
         return True
     since = f"--since=@{int(datetime.fromisoformat(began).timestamp())}"
     try:
@@ -313,6 +311,8 @@ class StartRoute:
     window_actions: list[dict] = field(default_factory=list)
     window_action_total: int = 0
     window_complete: bool = False
+    # Whether work merged to the trunk may be missing from `window_commits`.
+    window_merged: bool = False
     push_state: str | None = None
 
 
@@ -460,6 +460,7 @@ def _with_window(start: StartRoute, window: Window) -> StartRoute:
             window.commits is not None and window.scope != "last-20" and not window.merged
             and max(len(commits), len(window.actions)) <= _WINDOW_ENTRIES
         ),
+        window_merged=window.merged,
         push_state=window.push_state,
     )
 
@@ -701,12 +702,7 @@ def _window_lines(start: dict) -> list[str]:
             commits[0] += f" {within}" if since else ""
     if last_few:
         commits.append("  incomplete: no trunk found")
-    elif (
-        # The one other cause `window_complete` covers, once a list cut short
-        # and a failed git read are ruled out. Each of those prints its own line.
-        total is not None and not start["window_complete"]
-        and max(total, start["window_action_total"]) <= _WINDOW_ENTRIES
-    ):
+    elif start["window_merged"]:
         commits.append(
             "  incomplete: the trunk has commits from this window, and merged work may be "
             "among them"
