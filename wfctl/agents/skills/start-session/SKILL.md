@@ -142,11 +142,11 @@ session, so leave it unopened unless you are changing this skill.
    - The quote comes from `## Next Session TODO` and nowhere else. A status note,
      an inference, and an `## In Flight` line aren't first actions.
    - When you ask a question that holds work, or the user gives a decision,
-     write it to the handoff's `## In Flight` in the same turn, before you ask
+     write it to the handoff's `## In Flight` in the same turn, before you ask it
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
      state-dir` prints.
    - If the report shows `waiting for a reply`, repeat the question and hold.
-   - Ask only for what you need, with a `?`. First run `wfctl ask --from <file>`.
+   - Ask only for what you need, with a `?`, after `wfctl ask --from <file>`.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted since the briefing, run `wfctl status
