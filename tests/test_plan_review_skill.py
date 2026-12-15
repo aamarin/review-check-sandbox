@@ -817,7 +817,7 @@ def test_an_answer_closes_the_item_and_its_escalation() -> None:
     step = revise[revise.index("### A decision only the maintainer makes") :]
 
     assert "If the item points to an `Escalations` entry, add its `answered:` line under the test plan's `Open clarifications` too" in step
-    assert "and the one `plan.md` row of the test plan's `Inputs` table that the last step of this section names" in revise
+    assert "and the one `plan.md` row of the test plan's `Inputs` table that \"A decision only the maintainer makes\" names" in revise
 
 
 def test_a_session_that_missed_a_security_answer_asks_for_it_again() -> None:
@@ -882,7 +882,7 @@ def test_a_maintainer_decision_becomes_a_blocker_the_agent_never_clears() -> Non
 
     assert "a reassessment chooses `escalate`" in step
     assert "\"Open for the maintainer\" section" in step
-    assert "For a security finding, name only the ID" in step
+    assert "A security finding follows the rule at the end of this section instead" in step
     assert "Never answer an item, edit `plan.md` to make one moot, or run `wfctl step sign-off`" in step
     assert "with auto-approve on or off" in step
     assert "A revise run leaves such a BLOCKER, as step 5 says" in step

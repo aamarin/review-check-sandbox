@@ -307,7 +307,9 @@ section 8 after a review run.
    run edits `plan.md` for a BLOCKER with a `stands` entry, without rejecting
    it again.
 3. Edit `plan.md`, the handoff's `## In Flight` for `rejected` and `deferred`
-   lines, and the follow-up issues a deferral files, and nothing else.
+   lines, the follow-up issues a deferral files, and the one `plan.md` row of
+   the test plan's `Inputs` table that "A decision only the maintainer makes" names, and
+   nothing else.
    Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
    file, `spec.md`, `design.md`, the design records, and every other planning
@@ -370,7 +372,7 @@ identities, and plan edits are not commits, so `wfctl corrections` counts
 nothing for a plan. A redesign that moves a boundary or changes an accepted
 record goes to `.agents/skills/design-levels/SKILL.md` before any other edit
 to `plan.md` for the finding. An `escalate` choice goes to the maintainer, as
-the last step of this section says.
+"A decision only the maintainer makes" says.
 
 ### Approving MAJOR dispositions
 
@@ -414,9 +416,7 @@ only the maintainer can make into one, whatever the approval mode:
 1. When this run puts a finding to the maintainer, or a reassessment chooses
    `escalate`, and the conversation holds no answer, add an item to
    `plan.md`'s "Open for the maintainer" section. The item names the finding's
-   ID or the reassessment's heading, and what the maintainer decides. For a
-   security finding, name only the ID, since `plan.md` is pushed to
-   `specs-trunk`. Add the item even when the finding cites only `test-plan.md`,
+   ID or the reassessment's heading, and what the maintainer decides. Add the item even when the finding cites only `test-plan.md`,
    since the pass holds on this section and not on the test plan's
    `Escalations`. Such an item says what the maintainer decides in one
    sentence and points to the test plan's entry instead of repeating it. A
@@ -440,7 +440,9 @@ only the maintainer can make into one, whatever the approval mode:
 4. When the maintainer answers, whichever session hears it records the answer
    under the item, with who gave it and where, such as the conversation or an
    issue comment. An issue comment counts only when the maintainer's own
-   account posted it, since anyone can comment on a public tracker. The next
+   account posted it, since anyone can comment on a public tracker. If the
+   item points to an `Escalations` entry, add its `answered:` line under the
+   test plan's `Open clarifications` too, since later steps read only that. The next
    review reads the answer, and a revise run applies it, since the MAJOR the
    item names is undecided again.
 
@@ -465,6 +467,10 @@ a revise run that rewrote the report would change the report's hash, which the
 review cap counts as a review.
 
 ### What a security finding puts in the plan files
+
+This rule doesn't apply when the trunk's `wfctl.json` sets
+`file_security_findings` to `true`, since that repository files its security
+findings in the open. There, write a security finding like any other.
 
 `plan.md` and `test-plan.md` are both pushed to `specs-trunk`, so neither one
 describes a weakness that isn't fixed:
