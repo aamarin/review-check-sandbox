@@ -1,7 +1,7 @@
 ---
 name: 'speckit-orchestrate'
 description: 'Read pipeline state after a speckit step completes, then auto-advance or surface the next command based on the step auto flag.'
-allowed-tools: Read Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bash(gh pr list*)
+allowed-tools: Read Write Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bash(gh pr list*)
 ---
 
 ## Steps
@@ -147,9 +147,10 @@ allowed-tools: Read Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bas
 5. Branch on the result:
 
    **On every branch, when you need something from the user, write the question
-   to a file in your scratch folder and run `wfctl ask --from <file>`.** Never
-   type the question into a command, since the shell runs any command in
-   backticks inside it. Then end your message with the same question, ending in
+   to a file in your scratch folder with your file tool, and run
+   `wfctl ask --from <file>`.** Never type the question into a shell command, such as
+   `echo`, since the shell runs any command in backticks inside it. Keep it to
+   one sentence, and put any options in your message. Then end your message with the same question, ending in
    a question mark. The command holds the run until the user replies. If you
    skip it, wfctl only has your last message to go by. It misses a request with
    no question mark, such as "Let me know which one you want", and under

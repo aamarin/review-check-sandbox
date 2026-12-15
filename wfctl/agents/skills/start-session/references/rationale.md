@@ -209,10 +209,11 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    reason.
 
    **A hook doesn't end the wait for an answer.** Under auto-approve, the
-   auto-continue hook sends the agent to the pipeline's next command, and it
-   can't see that a question is open. In the #434 walkthroughs, the agent asked
-   and then started a review panel because the hook named one. The hook gives up
-   after three tries, so one line each time is enough.
+   auto-continue hook sends the agent to the pipeline's next command. In the #434
+   walkthroughs, the agent asked and then started a review panel because the hook
+   named one. The hook now holds on a question it finds or one recorded with
+   `wfctl ask` (#1104). It can still miss a request the agent didn't record, and
+   then it gives up after three tries, so one line each time is enough.
 
    **The quote comes from `## Next Session TODO` alone.** `## In Flight` records a
    request the last session didn't finish, and a request quoted there keeps its

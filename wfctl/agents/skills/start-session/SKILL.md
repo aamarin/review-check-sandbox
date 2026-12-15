@@ -1,7 +1,7 @@
 ---
 name: start-session
 description: Use when starting a development session in a git worktree - initializes wfctl session state, loads handoff artifacts from the last session, and reports open work before any code is touched.
-allowed-tools: Read Bash(wfctl start*) Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl issue view*) Bash(wfctl arch context*) Bash(wfctl doctor*) Bash(uv run wfctl doctor*) Bash(uv run --project * wfctl doctor*) Bash(wfctl install-skills*) Bash(uv run wfctl install-skills*) Bash(uv run --project * wfctl install-skills*)
+allowed-tools: Read Write Bash(wfctl start*) Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl issue view*) Bash(wfctl arch context*) Bash(wfctl doctor*) Bash(uv run wfctl doctor*) Bash(uv run --project * wfctl doctor*) Bash(wfctl install-skills*) Bash(uv run wfctl install-skills*) Bash(uv run --project * wfctl install-skills*)
 compatibility: 'Requires wfctl to be installed'
 ---
 
@@ -134,19 +134,20 @@ session, so leave it unopened unless you are changing this skill.
       aren't answers.
    6. Sync a branch that's behind or diverged only for a reason: something
       upstream the work needs, a merge conflict, or a change that invalidates
-      the work or its checks. A rebase, a pull, or any other git operation still
+      the work. A rebase, a pull, or any other git operation still
       needs its usual approval.
 
    On every route:
 
-   - The quote comes from `## Next Session TODO` and nowhere else. A status note,
-     an inference, and an `## In Flight` line aren't first actions.
+   - The quote comes from `## Next Session TODO` and nowhere else, not
+     from `## In Flight`.
    - When you ask a question that holds work, or the user gives a decision,
      write it to the handoff's `## In Flight` in the same turn, before you ask it
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
      state-dir` prints.
    - If the report shows `waiting for a reply`, repeat the question and hold.
-   - Ask only for what you need, with a `?`, after `wfctl ask --from <file>`.
+   - Ask only for what you need, with a `?`. First write the question with your
+     file tool, never the shell, and run `wfctl ask --from <file>`.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted since the briefing, run `wfctl status
