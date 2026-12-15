@@ -617,19 +617,20 @@ def test_an_inherited_git_dir_never_redirects_the_work(
     co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Git hook exports `GIT_DIR`. The bundle would then be built from
-    another clone, and its refs written there (PR-008)."""
+    another clone and go in that project's private folder, and its refs would
+    be written there (PR-008)."""
     other = _checkout(tmp_path / "other")
     head = co.dropped("a")
     state, folder = co.state, co.folder
     before = _refs(co), _refs(other)
     monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
     monkeypatch.setenv("GIT_DIR", str(other.main / ".git"))
-    monkeypatch.setattr(core, "private_dir", lambda *_a, **_k: folder.parent)
 
     result = keep_review_heads(co.worktree, state, BRANCH)
 
     monkeypatch.delenv("GIT_DIR")
     assert result is not None and result.heads == (Head(head, "kept"),)
+    assert result.bundle == folder / "heads.bundle" and _bundled(result.bundle) == {head}
     assert (_refs(co), _refs(other)) == before
 
 
