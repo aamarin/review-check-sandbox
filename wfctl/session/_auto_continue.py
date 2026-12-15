@@ -255,16 +255,21 @@ def question_line(text: str) -> str:
 def record_question(state_dir: Path, branch: str, session: str, asked: str) -> None:
     """Log a question the agent gives `wfctl ask`, unless it's the open one.
 
-    `shown` is false because the command's output goes to the agent. The next
-    stop logs the question again without the field, and prints it for the user.
+    The `shown` field marks a question recorded here, and `_record_from_message`
+    never replaces one. It's false until a stop prints the question, because the
+    command's output goes to the agent. It starts true for a question a message
+    already asked, since that stop has handled the printing.
     """
     from wfctl.core import append_event
-    from wfctl.evidence import open_question
+    from wfctl.evidence import open_question_event
 
-    if open_question(state_dir, branch) != asked:
-        append_event(
-            state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked, shown=False,
-        )
+    opened = open_question_event(state_dir, branch)
+    repeated = opened is not None and opened["text"] == asked
+    if opened is not None and repeated and "shown" in opened:
+        return
+    append_event(
+        state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked, shown=repeated,
+    )
 
 
 def _record_from_message(
@@ -272,27 +277,37 @@ def _record_from_message(
 ) -> bool:
     """Log the question this stop asks, and say whether to print it.
 
-    A message that repeats or quotes the open question, or only the end of it,
-    logs nothing. `asked_question` keeps just the last sentence, which would
-    otherwise replace a fuller question `wfctl ask` recorded. A reworded one is
-    logged, so status shows the newest wording, but isn't printed again.
+    A question from `wfctl ask` stays as recorded until the user replies,
+    whatever the message asks. The agent wrote it to be the question, while
+    `asked_question` keeps only a message's last sentence, such as "Sound
+    good?". The first stop after the command prints it.
+
+    Otherwise a message that repeats the open question, or only the end of it,
+    logs nothing. A reworded or longer one is logged, so status shows the newest
+    wording, but isn't printed again.
     """
     from wfctl.core import append_event, resolve_branch
     from wfctl.evidence import open_question_event
 
     branch = resolve_branch(repo_root)
     opened = open_question_event(state_dir, branch)
-    already = None if opened is None else opened["text"]
-    unshown = opened is not None and opened.get("shown") is False
+    if opened is not None and "shown" in opened:
+        if opened["shown"] is not False:
+            return False
+        append_event(
+            state_dir, QUESTION_EVENT,
+            session=session, branch=branch, text=opened["text"], shown=True,
+        )
+        return True
     asked = asked_question(payload.get("last_assistant_message"))
-    if already is not None and (
-        asked is None or already.removeprefix("…") in asked or asked in already
-    ):
-        asked = already if unshown else None
     if asked is None:
         return False
+    if opened is not None:
+        already = opened["text"]
+        if asked.endswith(already.removeprefix("…")) or asked in already:
+            return False
     append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
-    return already is None or unshown
+    return opened is None
 
 
 def _malformed(payload: object) -> bool:
