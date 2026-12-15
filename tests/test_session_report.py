@@ -733,3 +733,138 @@ def test_the_more_line_says_nothing_about_mentions_when_none_were_checked() -> N
     ))
     assert "3 more" in out
     assert "mentions" not in out
+
+
+# --- the notices the briefing has to include (#434) ---
+
+_STOP = "2026-12-14T09:12:40Z"
+
+
+def _handoff(in_flight: str | None = "- Nothing; between tasks") -> str:
+    """A handoff `wfctl end` wrote, with its first action filled in."""
+    section = "" if in_flight is None else f"## In Flight\n\n{in_flight}\n\n"
+    return (
+        f"# Session Summary: 2026-12-14 — 432-x\n\n{section}"
+        "## Next Session TODO\n\n- [ ] Run the suite\n"
+    )
+
+
+def _notices(payload: dict) -> list[tuple[str, str]]:
+    return [(n["kind"], n["text"]) for n in payload["notices"]]
+
+
+def _notice_block(payload: dict) -> list[str]:
+    """The lines under `Notices`, up to the next blank line."""
+    lines = _render(payload).splitlines()
+    if "Notices" not in lines:
+        return []
+    rest = lines[lines.index("Notices") + 1:]
+    return rest[:rest.index("")] if "" in rest else rest
+
+
+_UNREAD = {
+    "Issue": ("verbs", "view"), "Parent": ("verbs", "parent"), "PR": ("changes", "branch"),
+}
+
+
+@pytest.mark.parametrize(("over", "kind", "words"), [
+    (dict(stale_since=lambda: _STOP), "stale-handoff",
+     f"the handoff hasn't changed since the last stop at {_STOP}"),
+    (dict(handoff=lambda: _handoff("- asked: run the review?\n- waiting on a push")), "in-flight",
+     "In Flight has 2 entries from the last session, quoted in the handoff below"),
+    (dict(handoff=lambda: _handoff("- (fill in)")), "in-flight-unfilled",
+     "the last handoff left In Flight unfilled"),
+    *[(dict(answers={read: (None, "timeout")}), "tracker",
+       f"{label}: timeout, so the {label[0].lower() + label[1:] if label != 'PR' else label}'s "
+       "state is unknown")
+      for label, read in _UNREAD.items()],
+    (dict(commits=lambda key: (2, [Commit("a", "x", False), Commit("b", "y (#432)", True)])),
+     "untracked-commits", "1 commit doesn't mention #432"),
+    (dict(commits=lambda key: (2, [Commit("a", "x", False), Commit("b", "y", False)])),
+     "untracked-commits", "2 commits don't mention #432"),
+    (dict(uncommitted=lambda: [" M a.py"]), "uncommitted", "1 uncommitted change"),
+    (dict(uncommitted=lambda: [" M a.py", "?? b", "?? c"]), "uncommitted", "3 uncommitted changes"),
+])
+def test_each_fact_out_of_its_ordinary_state_gives_one_notice(
+    over: dict, kind: str, words: str,
+) -> None:
+    """C11. The briefing is free prose, so a fact the report doesn't list is a
+    fact the agent can drop as routine with nothing showing it happened
+    (`session-briefing-covers-notices`)."""
+    payload = _session_report.build_session_report(_BASE, _readers(**over))
+
+    assert [k for k, _ in _notices(payload)] == [kind]
+    assert words in _notices(payload)[0][1]
+    block = _notice_block(payload)
+    assert len(block) == 1
+    assert block[0].startswith("  ⚠ ") and words in block[0]
+
+
+@pytest.mark.parametrize(("holder", "words"), [
+    ("other", "another conversation holds this branch"),
+    ("none", "no conversation holds this branch"),
+    ("unknown", "can't tell which conversation this is"),
+])
+def test_a_session_this_conversation_does_not_hold_gives_a_notice(holder: str, words: str) -> None:
+    """C11. `wfctl resume` and `wfctl end` refuse a caller that doesn't hold the
+    branch, so the user hears about it before the first refusal."""
+    payload = _session_report.build_session_report({**_BASE, "session_holder": holder}, _readers())
+
+    assert [k for k, _ in _notices(payload)] == ["session-holder"]
+    assert words in _notices(payload)[0][1]
+
+
+def test_several_notices_print_in_the_contracts_order() -> None:
+    """C11. The stale handoff comes first, since it decides whether the next
+    action can be trusted."""
+    payload = _session_report.build_session_report(
+        {**_BASE, "session_holder": "other"},
+        _readers(
+            stale_since=lambda: _STOP,
+            handoff=lambda: _handoff("- asked: run the review?"),
+            answers={read: (None, "failed") for read in _UNREAD.values()},
+            commits=lambda key: (1, [Commit("a", "x", False)]),
+            uncommitted=lambda: [" M a.py"],
+        ),
+    )
+
+    assert [k for k, _ in _notices(payload)] == [
+        "stale-handoff", "in-flight", "session-holder", "tracker", "tracker", "tracker",
+        "untracked-commits", "uncommitted",
+    ]
+    assert len(_notice_block(payload)) == 8
+
+
+@pytest.mark.parametrize("base", [_BASE, {**_BASE, "issue": "unknown", "branch": "main"}])
+def test_a_report_with_every_fact_ordinary_prints_notices_none(base: dict) -> None:
+    """C12. `none` and `not-applicable` are answers, not failed reads: a branch
+    with no PR and a session on `main` are both ordinary."""
+    payload = _session_report.build_session_report(base, _readers(
+        handoff=_handoff,
+        answers={("verbs", "parent"): (None, "none"), ("changes", "branch"): (None, "none")},
+        commits=lambda key: (1, [Commit("a", "x (#432)", True if key else None)]),
+    ))
+
+    assert "Notices: none" in _render(payload).splitlines()
+    assert payload["notices"] == []
+
+
+@pytest.mark.parametrize(("entry", "kind"), [
+    ("- Nothing; between tasks", None),
+    ("Nothing; between tasks", None),
+    ("- Nothing; between tasks. The suite is green.", None),
+    (None, None),
+    ("- (fill in)", "in-flight-unfilled"),
+    ("- Nothing yet, but the push is waiting", "in-flight"),
+    ("- asked: run the review?\n  No answer yet.", "in-flight"),
+    ("- Nothing; between tasks\n- asked: run the review?", "in-flight"),
+])
+def test_in_flight_gives_a_notice_only_when_something_was_in_flight(
+    entry: str | None, kind: str | None,
+) -> None:
+    """C13. `end-session` writes the ordinary answer by hand, so it arrives with
+    and without the list marker and with a sentence after it. An entry that only
+    starts like it, or sits beside it, is a request the user is owed."""
+    payload = _session_report.build_session_report(_BASE, _readers(handoff=lambda: _handoff(entry)))
+
+    assert [k for k, _ in _notices(payload)] == ([kind] if kind else [])

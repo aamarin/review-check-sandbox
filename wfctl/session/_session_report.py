@@ -319,6 +319,7 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         "applying_records": applying,
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
+        "notices": [],
     })
     return payload
 
