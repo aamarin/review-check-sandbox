@@ -126,6 +126,30 @@ def test_the_evidence_reference_says_how_an_accepted_page_stays_current() -> Non
     ) == []
 
 
+def test_the_skill_and_template_lead_to_the_upkeep_rules() -> None:
+    """The upkeep rules shipped with nothing pointing to them, and `SKILL.md`
+    described `evidence.md` only as a way to judge a claim, so an agent updating
+    a page had no reason to open it (found by the #1096 walkthrough)."""
+    skill = (_SKILL / "SKILL.md").read_text()
+    loads = _section(_SKILL / "SKILL.md", "## Load what the task needs")
+    template = (_SKILL / "domain-model-template.md").read_text()
+
+    assert re.search(r"^\| to update an accepted page.*evidence\.md", loads, re.MULTILINE)
+    assert "references/evidence.md" in template.split("## Domain vision statement")[0]
+    assert "Which lines wfctl reads" in skill
+
+
+def test_the_heuristics_claim_only_what_clean_code_carries() -> None:
+    """`ddd-heuristics.md` sent a reader to `clean-code` for stated assertions,
+    and the source map says nobody carries them."""
+    heuristics = (_REFS / "ddd-heuristics.md").read_text()
+    supple = next(line for line in (_REFS / "source-map.md").read_text().splitlines()
+                  if line.startswith("| 10 Supple Design"))
+
+    assert "Assertions" in supple and "not carried" in supple
+    assert "stated assertions" not in _flat(heuristics)
+
+
 def test_the_templates_amended_line_leaves_the_context_names_alone(tmp_path: Path) -> None:
     """The line sits among the header lines wfctl reads, so a page that uses it
     must give the same names as one that doesn't. The line is taken from the
