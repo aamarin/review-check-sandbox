@@ -26,6 +26,11 @@ auto-approve on — design gates answered into the record, review stops run thro
 It says "this session", "another session", or "an unknown session", never the
 session's ID, the same way `wfctl status` reports who holds a branch.
 
+A grant also carries the branch's ID, and the mode is on only while the branch
+still has that ID (`approvals-carry-branch-id.md`). This means a new branch that
+reuses a deleted branch's name starts with the mode off. A grant from before this
+change has no ID, so the user turns the mode on again once after upgrading.
+
 `wfctl auto-approve on` is refused in two cases:
 
 1. Another session holds the branch. The refusal names `/start-session`, which
@@ -355,6 +360,9 @@ that means something by them. Evidence may not import session continuity, so
 the caller's session identity reaches the grant as an argument from the command
 that runs it.
 
+The mode file and the `mode` event both have a `branch_id` field. Without it, a
+grant counts for no branch.
+
 The `mode` event has a `session` field. Older events have none, and `wfctl auto-approve` reports a grant from one of them as made by an
 unknown session.
 
@@ -413,3 +421,6 @@ and a read that can't establish it has to leave one in.
   is refused and names `wfctl auto-approve on`, since no prompt can ask
   about the flag
 - 2026-11-20  accepted    — Agreed for #407 on 11/20/2026 · drawing drawings/approval-mode-is-stored-intent-data-flow.svg sha256:e8c760567009
+- 2026-12-15  amended     — #1212: a grant carries the branch's ID, so a new
+  branch that reuses a deleted branch's name doesn't get the mode, and a grant
+  from before this change has to be given again
