@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: evidence-and-derivation
 ---
 
@@ -82,3 +82,4 @@ A report that mentions another review's finding, such as TR-004 of a different f
 - 2026-12-15  proposed  — #1182: plan review and testing review rounds need a record that shows what nobody decided
 - 2026-12-15  proposed  — #1182: corrected the count of testing review reports read, from 18 to 19
 - 2026-12-15  proposed  — #1182: a report that names an ID no heading gives is refused, after two fixes that matched forms each missed one
+- 2026-12-15  accepted  — #1182: the maintainer accepted it in the #1182 session, after the final checks on PR #1225 passed

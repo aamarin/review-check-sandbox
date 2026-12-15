@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: evidence-and-derivation
 ---
 
@@ -67,3 +67,4 @@ A branch planned before this change shows the line as `unmet` if its report has 
 
 - 2026-12-15  proposed  — #1182: status has to report an undecided MAJOR without holding the pipeline
 - 2026-12-15  proposed  — #1182: the plan review found that the line read a step state, so it now reads only the report and the round file
+- 2026-12-15  accepted  — #1182: the maintainer accepted it in the #1182 session, after the final checks on PR #1225 passed
