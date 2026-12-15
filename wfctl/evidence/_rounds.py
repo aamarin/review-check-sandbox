@@ -469,8 +469,8 @@ def _document_problems(
 ) -> list[str]:
     """What is wrong with a fix whose evidence is a file in the spec folder.
 
-    The file is named by where it resolves, so `./plan.md` and a symlink are
-    compared with the same reviewed row as `plan.md`.
+    Files are matched by where they resolve, so `./plan.md`, a link, and the file
+    it points to are all compared with the row the report gives any of them.
     """
     match = _DOCUMENT.fullmatch(ref or "")
     if match is None:
@@ -484,17 +484,21 @@ def _document_problems(
             return [f"{finding}: {named} isn't in the spec folder"]
         if not path.is_file():
             return [f"{finding}: no file {named} in the spec folder"]
-        name = path.relative_to(root).as_posix()
+        # These two have rules of their own, which still hold when one is a link.
+        name = next((own for own in (_TEST_PLAN, "plan.md") if (root / own).resolve() == path),
+                    path.relative_to(root).as_posix())
+        # Only this review's own report, since another one can be from another round.
+        report = root / f"{review}.md"
+        text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
+        rows = _plan_review.reviewed_identities(text)
         if name == _TEST_PLAN:
             # A reviewer and the implementer write below the planned part, so
             # the whole file can change with nothing fixed.
             now, row = _plan_review.planned_part_identity(path), f"{_TEST_PLAN} (planned part)"
+            read = [rows[row]] if row in rows else []
         else:
             now, row = _plan_review.identity(path), name
-        # Only this review's own report, since another one can be from another round.
-        report = root / f"{review}.md"
-        text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
-        read = _plan_review.reviewed_identities(text).get(row)
+            read = [value for listed, value in rows.items() if (root / listed).resolve() == path]
     except (OSError, RuntimeError, ValueError) as e:
         return [f"{finding}: can't read {named}: {e}"]
     # Checked when it was first stored, and the file can have changed since.
@@ -506,11 +510,11 @@ def _document_problems(
             if _is_document_fix(stored) and "ref" not in stored["evidence"] else "")
     # Both files are always reviewed, so a missing row doesn't mean the fix added
     # the file. Any other file with no row can be one the fix added.
-    if read is None and (name == _TEST_PLAN or (review, name) == (PLAN, "plan.md")):
+    if not read and (name == _TEST_PLAN or (review, name) == (PLAN, "plan.md")):
         return [f"{finding}: no row in {review}.md gives the {row} that was reviewed, so wfctl "
                 f"can't tell whether {name} changed. Cite the commit that fixed it, or leave {finding} out of the table "
                 "to record it as undecided"]
-    if given == read:
+    if given in read:
         return [f"{finding}: {given} is the {name} the review read, as {review}.md lists it, so it "
                 f"shows no change{keep}"]
     if given != now:
