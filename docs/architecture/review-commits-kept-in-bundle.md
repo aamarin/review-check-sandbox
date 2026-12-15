@@ -50,10 +50,11 @@ stop someone who adds the bundle on purpose, or a process that runs as the user.
 3. (I3) A user's script that stages the whole state repository: `git add --all`
 4. (I4) Another account on the machine reading the bundle: `cat kept-review-heads/heads.bundle`
 5. (I7) The folder's ignore file is missing when wfctl writes a bundle: `rm kept-review-heads/.gitignore`
+6. (I9) A bundle is already staged, or in a commit that isn't pushed yet, when wfctl stores the state folder: `git add --force kept-review-heads`
 
 ### Accepts
 
-1. (I5) Someone adds the bundle on purpose: `git add --force kept-review-heads`
+1. (I5) Someone pushes the bundle themselves, or saves a copy under another name that then syncs: `git push`
 2. (I6) Another process running as the same user reads it: `git bundle unbundle heads.bundle`
 3. (I8) Someone deletes the ignore file after the last removal, and a sync runs: `git add --all`
 
@@ -124,8 +125,13 @@ sets the policy for where sensitive files can go.
 7. If wfctl can't find `main` on the remote, it can't name commits that another
    clone would have. It writes no bundle and reports the heads as not kept.
 8. No failure here stops a removal. wfctl prints a warning and goes on.
+9. wfctl's own store doesn't rely on the ignore file. It unstages every bundle
+   before it commits, and it pushes nothing if a commit that isn't pushed yet adds
+   or changes one. The rest of the state still syncs, unless wfctl refuses. Bundles
+   stay local whatever the remote is, until a later change under #1175 allows it.
 
 ## Log
 
 - 2026-12-15  proposed    — #1121: the maintainer chose a local bundle for each branch, left out `main`'s history, and asked for bundles to be treated as sensitive
 - 2026-12-15  proposed    — #1121: adds I7, I8, and the limits on the list, after the #1175 session's comments
+- 2026-12-15  proposed    — #1121: adds I9 and narrows I5, since the maintainer asked wfctl's store to keep out bundles that are already staged or committed

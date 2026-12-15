@@ -14,6 +14,9 @@ Git repository whose top folder is the state dir or `$XDG_STATE_HOME/wfctl`.
 In every other case wfctl commits nothing and says why, and a failed push warns
 and lets the removal go ahead.
 
+Bundles of discarded review commits are an exception. wfctl never commits or
+pushes one (`review-commits-kept-in-bundle.md`).
+
 ## Boundary
 
 ![wfctl commits and pushes the state dir only when the repo's top folder is its own](drawings/state-commit-needs-own-repo-data-flow.svg)
@@ -85,8 +88,12 @@ files that aren't wfctl's, and push them to a remote chosen for something else.
 3. The test suite runs the removal hook, so it needs a guard that keeps a test
    from committing in the developer's real state repository, the same way it
    already guards the spec store's remote.
+4. If a commit that isn't pushed yet adds or changes a bundle of discarded review
+   commits, wfctl pushes nothing and says why, since a push sends every file in
+   the commit.
 
 ## Log
 
 - 2026-12-05  proposed    — #982, wfctl stores the state dir when a worktree is removed
 - 2026-12-05  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
+- 2026-12-15  amended     — #1121: wfctl never commits or pushes a bundle of discarded review commits
