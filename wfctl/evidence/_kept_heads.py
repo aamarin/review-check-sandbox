@@ -320,8 +320,8 @@ class _Scratch:
         """Run git within what's left of the time limit.
 
         It gets its own process group, because `git bundle` starts other
-        processes. Killing git alone leaves them holding the output open, and
-        reading that to its end would outlast the limit.
+        processes. Killing git alone would leave them running, and still writing
+        to the temporary folder, after the removal has gone on.
         """
         if not self.left():
             raise _Stopped("timed-out")
