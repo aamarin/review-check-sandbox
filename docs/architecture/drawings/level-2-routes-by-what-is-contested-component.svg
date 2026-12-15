@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" width="920" height="400" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge { stroke: #ff7b72; }
+      .refused-label { fill: #ff7b72; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="400" rx="8" class="bg"/>
+
+  <rect x="20" y="170" width="130" height="56" rx="6" class="box"/>
+  <text x="85" y="203" text-anchor="middle" class="name">level-2 question</text>
+  <rect x="215" y="170" width="170" height="56" rx="6" class="box"/>
+  <text x="300" y="193" text-anchor="middle" class="name">design-levels</text>
+  <text x="300" y="212" text-anchor="middle" class="label">owns the routing</text>
+  <rect x="480" y="60" width="180" height="56" rx="6" class="box"/>
+  <text x="570" y="83" text-anchor="middle" class="name">model-the-domain</text>
+  <text x="570" y="102" text-anchor="middle" class="label">language, contexts</text>
+  <rect x="480" y="280" width="180" height="56" rx="6" class="box"/>
+  <text x="570" y="303" text-anchor="middle" class="name">architecture-design</text>
+  <text x="570" y="322" text-anchor="middle" class="label">ranked drivers</text>
+  <rect x="760" y="170" width="140" height="56" rx="6" class="box"/>
+  <text x="830" y="193" text-anchor="middle" class="name">one record</text>
+  <text x="830" y="212" text-anchor="middle" class="label">proposed</text>
+  <path d="M150,198 H213" class="edge" marker-end="url(#arrow)"/>
+  <text x="181" y="188" text-anchor="middle" class="label">asks</text>
+  <path d="M345,170 V102 H478" class="edge" marker-end="url(#arrow)"/>
+  <text x="412" y="120" text-anchor="middle" class="label">earns modeling</text>
+  <path d="M300,226 V308 H478" class="edge" marker-end="url(#arrow)"/>
+  <text x="390" y="300" text-anchor="middle" class="label">anything else</text>
+  <path d="M510,116 V278" class="edge" marker-end="url(#arrow)"/>
+  <text x="502" y="192" text-anchor="end" class="label"><tspan x="502">crossing with a</tspan><tspan x="502" dy="1.3em">quality driver</tspan></text>
+  <path d="M660,88 H830 V168" class="edge" marker-end="url(#arrow)"/>
+  <text x="745" y="78" text-anchor="middle" class="label">boundary, no quality</text>
+  <path d="M660,308 H830 V228" class="edge" marker-end="url(#arrow)"/>
+  <text x="745" y="328" text-anchor="middle" class="label">ownership decision</text>
+  <path d="M255,170 V75 H466" class="refused-edge"/>
+  <text x="473" y="80" text-anchor="middle" class="refused-label">✗</text>
+  <text x="360" y="66" text-anchor="middle" class="refused-label">size of the change</text>
+  <path d="M620,280 V130" class="refused-edge"/>
+  <text x="620" y="128" text-anchor="middle" class="refused-label">✗</text>
+  <text x="632" y="192" text-anchor="start" class="refused-label"><tspan x="632">same question</tspan><tspan x="632" dy="1.3em">run again</tspan></text>
+  <text x="20" y="378" text-anchor="start" class="caption">A capability that earns domain modeling goes to model-the-domain, and anything else goes to architecture-design.</text>
+</svg>

@@ -1,6 +1,7 @@
 ---
 status: proposed
 diagram: component
+governs: design-method
 ---
 
 # Level 2 routes by the capability: one that earns domain modeling to `model-the-domain`, everything else to `architecture-design`
@@ -98,30 +99,7 @@ part, and a term doing two jobs is not one part yet.
 
 ## Boundary
 
-```mermaid
-flowchart TB
-    Q["a level-2 question"]
-    subgraph dl["design-levels — owns the routing"]
-        R{"does the capability earn domain modeling?"}
-    end
-    subgraph mtd["model-the-domain"]
-        M["a capability that earns domain modeling<br>language, contexts, invariants"]
-    end
-    subgraph ad["architecture-design"]
-        A["a quality, or ownership where rules are simple<br>ranked drivers, credible approaches"]
-    end
-    subgraph adr["architecture-decisions"]
-        W["one proposed record"]
-    end
-    Q --> R
-    R -->|"earns it"| M
-    R -->|"anything else"| A
-    M -->|"a crossing that carries a quality driver"| A
-    M -->|"a boundary with no quality in contention"| W
-    A --> W
-    A -. "run over the same question again" .-x M
-    R -. "the size of the change" .-x M
-```
+![A capability that earns domain modeling goes to model-the-domain, and anything else goes to architecture-design](drawings/level-2-routes-by-what-is-contested-component.svg)
 
 Two refusals. `architecture-design` never hands a question back into a second
 loop over the same meaning — once the contexts are named, the ranking is its
@@ -171,15 +149,12 @@ goes to `software-design-decisions` when credible alternatives were weighed, and
 to nothing when they were not.
 
 The modeling document is a description, not a decision. It lands under
-`<arch-root>/domain/`, one file per capability, and that subtree joins
-`non_record_subtrees`. Left out of that list, a modeling round that wrote a
-document and decided nothing would satisfy the design gate, whose only question
-is whether the boundary was put. It cannot go in `FEATURE_DIR`: `specs/` is
-gitignored and `spec_root` resolves outside the tree, so a reviewer reading the
-PR never opens it (`the-scan-is-attested-where-the-reviewer-reads`). It cannot
-go in `views/` either: `views/` is not in that list, so a view touched on a
-branch already counts as a level-2 answer. That is a pre-existing gap and is
-left where it was found.
+`<arch-root>/domain/`, one file per capability, and that subtree is in
+`non_record_subtrees`, the list of folders wfctl never reads as records. If it
+weren't on that list, a modeling round that wrote a document and decided nothing
+would satisfy the design gate. The document can't go in `FEATURE_DIR`, since
+`specs/` is gitignored and `spec_root` can resolve outside the tree, so a
+reviewer reading the PR never opens it.
 
 The skill ships as wfctl's own, not as a derived one, and
 `vendor-upstream-skills` says so in the same change. The draft it came from was
@@ -197,6 +172,12 @@ owns every gate, and #100 is where a gate's shape is decided. Its
 per-engagement visual mandate goes to `the-drawing-is-required-at-acceptance`
 and `design-levels`' rendering rules. Its paired human and agent views are #86's
 dual-representation principle, and are not minted a second time here.
+
+The #464 comparison is finished in #1096. The skill's
+`references/source-map.md` lists, chapter by chapter, what the skill carries from
+each book and what it leaves out. This record lists what the draft carried that
+wfctl already owned. Two parts of Evans' distillation, Highlighted Core and
+Cohesive Mechanisms, are still open and are a later work package in #1096.
 
 The routing has no check behind it, and `a-rule-is-expressed-as-a-check`
 explains why that is not a gap. A violation is a question sent to the wrong
@@ -216,3 +197,7 @@ gate, so an edit that drops either pointer fails.
 - 2026-09-24  amended     — routes by whether the capability earns domain
   modeling (Evans ch. 4 and 15, Vernon ch. 2–3), not by whether a meaning is
   contested, which stays one signal among several
+- 2026-12-15  amended     — #1096: the routing is unchanged. Added `governs`,
+  replaced the mermaid drawing with an SVG, removed the claim that `views/`
+  counts as a level-2 answer, which is no longer true, and named where the
+  finished #464 comparison is kept
