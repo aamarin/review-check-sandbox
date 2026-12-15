@@ -114,12 +114,18 @@ _CHECKOUT_ID_FILE = "wfctl-checkout-id"
 
 
 def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
-    """The random ID of this checkout, or None when it has none.
+    """The ID of this checkout, or None when it has none.
 
     wfctl names a project after its main checkout's folder, so `~/work/api` and
     `~/oss/api` share one private folder, and the path can't show which of them
     wrote a report. The ID is in the Git folder every worktree of one checkout
     shares, so they all have the same one, and it moves with the checkout.
+
+    It's a random value from a file there, then the folder's inode number. A
+    copied checkout has the same file, and its trunk may allow sync when the
+    original's doesn't, but a copied folder always gets its own inode. A move
+    to another disk changes the inode too. The reports then stay local, and the
+    store says which line to delete.
     """
     found = subprocess.run(
         ["git", "rev-parse", "--git-common-dir"], cwd=repo_root, capture_output=True, text=True,
@@ -141,7 +147,8 @@ def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
         finally:
             os.unlink(name)
     try:
-        return path.read_text().strip() or None
+        value = path.read_text().strip()
+        return f"{value}-{path.parent.stat().st_ino}" if value else None
     except OSError:
         return None
 
