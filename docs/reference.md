@@ -352,7 +352,10 @@ A run has four steps, and `/fanning-out-code-review` drives them:
 1. `wfctl review start <group>` starts the group's next run. It prints the
    reviewers, how many commits the run covers, and the run's reports folder.
    It writes the commits to `run.json` in that folder. They're every commit
-   since the group's last review, or since the branch left the trunk.
+   since the group's last review, or since the branch left the trunk. A run
+   after the group's first also writes `brief.md` there, a history of the
+   group's earlier runs that every reviewer reads, and prints an `earlier`
+   line naming it.
 2. The agent dispatches one reviewer per ID, each with a fresh context. Each
    reviewer writes a report.
 3. `wfctl review check <group>` completes the run when it expects at least one
@@ -822,8 +825,13 @@ $ wfctl install-skills --agent claude
 ## Measuring a delivery (`measure`)
 
 `wfctl measure` reports what a branch's delivery cost and how each review ran:
-tokens, agent time, time spent waiting on a person, and each review run's
-reason, findings, and cost. It reads the agent's session logs, the branch's
+tokens, agent time, agent effort, time spent waiting on a person, and each
+review run's reason, findings, and cost. Agent time runs from each prompt to
+the agent's last call before the next one. Agent effort adds the time each
+subagent spent working, so it's larger than agent time when subagents run
+side by side or inside a coordinator's turn. It's a lower bound, since the
+records start a subagent's time at its first reply, and the wait before
+that reply isn't counted. It reads the agent's session logs, the branch's
 event log and review runs, and git, and makes no model call. It writes three
 files to the branch's spec folder:
 

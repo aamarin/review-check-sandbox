@@ -166,13 +166,15 @@ def test_a_gap_stays_after_the_damaged_log_is_deleted(tmp_path: Path) -> None:
 def test_only_a_turn_that_runs_a_measurement_is_overhead(
         command: str, measuring: bool, tmp_path: Path) -> None:
     """T009. The script's rule marked 121 design calls that only read its
-    source."""
+    source. #1180: the call before the measuring one stays delivery, since
+    marking the whole turn zeroed a branch whose one session ended in a
+    checkpoint."""
     b.write_session(tmp_path, "s1", [b.prompt(T.format(0)), b.call(T.format(1), "m1"),
                                      b.call(T.format(2), "m2", commands=(command,))])
 
     calls = [r for r in read(tmp_path).by_id.values() if r["kind"] == "call"]
 
-    assert [c["measurement"] for c in calls] == [measuring, measuring]
+    assert [c["measurement"] for c in calls] == [False, measuring]
 
 
 def test_a_background_task_notice_starts_a_turn_of_its_own(tmp_path: Path) -> None:

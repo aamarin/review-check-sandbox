@@ -304,3 +304,74 @@ def test_a_compaction_line_whose_sessions_were_edited_is_a_damaged_line(
 
     assert len(after.damaged) == 1
     assert ("compaction", "u1") in after.by_id
+
+
+def test_a_reread_event_replaces_the_stored_values() -> None:
+    """C25. The event log is an event's only source, so a later read is never
+    a copy from another session."""
+    stored = {"kind": "event", "id": "t/verify/x", "ts": "2026-12-10T01:00:00Z", "source": "wfctl",
+              "event": "verify", "exit": 0}
+    merged = rec.merge(rec.merge(rec.Records(), [stored]), [{**stored, "seconds": 42, "exit": 1}])
+
+    assert (merged.by_id[("event", "t/verify/x")]["seconds"],
+            merged.by_id[("event", "t/verify/x")]["exit"]) == (42, 1)
+
+
+@pytest.mark.parametrize(("step", "kept"), [
+    ("implement 27/27 done  light pass needed at 2cdae44 — run `wfctl verify --light`", "implement"),
+    ("pre-open 0/3 checks — run `wfctl pre-open`", "pre-open"),
+])
+def test_a_stored_end_step_is_trimmed_even_when_its_log_is_gone(tmp_path: Path, step: str,
+                                                                 kept: str) -> None:
+    """C25. Records collected before #1180 hold the status line, and the log
+    that would re-read it can be deleted, so the next merge trims what's stored."""
+    path = tmp_path / "measurement-records.jsonl"
+    old = {"kind": "event", "id": "t/end/x", "ts": "2026-12-10T01:00:00Z", "source": "wfctl",
+           "event": "end", "step": step}
+    rec.write_records(path, rec.Records({("event", "t/end/x"): old}, {}, []))
+
+    after = collected(path)
+
+    assert after.by_id[("event", "t/end/x")]["step"] == kept
+    assert "run `" not in path.read_text()
+
+
+def test_a_reread_commit_and_call_take_the_new_corrects_and_measurement() -> None:
+    """C28. A commit's ID is its sha and a call's its message ID, so a stored
+    record from before #1180 takes the fields this change adds or corrects."""
+    commit = {"kind": "commit", "id": "abc", "ts": "2026-12-10T01:00:00Z", "source": "git",
+              "sha": "abc"}
+    measured = a_call("m1", session="s1", measurement=True)
+    stored = rec.merge(rec.Records(), [commit, measured])
+
+    merged = rec.merge(stored, [{**commit, "corrects": True}, {**measured, "measurement": False}])
+
+    assert merged.by_id[("commit", "abc")]["corrects"] is True
+    assert merged.by_id[("call", "m1")]["measurement"] is False
+
+
+def test_a_stored_end_step_with_no_step_name_is_dropped(tmp_path: Path) -> None:
+    """C25. A status line that names no step has nothing safe to keep, and
+    the line can hold a command."""
+    path = tmp_path / "measurement-records.jsonl"
+    old = {"kind": "event", "id": "t/end/x", "ts": "2026-12-10T01:00:00Z", "source": "wfctl",
+           "event": "end", "step": "— run `wfctl status`"}
+    rec.write_records(path, rec.Records({("event", "t/end/x"): old}, {}, []))
+
+    after = collected(path)
+
+    assert "step" not in after.by_id[("event", "t/end/x")]
+
+
+def test_a_stored_event_number_that_isnt_finite_is_dropped_on_merge(tmp_path: Path) -> None:
+    """C25. A stored record keeps a field its re-read lacks, so a NaN stored
+    before the collector dropped it would reach the summary on every run."""
+    path = tmp_path / "measurement-records.jsonl"
+    old = {"kind": "event", "id": "t/verify/x", "ts": "2026-12-10T01:00:00Z", "source": "wfctl",
+           "event": "verify", "exit": float("nan"), "seconds": 4}
+    rec.write_records(path, rec.Records({("event", "t/verify/x"): old}, {}, []))
+
+    after = collected(path)
+
+    assert "exit" not in after.by_id[("event", "t/verify/x")]
+    assert after.by_id[("event", "t/verify/x")]["seconds"] == 4

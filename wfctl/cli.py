@@ -461,6 +461,7 @@ def start_cmd(
 ) -> None:
     """Initialize agent session context."""
     from wfctl.core import append_event
+    from wfctl._evidence import task_counts
     from wfctl._pipeline import build_report
     from wfctl.evidence import last_session_id
     from wfctl.session import presented_identity
@@ -523,6 +524,7 @@ def start_cmd(
             append_event(
                 agent_dir, "start", branch=branch,
                 step=report.current or "complete", session_id=caller,
+                **task_counts(spec_dir),
             )
             # Only the last outcome names another conversation. `"unknown"` here
             # means the branch's last `start` recorded no id, which is the first
@@ -568,13 +570,16 @@ def start_cmd(
             )
             append_event(
                 agent_dir, "start", branch=branch, step=report.current or "complete",
-                **_identity_kwarg(identity_to_record),
+                **_identity_kwarg(identity_to_record), **task_counts(spec_dir),
             )
         console.print("ℹ Already initialized (use --force to reset)")
         return
 
     step = report.current or "complete"
-    append_event(agent_dir, "start", branch=branch, step=step, **_identity_kwarg(caller))
+    append_event(
+        agent_dir, "start", branch=branch, step=step,
+        **_identity_kwarg(caller), **task_counts(spec_dir),
+    )
     console.print(
         f"[green]✓[/green] Session started — step: {step}, "
         f"next: {report.next_command or '(none)'}"
@@ -1477,6 +1482,7 @@ def resume_cmd() -> None:
     """Re-infer pipeline step, write next-step.md, and print current state."""
     from rich.markup import escape
 
+    from wfctl._evidence import task_counts
     from wfctl._pipeline import build_report, next_step_file, story_complete_file
     from wfctl.evidence import session_started
     from wfctl.core import append_event
@@ -1571,6 +1577,7 @@ def resume_cmd() -> None:
         command=command or "complete", auto=bool(auto),
         **({"digest": mark} if mark else {}),
         **({"review": review} if review else {}),
+        **task_counts(spec_dir),
     )
 
 
@@ -9050,9 +9057,12 @@ def review_start_cmd(
     override_lines = local.override_lines.get(group, [])
     for line in override_lines:
         _say(f"⚠ {line}")
+    from wfctl.evidence import finding_reader
+
     try:
         started = _review.start(
             repo_root, agent_dir, chosen, branch=branch, cap=cap,
+            findings=finding_reader(agent_dir),
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
             notes={"reason": reason, "from_fixes": from_fixes,
@@ -9107,6 +9117,8 @@ def review_start_cmd(
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
     _say(f"reports: {started.run.path}/")
+    if started.brief is not None:
+        _say(f"earlier: {started.brief.line}")
     id_width = max(len(r["id"]) for r in started.reviewers)
     width = max(len(r["model"]) for r in started.reviewers)
     for r in started.reviewers:

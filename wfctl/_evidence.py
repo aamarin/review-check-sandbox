@@ -831,6 +831,32 @@ def _tasks_open(tasks_text: str, spec_dir: Path) -> _TasksOpen:
     return _TasksOpen(bool(tasks_text))
 
 
+def task_counts(spec_dir: Path | None) -> dict[str, int]:
+    """The two counts a `start` or `resume` event carries, so `wfctl measure`
+    can tell new tasks from fixes (`step-events-carry-task-counts`).
+
+    A box the completion record covers isn't incomplete, since a finished
+    `implement` can leave one unticked. Empty with no readable `tasks.md`, so
+    the event says nothing rather than zero.
+    """
+    if spec_dir is None:
+        return {}
+    try:
+        text = (spec_dir / "tasks.md").read_text()
+        done, total = task_tally(text)
+        incomplete = 0
+        if _tasks_open(text, spec_dir).open:
+            incomplete = total - done
+            record = spec_dir / _completion.RECORD
+            copy = _completion.copy_of(record.read_text()) if _file_exists(record) else None
+            if copy is not None:
+                new = _completion.new_incomplete(text, copy, quoted_out)
+                incomplete = sum(new.values())
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return {"tasks_total": total, "tasks_incomplete": incomplete}
+
+
 # The Issue Grouping Map, and the `|---|---|` line markdown puts under every
 # table header. Rows are read by position — the lines after that separator, and
 # the first cell of each — rather than by matching header labels. Both halves of

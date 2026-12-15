@@ -11,10 +11,12 @@ import json
 import re
 import subprocess
 import types
+from datetime import date
 
 import pytest
 from typer.testing import CliRunner
 
+import wfctl._completion as _completion
 import wfctl.tracker
 from wfctl.evidence import record_blocked
 from wfctl.cli import app
@@ -436,3 +438,36 @@ def test_session_leaves_out_the_notices_about_who_decides(
     assert "will never merge" in plain and "your agent decides" in plain
     assert "will never merge" not in session
     assert "your agent decides" not in session
+
+
+def _step_events(storyctl_dir: types.SimpleNamespace) -> list[dict]:
+    lines = (storyctl_dir.agent_dir / "events.jsonl").read_text().splitlines()
+    return [e for e in map(json.loads, lines) if e["event"] in ("start", "resume")]
+
+
+def test_start_and_resume_record_the_task_counts(storyctl_dir: types.SimpleNamespace) -> None:
+    """`wfctl measure` can't rebuild them later, since the records don't keep
+    `tasks.md` as it stood at each event (`step-events-carry-task-counts`)."""
+    storyctl_dir.make_spec_artifact("tasks", content="- [x] T001 a\n- [ ] T002 b\n")
+    assert runner.invoke(app, ["start"]).exit_code == 0
+    assert runner.invoke(app, ["resume"]).exit_code == 0
+
+    found = _step_events(storyctl_dir)
+    assert [e["event"] for e in found] == ["start", "resume"]
+    assert [(e["tasks_total"], e["tasks_incomplete"]) for e in found] == [(2, 1), (2, 1)]
+
+
+def test_a_box_the_completion_record_covers_is_not_an_incomplete_task(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """A finished `implement` can leave a box unticked on purpose. Counting it
+    would label the calls after a review as new build work."""
+    tasks = "- [x] T001 a\n- [ ] T002 deferred\n"
+    storyctl_dir.make_spec_artifact("tasks", content=tasks)
+    record = storyctl_dir.spec_dir / _completion.RECORD
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(_completion.render(tasks, date(2026, 12, 14)))
+    assert runner.invoke(app, ["start"]).exit_code == 0
+
+    (found,) = _step_events(storyctl_dir)
+    assert (found["tasks_total"], found["tasks_incomplete"]) == (2, 0)

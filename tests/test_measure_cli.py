@@ -63,6 +63,7 @@ def test_measure_defaults_to_the_current_branch_and_prints_compact_lines(measure
 
     assert f"measured {b.BRANCH} (1 interval, open)" in out
     assert "tokens out 40" in out
+    assert "agent time 1m 00s · effort 1m 00s · waiting" in out
     assert "measurement.md" in out
 
 

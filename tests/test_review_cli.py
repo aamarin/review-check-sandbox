@@ -2782,3 +2782,21 @@ def test_sign_off_lists_the_commit_only_the_local_trunk_has_under_the_first_grou
     result = run("review", "sign-off", input=f"{head[:7]}\n")
 
     assert f"rabbit    {unpushed[:7]} unpushed" in result.output.splitlines()
+
+
+# --- the earlier line (#696) ----------------------------------------------------
+
+
+def test_only_a_later_run_prints_the_earlier_line(tmp_path: Path, repo: Path) -> None:
+    """The coordinator learns from this line that the reports folder holds a
+    brief, so a first run, an up-to-date group, and a capped group covered by a
+    sign-off print none (FR-001, FR-012)."""
+    commit(repo, "a")
+    first = run("review", "start", "security")
+    second = run("review", "start", "security")
+
+    assert first.exit_code == 0 and second.exit_code == 0, second.output
+    assert not any(line.startswith("earlier:") for line in first.output.splitlines())
+    lines = second.output.splitlines()
+    assert lines[1] == f"reports: {runs(tmp_path) / '002'}/"
+    assert lines[2] == "earlier: run 001 · none completed · findings unrecorded · brief.md"

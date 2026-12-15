@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import subprocess
 from collections import Counter
@@ -23,7 +24,7 @@ from wfctl.tracker import read_text
 from .._findings import (
     DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
 )
-from ._records import instant, is_utc
+from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
                  "layer", "wfctl_version", "content_hash", "source_kind", "source_commit",
@@ -42,13 +43,31 @@ def event_records(events: list[dict]) -> list[dict]:
             kept["verify_kind"] = event["kind"]
         if name == "session-restart-send":
             kept["restart"] = event.get("text") == "/clear" and event.get("exit") == 0
-        # `inconclusive` was read later than the rest, so it stays out of the
-        # identity: a verify stored without it must merge with its re-read.
+        # The ID hashes the fields kept before #1180, so a stored event and its
+        # re-read stay one record. `inconclusive` was read later than the rest
+        # too, so a verify stored without it merges with its re-read. The
+        # fields below are kept outside the hash.
         named = {field: value for field, value in kept.items() if field != "inconclusive"}
         digest = hashlib.sha256(json.dumps(named, sort_keys=True).encode()).hexdigest()[:8]
+        kept = finite(kept)
+        kept.pop("step", None)
+        if step_name(event.get("step")):
+            kept["step"] = step_name(event.get("step"))
+        if name == "verify" and _number(event.get("seconds")):
+            kept["seconds"] = event["seconds"]
+        for count in ("tasks_total", "tasks_incomplete"):
+            if type(event.get(count)) is int and event[count] >= 0:
+                kept[count] = event[count]
         records.append({"kind": "event", "id": f"{ts}/{name}/{digest}", "ts": ts, "source": "wfctl",
                         "event": name, **kept})
     return records
+
+
+def _number(found: object) -> bool:
+    """A duration: a finite count of seconds, since JSON parses NaN and a
+    strict reader of the summary would refuse it."""
+    return (isinstance(found, (int, float)) and not isinstance(found, bool)
+            and (isinstance(found, int) or math.isfinite(found)) and found >= 0)
 
 
 def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict]:
@@ -63,19 +82,28 @@ def commit_records(repo_root: Path, branch: str, trunk: str | None) -> list[dict
     if found is None or not trunk:
         return []
     ref, _ = found
-    listed = _git(repo_root, "log", "--first-parent", "--format=%H %ct %P", ref,
+    # git parses the trailers, so a body that quotes `Corrects:` doesn't count.
+    # The value is a rule's name and is reduced to whether one is there.
+    # `unfold` keeps a folded value on its commit's line, and the unit
+    # separator keeps it apart from the parents.
+    # NUL ends each commit, since a trailer can hold any other line break.
+    listed = _git(repo_root, "log", "--first-parent", "-z",
+                  "--format=%H %ct %P%x1f%(trailers:key=Corrects,valueonly,unfold,separator=%x2C)", ref,
                   *_trunk_before(repo_root, ref, trunk)) or ""
     commits: list[dict] = []
     # Oldest first. A merge isn't a commit of the branch's own, so it isn't a
     # record, but it is on the chain of first parents measure walks to tell
     # whether a verify's commit holds a fix. Each merge is listed, in order, on
     # the commit it was made on top of.
-    for sha, at, *parents in reversed([line.split() for line in listed.splitlines()]):
+    for line in reversed([x for x in listed.split("\0") if x]):
+        head, _, corrects = line.partition("\x1f")
+        sha, at, *parents = head.split()
         if len(parents) > 1:
             if commits:
                 commits[-1].setdefault("merges", []).append(sha)
             continue
-        record = {"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha}
+        record = {"kind": "commit", "id": sha, "ts": _utc_seconds(int(at)), "source": "git", "sha": sha,
+                  "corrects": bool(corrects.strip())}
         commits.append({**record, "parent": parents[0]} if parents else record)
     return commits[::-1]
 
@@ -148,7 +176,8 @@ def pr_records(repo_root: Path, branch: str, seen: str) -> list[dict]:
 
 def _git(repo_root: Path, *args: str) -> str | None:
     """git's output, or None when it failed."""
-    result = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, encoding="utf-8",
+                            errors="replace")
     return result.stdout.strip() if result.returncode == 0 else None
 
 
