@@ -180,10 +180,15 @@ whether the repository has opted in to filing security findings:
    `file_security_findings` to `true`. Under `## In Flight` (step 8 says
    where), write only the issue number, such as `open security finding: #1234`.
    It's a filed finding from then on, so it closes when the issue does.
-2. If wfctl refuses the filing, hold the finding for the maintainer. Tell the
-   maintainer the details in the conversation, and write them nowhere else,
-   since every file a session writes can reach a destination nobody checked.
-   Under `## In Flight`, write only a pointer naming this branch, the date,
+2. If wfctl refuses the filing, hold the finding for the maintainer. Run
+   `wfctl review hold --title "<one line>"` with the details on standard
+   input. wfctl saves them where no repository can commit them, so tell the
+   maintainer the path it prints. Never write the details to a path you
+   choose, since it can reach a destination nobody checked. If the worktree
+   guard refuses the command because the details quote one it blocks, write
+   them to your scratch folder, pass that file as standard input, and delete
+   it. If `wfctl review hold` itself refuses, tell the maintainer the details
+   in the conversation, along with what it said. Under `## In Flight`, write only a pointer naming this branch, the date,
    and a number, such as `private, until fixed: 1167-x, 2026-12-14 1`, so the
    next session knows a finding is open and asks the maintainer for it. Use a
    pointer that says nothing about the defect, since the handoff is pushed.

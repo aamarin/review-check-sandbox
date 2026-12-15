@@ -131,8 +131,8 @@ otherwise. Never leave `--security` off to get past a refusal, and never file
 the finding with another client.
 
 A caller that never files security findings, such as the review round cap in
-`fanning-out-code-review`, gets the finding back unfiled. Stop there, report it
-as held, and let the caller ask the user what to do with it, even in a
+`fanning-out-code-review`, gets the finding back unfiled. Stop there, save it with `wfctl review hold`,
+report it as held, and let the caller ask the user what to do with it, even in a
 repository that opted in.
 
 ## 6. Search for an existing issue
@@ -270,9 +270,10 @@ and a body. If the user asked for a label, add it once you have the key, with
 link. For anything else they asked for, such as an assignee or a milestone,
 wfctl has no verb, so tell the user it wasn't set.
 
-**A held security finding waits for a person.** In an attended session, ask
-where to report it privately. Under auto-approve, report it as held and file
-it nowhere else.
+**A held security finding waits for a person.** Save it with `wfctl
+review hold`, which reads the details from standard input, and give the user
+the path it prints. In an attended session, ask where to report it privately.
+Under auto-approve, report it as held and file it nowhere else.
 
 **An unconfirmed filing isn't filed again.** If `wfctl issue create` exits 0
 without printing an issue key or link, say so and ask the user to check the
