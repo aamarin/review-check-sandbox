@@ -417,6 +417,14 @@ def _is_document_fix(decision: dict) -> bool:
             and decision.get("evidence", {}).get("kind") == "doc")
 
 
+def _found_no_test_plan(root: Path) -> bool:
+    """Whether the plan review looked for the test plan and found none. Its
+    whole-file hash says nothing here, since a new assessment changes it too."""
+    report = root / f"{PLAN}.md"
+    text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
+    return _plan_review.reviewed_identities(text).get(_TEST_PLAN) == "absent"
+
+
 def _document_problems(
     spec_dir: Path, review: str, finding: str, ref: str | None, stored: dict,
 ) -> list[str]:
@@ -447,6 +455,9 @@ def _document_problems(
             now, source, row = _plan_review.identity(path), review, name
         report = root / f"{source}.md"
         text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
+        read = _plan_review.reviewed_identities(text).get(row)
+        if read is None and name == _TEST_PLAN and _found_no_test_plan(root):
+            read = "absent"
     except (OSError, RuntimeError, ValueError) as e:
         return [f"{finding}: can't read {named}: {e}"]
     # Checked when it was first stored. The testing reviewer can have read the
@@ -457,7 +468,13 @@ def _document_problems(
     # so there is nothing here to compare this one with.
     keep = (f". The round already has a fix for {finding}, so leave {finding} out of the table to keep it"
             if _is_document_fix(stored) and "ref" not in stored["evidence"] else "")
-    if given == _plan_review.reviewed_identities(text).get(row):
+    # Both files are always reviewed, so a missing row doesn't mean the fix added
+    # the file. Any other file with no row can be one the fix added.
+    if read is None and (name == _TEST_PLAN or (review, name) == (PLAN, "plan.md")):
+        return [f"{finding}: no row in {source}.md gives the {row} that was reviewed, so wfctl "
+                f"can't tell whether {name} changed. Cite the commit that fixed it, or leave {finding} out of the table "
+                "to record it as undecided"]
+    if given == read:
         return [f"{finding}: {given} is the {name} the review read, as {source}.md lists it, so it "
                 f"shows no change{keep}"]
     if given != now:

@@ -107,11 +107,12 @@ def planned_part_identity(path: Path) -> str:
     return _blob(b"".join(kept))
 
 
-_INPUT_ROW = re.compile(r"^\s*\|\s*(.+?)\s*\|\s*([0-9a-f]{40})\s*\|")
+_INPUT_ROW = re.compile(r"^\s*\|\s*(.+?)\s*\|\s*([0-9a-f]{40}|absent)\s*\|")
 
 
 def reviewed_identities(text: str) -> dict[str, str]:
-    """The identity each input had when the review whose report is `text` read it."""
+    """The identity each input had when the review whose report is `text` read
+    it, or `absent` for one it looked for and didn't find."""
     found: dict[str, str] = {}
     section = None
     for line in text.splitlines():
