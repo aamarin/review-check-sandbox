@@ -129,3 +129,4 @@ reads the answer from `wfctl status --json` like every other hold.
 - 2026-12-15  proposed    — #1104: the hook sent an agent past a question it had asked the user. The maintainer agreed to the rule the same day, and the record still waits for their accept
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/question-holds-unattended-run-state.svg sha256:d2b6df9b3ebe
 - 2026-12-15  amended     — #1104: `wfctl ask` records a question whatever the agent's message says, and the question mark check stays as the backup. The maintainer asked for a hold that doesn't depend on that check
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/question-holds-unattended-run-state.svg sha256:51fe508e9ef1
