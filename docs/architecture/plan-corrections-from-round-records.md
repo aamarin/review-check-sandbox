@@ -15,7 +15,7 @@ wfctl counts in four steps:
 1. **It finds the related findings.** The reviewer links a finding to an earlier one of the same kind with `Repeats` in the report, and a record's `same_as` links two IDs for one finding. Every finding reachable through those links counts toward the same rule. A finding with no link counts alone.
 2. **It counts corrections.** A finding is corrected in a round when it's `open` there, and either its recorded disposition is `applied` or `accepted`, or the next round that lists it says `fixed`. A finding first listed as `fixed` counts as one correction. Each finding counts at most once per round.
 3. **It checks that the history is complete.** Each review that ran has a `## Review` section with a time in `scans/plan-review.md`. If no round was recorded between one review and the next, the count is unknown. It's also unknown if a round file is missing or can't be read, or if a link names a finding that no round lists. A review from before the rule's first finding doesn't matter, so it's ignored once a saved round lists none of the related findings.
-4. **It restarts after a reassessment.** The reassessment in `plan.md` names the round it was written in, and wfctl counts from that round on.
+4. **It restarts after a reassessment.** The reassessment in `plan.md` sets a new baseline for the rule. It names the round it was written in and the corrections already made in that round. wfctl counts every correction after that point, including later ones in the same round. The earlier corrections stay in the round records, and wfctl still prints how many there were in all.
 
 For example, PR-001 is fixed, and then PR-002 is added with `Repeats: PR-001`. Fixing PR-002 brings PR-001 back. The rule has been corrected twice, so wfctl prints 2, and the agent reassesses before the third fix.
 
@@ -60,9 +60,9 @@ The reviewer owns "is this the same kind of defect as an earlier one?". wfctl ca
 
 ## Consequences
 
-The count needs no new file and no new field in the round records. The reassessment in `plan.md` gains one line naming its round. The agent records each fix before it counts for the next related finding, so fixes made in the same run count too.
+The count needs no new file and no new field in the round records. The reassessment in `plan.md` gains one line naming its round and the corrections already made in it. wfctl prints that line for the agent to copy. If the line leaves a correction out, that correction still counts, so a mistake can only cost an extra reassessment. The agent records each fix before it counts for the next related finding, so fixes made in the same run count too.
 
-A plan that was already under review when #1182 shipped has reviews with no record. Its older findings read as unknown, so the next fix to one of them waits for the maintainer unless the history can be recovered. Once the maintainer answers, the reassessment names its round, and the count is known from there.
+A plan that was already under review when #1182 shipped has reviews with no record. Its older findings read as unknown, so the next fix to one of them waits for the maintainer unless the history can be recovered. Once the maintainer answers, the agent writes a reassessment, and the count is known from its baseline. The agent never writes one to clear an unknown count before that answer.
 
 If the agent records a round late, after the next review has started, wfctl treats the earlier review as unrecorded. This can cost an extra question to the maintainer, and never skips a reassessment.
 
@@ -77,3 +77,4 @@ The count still depends on the reviewer linking a repeat. If the reviewer misses
 - 2026-12-15  proposed    — #1190 gap 10: a reopened finding lowered the count, so a third fix could go ahead with no reassessment
 - 2026-12-15  proposed    — #1190: an unknown count is recovered or escalated, as the issue now requires
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:365f9a50f089
+- 2026-12-15  amended     — #1190 plan review: a reassessment also names the corrections already made in its round, so later ones in that round start a new count and the earlier history stays
