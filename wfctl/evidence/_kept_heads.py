@@ -181,7 +181,7 @@ def _read_object(path: Path) -> dict[str, object] | None:
 
 
 def _kept_earlier(list_path: Path) -> set[str]:
-    """The heads the list on disk gives as kept, in whichever bundle.
+    """The heads an earlier removal kept, in whichever bundle, by the list on disk.
 
     The list syncs and bundles don't, so it can name a bundle on another
     machine, or another branch's when `WFCTL_STATE_DIR` gives every branch one
@@ -190,7 +190,8 @@ def _kept_earlier(list_path: Path) -> set[str]:
     heads = (_read_object(list_path) or {}).get("heads")
     return {
         str(h.get("sha")) for h in (heads if isinstance(heads, list) else [])
-        if isinstance(h, dict) and (h.get("state") == "kept" or h.get("reason") == "bundle-elsewhere")
+        if isinstance(h, dict) and (
+            h.get("state") == "kept" or h.get("reason") == "bundle-elsewhere" or h.get("kept_earlier"))
     }
 
 
@@ -555,7 +556,11 @@ class _Removal:
             "bundle": f"{FOLDER}/{BUNDLE_FILE}" if self._held else None,
             "needs": list(_header(self._seen).needs) if self._held else [],
             "heads": [
-                {"sha": h.sha, "state": h.state} | ({"reason": h.reason} if h.reason else {})
+                {"sha": h.sha, "state": h.state}
+                | ({"reason": h.reason} if h.reason else {})
+                # This list replaces the one that said `kept`, and the next
+                # removal would call the commit missing without it.
+                | ({"kept_earlier": True} if h.reason and h.sha in self._earlier else {})
                 for h in heads
             ],
             "unreadable_records": self._unreadable,
