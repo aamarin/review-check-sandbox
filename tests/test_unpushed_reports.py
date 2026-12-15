@@ -352,6 +352,19 @@ def test_a_reviewers_own_state_dir_isnt_taken_for_a_branch(env: Env, also: str) 
     assert probe not in files_at(env.remote)
 
 
+@pytest.mark.parametrize("folder", ["reviews/security/runs/001", "held-findings"])
+def test_an_events_file_beside_a_report_doesnt_hide_it(env: Env, folder: str) -> None:
+    """The search for the branch's `events.jsonl` went past the review folder
+    and took the run's folder for the branch."""
+    folder = f"{PROJECT}/a/reviews/b/{folder}"
+    env.write(f"{folder}/events.jsonl", "{}\n")
+    env.write(f"{folder}/s1.md")
+
+    assert env.store().code == 0
+
+    assert f"{folder}/s1.md" not in files_at(env.remote)
+
+
 def test_a_report_in_a_branch_with_the_folders_name_still_stops_the_push(env: Env) -> None:
     """The control for an unpushed commit."""
     path = f"{PROJECT}/a/reviews/b/reviews/security/runs/001/s1.md"

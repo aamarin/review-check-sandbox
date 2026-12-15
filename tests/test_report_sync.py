@@ -13,11 +13,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.state_repo import (
     BRANCH, OLD, PRIVATE, PROJECT, Env, another_project, files_at, make_env, run, sent, tip,
 )
 from tests.test_review import commit, git, push_to_main
+from wfctl.cli import app
 from wfctl.core import private_root
 from wfctl.evidence import is_sensitive
 from wfctl.session import report_line, store_state
@@ -421,6 +423,69 @@ def test_a_folder_two_checkouts_wrote_to_is_never_sent(
         in stored.lines
     )
     assert not (sent(1) | sent(2)) & files_at(env.remote)
+
+
+def test_a_checkout_with_no_id_still_counts_as_another_one(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read-only `.git` gives a checkout no ID, so it wasn't listed. The list
+    then named only the project that allows sync, and that project's store sent
+    the other one's held finding."""
+    env.sync()
+    env.review()
+    theirs = another_project(env, monkeypatch, PROJECT)
+    (theirs.repo / ".git").chmod(0o555)
+    try:
+        held = CliRunner().invoke(app, ["review", "hold", "--title", "theirs"], input="details\n")
+    finally:
+        (theirs.repo / ".git").chmod(0o755)
+    assert held.exit_code == 0, held.output
+    monkeypatch.chdir(env.repo)
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    assert (
+        f"⚠ {STAYED}another checkout, {theirs.repo}, also wrote to {BRANCH}'s private folder"
+        in stored.lines
+    )
+    assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
+
+
+def test_reports_from_before_a_deleted_list_stay_local(env: Env) -> None:
+    """The next review wrote a new list that named only its own checkout, and
+    the store took every older report for that checkout's."""
+    env.sync()
+    env.review()
+    (env.private / ".checkouts").unlink()
+    env.new_review()
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    assert f"⚠ {STAYED}nothing says which checkout wrote to {BRANCH}'s private folder" in stored.lines
+    assert not (sent(1) | sent(2)) & files_at(env.remote)
+
+
+@pytest.mark.parametrize("path", [
+    "b/held-findings/001.md",
+    "reviews/b/held-findings/001.md",
+    "reviews/b/reviews/security/scratch-s1/probe.py",
+])
+def test_a_branch_with_no_list_doesnt_use_the_one_above_it(env: Env, path: str) -> None:
+    """Branch `637-x/b`'s folder is inside `637-x`'s. With no list of its own,
+    the store judged it by who wrote to `637-x`."""
+    env.sync()
+    env.review()
+    finding = env.private / path
+    finding.parent.mkdir(parents=True)
+    finding.write_text("a finding\n")
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    assert sent() <= files_at(env.remote)
+    assert f"{PROJECT}/{BRANCH}/{path}" not in files_at(env.remote)
 
 
 def test_a_copied_checkout_isnt_the_one_it_was_copied_from(
