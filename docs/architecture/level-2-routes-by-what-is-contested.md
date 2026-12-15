@@ -8,11 +8,11 @@ governs: design-method
 
 ## Context
 
-Level 2 has had exactly one method. `design-levels` says "Use
+Before #464, level 2 had exactly one method. `design-levels` said "Use
 `.agents/skills/architecture-design` for one iteration", and nothing else at
-that level runs a design loop.
+that level ran a design loop.
 
-#464 adds a second one. `model-the-domain` is a Domain-Driven Design method —
+#464 added a second one. `model-the-domain` is a Domain-Driven Design method —
 knowledge crunching over concrete scenarios, a Ubiquitous Language, Bounded
 Contexts and a Context Map, then invariants and the Aggregates that protect
 them. It ends where `architecture-design` ends: a proposed record under
@@ -124,15 +124,15 @@ engagement by scale would reinstate the test that sentence refuses.
 - **A lifecycle sub-step under `brainstorm`.** `a-repo-concern-earns-a-step-hook-or-method`
   refuses it: it stays a method, since nothing downstream depends on its output yet.
   Brainstorm reads the model at level 2, and wfctl reads the page's header for
-  the names of its contexts and outside parties. No step after brainstorm reads
-  the model's language. That changes if `specify` starts reading it the way it
+  the names of its contexts and outside parties. No pipeline step after
+  brainstorm works from the model's language. That changes if `specify` starts reading it the way it
   reads the UI design contract. Then something downstream *is* different, and
   the concern moves to the lifecycle-step arm.
 - **A stage after `/speckit.implement`**, which was #464's first plan.
   `speckit.plan` Phase 1 names the fields in `data-model.md` and `contracts/`,
   and the Ubiquitous Language is what names them. A model built after the code
-  exists describes whatever got built, which `design-levels` lists as a red
-  flag. Implementation evidence is still welcome. The skill's step 8 feeds it
+  exists describes whatever got built. `design-levels` lists a record put off
+  until the design settles as a red flag for the same reason. Implementation evidence is still welcome. The skill's step 8 feeds it
   back, and it lands in *The descent is not one-directional*. The difference is
   between reopening level 2 and following it.
 
@@ -169,13 +169,19 @@ What the candidate skill carried that wfctl already owns is given up rather
 than kept beside it. Its eight pass/fail promotion gates go: `design-levels`
 owns every gate, and #100 is where a gate's shape is decided. Its
 `not applicable - <reason>` prose, where it stood for a boundary, goes to
-`wfctl arch none`; a row of the model document that does not apply still says
+`wfctl arch none`; an entry of the model document that does not apply still says
 `none — <reason>`, because that is a description and not a gate. Its
 per-engagement visual mandate goes to `the-drawing-is-required-at-acceptance`
-and `design-levels`' rendering rules. Its paired human and agent views are #86's
-dual-representation principle, and are not minted a second time here.
+and `design-levels`' rendering rules. Its paired human and agent views, and the
+stable IDs such as `SCN-` and `INV-` that linked them, are #86's
+dual-representation principle, and are not minted a second time here. The
+template numbers its entries within one page instead.
 
-The #464 comparison is finished in #1096. The skill's
+The vision statement the Decision names is the product's own page,
+`domain/vision.md`, when one exists. A capability's document links to it rather
+than repeating it.
+
+#1096 finishes the comparison #464 started. The skill's
 `references/source-map.md` lists, chapter by chapter, what the skill carries from
 each book and what it leaves out. This record lists what the draft carried that
 wfctl already owned. Three parts of Evans' distillation are still open:
@@ -202,5 +208,6 @@ gate, so an edit that drops either pointer fails.
   contested, which stays one signal among several
 - 2026-12-15  amended     — #1096: the routing is unchanged. Added `governs`,
   replaced the mermaid drawing with an SVG, removed the claim that `views/`
-  counts as a level-2 answer, which is no longer true, and named where the
+  counts as a level-2 answer, which is no longer true, corrected what reads the
+  model, listed the stable IDs among what was given up, and named where the
   finished #464 comparison is kept
