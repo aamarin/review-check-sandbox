@@ -91,6 +91,11 @@ class Env:
         assert checked.exit_code == 0, checked.output
         return folder
 
+    def new_review(self, name: str = "more") -> Path:
+        """Another complete run, on a new commit."""
+        commit(self.repo, name)
+        return self.review()
+
     # --- the state repository ----------------------------------------------------
 
     def write(self, path: str, text: str = "x\n") -> Path:
@@ -200,6 +205,25 @@ def make_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
     return Env(tmp_path, repo, state, remote)
+
+
+def another_project(env: Env, monkeypatch: pytest.MonkeyPatch, name: str = "other") -> Env:
+    """A second project on this machine, whose checkout's folder is `name`. It
+    uses the same state repository, and the test is left in its checkout."""
+    home = os.environ["XDG_STATE_HOME"]
+    tmp = env.tmp / f"home-of-{name}-{len(list(env.tmp.glob('home-of-*')))}"
+    tmp.mkdir()
+    repo = review_repo(tmp, monkeypatch)
+    repo = repo.rename(tmp / name)
+    monkeypatch.setenv("XDG_STATE_HOME", home)
+    monkeypatch.chdir(repo)
+    commit(repo, "change")
+    return Env(tmp, repo, env.state, env.remote)
+
+
+def sent(number: int = 1, *, project: str = PROJECT, branch: str = BRANCH) -> set[str]:
+    """The paths `Env.review`'s reports have in the state repository."""
+    return {f"{project}/{branch}/reviews/security/runs/{number:03d}/s{n}.md" for n in (1, 2, 3)}
 
 
 def files_at(repository: Path) -> set[str]:
