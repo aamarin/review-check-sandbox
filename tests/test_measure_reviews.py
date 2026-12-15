@@ -14,6 +14,7 @@ from tests.test_review import commit, git, review_repo
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
 from wfctl.evidence._measure import _claude, _records as rec, _render, _sources, _summary
+from tests.conftest import same_folder
 
 runner = CliRunner()
 
@@ -109,7 +110,7 @@ def test_every_run_is_listed_with_what_made_it_due_and_how_it_ended(tmp_path: Pa
     before = {p: p.read_text() for p in state.rglob("*") if p.is_file()}
 
     events = _sources.event_records([{"ts": T.format(30), "event": "review-sign-off", "sha": "f00"}])
-    found = reviews(*_sources.run_records(state), *events)
+    found = reviews(*_sources.run_records(same_folder(state)), *events)
 
     assert [found[f"code {n}"]["due"] for n in range(1, 6)] == [
         "first", "new commits", "last run unfinished", "after a sign-off", "new commits"]
@@ -129,7 +130,7 @@ def test_a_signed_off_run_says_who_signed_off(tmp_path: Path) -> None:
     run_folder(tmp_path, "code", 1, 0)
     events = _sources.event_records([{"ts": T.format(5), "event": "review-agent-sign-off", "sha": "f00"}])
 
-    assert reviews(*_sources.run_records(tmp_path), *events)["code 1"]["ended"] == "signed off by the agent"
+    assert reviews(*_sources.run_records(same_folder(tmp_path)), *events)["code 1"]["ended"] == "signed off by the agent"
 
 
 def test_a_run_whose_start_isnt_utc_is_summarized_beside_a_sign_off(tmp_path: Path) -> None:
@@ -142,7 +143,7 @@ def test_a_run_whose_start_isnt_utc_is_summarized_beside_a_sign_off(tmp_path: Pa
                 started_at="2026-12-10T01:10:00+00:00", completed_at=None)
     events = _sources.event_records([{"ts": T.format(20), "event": "review-sign-off", "sha": "f00"}])
 
-    found = reviews(*_sources.run_records(tmp_path), *events)
+    found = reviews(*_sources.run_records(same_folder(tmp_path)), *events)
 
     assert found["code 2"]["due"] == "unavailable"
     assert found["code 2"]["ended"] == "open at the cutoff"
@@ -158,7 +159,7 @@ def test_commits_after_a_run_are_unavailable_when_the_next_one_has_no_start(tmp_
     commits = [{"kind": "commit", "id": sha, "ts": T.format(minute), "source": "git", "sha": sha}
                for sha, minute in (("a1", 5), ("a2", 20))]
 
-    found = reviews(*_sources.run_records(tmp_path), *commits)
+    found = reviews(*_sources.run_records(same_folder(tmp_path)), *commits)
 
     assert found["code 1"]["commits_after"] == "unavailable"
 
@@ -171,7 +172,7 @@ def test_a_completed_run_with_no_start_leaves_review_time_partial(tmp_path: Path
     b.write_run(tmp_path, "code", 2, head="f00", base="b00", commits=["f00"],
                 reviewers=[{"id": "c1", "model": "claude", "state": "expected"}],
                 started_at="2026-12-10T01:10:00+00:00", completed_at=T.format(15))
-    records = rec.merge(rec.Records(), [enrolled(), *_sources.run_records(tmp_path)])
+    records = rec.merge(rec.Records(), [enrolled(), *_sources.run_records(same_folder(tmp_path))])
 
     summary = _summary.summarize(records)
 
@@ -206,7 +207,7 @@ def test_findings_are_counted_by_severity_for_each_report(tmp_path: Path) -> Non
     run_folder(tmp_path, "code", 1, 0, completed=4, reports={
         "c1": text, "c2": "Relayed: write denied\nRelayed-at: x\n\nBLOCKER: c\n\nVerdict: Request changes\n"})
 
-    [run] = reviews(*_sources.run_records(tmp_path)).values()
+    [run] = reviews(*_sources.run_records(same_folder(tmp_path))).values()
 
     assert run["findings"] == {"blocker": 1, "major": 1, "minor": 1}
     assert [(r["id"], r["relayed"], r["findings"]) for r in run["reports"]] == [
@@ -407,7 +408,7 @@ def test_code_review_severities_are_counted_and_nothing_else_is(tmp_path: Path) 
             "- Severity: whatever\n\nVerdict: Request changes\n")
     run_folder(tmp_path, "code", 1, 0, completed=4, reports={"c1": text})
 
-    [run] = reviews(*_sources.run_records(tmp_path)).values()
+    [run] = reviews(*_sources.run_records(same_folder(tmp_path))).values()
 
     assert run["findings"] == {"warning": 1, "nit": 1}
 
@@ -417,7 +418,7 @@ def test_a_run_reason_outside_the_allowed_ones_reads_unavailable(tmp_path: Path)
     its reason is held to the same values the scan's is."""
     run_folder(tmp_path, "code", 1, 0, completed=4, reason="see https://u:secret@host/")
 
-    assert reviews(*_sources.run_records(tmp_path))["code 1"]["reason"] == "unavailable"
+    assert reviews(*_sources.run_records(same_folder(tmp_path)))["code 1"]["reason"] == "unavailable"
 
 
 def test_a_restart_counts_only_when_its_send_succeeded() -> None:
@@ -473,7 +474,7 @@ def test_a_security_report_counts_its_severities_as_the_rubric_writes_them(tmp_p
             "Warning: this note is prose\nNit: so is this\n\nVerdict: Request changes\n")
     run_folder(tmp_path, "security", 1, 0, completed=4, reports={"s1": text})
 
-    [run] = reviews(*_sources.run_records(tmp_path)).values()
+    [run] = reviews(*_sources.run_records(same_folder(tmp_path))).values()
 
     assert run["findings"] == {"high": 1, "medium": 1}
 
@@ -512,7 +513,7 @@ def test_a_run_whose_times_arent_utc_keeps_neither(tmp_path: Path) -> None:
     run.write_text(json.dumps({"run": 1, "group": "code", "started_at": "yesterday",
                                "completed_at": "2026-12-10T06:00:00+05:00"}))
 
-    found = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-run"]
+    found = [r for r in _sources.run_records(same_folder(tmp_path)) if r["kind"] == "review-run"]
 
     assert [(r["started"], r["completed"]) for r in found] == [(None, None)]
 
@@ -540,7 +541,7 @@ def test_a_first_group_sign_off_covers_that_group_only(group: str, ended: str, t
     events = _sources.event_records(
         [{"ts": T.format(20), "event": "review-first-sign-off", "group": "rabbit", "head": "f00"}])
 
-    found = reviews(*_sources.run_records(tmp_path), *events)
+    found = reviews(*_sources.run_records(same_folder(tmp_path)), *events)
 
     assert found[f"{group} 1"]["ended"] == ended
     assert found["other 2"]["due"] == "new commits"
@@ -570,7 +571,7 @@ def test_an_unfinished_runs_commits_after_are_unavailable(tmp_path: Path) -> Non
     run_folder(tmp_path, "code", 1, 0, completed=None)
     commit = {"kind": "commit", "id": "a1", "ts": T.format(5), "source": "git", "sha": "a1"}
 
-    found = reviews(*_sources.run_records(tmp_path), commit)
+    found = reviews(*_sources.run_records(same_folder(tmp_path)), commit)
 
     assert found["code 1"]["commits_after"] == "unavailable"
 
@@ -601,7 +602,7 @@ def test_a_review_file_that_is_a_pipe_does_not_stall_the_read(pipe: str, tmp_pat
     previous = signal.signal(signal.SIGALRM, stalled)
     signal.alarm(20)
     try:
-        _sources.run_records(tmp_path)
+        _sources.run_records(same_folder(tmp_path))
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)

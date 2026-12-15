@@ -1,0 +1,144 @@
+"""Every path under `reviews/`, and the one value that finds a review run's
+files (`1175-review-folders-value`).
+
+    reviews/sign-off.json                  the person's sign-off
+    reviews/first-sign-off.json            a sign-off of the first group alone
+    reviews/agent-sign-off.json            auto-approve's sign-off
+    reviews/<group>/last-reviewed.json     the group's last reviewed commit
+    reviews/<group>/start.lock             held while a run is numbered
+    reviews/<group>/runs/<NNN>/run.json    a run's expected reviewers and commits
+    reviews/<group>/runs/<NNN>/<id>.md     one report per reviewer, and the files
+                                           wfctl builds from the reports
+
+No other module joins or globs a path here, and a test fails when one does. A
+reader that built a report's path itself would look in one folder, miss a report
+in the other, and say "no report" for a review that finished.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+RUN_FILE = "run.json"
+FINDINGS_FILE = "findings.json"
+
+
+def report_name(reviewer: str) -> str:
+    """The file a reviewer's report is saved as."""
+    return f"{reviewer}.md"
+
+
+def kept_report_name(reviewer: str) -> str:
+    """The copy of a report kept before its format is corrected."""
+    return f"{reviewer}.before-format.md"
+
+
+@dataclass(frozen=True)
+class ReviewFolders:
+    """Where one branch's review files are.
+
+    `state` is the branch's state dir, which holds `run.json` and the files that
+    hold only commits and counts. `private` holds the reports and every file
+    built from one.
+    """
+
+    state: Path
+    private: Path
+
+    def run_dir(self, group: str, number: int) -> Path:
+        """The folder in the state dir that holds the run's `run.json`."""
+        return _runs(self.state, group) / f"{number:03d}"
+
+    def run_file(self, group: str, number: int) -> Path:
+        return run_file_path(self.state, group, number)
+
+    def report_dir(self, group: str, number: int) -> Path:
+        """The folder the run's new reports are written to."""
+        return _runs(self.private, group) / f"{number:03d}"
+
+    def new_file(self, group: str, number: int, name: str) -> Path:
+        """Where a report, or a file built from one, is written."""
+        return self.report_dir(group, number) / name
+
+    def find(self, group: str, number: int, name: str) -> Path | None:
+        """The run's file called `name`, or None when neither folder has one.
+
+        The private folder first. A run from before the reports moved keeps its
+        own in the state dir, and a file rewritten since then is newer in the
+        private one.
+        """
+        for folder in (self.report_dir(group, number), self.run_dir(group, number)):
+            path = folder / name
+            if path.is_file():
+                return path
+        return None
+
+    def recorded_runs(self) -> list[tuple[str, int]]:
+        """The group and number of every run with a `run.json`, sorted."""
+        return [(g, n) for g in groups_run(self.state) for n in run_numbers(self.state, g)]
+
+
+def review_folders(repo_root: Path, branch: str, state: Path) -> ReviewFolders:
+    """`branch`'s review folders, given the state dir the caller resolved."""
+    return ReviewFolders(state, state)
+
+
+def reviews_dir(state: Path) -> Path:
+    return state / "reviews"
+
+
+def group_dir(state: Path, group: str) -> Path:
+    return reviews_dir(state) / group
+
+
+def groups_run(state: Path) -> list[str]:
+    """Every group with a runs folder, sorted."""
+    groups = reviews_dir(state)
+    if not groups.is_dir():
+        return []
+    return sorted(p.name for p in groups.iterdir() if _runs(state, p.name).is_dir())
+
+
+def _runs(base: Path, group: str) -> Path:
+    return group_dir(base, group) / "runs"
+
+
+def run_numbers(state: Path, group: str) -> list[int]:
+    """The numbers of `group`'s runs, lowest first.
+
+    A folder with no `run.json` is a start that was interrupted, or one still
+    writing, and isn't a run. `latest_run` and `runs_started` share this rule,
+    so the count and the next run number can't disagree about how many runs
+    there have been.
+    """
+    runs = _runs(state, group)
+    if not runs.is_dir():
+        return []
+    return sorted(
+        int(p.name) for p in runs.glob("[0-9][0-9][0-9]*")
+        if p.name.isdigit() and (p / RUN_FILE).is_file()
+    )
+
+
+def run_file_path(state: Path, group: str, number: int) -> Path:
+    return _runs(state, group) / f"{number:03d}" / RUN_FILE
+
+
+def last_reviewed_path(state: Path, group: str) -> Path:
+    return group_dir(state, group) / "last-reviewed.json"
+
+
+def start_lock_path(state: Path, group: str) -> Path:
+    return group_dir(state, group) / "start.lock"
+
+
+def sign_off_path(state: Path) -> Path:
+    return reviews_dir(state) / "sign-off.json"
+
+
+def first_sign_off_path(state: Path) -> Path:
+    return reviews_dir(state) / "first-sign-off.json"
+
+
+def agent_sign_off_path(state: Path) -> Path:
+    return reviews_dir(state) / "agent-sign-off.json"

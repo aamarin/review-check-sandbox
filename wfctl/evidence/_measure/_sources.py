@@ -21,6 +21,7 @@ from wfctl._review import REASONS, REVIEWER_ID, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
+from .._folders import FINDINGS_FILE, ReviewFolders, report_name
 from .._findings import (
     DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
 )
@@ -204,18 +205,15 @@ _VERDICTS = ("satisfied", "unsatisfied", "inconclusive")
 _OPEN_COUNT = re.compile(r"\b(BLOCKER|MAJOR|MINOR)\s+(\d{1,6})\b")
 
 
-def run_records(agent_dir: Path) -> list[dict]:
+def run_records(folders: ReviewFolders) -> list[dict]:
     """Each review run and each of its reports, from the run folders.
 
     Nothing is written back: a run folder is the review's own record.
     """
     records: list[dict] = []
-    for path in sorted(agent_dir.glob("reviews/*/runs/*/run.json")):
-        # Opening a pipe waits for a writer and raises nothing.
-        if not path.is_file():
-            continue
+    for folder_group, folder_number in folders.recorded_runs():
         try:
-            run = json.loads(path.read_text(encoding="utf-8"))
+            run = json.loads(folders.run_file(folder_group, folder_number).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not isinstance(run, dict) or not isinstance(run.get("run"), int):
@@ -236,8 +234,8 @@ def run_records(agent_dir: Path) -> list[dict]:
             "reviewers": reviewers,
         })
         for reviewer in reviewers:
-            report = path.parent / f"{reviewer['id']}.md"
-            if not report.is_file():
+            report = folders.find(folder_group, folder_number, report_name(reviewer["id"]))
+            if report is None:
                 continue
             try:
                 text = report.read_text(encoding="utf-8", errors="replace")
@@ -425,7 +423,7 @@ def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | No
     return _git(repo_root, "rev-parse", "--verify", "--quiet", f"{commit}:wfctl.json") if commit else None
 
 
-def finding_records(agent_dir: Path) -> list[dict]:
+def finding_records(folders: ReviewFolders) -> list[dict]:
     """Each run's finding table, as one `finding-table` record and one `finding`
     record per entry.
 
@@ -433,10 +431,11 @@ def finding_records(agent_dir: Path) -> list[dict]:
     typed and the records are published with the specs.
     """
     records: list[dict] = []
-    for path in sorted(agent_dir.glob("reviews/*/runs/*/findings.json")):
-        run = _json_object(path.parent / "run.json")
+    for folder_group, folder_number in folders.recorded_runs():
+        path = folders.find(folder_group, folder_number, FINDINGS_FILE)
+        run = _json_object(folders.run_file(folder_group, folder_number))
         group, number = run.get("group"), run.get("run")
-        if not path.is_file() or not isinstance(group, str) or not isinstance(number, int):
+        if path is None or not isinstance(group, str) or not isinstance(number, int):
             continue
         table = _json_object(path)
         readable = (table.get("format") == FORMAT and isinstance(table.get("entries"), list)
@@ -450,7 +449,7 @@ def finding_records(agent_dir: Path) -> list[dict]:
             reason = "unknown-format" if table.get("format", FORMAT) != FORMAT else "unparsable"
             records.append({**record, "availability": "unavailable", "reason": reason})
             continue
-        slots = _unchanged_slots(path.parent, table.get("reports"))
+        slots = _unchanged_slots(folders, folder_group, folder_number, table.get("reports"))
         if slots is None:
             records.append({**record, "availability": "partial", "reason": "report-changed",
                             "slots": sorted(filter(REVIEWER_ID.fullmatch, table["reports"]))})
@@ -466,7 +465,9 @@ def finding_records(agent_dir: Path) -> list[dict]:
     return records
 
 
-def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
+def _unchanged_slots(
+    folders: ReviewFolders, group: str, number: int, reports: object,
+) -> list[str] | None:
     """The slots the table numbered, or None when a report no longer matches."""
     if not isinstance(reports, dict):
         return None
@@ -474,8 +475,11 @@ def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
         # A typed name isn't published, and a null byte can't name a file.
         if not REVIEWER_ID.fullmatch(slot):
             return None
+        path = folders.find(group, number, report_name(slot))
+        if path is None:
+            return None
         try:
-            data = (folder / f"{slot}.md").read_bytes()
+            data = path.read_bytes()
         except OSError:
             return None
         if hashlib.sha256(data).hexdigest() != digest:

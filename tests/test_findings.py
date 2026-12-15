@@ -18,6 +18,7 @@ from wfctl.core import resolve_agent_dir
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence import _findings
 from wfctl.evidence._measure import _records as rec, _sources, _summary
+from tests.conftest import same_folder
 
 # The report texts the measure tests use, and the severity counts measure gave
 # for each before the parser moved out of `_sources.py`.
@@ -60,7 +61,7 @@ def test_measure_counts_each_report_as_it_did_before_the_parser_moved(
     text, counts = REPORTS[name]
     b.write_run(tmp_path, "code", 1, reports={"c1": text}, head="f00", reviewers=[{"id": "c1", "model": "claude"}])
 
-    [report] = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-report"]
+    [report] = [r for r in _sources.run_records(same_folder(tmp_path)) if r["kind"] == "review-report"]
 
     assert report["severities"] == counts
     # The command numbers findings by the same lines, so the two can't disagree.
@@ -73,10 +74,10 @@ def test_a_run_can_be_read_by_its_number(tmp_path: Path) -> None:
     for number in (1, 2, 3):
         b.write_run(tmp_path, "code", number, head=f"h{number}", reviewers=[])
 
-    found = _review.run_at(tmp_path, "code", 2)
+    found = _review.run_at(same_folder(tmp_path), "code", 2)
 
     assert found is not None and (found.number, found.head) == (2, "h2")
-    assert _review.run_at(tmp_path, "code", 4) is None
+    assert _review.run_at(same_folder(tmp_path), "code", 4) is None
 
 
 # --- recording a run's table ---------------------------------------------------
@@ -116,13 +117,13 @@ def run_of(
 ) -> _review.Run:
     """A run of `group` with a report per reviewer, completed unless only the
     slots named in `reports` get one."""
-    started = _review.start(repo, state, group, cap=9)
+    started = _review.start(repo, same_folder(state), group, cap=9)
     assert started.run is not None
     if reports is None:
         reports = {"c1": ["WARNING a"], "c2": ["BLOCKER b", "NIT c"]}
     for slot in [r.id for r in group.reviewers] if complete else reports:
         (started.run.path / f"{slot}.md").write_text(report_text(started.head, reports.get(slot, [])))
-    assert _review.check(state, group.name).complete == complete
+    assert _review.check(same_folder(state), group.name).complete == complete
     return started.run
 
 
@@ -141,7 +142,7 @@ def record(repo: Path, state: Path, table: object, group: str = "code",
            number: int | None = None) -> _findings.Recorded:
     path = state.parent / "table.json"
     path.write_text(table if isinstance(table, str) else json.dumps(table))
-    return _findings.record_findings(state, repo, group, path, number)
+    return _findings.record_findings(same_folder(state), repo, group, path, number)
 
 
 def refused(repo: Path, state: Path, table: object, group: str = "code",
@@ -658,7 +659,7 @@ def test_a_correction_that_only_changes_the_format_records(repo: Path, state: Pa
     record(repo, state, all_entries(5))
 
     assert stored(run)["reports"]["c1"] == hashlib.sha256((run.path / "c1.md").read_bytes()).hexdigest()
-    assert [e.id for e in _review.check(state, "code").entries] == ["c1", "c2"]
+    assert [e.id for e in _review.check(same_folder(state), "code").entries] == ["c1", "c2"]
 
 
 @pytest.mark.parametrize("corrected", [
@@ -700,18 +701,18 @@ def test_a_second_refusal_keeps_the_first_copy_and_publishes_none_of_it(
     record(repo, state, all_entries(2))
 
     assert "seeded defect" not in (run.path / "findings.json").read_text()
-    assert "seeded defect" not in json.dumps(_sources.finding_records(state))
+    assert "seeded defect" not in json.dumps(_sources.finding_records(same_folder(state)))
     assert (run.path / "c1.before-format.md").exists()
 
 
 def test_recording_is_not_part_of_completing_a_run(repo: Path, state: Path) -> None:
     """C50. The agent's sign-off reads a run the same way with neither file."""
     run = run_of(repo, state)
-    before = _review.last_run_blocker(state, CODE)
+    before = _review.last_run_blocker(same_folder(state), CODE)
     (run.path / "c1.before-format.md").write_text("BLOCKER planted\n")
 
-    assert _review.last_run_blocker(state, CODE) == before
-    assert _review.check(state, "code").complete
+    assert _review.last_run_blocker(same_folder(state), CODE) == before
+    assert _review.check(same_folder(state), "code").complete
 
 
 # --- the command ---------------------------------------------------------------
@@ -947,7 +948,7 @@ def test_opting_in_keeps_every_security_disposition_rule(
     [found] = stored(run)["entries"]
     assert found["security"] is True and found["evidence"]["kind"] == "held"
     counted = _summary.summarize(rec.merge(rec.Records(), [
-        *_sources.run_records(state), *_sources.finding_records(state)]))["findings"]["security"]
+        *_sources.run_records(same_folder(state)), *_sources.finding_records(same_folder(state))]))["findings"]["security"]
     assert counted["by_disposition"] == {"unverified": 1}
 
 

@@ -14,6 +14,7 @@ import pytest
 from wfctl._evidence import _REQUIRED_PLAN_SECTIONS, _REQUIRED_SPEC_SECTIONS
 from wfctl.core._paths import spec_scan
 from wfctl._plan_review import REPORT_NAME, identity
+from wfctl.evidence import ReviewFolders
 
 if TYPE_CHECKING:
     from wfctl._pipeline import PipelineReport
@@ -132,6 +133,13 @@ def pre_opened(repo_root: Path, agent_dir: Path) -> None:
         "sha": sha, "dirty": dirty, "at": "2026-11-30T00:00:00Z",
         "checks": [name for name, _ in CHECKS], "problems": [],
     })
+
+
+def same_folder(state: Path) -> ReviewFolders:
+    """Review folders where the reports sit beside `run.json`, as they did
+    before #1175. For a test of what a run means, where the place its reports
+    are kept makes no difference."""
+    return ReviewFolders(state, state)
 
 
 def init_release_repo(path: Path, version: str) -> Path:

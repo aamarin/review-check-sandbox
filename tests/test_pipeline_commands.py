@@ -16,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.conftest import (
+    same_folder,
     ACCEPTABLE_RECORD,
     CLEAN_PLAN,
     CLEAN_SPEC,
@@ -2160,13 +2161,13 @@ def _review_every_group(storyctl_dir: types.SimpleNamespace) -> None:
 
     repo, state = storyctl_dir.repo_root, storyctl_dir.agent_dir
     for group in _review_config.load(repo)[0]:
-        started = _review.start(repo, state, group, cap=9)
+        started = _review.start(repo, same_folder(state), group, cap=9)
         assert started.run is not None
         for reviewer in started.expected:
             (started.run.path / f"{reviewer}.md").write_text(
                 f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
             )
-        assert _review.check(state, group.name).complete
+        assert _review.check(same_folder(state), group.name).complete
 
 
 def _review_row(payload: dict) -> dict:

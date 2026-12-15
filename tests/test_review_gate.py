@@ -24,7 +24,7 @@ from wfctl import _review, _review_config, _review_gate
 from wfctl.guard import _hook
 from wfctl.core._paths import resolve_agent_dir
 
-from tests.conftest import git_repo
+from tests.conftest import git_repo, same_folder
 
 REPO = Path(__file__).resolve().parent.parent
 THIS_REPO = "acme/widgets"
@@ -104,14 +104,14 @@ class Repos:
         for group in groups:
             if only is not None and group.name != only:
                 continue
-            started = _review.start(root, agent_dir, group, cap=9)
+            started = _review.start(root, same_folder(agent_dir), group, cap=9)
             if started.run is None:
                 continue
             for rid in started.expected:
                 (started.run.path / f"{rid}.md").write_text(
                     f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
                 )
-            assert _review.check(agent_dir, group.name).complete
+            assert _review.check(same_folder(agent_dir), group.name).complete
 
 
 @pytest.fixture

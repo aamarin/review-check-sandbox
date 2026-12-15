@@ -15,6 +15,7 @@ from typer.testing import CliRunner, Result
 
 from tests.test_review import commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
+from tests.conftest import same_folder
 
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -1191,7 +1192,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     head = commit(repo, "b")
 
     def typed(prompt: str = "") -> str:
-        _review.start(repo, tmp_path / "state", SECURITY, cap=9)
+        _review.start(repo, same_folder(tmp_path / "state"), SECURITY, cap=9)
         return head[:7]
 
     monkeypatch.setattr("builtins.input", typed)

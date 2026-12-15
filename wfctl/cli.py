@@ -9061,12 +9061,13 @@ def review_start_cmd(
     override_lines = local.override_lines.get(group, [])
     for line in override_lines:
         _say(f"⚠ {line}")
-    from wfctl.evidence import finding_reader
+    from wfctl.evidence import finding_reader, review_folders
 
+    folders = review_folders(repo_root, branch, agent_dir)
     try:
         started = _review.start(
-            repo_root, agent_dir, chosen, branch=branch, cap=cap,
-            findings=finding_reader(agent_dir),
+            repo_root, folders, chosen, branch=branch, cap=cap,
+            findings=finding_reader(folders),
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
             notes={"reason": reason, "from_fixes": from_fixes,
@@ -9157,12 +9158,13 @@ def review_findings_cmd(
     the whole table when one has no entry, a report holds a finding it can't
     number, or a commit isn't on this branch.
     """
-    from wfctl.evidence import FindingsRefused, record_findings
+    from wfctl.evidence import FindingsRefused, record_findings, review_folders
 
     repo_root = _get_repo_root_or_exit()
-    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+    branch = resolve_branch(repo_root)
+    folders = review_folders(repo_root, branch, resolve_agent_dir(repo_root, branch))
     try:
-        done = record_findings(agent_dir, repo_root, group, file, run)
+        done = record_findings(folders, repo_root, group, file, run)
     except FindingsRefused as e:
         for problem in e.problems:
             _say(f"✗ {_one_line(problem)}")
@@ -9185,6 +9187,7 @@ def review_check_cmd(
     incomplete.
     """
     from wfctl import _review, _review_config
+    from wfctl.evidence import review_folders
 
     if not _review_config.PLAIN_NAME.fullmatch(group):
         _say(f"✗ no review group named '{group}'")
@@ -9193,7 +9196,7 @@ def review_check_cmd(
     branch = resolve_branch(repo_root)
     agent_dir = resolve_agent_dir(repo_root, branch)
     try:
-        checked = _review.check(agent_dir, group)
+        checked = _review.check(review_folders(repo_root, branch, agent_dir), group)
     except _review.ReviewError as e:
         _say(f"✗ {e}")
         raise typer.Exit(1)
@@ -9561,6 +9564,7 @@ def review_agent_sign_off_cmd(
     (`agent-signs-off-at-round-cap`).
     """
     from wfctl import _review, _review_notes
+    from wfctl.evidence import review_folders
     from wfctl.evidence import auto_approve, holding_mode, newest_is_grant, revoked
 
     _refuse_unprotected("wfctl review agent-sign-off")
@@ -9647,6 +9651,7 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
         rounds_dir = resolve_round_dir(repo_root, branch, create=False)
+        folders = review_folders(repo_root, branch, agent_dir)
         since = f" since the sign-off at {person[:7]}" if person else " on this branch"
         for g in groups:
             if g.name not in owing:
@@ -9658,11 +9663,11 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {g.name} for its next round, then ask again.",
                 )
         for g in groups:
-            latest = _review.latest_run(agent_dir, g.name)
+            latest = _review.latest_run(folders, g.name)
             if g.name in owing and latest is not None and not latest.record.get("completed_at"):
                 refuse(f"✗ {g.name} run {latest.number:03d} hasn't completed.", stop)
         for g in groups:
-            found = _review.last_run_blocker(agent_dir, g, rounds_dir)
+            found = _review.last_run_blocker(folders, g, rounds_dir)
             if found is not None:
                 said = "reports a blocker:" if found.counted else "has"
                 refuse(
@@ -9998,6 +10003,7 @@ def relay_cmd(
     the commands it quotes.
     """
     from wfctl import _review
+    from wfctl.evidence import review_folders
 
     if reason is None or not reason.strip():
         _say("✗ a relay needs --reason saying why the reviewer couldn't write")
@@ -10025,7 +10031,7 @@ def relay_cmd(
     agent_dir = resolve_agent_dir(repo_root, branch)
     try:
         saved = _review.relay(
-            agent_dir, local.groups, reviewer, reason, text,
+            review_folders(repo_root, branch, agent_dir), local.groups, reviewer, reason, text,
             trunk=local.trunk, required=local.required,
         )
     except _review.ReviewError as e:
