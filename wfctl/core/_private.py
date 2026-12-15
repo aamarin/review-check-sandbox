@@ -197,12 +197,17 @@ def record_checkout(repo_root: Path, folder: Path, *, has_reports: bool) -> None
 
 def recorded_checkouts(folder: Path) -> list[tuple[str, str]]:
     """The ID and path of each checkout that wrote to `folder`. The path is empty
-    for reports that were there before the list."""
+    for reports that were there before the list.
+
+    Every line that isn't blank is a checkout, since the store asks the user to
+    edit this list. Skipping one that wfctl can't read would send the reports
+    of the checkout it stood for."""
     try:
         text = (folder / CHECKOUTS_FILE).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return [(own, path) for own, _, path in (line.partition(" ") for line in text.splitlines()) if own]
+    lines = (line.strip() for line in text.splitlines())
+    return [(own, path) for own, _, path in (line.partition(" ") for line in lines if line)]
 
 
 def _make(folder: Path) -> None:
