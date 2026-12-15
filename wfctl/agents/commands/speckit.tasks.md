@@ -36,13 +36,20 @@ step later is worse than not writing it.
 
 ## Resolve undecided MAJORs before generating tasks
 
-Before generating tasks, read `FEATURE_DIR/plan-review.md` and the
-`## In Flight` lines of the handoff, `$(wfctl state-dir)/session-summary.md`.
-An open
-MAJOR finding in the report needs a counting `deferred` or `rejected` line
-there, as section 1 of the `/plan-review` command defines them, unless an
-unanswered "Open for the maintainer" item in `plan.md` names it. A MAJOR whose
-item the maintainer has answered needs a line like any other. If an open
+Before generating tasks, read `FEATURE_DIR/plan-review.md`,
+`FEATURE_DIR/plan.md`, and the `## In Flight` lines of the handoff,
+`$(wfctl state-dir)/session-summary.md`.
+
+If `plan.md` has an unanswered "Open for the maintainer" item, generate no
+tasks, with auto-approve on or off. An answer that doesn't name who gave it
+and where counts as no answer. Name each unanswered item and stop, since only
+the maintainer can answer it. Once the answer is recorded under the item, run
+`/plan-review`, which reads the answer, and then `/speckit.tasks` again.
+
+With no unanswered item, an open
+MAJOR finding in the report needs a counting `deferred` or `rejected` line in
+the handoff, as section 1 of the `/plan-review` command defines them. A MAJOR
+whose item the maintainer has answered needs a line like any other. If an open
 MAJOR has none, run `/plan-review` first and generate no tasks. That run
 resolves the MAJOR, by revising or by a review that continues into revising,
 so run `/speckit.tasks` again once it hands back. Everything this step reads is on disk,

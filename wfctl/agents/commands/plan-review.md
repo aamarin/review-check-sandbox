@@ -316,7 +316,13 @@ section 8 after a review run.
    `test-plan.md` is the one exception: edit `plan.md` for its `plan.md` half,
    and run `/test-planning` with that finding's ID for the test plan's half. An undecided MAJOR that cites
    `test-plan.md` and not `plan.md` goes to `/test-planning` with that
-   finding's ID, and this run edits `plan.md` for none of it.
+   finding's ID, and this run edits `plan.md` for none of it, except its
+   "Open for the maintainer" item when the finding needs a decision only the
+   maintainer makes, such as one whose `Decides` names the maintainer. Add the
+   item before running `/test-planning`, so the test plan records the edited
+   `plan.md`. If `/test-planning` then adds an `Escalations` entry whose
+   `Decides` names the maintainer and no item covers it, add the item
+   afterwards.
 4. Do not run `setup-plan.sh`, and do not run `/speckit.plan`. `setup-plan.sh`
    copies the plan template over `plan.md`, which deletes the plan this run is
    revising.
@@ -409,7 +415,10 @@ only the maintainer can make into one, whatever the approval mode:
    `plan.md`'s "Open for the maintainer" section. The item names the finding's
    ID or the reassessment's heading, and what the maintainer decides. For a
    security finding, name only the ID, since `plan.md` is pushed to
-   `specs-trunk`.
+   `specs-trunk`. Add the item even when the finding cites only `test-plan.md`,
+   since the pass holds on this section and not on the test plan's
+   `Escalations`. Such an item says what the maintainer decides in one
+   sentence and points to the test plan's entry instead of repeating it.
 2. That edit makes the pass read stale, so the next review reads the item and
    grades it a BLOCKER, and the pipeline holds on wfctl's BLOCKER count.
 3. Never answer an item, edit `plan.md` to make one moot, or run `wfctl step
