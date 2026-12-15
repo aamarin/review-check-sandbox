@@ -191,6 +191,21 @@ def test_untracked_file_reads_dirty(repo_root: Path) -> None:
     assert dirty is True
 
 
+def test_an_untracked_file_reads_dirty_when_git_hides_untracked_files(repo_root: Path) -> None:
+    """A user can set `status.showUntrackedFiles` to `no`, which leaves new files
+    out of `git status`. A run that tested a new file then read as clean, and
+    `wfctl measure` counted it (#1199)."""
+    _commit(repo_root)
+    subprocess.run(
+        ["git", "-C", str(repo_root), "config", "status.showUntrackedFiles", "no"], check=True,
+    )
+    assert _verify.code_identity(repo_root)[1] is False
+
+    (repo_root / "brand_new.py").write_text("def f(): ...\n")
+
+    assert _verify.code_identity(repo_root)[1] is True
+
+
 def test_a_failed_git_status_reads_dirty(repo_root: Path) -> None:
     """With a corrupt index, git still names the commit, but `git status` fails
     and prints nothing. Reading that as clean let `wfctl measure` count the run
