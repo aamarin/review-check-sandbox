@@ -107,6 +107,7 @@ def test_opening_the_next_delivery_gives_every_group_its_rounds_again(repo: Path
         "✓ opened delivery 2 of #1079; each group has 4 rounds",
         "  delivery 1 used: security 8, code 3",
         "  No commit is marked as reviewed.",
+        "✓ sent review notes to origin",
     ]
     assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
     assert "delivery 2 · round 1 of 4" in run("review", "start", "code").output
@@ -170,6 +171,7 @@ def test_added_rounds_run_and_then_the_cap_holds_again(repo: Path) -> None:
         "✓ added 2 rounds to delivery 1 of #1079",
         "  security 4 of 6, code 0 of 6",
         "  No commit is marked as reviewed.",
+        "✓ sent review notes to origin",
     ]
 
     assert {p: p.read_bytes() for p in runs.rglob("*") if p.is_file()} == before

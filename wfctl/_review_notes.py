@@ -21,9 +21,13 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from wfctl import _review
 from wfctl._review_config import Group
+
+if TYPE_CHECKING:
+    from wfctl.evidence import Delivery, SignOff
 
 NOTES_REF = "refs/notes/wfctl-review"
 SIGN_OFF_LINE = "signed off by a person"
@@ -35,6 +39,49 @@ _GROUP_PREFIX = "reviewed by "
 # An older wfctl matches neither line above, so it skips this one (R-009).
 FIRST_SIGN_OFF_PREFIX = "signed off for "
 FIRST_SIGN_OFF_SUFFIX = " by a person"
+
+
+# The lines that name an issue and its delivery, so CI can count rounds the way
+# the local checks do. An older wfctl matches none of them. Any other form is
+# ignored, so a damaged line gives no rounds and ends none.
+_WHOLE = r"([1-9][0-9]*)"
+_ROUND_LINE = re.compile(rf"issue (\S+) delivery {_WHOLE} reviewed by (.+)")
+_AUTHORIZATION_LINE = re.compile(
+    rf"issue (\S+) authorization {_WHOLE} by a person: delivery {_WHOLE}, "
+    rf"(?:opened|{_WHOLE} more rounds)"
+)
+_FOLLOWS_LINE = re.compile(rf"issue (\S+) sign-off follows authorization {_WHOLE}")
+_AGENT_LINE = re.compile(rf"issue (\S+) {AGENT_SIGN_OFF_LINE}")
+_ISSUE_LINES = (_ROUND_LINE, _AUTHORIZATION_LINE, _FOLLOWS_LINE, _AGENT_LINE)
+
+
+def round_line(issue: str, delivery: int, group: str) -> str:
+    return f"issue {issue} delivery {delivery} {group_line(group)}"
+
+
+def follows_line(issue: str, authorization: int) -> str:
+    return f"issue {issue} sign-off follows authorization {authorization}"
+
+
+def agent_line(issue: str) -> str:
+    return f"issue {issue} {AGENT_SIGN_OFF_LINE}"
+
+
+def authorization_lines(issue: str, delivery: Delivery, signed: SignOff | None) -> tuple[str, ...]:
+    """Every authorization that still applies: the one that opened `delivery`,
+    and each addition since the user's latest sign-off.
+
+    A rebase leaves the commit that first held one behind, so a completed round
+    and the agent's sign-off write them again.
+    """
+    ended = signed.authorization if signed else 0
+    start = f"issue {issue} authorization"
+    place = f"by a person: delivery {delivery.number},"
+    opened = [f"{start} {delivery.authorization} {place} opened"] if delivery.authorization else []
+    return (*opened, *(
+        f"{start} {a.authorization} {place} {a.rounds} more rounds"
+        for a in delivery.added if a.authorization > ended
+    ))
 
 
 def first_sign_off_line(group: str) -> str:
@@ -138,24 +185,27 @@ class AgentRecount:
     """Why the notes don't count an agent sign-off. With every field unset,
     they count it.
 
-    `shortfall` is the first owing group short of the cap, how many rounds the
+    `shortfall` is the first owing group short of the limit, how many rounds the
     window notes for it, and the person's sign-off the window starts at, or
-    None for the start of the branch. `first_owed` names a first group that
-    never reviewed the branch, `repeat` names an earlier agent sign-off since
-    the person's latest one, and `no_cap` is set when the cap is 0.
+    None for the start of the branch. `limit` is the cap plus the rounds a person
+    added to the delivery. `first_owed` names a first group that never reviewed
+    the branch, `repeat` names an earlier agent sign-off since the person's
+    latest one, `no_cap` is set when the cap is 0, and `no_issue` when other
+    lines name an issue and the sign-off doesn't.
     """
 
     shortfall: tuple[str, int, str | None] | None = None
     first_owed: str | None = None
     repeat: str | None = None
     no_cap: bool = False
+    no_issue: bool = False
     limit: int | None = None
 
     @property
     def counted(self) -> bool:
         return (
             self.shortfall is None and self.first_owed is None
-            and self.repeat is None and not self.no_cap
+            and self.repeat is None and not self.no_cap and not self.no_issue
         )
 
 
@@ -173,8 +223,10 @@ def agent_sign_off_counts(
     """Whether the notes would count an agent sign-off on `candidate`, which
     doesn't have to carry the line yet. CI asks about each line it finds, and
     the agent's command asks before writing one, so the two can't disagree
-    (research R3, FR-020)."""
+    (research R3, FR-020). `adding` is every line the command would write on the
+    candidate before the sign-off's own, such as the one naming its issue."""
     notes = _branch_notes(repo_root, candidate, timeout, branch=branch, trunk=trunk)
+    notes[-1] = (candidate, [*notes[-1][1], *adding])
     return _recount(repo_root, notes, groups, cap, timeout, branch=branch, trunk=trunk)
 
 
@@ -237,8 +289,11 @@ def _recount(
     sign-off in the window refuses the candidate, since the agent signs off
     once between a person's sign-offs. The groups that owe commits at the
     candidate are worked out with no agent sign-off counted, so a candidate
-    can't excuse itself. Each owing group then needs `cap` rounds in the
-    window, since each completed round notes its head.
+    can't excuse itself. Each owing group then needs as many rounds in the
+    window as its issue's delivery allows, since each completed round notes its
+    head. The sign-off names the issue on the same commit. One that names two has
+    to pass for both, and one that names none counts only where no line on the
+    branch names an issue, since nothing else says which rounds are its own.
 
     A round can note the person's sign-off commit itself, when it runs before
     another commit is added. `record` appends each line in order, so a group
@@ -276,13 +331,63 @@ def _recount(
         repo_root, groups, candidate, last, signed, first_signed, timeout,
         branch=branch, trunk=trunk,
     )
-    for group in groups:
-        if group.name in owing:
-            line = group_line(group.name)
-            noted = sum(1 for _, lines in notes[begins:] if line in lines) + (line in after)
-            if noted < cap:
-                return AgentRecount(shortfall=(group.name, noted, start))
-    return AgentRecount()
+    issues: list[str | None] = [m[1] for m in map(_AGENT_LINE.fullmatch, notes[-1][1]) if m]
+    if not issues:
+        every = (line for _, lines in notes for line in lines)
+        if any(p.fullmatch(line) for line in every for p in _ISSUE_LINES):
+            return AgentRecount(no_issue=True)
+        issues = [None]
+    limit = cap
+    for issue in issues:
+        delivery, limit = _delivery_and_limit(notes, issue, cap)
+        for group in groups:
+            if group.name not in owing:
+                continue
+            noted = sum(
+                _is_round(lines, lines, group.name, issue, delivery) for _, lines in notes[begins:]
+            )
+            if begins:
+                noted += _is_round(after, notes[begins - 1][1], group.name, issue, delivery)
+            if noted < limit:
+                return AgentRecount(shortfall=(group.name, noted, start), limit=limit)
+    return AgentRecount(limit=limit)
+
+
+def _delivery_and_limit(notes: _Notes, issue: str | None, cap: int) -> tuple[int, int]:
+    """The open delivery of `issue` and how many rounds each group gets in it.
+
+    When two lines give one authorization different rounds, the larger one
+    applies, since it asks for more review.
+    """
+    lines = {line for _, found in notes for line in found}
+    rounds = [m for m in map(_ROUND_LINE.fullmatch, lines) if m and m[1] == issue]
+    authorized = [m for m in map(_AUTHORIZATION_LINE.fullmatch, lines) if m and m[1] == issue]
+    ended = max(
+        (int(m[2]) for m in map(_FOLLOWS_LINE.fullmatch, lines) if m and m[1] == issue), default=0,
+    )
+    delivery = max([1, *(int(m[2]) for m in rounds), *(int(m[3]) for m in authorized)])
+    added: dict[int, int] = {}
+    for m in authorized:
+        number, count = int(m[2]), int(m[4] or 0)
+        if int(m[3]) == delivery and number > ended:
+            added[number] = max(count, added.get(number, 0))
+    return delivery, cap + sum(added.values())
+
+
+def _is_round(
+    lines: Sequence[str], note: Sequence[str], group: str, issue: str | None, delivery: int,
+) -> bool:
+    """Whether `lines`, all or part of one commit's `note`, record a round of
+    `group` in the issue's delivery.
+
+    An older wfctl's line names no delivery, so it counts in delivery 1, unless
+    the note says which delivery or issue the round belongs to.
+    """
+    if issue is not None and round_line(issue, delivery, group) in lines:
+        return True
+    if delivery != 1 or group_line(group) not in lines:
+        return False
+    return not any(m and m[3] == group for m in map(_ROUND_LINE.fullmatch, note))
 
 
 def _noted(repo_root: Path, timeout: float | None) -> dict[str, str]:

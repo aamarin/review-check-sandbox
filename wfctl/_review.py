@@ -1875,6 +1875,19 @@ class RoundLedger:
         )
         return CapPlace(issue.name, self.delivery.number, stands.used, stands.limit, here, head)
 
+    def agent_lines(self, issue: _deliveries.Issue | None) -> tuple[str, ...]:
+        """The note lines the agent's sign-off writes before its own: every
+        authorization that still applies, then the one naming its issue. A branch
+        with no delivery writes none."""
+        from wfctl import _review_notes
+
+        if issue is None or self.delivery is None:
+            return ()
+        return (
+            *_review_notes.authorization_lines(issue.key, self.delivery, self.signed),
+            _review_notes.agent_line(issue.key),
+        )
+
     def unaccepted_names(self) -> list[str]:
         """Each earlier name with a run the person's latest sign-off didn't
         record, for this issue or another.
@@ -2457,9 +2470,8 @@ def pending_at_head(
                 pending=pending, since={}, capped=(), trunk_ref=trunk_ref,
                 error=None, remedy=None, first=first,
             )
-        cap, limit, places, capped, past_a_rename = _capped(
-            repo_root, branch, agent_dir, pending, head, timeout,
-        )
+        stands = _at_cap(repo_root, branch, agent_dir, pending, head, timeout)
+        cap, capped, past_a_rename = stands.cap, stands.groups, stands.past_a_rename
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
@@ -2481,7 +2493,7 @@ def pending_at_head(
 
             try:
                 may_sign = _review_notes.agent_sign_off_counts(
-                    repo_root, head, groups, cap, timeout, branch=branch,
+                    repo_root, head, groups, cap, timeout, branch=branch, adding=stands.lines,
                 ).counted
             except ReviewError:
                 may_sign = False
@@ -2498,7 +2510,7 @@ def pending_at_head(
     return HeadCoverage(
         pending=pending, since=since, capped=capped, trunk_ref=trunk_ref,
         error=None, remedy=None, cap=cap, first=first,
-        limit=limit, places=places,
+        limit=stands.limit, places=stands.places,
         agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
         agent_sign_off_unreadable=unreadable,
     )
@@ -2576,19 +2588,34 @@ def agent_sign_off_open(agent_dir: Path) -> bool:
     return newest_is_grant(agent_dir)
 
 
-def _capped(
+@dataclass(frozen=True)
+class _AtCap:
+    """Where the pending groups stand against the trunk's cap, for status.
+
+    `groups` have started as many rounds as they may, and `places` holds each
+    one's place in the delivery. `limit` is the cap with the rounds the user added.
+    `past_a_rename` says the branch has runs under an earlier name that the person
+    hasn't accepted. `lines` is what the agent's sign-off would write on the tip
+    before its own line.
+    """
+
+    cap: int | None = None
+    limit: int | None = None
+    groups: tuple[str, ...] = ()
+    places: Mapping[str, CapPlace] = field(default_factory=dict)
+    past_a_rename: bool = False
+    lines: tuple[str, ...] = ()
+
+
+def _at_cap(
     repo_root: Path,
     branch: str,
     agent_dir: Path,
     pending: Mapping[str, tuple[str, ...]],
     head: str,
     timeout: float | None,
-) -> tuple[int | None, int | None, dict[str, CapPlace], tuple[str, ...], bool]:
-    """The trunk's round cap, the limit it comes to with the rounds the user
-    added, each capped group's place in the delivery, the pending groups that
-    have started as many rounds as they may, counted the way `start` counts
-    them, and whether the branch has runs under an earlier name that the person
-    hasn't accepted.
+) -> _AtCap:
+    """The pending groups' rounds, counted the way `start` counts them.
 
     The round folder is resolved with `create=False`, since status reads review
     state and never writes it. A sign-off covering a group's commits has
@@ -2603,7 +2630,7 @@ def _capped(
     finish and clear the group.
     """
     if not pending:
-        return None, None, {}, (), False
+        return _AtCap()
     cap = trunk_rounds(repo_root, timeout, branch=branch).cap
     rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
     issue = _deliveries.issue_of(repo_root, branch, timeout=timeout)
@@ -2615,7 +2642,9 @@ def _capped(
         if (place := ledger.place(repo_root, issue, g, standings[g], head)) is not None
     }
     limit = max(stands.limit for stands in standings.values())
-    return cap, limit, places, capped, bool(ledger.unaccepted_names())
+    return _AtCap(
+        cap, limit, capped, places, bool(ledger.unaccepted_names()), ledger.agent_lines(issue),
+    )
 
 
 def _since(

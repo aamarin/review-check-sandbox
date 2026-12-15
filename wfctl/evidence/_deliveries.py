@@ -559,6 +559,21 @@ def name_run(folder: Path, issue: Issue, delivery: Delivery) -> None:
     write_atomic(folder / RUN_FILE, json.dumps(record) + "\n")
 
 
+def read_run(folder: Path) -> tuple[str, int] | None:
+    """The issue and delivery a run belongs to, or None when it names neither, as
+    one started by an older wfctl does."""
+    path = folder / RUN_FILE
+    if not path.exists():
+        return None
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            raise _Broken("it isn't an object")
+        return _text(record.get("issue"), "issue"), _whole(record.get("delivery"), 1, "delivery")
+    except (OSError, ValueError, _Broken) as e:
+        raise DeliveryError(f"can't read {path}") from e
+
+
 # --- where a group stands -----------------------------------------------------------
 
 

@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from wfctl._pipeline import PipelineReport, StepWarning
     from wfctl._review import RoundLedger as _RoundLedger
     from wfctl._review_config import Group as _ReviewGroup
+    from wfctl.evidence import Delivery as _Delivery
     from wfctl.evidence import Issue as _Issue
     from wfctl._review_notes import Rerun as _ReviewRerun
     from wfctl.evidence import Request as _Request
@@ -8886,6 +8887,67 @@ def _record_review_note(repo_root: Path, sha: str, line: str, again: str) -> boo
         return None
 
 
+def _record_review_lines(
+    repo_root: Path, sha: str, lines: Iterable[str], again: str,
+) -> bool | None:
+    """Add each of `lines` to the commit's note in order, stopping at the first
+    one that fails, since a later line can depend on the ones before it.
+    Returns what `_record_review_note` does, with True when any was added."""
+    added = False
+    for line in lines:
+        wrote = _record_review_note(repo_root, sha, line, again)
+        if wrote is None:
+            return None
+        added = added or wrote
+    return added
+
+
+def _round_note_lines(repo_root: Path, agent_dir: Path, branch: str, group: str, run: Path) -> list[str]:
+    """What a completed round adds to its commit's note: today's line, the
+    delivery the run started in, and every authorization that still applies.
+
+    The run's own file names the delivery, since another one may have opened
+    since it started. A file that can't be read leaves its lines out with a
+    warning, since the review is done either way.
+    """
+    from wfctl import _review, _review_notes
+    from wfctl.evidence import DeliveryError, issue_of, read_deliveries, read_run
+
+    lines = [_review_notes.group_line(group)]
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        return lines
+    try:
+        ran_in = read_run(run)
+    except DeliveryError as e:
+        _say(f"⚠ {e}, so the note names no delivery")
+        return lines
+    if ran_in is None:
+        return lines
+    lines.append(_review_notes.round_line(*ran_in, group))
+    try:
+        lines += _review_notes.authorization_lines(
+            issue.key, read_deliveries(issue)[-1], _review.read_sign_off(agent_dir),
+        )
+    except (DeliveryError, _review.ReviewError) as e:
+        _say(f"⚠ {_one_line(e)}, so the note leaves out any added rounds")
+    return lines
+
+
+def _person_note_lines(repo_root: Path, agent_dir: Path, branch: str) -> list[str]:
+    """What a person's sign-off adds to its commit's note: today's line, then the
+    authorization it follows, whose added rounds it ends. The number comes from
+    the saved sign-off, so running the command again writes the same one."""
+    from wfctl import _review, _review_notes
+    from wfctl.evidence import issue_of
+
+    issue = issue_of(repo_root, branch)
+    signed = _review.read_sign_off(agent_dir)
+    follows = signed.authorization if signed else 0
+    ends = [_review_notes.follows_line(issue.key, follows)] if issue and follows else []
+    return [_review_notes.SIGN_OFF_LINE, *ends]
+
+
 def _note_covers_only_reviewed(
     repo_root: Path, agent_dir: Path, group: str, head: str, branch: str,
 ) -> bool:
@@ -9223,13 +9285,11 @@ def review_check_cmd(
         # push failed. The name passed `PLAIN_NAME` and the run exists, and no
         # group list is loaded, so a broken `review` key on the trunk can't
         # stop a finished review from being recorded (PR-024).
-        from wfctl import _review_notes
-
-        line = _review_notes.group_line(group)
         again = f"wfctl review check {group}"
         if not _note_covers_only_reviewed(repo_root, agent_dir, group, checked.run.head, branch):
             return
-        if _record_review_note(repo_root, checked.run.head, line, again) is not None:
+        lines = _round_note_lines(repo_root, agent_dir, branch, group, checked.run.path)
+        if _record_review_lines(repo_root, checked.run.head, lines, again) is not None:
             _send_review_notes(repo_root, agent_dir, branch)
         return
     if not checked.expected:
@@ -9518,7 +9578,9 @@ def review_sign_off_cmd(
         # and unreviewed in CI, and signing off again is the only way back to
         # the note (PR-009).
         if _review.signed_off(agent_dir) == head:
-            added = _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again)
+            added = _record_review_lines(
+                repo_root, head, _person_note_lines(repo_root, agent_dir, branch), again,
+            )
             if added is None:
                 return
             if added:
@@ -9545,7 +9607,8 @@ def review_sign_off_cmd(
             agent_dir, head, rounds, branch=branch, authorization=authorization, earlier=earlier,
         )
     _say(f"✓ signed off through {head[:7]}")
-    if _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again) is not None:
+    lines = _person_note_lines(repo_root, agent_dir, branch)
+    if _record_review_lines(repo_root, head, lines, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)
 
 
@@ -9594,6 +9657,7 @@ def review_authorize_delivery_cmd(
     _say(f"✓ opened delivery {number} of {asked.issue.name}; each group has {_rounds_of(asked.cap)}")
     _say(f"  delivery {closing} used: {said or 'no rounds'}")
     _say("  No commit is marked as reviewed.")
+    _note_authorization(asked, opened)
 
 
 @authorize_app.command("rounds", context_settings={"ignore_unknown_options": True})
@@ -9632,6 +9696,27 @@ def review_authorize_rounds_cmd(
     stands = {g.name: ledger.standing(g.name, asked.cap) for g in asked.groups}
     _say("  " + ", ".join(f"{g} {s.used} of {s.limit}" for g, s in stands.items()))
     _say("  No commit is marked as reviewed.")
+    _note_authorization(asked, extended)
+
+
+def _note_authorization(asked: _Authorization, delivery: _Delivery) -> None:
+    """Write the authorization just given to `delivery` on HEAD's note, and send
+    it.
+
+    A failed write warns and changes nothing else, since the rounds already
+    apply here. It doesn't suggest running the command again, because that would
+    authorize a second time.
+    """
+    from wfctl import _review, _review_notes
+
+    line = _review_notes.authorization_lines(asked.issue.key, delivery, None)[-1]
+    try:
+        _review_notes.record(asked.repo_root, _review.head_commit(asked.repo_root), line)
+    except _review.ReviewError as e:
+        _say(f"⚠ couldn't write the review note: {_one_line(e)}")
+        _say("  The next completed round, or auto-approve's sign-off, writes it.")
+        return
+    _send_review_notes(asked.repo_root, asked.agent_dir, asked.branch)
 
 
 def _rounds_of(n: int) -> str:
@@ -9835,8 +9920,14 @@ def review_agent_sign_off_cmd(
         if earlier is not None and earlier.sha == head and earlier.after == person:
             # The state file is written before the note, so a failed note write
             # is repaired by running the command again (research R3b).
-            added = _record_review_note(
-                repo_root, head, _review_notes.AGENT_SIGN_OFF_LINE, again,
+            issue = issue_of(repo_root, branch)
+            ledger = _review.round_ledger(
+                repo_root, branch, agent_dir,
+                resolve_round_dir(repo_root, branch, create=False), issue,
+            )
+            added = _record_review_lines(
+                repo_root, head,
+                (*ledger.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE), again,
             )
             if added is None:
                 raise typer.Exit(1)
@@ -9900,7 +9991,7 @@ def review_agent_sign_off_cmd(
                     stop,
                 )
         recount = _review_notes.agent_sign_off_counts(
-            repo_root, head, groups, cap, branch=branch,
+            repo_root, head, groups, cap, branch=branch, adding=ledger.agent_lines(issue),
         )
     except _review.ReviewError as e:
         _say_review_error(e)
@@ -9914,11 +10005,17 @@ def review_agent_sign_off_cmd(
             f"since the user's last sign-off, {ci}",
             stop,
         )
+    if recount.no_issue:
+        refuse(
+            "✗ The review notes on this branch name an issue's delivery, and this sign-off "
+            f"would name none, {ci}",
+            stop,
+        )
     if recount.shortfall is not None:
         name, noted, start = recount.shortfall
         window = f"since {start[:7]}" if start else "on this branch"
         refuse(
-            f"✗ The review notes show {name} reviewed on {noted} of {cap} commits {window}, {ci}",
+            f"✗ The review notes show {name} reviewed on {noted} of {recount.limit} commits {window}, {ci}",
             stop,
         )
     # The grant is read again under the lock `auto-approve off` takes, so a
@@ -9980,14 +10077,15 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {name} for its next round, then ask again.",
                 )
         _review.agent_sign_off(agent_dir, head, person, branch=branch)
+        # The sign-off's own line goes last, since CI counts it only beside the
+        # lines that say how many rounds it needed.
+        lines = (*ledger.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE)
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
         f"  Name this sign-off and {short} in the PR body, with the issues filed "
         "for unfixed nonmaterial findings."
     )
-    if _record_review_note(
-        repo_root, head, _review_notes.AGENT_SIGN_OFF_LINE, again,
-    ) is None:
+    if _record_review_lines(repo_root, head, lines, again) is None:
         raise typer.Exit(1)
     _send_review_notes(repo_root, agent_dir, branch)
 
