@@ -170,3 +170,21 @@ def test_a_route_that_names_a_command_starts_it_without_asking(opening: str) -> 
     the pipeline's next command, then asked whether to run it. That stops a
     restarted session with nobody at the prompt."""
     assert "without asking" in _item(opening)
+
+
+def test_a_question_is_saved_before_it_is_asked_and_the_file_is_named() -> None:
+    """In 11 walkthroughs out of 11, the agent asked its question and saved it
+    nowhere. The skill never said where the handoff is, and the rule came after
+    the ones that end the turn."""
+    item = _item("When you ask a question that holds work, or the user gives a decision")
+    assert "before you ask it or act on it" in item
+    assert "`session-summary.md` in the folder `wfctl state-dir` prints" in item
+
+    steps = " ".join(_steps_seven_and_eight().split())
+    assert steps.index("When you ask a question that holds work") < steps.index("After you ask, hold")
+
+
+def test_the_briefing_is_its_own_message() -> None:
+    """Agents that started on the handoff's action folded the briefing into the
+    report of the finished work, after the user could have stopped it."""
+    assert "Send it as its own message" in " ".join(_step_seven().split())
