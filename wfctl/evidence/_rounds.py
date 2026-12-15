@@ -39,10 +39,10 @@ _FINDING = {
     PLAN: re.compile(r"### (PR-\d+): \S"),
     TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)\s*$"),
 }
-# The number of any finding ID a line names, in any case and with either hyphen
-# an editor can put in place of `-`. Not `\b`, since the underscores of bold text
+# The number of any finding ID a line names, in any case and with any dash an
+# editor can put in place of `-`. Not `\b`, since the underscores of bold text
 # count as part of a word.
-_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}\N{{NON-BREAKING HYPHEN}}](\d+)",
+_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}-\N{{EM DASH}}\N{{MINUS SIGN}}](\d+)",
                           re.IGNORECASE)
        for review, prefix in _PREFIX.items()}
 # A plan finding's link can outlive the finding it names, and `/plan-review`
