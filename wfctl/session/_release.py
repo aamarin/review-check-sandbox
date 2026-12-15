@@ -47,10 +47,15 @@ def refusal(
 
 # The three forms of a github.com address. Anything else isn't confirmed, such
 # as an SSH alias, which can lead to any host.
+#
+# A `?` or `#` before the `@` ends the host, so git would contact the server
+# named in front of it, and some parsers treat `\` the same way. `re.ASCII` is
+# needed because `re.IGNORECASE` also matches `i` to the dotless and dotted i,
+# which belong to other domains.
 _GITHUB = re.compile(
-    r"(?:https://(?:[^/@\s]*@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
+    r"(?:https://(?:[^/?#\\@\s]*@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
     r"(?P<owner>[a-z0-9-]+)/(?P<name>[a-z0-9._-]+?)(?:\.git)?/?",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 
