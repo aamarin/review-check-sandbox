@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -267,9 +270,35 @@ def undecided_majors(spec_dir: Path) -> list[str]:
 # --- recording a round --------------------------------------------------------------
 
 
+@contextmanager
+def _locked(spec_dir: Path) -> Iterator[None]:
+    """Hold the spec folder's lock from the first read to the last write, so two
+    recordings at once don't lose one of the two tables.
+
+    The lock is on the folder, not on a file in it, since `wfctl store specs`
+    pushes every file there. The OS drops it when the process exits."""
+    # Imported here because `fcntl` is POSIX only.
+    import fcntl
+
+    try:
+        fd = os.open(spec_dir, os.O_RDONLY)
+    except OSError as e:
+        raise FindingsRefused([f"can't open {spec_dir}: {e}"]) from e
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
     """Write one entry for each finding in `review`'s current report, with the
     decisions `table` gives. Nothing is written on a refusal."""
+    with _locked(spec_dir):
+        return _record(repo_root, spec_dir, review, table)
+
+
+def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
     data, reported = _report(spec_dir, review)
     digest = hashlib.sha256(data).hexdigest()
     rounds = [(number, path, _read_round(review, number, path))
