@@ -140,8 +140,9 @@ def test_the_panel_step_lists_the_refusals_over_who_ran_a_round() -> None:
     c2 on #1207, run 002)."""
     assert (
         "It also refuses when another branch for the issue ran any of a group's rounds, "
-        "when an older wfctl didn't record which branch ran them, or when this branch ran "
-        "reviews under an earlier name"
+        "when an older wfctl didn't record which branch ran them, when the user's last "
+        "sign-off came from an older wfctl, or when this branch ran reviews under an "
+        "earlier name"
     ) in _prose()
 
 

@@ -94,12 +94,17 @@ class Delivery:
 @dataclass(frozen=True)
 class SignOff:
     """The user's latest sign-off for every group. `authorization` is the
-    issue's latest one when they signed, so the rounds it added no longer apply."""
+    issue's latest one when they signed, so the rounds it added no longer apply.
+
+    `in_tally` says the issue's tally held every round in `rounds` when they
+    signed. Only then does each later round, on any branch, get a number above the
+    ones this sign-off covers."""
 
     sha: str
     rounds: Mapping[str, int] | None = None
     authorization: int = 0
     earlier: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    in_tally: bool = False
 
 
 @dataclass(frozen=True)
@@ -481,9 +486,7 @@ def open_delivery(repo_root: Path, branch: str, number: int) -> Delivery:
     with issue_lock(issue):
         deliveries = read_deliveries(issue)
         check_number(issue, deliveries, number, opens=True)
-        counts = _review.round_counts(agent_dir, issue.folder)
-        for group, count in counts.items():
-            _review.bring_tally_up(issue.folder, group, count)
+        counts = _review.counts_in_tally(agent_dir, issue.folder)
         opened = Delivery(
             number, _review.utc_now(), counts,
             authorization=_next_authorization(deliveries), branch=branch,

@@ -144,7 +144,8 @@ class CapPlace:
     """Where a group at the cap stands in its issue's open delivery, and what the
     user can decide there. `here` is how many of the rounds this branch may
     have run, `unnamed` is how many record no branch, and `matched` is how many of
-    those `here` counts because this branch has an older run for each."""
+    those `here` counts because this branch has an older run for each.
+    `uncounted` says another branch's rounds may be missing from `used`."""
 
     issue: str
     delivery: int
@@ -154,14 +155,16 @@ class CapPlace:
     matched: int
     unnamed: int
     head: str
+    uncounted: bool = False
 
     @property
     def agent_can_read(self) -> bool:
-        """Whether every round records that this branch ran it. Another branch's
-        reports stay in its own folder, where `last_run_blocker` doesn't look, so
-        the agent can't sign off on them. A round that records no branch may be
+        """Whether the count holds every round and each one records that this
+        branch ran it. The count alone is a budget, and can't show that. Another
+        branch's reports stay in its own folder, where `last_run_blocker` doesn't
+        look, so the agent can't sign off on them. A round that records no branch may be
         another branch's, and nothing on disk shows which, so it isn't enough."""
-        return self.here == self.used and not self.unnamed
+        return self.here == self.used and not self.unnamed and not self.uncounted
 
     def line(self, group: str) -> str:
         where = f"rounds in delivery {self.delivery} of {self.issue}"
@@ -173,6 +176,11 @@ class CapPlace:
                 else f"{self.unnamed} don't record which branch ran them"
             )
             ran = f"and at most {self.here} of them ran on this branch, since {why}"
+        if self.uncounted:
+            ran += (
+                ", but rounds another branch ran may be missing, since the last sign-off is "
+                "from an older wfctl"
+            )
         if self.used > self.limit:
             return f"{group} has used {self.used} {where}, more than the {self.limit} it allows, {ran}"
         return f"{group} has used {self.used} of {self.limit} {where}, {ran}"
@@ -1816,6 +1824,7 @@ def read_sign_off(agent_dir: Path) -> _deliveries.SignOff | None:
 
     An older sign-off has no `authorization` either. No authorization existed
     when it was made, so it reads as 0, and so does one that isn't a whole count.
+    Nor did an older wfctl bring the tally up to its counts, so `in_tally` is False.
     A missing or malformed `earlier` reads as none, so every run under an earlier
     name still counts.
     """
@@ -1837,6 +1846,7 @@ def read_sign_off(agent_dir: Path) -> _deliveries.SignOff | None:
         {g: n for g, n in rounds.items() if _is_count(n)} if isinstance(rounds, dict) else None,
         authorization if _is_count(authorization) else 0,
         earlier if well_formed and isinstance(earlier, dict) else {},
+        in_tally=_is_count(authorization),
     )
 
 
@@ -1894,6 +1904,15 @@ class RoundLedger:
         )
         return CapPlace(
             issue.name, self.delivery.number, stands.used, stands.limit, here, matched, unnamed, head,
+            uncounted=self._may_skip_rounds(group),
+        )
+
+    def _may_skip_rounds(self, group: str) -> bool:
+        """Whether `group`'s window starts at a sign-off whose rounds the tally may
+        not have held, so another branch's later rounds can be missing from it."""
+        return (
+            self.since(group) is not None and self.signed is not None
+            and not self.signed.in_tally and bool((self.signed.rounds or {}).get(group))
         )
 
     def agent_lines(self, issue: _deliveries.Issue | None) -> tuple[str, ...]:
@@ -1973,6 +1992,21 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
     return {g: n for g, n in counts.items() if n > 0}
 
 
+def counts_in_tally(agent_dir: Path, rounds_dir: Path) -> dict[str, int]:
+    """`round_counts`, with the tally brought up to each count first, for a window
+    that starts at those counts. The caller holds the issue's lock.
+
+    A branch with runs from before the tally existed counts more rounds than the
+    tally holds. A window that started there would skip the next rounds on the issue,
+    since they take the tally's lower numbers, and nobody would see that another
+    branch ran them.
+    """
+    counts = round_counts(agent_dir, rounds_dir)
+    for group, count in counts.items():
+        bring_tally_up(rounds_dir, group, count)
+    return counts
+
+
 def sign_off(
     agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None, *,
     branch: str | None = None, authorization: int | None = None,
@@ -1991,7 +2025,9 @@ def sign_off(
     `rounds`, they are counted now in `agent_dir` alone.
 
     `authorization` is the issue's latest one, read with the counts, and the
-    rounds it added end here. `earlier` is the runs under the branch's earlier
+    rounds it added end here. It also tells a later read that the tally holds
+    `rounds` (`counts_in_tally`), since an older wfctl wrote no authorization and
+    didn't bring the tally up. `earlier` is the runs under the branch's earlier
     names, read then too, and they stop counting here. None leaves either field
     out.
     """

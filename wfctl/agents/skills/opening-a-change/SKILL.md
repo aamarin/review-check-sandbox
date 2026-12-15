@@ -183,11 +183,11 @@ The command refuses when a group still has rounds left, when a group's last
 run didn't complete, or when a group's last completed run reports a blocker
 or any security finding. It also refuses when another branch for the issue ran
 any of a group's rounds, when an older wfctl didn't record which branch ran
-them, or when this branch ran reviews under an earlier name that the user hasn't
-signed off on. Each refusal says what to do next. A blocker or a security
-finding stops the run even after you fix it, and so does a second agent
-sign-off. The guard leaves the agent's command alone, so it runs in auto mode
-too.
+them, when the user's last sign-off came from an older wfctl, or when this
+branch ran reviews under an earlier name that the user hasn't signed off on.
+Each refusal says what to do next. A blocker or a security finding stops the run
+even after you fix it, and so does a second agent sign-off. The guard leaves the
+agent's command alone, so it runs in auto mode too.
 
 **None of the panel's output goes in the description.** That covers every
 finding, whether you applied it, accepted it, or rejected it, and it covers the

@@ -9600,10 +9600,7 @@ def review_sign_off_cmd(
         _say(line)
     # Counted before the prompt, so a run an agent starts while the person reads
     # it counts against the window this sign-off opens.
-    rounds = _review.round_counts(
-        agent_dir, resolve_round_dir(repo_root, branch, create=False),
-    )
-    authorization, earlier = _ended_by_sign_off(repo_root, branch)
+    rounds, authorization, earlier = _ended_by_sign_off(repo_root, branch, agent_dir)
     if not prompted:
         _typed_head_or_exit(head)
     # Under the lock the agent's sign-off takes for its last reads and its
@@ -9811,24 +9808,35 @@ def _typed_delivery_or_exit(number: int) -> None:
 
 
 def _ended_by_sign_off(
-    repo_root: Path, branch: str,
-) -> tuple[int | None, dict[str, dict[str, int]] | None]:
-    """What a person's sign-off ends beside the rounds in its window: the
-    issue's latest authorization, and the runs under the branch's earlier names.
+    repo_root: Path, branch: str, agent_dir: Path,
+) -> tuple[dict[str, int], int | None, dict[str, dict[str, int]] | None]:
+    """What a person's sign-off ends: each group's rounds so far, the issue's
+    latest authorization, and the runs under the branch's earlier names.
 
-    Either one is None when there is none to end or it can't be read. The second
-    case warns and doesn't refuse, since the user's decision about the commits
-    doesn't depend on it.
+    The rounds go into the issue's tally before the user confirms. If the user
+    doesn't, nothing is lost, since `review start` counts those rounds already.
+
+    Either of the last two is None when there is none to end or it can't be read.
+    The second case warns and doesn't refuse, since the user's decision about the
+    commits doesn't depend on it.
     """
-    from wfctl.evidence import DeliveryError, earlier_name_runs, issue_of, read_deliveries, runs_by_name
+    from wfctl import _review
+    from wfctl.evidence import (
+        DeliveryError, earlier_name_runs, issue_lock, issue_of, read_deliveries, runs_by_name,
+    )
 
     # Signing off again on the same commit writes nothing, so it can't end them.
     later = "The user's next sign-off, after another commit, ends them."
+    rounds = _review.round_counts(agent_dir, resolve_round_dir(repo_root, branch, create=False))
     authorization, earlier = None, None
     issue = issue_of(repo_root, branch)
     try:
         if issue is not None:
-            authorization = max(d.last_authorization for d in read_deliveries(issue))
+            with issue_lock(issue):
+                # Read first, since it notices a lost tally, and adding to one hides that.
+                deliveries = read_deliveries(issue)
+                rounds = _review.counts_in_tally(agent_dir, issue.folder)
+            authorization = max(d.last_authorization for d in deliveries)
     except DeliveryError as e:
         _say(f"⚠ {e}, so this sign-off couldn't end any added rounds")
         _say(f"  {e.remedy}. {later}")
@@ -9837,7 +9845,7 @@ def _ended_by_sign_off(
     except DeliveryError as e:
         _say(f"⚠ {e}, so the earlier rounds still count")
         _say(f"  {e.remedy}. {later}")
-    return authorization, earlier
+    return rounds, authorization, earlier
 
 
 def _say_review_error(error: Exception) -> None:

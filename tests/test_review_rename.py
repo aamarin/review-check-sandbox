@@ -806,11 +806,11 @@ def test_the_agent_does_not_build_on_an_older_wfctls_sign_off(
     result = sign(fix(repo))
 
     said = (
-        "and 4 of them ran on this branch, but the last sign-off is from an older wfctl, so "
-        "rounds another branch ran may be missing"
+        "and 4 of them ran on this branch, but rounds another branch ran may be missing, since "
+        "the last sign-off is from an older wfctl"
     )
     assert result.exit_code == 1, result.output
-    assert f"{said}. A person has to sign off" in " ".join(result.output.split())
+    assert f"{said}, so a person has to sign off" in " ".join(result.output.split())
     assert said in " ".join(run("review", "start", "security").output.split())
     found = _review.pending_at_head(repo, SECOND, for_status=True)
     assert not found.agent_may_sign and not found.agent_sign_off_open
@@ -818,6 +818,23 @@ def test_the_agent_does_not_build_on_an_older_wfctls_sign_off(
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
     assert sign(fix(repo)).exit_code == 0
+
+
+def test_a_sign_off_does_not_hide_a_lost_tally(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Adding folders for this branch's runs would make a deleted tally look whole, so
+    the next start would count from a number nobody can check."""
+    rounds(repo, 2)
+    evidence.open_delivery(repo, OLD, 2)
+    tally = _paths.resolve_round_dir(repo, OLD) / "rounds" / "security"
+    shutil.rmtree(tally)
+    fix(repo)
+
+    said = person_signs_off(repo, monkeypatch).output
+
+    assert "so this sign-off couldn't end any added rounds" in said
+    assert not tally.exists()
 
 
 def test_a_new_delivery_ends_the_doubt_about_an_older_sign_off(

@@ -500,7 +500,8 @@ or couldn't be checked, the run stops for the user instead. The command
 refuses when a group's last run didn't complete, when a group's last
 completed run reports a blocker or any security finding, when another branch
 for the issue ran any of a group's rounds or an older wfctl didn't record which
-branch did, when the branch ran reviews under an
+branch did, when the user's last sign-off came from an older wfctl and covered
+any rounds, when the branch ran reviews under an
 earlier name, and when the agent already signed off since the user's last
 sign-off. It
 stores its sign-off in `reviews/agent-sign-off.json`, apart from the user's,
