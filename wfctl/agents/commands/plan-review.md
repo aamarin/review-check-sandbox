@@ -409,9 +409,10 @@ in `plan-review.md` under its ID, a deferral is a filed issue, and a
 reassessment is the `## Reassessment` section of `plan.md`. `wfctl store
 specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is in the
 round's record, which `wfctl store specs` pushes, and in the handoff line,
-which it doesn't. Mark a security finding in the table, as *Record each round's
-findings* says, so wfctl keeps its details out of the record unless the trunk
-lets it store them.
+which `wfctl store state` pushes. Mark a security finding in the table, as
+*Record each round's findings* says, so wfctl keeps its details out of the
+record unless the trunk lets it store them. Until then, keep them out of the
+handoff line too.
 
 ### A decision only the maintainer makes
 
