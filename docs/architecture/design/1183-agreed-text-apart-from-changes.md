@@ -31,7 +31,7 @@ One file holds the agreed text, with a list of judged edits below it.
 The spec folder holds three files:
 
 1. `agreed-scope.md` is the issue text as the tracker printed it. It changes only when the maintainer amends the scope.
-2. `scope-changes.md` has one row for each outcome: the date, the issue's hash, the outcome, who decided, where they said it, and the reason.
+2. `scope-changes.md` has one row for each outcome: the date, the issue's hash, the outcome, who decided, where they said it, what it keeps out of the branch, and the reason.
 3. `judged-scope.md` is the issue text the newest row covers, so the check can show only the lines that are new since then.
 
 The check treats the issue as settled when its hash matches `agreed-scope.md` or any row since the scope was last agreed or amended.
@@ -40,7 +40,7 @@ The check treats the issue as settled when its hash matches `agreed-scope.md` or
 
 ![Splitting the file means an editorial edit adds a row and leaves the text the test plan read unchanged.](../drawings/1183-agreed-text-apart-from-changes.svg)
 
-The decision adds one file and one arrow. In the baseline, the test plan reads the same file the check writes, so every judged edit changes the plan's input. In the decision, an editorial edit changes only `scope-changes.md`, which the test plan doesn't read.
+The decision adds two files, and only the check reads them. In the baseline, the test plan reads the same file the check writes, so every judged edit changes the plan's input. In the decision, an editorial edit changes only `scope-changes.md` and `judged-scope.md`, which the test plan doesn't read.
 
 ## Considered
 
