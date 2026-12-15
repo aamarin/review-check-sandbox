@@ -1,6 +1,7 @@
 ---
 name: resolving-engineering-findings
 description: 'How to act on a finding about a change: check it against the code, decide whether it''s material, give it a disposition with its evidence, fix it so it doesn''t come back, and reassess when one rule keeps needing fixes. Use for review feedback from a panel or a person, a PR comment, a failing check during implementation, and a plan-review finding. Not for finding defects, which the review rubrics do.'
+allowed-tools: Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*)
 # No `disable-model-invocation`: a failing check or a comment arrives with
 # nobody typing a command, so the model has to reach this on its own.
 ---
@@ -10,6 +11,17 @@ description: 'How to act on a finding about a change: check it against the code,
 A finding is anything a review, a check, or a person reports as wrong with a
 change. This skill says what you do with one. Take each finding through these
 steps in order.
+
+## Before the first finding: name the agreed outcome
+
+Run `wfctl scope check` once for the set, before you judge any finding. If the
+issue changed since the branch agreed to it, or the check can't tell, do what
+`references/agreed-scope.md` says for that state first. Otherwise you'd judge the
+findings against an outcome nobody agreed to.
+
+Then say in a sentence what the branch agreed to deliver. Take it from
+`agreed-scope.md` in the folder `wfctl feature-paths` prints, or from the issue
+when nothing is saved. The steps below judge each finding against it.
 
 ## 1. Check it against the code
 
