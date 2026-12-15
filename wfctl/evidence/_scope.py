@@ -66,7 +66,19 @@ _SETTLE = "settle it: resolving-engineering-findings, references/agreed-scope.md
 _REPLACE = 'wfctl scope save --by <name> --where "<place>" --reason "<what was lost>"'
 
 
-RECORD_REFUSALS: tuple[str, ...] = ()
+# The same for `record`.
+UNKNOWN_OUTCOME = "unknown-outcome"
+EDITORIAL_NAMES_A_DECISION = "editorial-names-a-decision"
+ISSUE_TEXT_CHANGED = "issue-text-changed"
+NOTHING_CHANGED = "nothing-changed"
+NOTHING_RECORDED = "nothing-recorded"
+SCOPE_MISMATCHED = "scope-mismatched"
+ALREADY_DECLINED = "already-declined"
+RECORD_REFUSALS = (
+    UNKNOWN_OUTCOME, DECISION_INCOMPLETE, DECISION_PLACEHOLDER, DECIDED_BY_AGENT,
+    EDITORIAL_NAMES_A_DECISION, ISSUE_TEXT_CHANGED, NOTHING_CHANGED, NOTHING_RECORDED,
+    SCOPE_MISMATCHED, RECORD_DAMAGED, ALREADY_DECLINED,
+)
 
 
 class Row(NamedTuple):
@@ -86,7 +98,9 @@ class Scope(NamedTuple):
     `state` is `matches`, `settled`, `changed`, `unrecorded`, `unknown`, or
     `not-applicable`. `detail` finishes the line for the last two, and
     `decide` says what the maintainer chooses between when the files
-    themselves are the problem. `row` is the row that settled this text, or the
+    themselves are the problem. `code` is the tracker's reason when the issue
+    couldn't be read. `damaged` is a lost file or an unreadable row, which no
+    outcome may be recorded over. `row` is the row that settled this text, or the
     newest one for a change. `new` holds the lines that differ from the last
     judged text, and `takes_in` every line that differs from the agreed scope
     when that's more.
@@ -99,6 +113,8 @@ class Scope(NamedTuple):
     row: Row | None = None
     detail: str = ""
     decide: str = ""
+    code: str = ""
+    damaged: bool = False
     new: tuple[str, ...] = ()
     takes_in: tuple[str, ...] = ()
 
@@ -258,7 +274,7 @@ def scope_state(repo_root: Path, branch: str) -> Scope:
     try:
         record = _record(folder)
     except _Damaged as e:
-        return Scope("unknown", issue, detail=f"{e}", decide=(
+        return Scope("unknown", issue, detail=str(e), damaged=True, decide=(
             f"the maintainer decides: restore the files from the spec store, or run {_REPLACE}"
         ))
     if record is None:
@@ -269,12 +285,12 @@ def scope_state(repo_root: Path, branch: str) -> Scope:
     at = max(i for i, row in enumerate(record.rows) if row.outcome in _SETS_SCOPE)
     if record.agreed_id != record.rows[at].text_id:
         return Scope(
-            "unknown", issue, text, text_id,
+            "unknown", issue, text, text_id, code=code,
             detail=f"{AGREED} doesn't match its record in {CHANGES}",
             decide="the maintainer decides, and only `wfctl scope record amended` clears it",
         )
     if text is None or text_id is None:
-        return Scope("unknown", issue, detail=f"couldn't read issue #{issue} ({code})")
+        return Scope("unknown", issue, detail=f"couldn't read issue #{issue} ({code})", code=code)
     if text_id == record.agreed_id:
         return Scope("matches", issue, text, text_id)
     for row in reversed(record.rows[at + 1:]):
@@ -359,20 +375,19 @@ def _unread(issue: str, code: str) -> Result:
     return Result(2, [f"⚠ scope: couldn't read issue #{issue} ({code}), so nothing was written"])
 
 
-def _decision_problem(by: str | None, where: str | None, reason: str | None) -> Result | None:
-    """Why these three don't record the maintainer's decision, or None."""
-    given = {"--by": by, "--where": where, "--reason": reason}
+def _decision_problem(given: dict[str, str | None]) -> Result | None:
+    """Why these options, by name, don't record who decided what, or None."""
     missing = [option for option, value in given.items() if value is None or not value.strip()]
     if missing:
         return _refused(
             DECISION_INCOMPLETE,
             f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} missing or empty",
-            "say who decided, where they said it, and why",
+            f"give {', '.join(given)}, since the PR body repeats them to the reviewer",
         )
     for option, value in given.items():
         if value is not None and _PLACEHOLDER.fullmatch(value.strip()):
             return _refused(DECISION_PLACEHOLDER, f"{option} is a placeholder: {_escaped(value)}")
-    if by is not None and by.strip().lower() == _AGENT:
+    if (given.get("--by") or "").strip().lower() == _AGENT:
         return _refused(DECIDED_BY_AGENT, "--by names the agent, and the maintainer decides this")
     return None
 
@@ -417,7 +432,7 @@ def save_scope(
 
     decided = any(value is not None for value in (by, where, reason))
     if decided:
-        problem = _decision_problem(by, where, reason)
+        problem = _decision_problem({"--by": by, "--where": where, "--reason": reason})
         if problem is not None:
             return problem
     elif damage:
@@ -462,4 +477,75 @@ def record_scope(
     repo_root: Path, branch: str, outcome: str, *, issue_text: str, reason: str,
     by: str | None = None, where: str | None = None,
 ) -> Result:
-    return Result(0, [])
+    """Record what was decided about the issue text with the id `issue_text`.
+
+    The id has to be the live text's, so a decision about one text never covers
+    a requirement added after it was read. The issue is read again here for that
+    reason. The row is written last: if this stops partway, the next check still
+    reports the change, and running the same command again finishes it.
+    """
+    if outcome not in _OUTCOMES or outcome == "agreed":
+        return _refused(
+            UNKNOWN_OUTCOME, f"{_escaped(outcome)} isn't an outcome",
+            "use editorial, amended, or declined",
+        )
+    decided = {"--by": by, "--where": where}
+    if outcome == "editorial":
+        extra = [option for option, value in decided.items() if value is not None]
+        if extra:
+            return _refused(
+                EDITORIAL_NAMES_A_DECISION,
+                f"an editorial edit is the agent's call, so leave out {', '.join(extra)}",
+                "if the maintainer decided it, record it as amended or declined",
+            )
+        decided = {}
+    problem = _decision_problem({**decided, "--reason": reason})
+    if problem is not None:
+        return problem
+
+    found = scope_state(repo_root, branch)
+    issue = found.issue
+    if issue is None:
+        return Result(scope_exit_code(found), scope_lines(found))
+    if found.state == "unrecorded":
+        return _refused(
+            NOTHING_RECORDED, "no agreed scope is recorded for this branch",
+            "run: wfctl scope save",
+        )
+    if found.damaged:
+        return _refused(RECORD_DAMAGED, found.detail, found.decide)
+    if found.text is None:
+        return _unread(issue, found.code)
+    if found.text_id != issue_text.strip():
+        return _refused(
+            ISSUE_TEXT_CHANGED, f"issue #{issue} no longer has the text this outcome is for",
+            "run `wfctl scope check` again, and judge the text it prints",
+        )
+    if found.state == "matches":
+        return _refused(NOTHING_CHANGED, f"issue #{issue} matches the agreed scope")
+    if found.state == "unknown" and outcome != "amended":
+        return _refused(SCOPE_MISMATCHED, found.detail, found.decide)
+    if outcome == "editorial" and found.row is not None and found.state == "settled" and (
+        found.row.outcome == "declined"
+    ):
+        return _refused(
+            ALREADY_DECLINED, f"the maintainer declined this text on {found.row.date}",
+            "only the maintainer can change that, as amended",
+        )
+
+    folder, _, _ = _issue_of(repo_root, branch)
+    row = Row(
+        _today(), found.text_id, outcome, by or _AGENT, where or "session", reason,
+    )
+    if outcome == "amended":
+        _write(folder / AGREED, found.text)
+    _write(folder / JUDGED, found.text)
+    # Read and rewritten whole rather than appended to, since the file is
+    # replaced in one step and a stop can't leave half a row.
+    _write(folder / CHANGES, (_read(folder / CHANGES) or _HEADER).rstrip("\n") + "\n" + _line(row))
+    lines = [f"✓ scope: recorded issue #{issue} as {outcome}"]
+    if outcome == "amended":
+        lines.append(
+            "  the agreed scope changed, so check the test plan and whatever was built from it"
+        )
+    return Result(0, lines)

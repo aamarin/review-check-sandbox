@@ -1480,6 +1480,23 @@ def _apply_review_cap(
     return build_report(spec_dir, repo_root, agent_dir, _caller_identity()), reason
 
 
+def _print_scope_change(repo_root: Path, branch: str, command: str | None) -> None:
+    """Print a change to the issue that nobody has settled, before the next step.
+
+    `speckit-orchestrate` runs `resume` before each step, so this is where an
+    agent sees a requirement added since the last one. A branch that saved no
+    scope prints nothing, and the tracker isn't asked.
+    """
+    from wfctl.evidence import scope_lines, scope_state
+
+    found = scope_state(repo_root, branch)
+    if found.state not in ("changed", "unknown"):
+        return
+    _print_plain(scope_lines(found))
+    if found.state == "changed" and command:
+        _print_plain([f"  settle this before {command}"])
+
+
 @app.command("resume")
 def resume_cmd() -> None:
     """Re-infer pipeline step, write next-step.md, and print current state."""
@@ -1552,6 +1569,7 @@ def resume_cmd() -> None:
     else:
         next_step_md.write_text(story_complete_file(warnings=report.warnings))
         console.print(f"[green]↺[/green] Resumed — step: {step_name} — story complete.")
+    _print_scope_change(repo_root, branch, command)
     # Under the step line and above the mode notice: the warnings are facts
     # about the pipeline, like the line they follow, and the notice is about
     # the session.
