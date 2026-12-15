@@ -430,8 +430,13 @@ def _document_problems(
         text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
     except (OSError, RuntimeError, ValueError) as e:
         return [f"{finding}: can't read {named}: {e}"]
+    # Checked when it was first stored. The testing reviewer can have read the
+    # fixed test plan since, and its report then lists this same identity.
+    if stored.get("evidence", {}).get("ref") == ref:
+        return []
     if given == _plan_review.reviewed_identities(text).get(row):
-        return [f"{finding}: {given} is the {name} the review read, so it shows no change"]
-    if given != now and stored.get("evidence", {}).get("ref") != ref:
+        return [f"{finding}: {given} is the {name} the review read, as {source}.md lists it, so it "
+                "shows no change"]
+    if given != now:
         return [f"{finding}: {given} isn't {name}'s current identity, which is {now}"]
     return []
