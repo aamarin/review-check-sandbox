@@ -142,15 +142,16 @@ class FirstGroupPending(ReviewError):
 @dataclass(frozen=True)
 class CapPlace:
     """Where a group at the cap stands in its issue's open delivery, and what the
-    user can decide there. `here` is how many of the rounds this branch ran, and
-    `unnamed` is how many record no branch. This branch's own older runs stand in
-    for those in `here`, so `here` is an estimate when there are any."""
+    user can decide there. `here` is how many of the rounds this branch may
+    have run, `unnamed` is how many record no branch, and `matched` is how many of
+    those `here` counts because this branch has an older run for each."""
 
     issue: str
     delivery: int
     used: int
     limit: int
     here: int
+    matched: int
     unnamed: int
     head: str
 
@@ -162,22 +163,19 @@ class CapPlace:
         another branch's, and nothing on disk shows which, so it isn't enough."""
         return self.here == self.used and not self.unnamed
 
-    def _used(self, group: str) -> str:
-        where = f"rounds in delivery {self.delivery} of {self.issue}"
-        if self.used > self.limit:
-            return f"{group} has used {self.used} {where}, more than the {self.limit} it allows"
-        return f"{group} has used {self.used} of {self.limit} {where}"
-
     def line(self, group: str) -> str:
-        return f"{self._used(group)}, and {self.here} of them ran on this branch"
-
-    def agent_refusal(self, group: str) -> str:
-        """Why the agent can't sign off when `agent_can_read` is False."""
-        why = (
-            f"{self._used(group)}, and {self.unnamed} of them don't record which branch ran them"
-            if self.unnamed else self.line(group)
-        )
-        return f"{why}, so a person has to sign off"
+        where = f"rounds in delivery {self.delivery} of {self.issue}"
+        ran = f"and {self.here} of them ran on this branch"
+        if self.matched:
+            # The user may sign off on this line, so it can't state a guess as a fact.
+            why = (
+                "1 doesn't record which branch ran it" if self.unnamed == 1
+                else f"{self.unnamed} don't record which branch ran them"
+            )
+            ran = f"and at most {self.here} of them ran on this branch, since {why}"
+        if self.used > self.limit:
+            return f"{group} has used {self.used} {where}, more than the {self.limit} it allows, {ran}"
+        return f"{group} has used {self.used} of {self.limit} {where}, {ran}"
 
     @property
     def choices(self) -> str:
@@ -1891,10 +1889,12 @@ class RoundLedger:
         with no delivery and for a cap of 0, where no more rounds can be given."""
         if issue is None or self.delivery is None or self.branch is None or not stands.limit:
             return None
-        here, unnamed = _deliveries.rounds_on_branch(
+        here, matched, unnamed = _deliveries.rounds_on_branch(
             repo_root, issue, group, self.branch, self.names, stands,
         )
-        return CapPlace(issue.name, self.delivery.number, stands.used, stands.limit, here, unnamed, head)
+        return CapPlace(
+            issue.name, self.delivery.number, stands.used, stands.limit, here, matched, unnamed, head,
+        )
 
     def agent_lines(self, issue: _deliveries.Issue | None) -> tuple[str, ...]:
         """The note lines the agent's sign-off writes before its own: every
