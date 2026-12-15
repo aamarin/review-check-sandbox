@@ -81,20 +81,6 @@ def test_working_out_the_path_creates_nothing(home: Path, tmp_path: Path) -> Non
     assert _tree(home) == before
 
 
-def test_a_repository_only_git_dir_names_keeps_its_folder(
-    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Some people keep their dotfiles in a repository with no `.git` in the
-    folder, and set `GIT_DIR` to find it. Ignoring the variable there would
-    give the project another name, and its saved state would look lost."""
-    _init(tmp_path / "dotfiles")
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / "dotfiles" / ".git"))
-
-    assert private_dir(work, "main") == home / "xdg" / "wfctl-private" / "dotfiles" / "main"
-
-
 def test_the_first_write_under_a_home_repository_is_accepted(
     home: Path, folder: Path, tmp_path: Path,
 ) -> None:

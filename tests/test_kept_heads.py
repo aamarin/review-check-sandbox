@@ -613,24 +613,25 @@ def test_the_clone_and_its_remote_never_change(co: Checkout) -> None:
     assert _refs(co) == before
 
 
+@pytest.mark.parametrize("pinned", [False, True])
 def test_an_inherited_git_dir_never_redirects_the_work(
-    co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    pinned: bool, co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A Git hook exports `GIT_DIR`. The bundle would then be built from
-    another clone and go in that project's private folder, and its refs would
-    be written there (PR-008)."""
+    """A Git hook exports `GIT_DIR`. The removal then checked this worktree
+    against another clone and refused, or took that clone's branch and project
+    name, and lost the commits or put them in its folder (PR-008)."""
     other = _checkout(tmp_path / "other")
+    if pinned:
+        monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
     head = co.dropped("a")
-    state, folder = co.state, co.folder
     before = _refs(co), _refs(other)
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
-    monkeypatch.setenv("GIT_DIR", str(other.main / ".git"))
+    with monkeypatch.context() as m:
+        m.setenv("GIT_DIR", str(other.main / ".git"))
+        code, out = co.hook()
 
-    result = keep_review_heads(co.worktree, state, BRANCH)
-
-    monkeypatch.delenv("GIT_DIR")
-    assert result is not None and result.heads == (Head(head, "kept"),)
-    assert result.bundle == folder / "heads.bundle" and _bundled(result.bundle) == {head}
+    assert code == 0, out
+    assert co.states() == {head: "kept"}
+    assert _bundled(co.bundle) == {head}
     assert (_refs(co), _refs(other)) == before
 
 
