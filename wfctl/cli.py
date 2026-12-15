@@ -2335,6 +2335,7 @@ def worktree_remove_cmd(
 
         from wfctl import _spec_store
         from wfctl import session as _session
+        from wfctl.core import without_git_location
 
         if ctx.info_name == _FORMER_REMOVE_COMMAND:
             console.print(
@@ -2353,6 +2354,14 @@ def worktree_remove_cmd(
                 soft_wrap=True,
             )
             return
+
+        # A Git hook exports `GIT_DIR`, and it can name another clone. Every step
+        # below asks about this worktree, so none of them may read that clone. A
+        # folder with no `.git` is left alone, since the variable may be the only
+        # way to find its repository.
+        if (repo_root / ".git").exists():
+            for name in os.environ.keys() - without_git_location(os.environ).keys():
+                del os.environ[name]
 
         branch = resolve_branch(repo_root)
         story = handle or os.environ.get("WM_HANDLE") or branch

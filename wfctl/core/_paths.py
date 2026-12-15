@@ -1471,21 +1471,11 @@ def project_name(repo_root: Path, timeout: float | None = None) -> str:
     and splits a project's state across every worktree it has ever had.
     `--git-common-dir` points at the main checkout's .git from anywhere in the
     repo, including from a worktree.
-
-    An inherited `GIT_DIR` counts only when `repo_root` has no repository of its
-    own. A Git hook exports it, and it can name another clone, whose folder would
-    then get this project's files (#1121). A dotfiles repository with no `.git`
-    in the folder can be found no other way.
     """
-    def ask(env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["git", "rev-parse", "--git-common-dir"],
-            cwd=repo_root, capture_output=True, text=True, timeout=timeout, env=env,
-        )
-
-    common = ask(without_git_location(os.environ))
-    if common.returncode != 0 and os.environ.get("GIT_DIR"):
-        common = ask(None)
+    common = subprocess.run(
+        ["git", "rev-parse", "--git-common-dir"],
+        cwd=repo_root, capture_output=True, text=True, timeout=timeout,
+    )
     if common.returncode != 0 or not common.stdout.strip():
         return repo_root.name
     # Relative ('.git') from the main checkout, absolute from a worktree.
