@@ -7,6 +7,7 @@ command can tell whether wfctl asked GitHub.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -415,12 +416,9 @@ def test_a_folder_two_checkouts_wrote_to_is_never_sent(
     stored = env.store(PRIVATE)
 
     assert stored.code == 1
-    at = stored.lines.index(
+    assert (
         f"⚠ {STAYED}another checkout, {theirs.repo}, also wrote to {BRANCH}'s private folder"
-    )
-    assert stored.lines[at + 1] == (
-        "  If that was an earlier copy of this project, delete its line from "
-        f"{env.private / '.checkouts'}"
+        in stored.lines
     )
     assert not (sent(1) | sent(2)) & files_at(env.remote)
 
@@ -483,6 +481,74 @@ def test_a_folder_that_names_no_checkout_stays_local(env: Env) -> None:
     assert not sent() & files_at(env.remote), stored.text
 
 
+@pytest.mark.parametrize("deleted", [False, True])
+def test_the_printed_fix_for_a_moved_checkout_works(
+    env: Env, monkeypatch: pytest.MonkeyPatch, deleted: bool,
+) -> None:
+    """A move to another disk gives the checkout a new ID. The store told the
+    user to delete the old one, and then refused a folder that named none."""
+    env.review()
+    original = env.repo
+    env.repo = env.tmp / "other-disk" / PROJECT
+    shutil.copytree(original, env.repo, symlinks=True)
+    shutil.rmtree(original)
+    monkeypatch.chdir(env.repo)
+    env.sync()
+    file = env.private / ".checkouts"
+    if deleted:
+        file.unlink()
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1
+    start = f"  If this project wrote every report there, make this the only line in {file}: "
+    line = next(x for x in stored.lines if x.startswith(start))
+    file.write_text(line.removeprefix(start) + "\n")
+    assert_sent(env)
+
+
+def test_a_project_called_reviews_syncs_its_reports(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The project's own name was taken for the review folder, so no branch
+    folder was found."""
+    theirs = another_project(env, monkeypatch, "reviews")
+    theirs.sync()
+    theirs.review()
+
+    stored = theirs.store(PRIVATE)
+
+    assert stored.code == 0, stored.text
+    assert sent(project="reviews") <= files_at(env.remote)
+
+
+def test_a_file_wfctl_is_still_writing_isnt_sent(env: Env) -> None:
+    """`write_atomic` writes a temporary file beside the real one. A command
+    killed there leaves it, and one still running takes it away mid-store."""
+    env.sync()
+    folder = env.review()
+    (folder / "tmpab12cd_x.tmp").write_text("half a report")
+
+    assert_sent(env)
+
+    assert not [f for f in files_at(env.remote) if f.endswith(".tmp")]
+
+
+@pytest.mark.parametrize("removal", [False, True])
+def test_a_report_whose_name_isnt_utf8_doesnt_break_the_line(env: Env, removal: bool) -> None:
+    """Printing the path raised an error, and in the removal hook that stopped
+    the removal, which a report never does."""
+    env.committed(OLD.replace("s1.md", os.fsdecode(b"s\xe9.md")))
+    if removal:
+        git(env.repo, "push", "-q", "origin", BRANCH)
+
+    done = run("hook", "worktree-remove", str(env.repo), BRANCH) if removal else run("store", "state")
+
+    assert not isinstance(done.exception, UnicodeError)
+    assert "unpushed commits hold review reports" in done.output and "s\N{REPLACEMENT CHARACTER}.md" in done.output
+    assert done.exit_code == (0 if removal else 1), done.output
+
+
 # --- a run that hasn't finished --------------------------------------------------------------------
 
 
@@ -498,6 +564,7 @@ def test_a_run_still_going_keeps_its_reports_until_it_completes(env: Env) -> Non
     stored = env.store(PRIVATE)
     assert stored.code == 0, stored.text
     assert not sent() & files_at(env.remote) and env.asked == []
+    assert "ℹ 3 review reports are waiting for their run to finish" in stored.lines
 
     env.new_review()
     assert env.store(PRIVATE).code == 0

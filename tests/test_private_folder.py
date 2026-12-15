@@ -317,3 +317,43 @@ def test_the_report_is_written_where_nothing_would_commit_it(
     assert written_to(name, repo).is_dir()
     if above:
         assert git(home, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+def test_a_checkout_that_cant_be_recorded_doesnt_stop_the_write(
+    name: str, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only sync reads the ID, and the store keeps reports from a folder that
+    names no checkout. A read-only `.git` stopped a review and lost a held
+    finding."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
+    call = command(name, repo, tmp_path)
+    (repo / ".git" / "wfctl-checkout-id").unlink(missing_ok=True)
+    (repo / ".git").chmod(0o555)
+    try:
+        result = call()
+    finally:
+        (repo / ".git").chmod(0o755)
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert written_to(name, repo).is_dir()
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+def test_a_private_folder_that_cant_be_written_is_a_printed_line(
+    name: str, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`relay` is what a reviewer that couldn't write falls back on, so its own
+    failure has to be readable."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
+    call = command(name, repo, tmp_path)
+    project = branch_folder(repo).parent
+    project.mkdir(parents=True)
+    project.chmod(0o500)
+    try:
+        result = call()
+    finally:
+        project.chmod(0o700)
+
+    assert result.exit_code == 1
+    assert result.output.startswith("✗ ") and "Permission denied" in result.output, result.exception

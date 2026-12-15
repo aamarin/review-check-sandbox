@@ -255,9 +255,26 @@ SENSITIVE = [
     f"{PROJECT}/{BRANCH}/reviews/r1.md",
 ]
 HELD = f"{PROJECT}/{BRANCH}/held-findings/001-3fa9c2.md"
+# Review files whose project, branch, or saved folder has a name the rule reads.
+AWKWARD = [
+    "reviews/637-x/reviews/security/runs/001/s1.md",
+    f"{PROJECT}/reviews/x/reviews/security/runs/001/s1.md",
+    f"{PROJECT}/unsaved/reviews/r1.md",
+    f"{PROJECT}/{BRANCH}/unsaved/reviews/security/runs/001/s1.md",
+    f"{PROJECT}/{BRANCH}/unsaved/held-findings/001-3fa9c2.md",
+]
+# Files that aren't review files, though a folder above them is called `reviews`.
+ORDINARY = [
+    f"{PROJECT}/{BRANCH}/unsaved/src/reviews/index.ts",
+    f"{PROJECT}/{BRANCH}/unsaved/reviews/index.ts",
+    f"{PROJECT}/{BRANCH}/unsaved.staging/src/reviews/index.ts",
+    f"{PROJECT}/{BRANCH}/unsaved-20261215T101010123456Z/src/reviews/index.ts",
+    "reviews/637-x/session-summary.md",
+    f"{PROJECT}/reviews/x/session-summary.md",
+]
 
 
-@pytest.mark.parametrize("path", [*SENSITIVE, HELD])
+@pytest.mark.parametrize("path", [*SENSITIVE, HELD, *AWKWARD])
 @pytest.mark.parametrize("staged", [False, True])
 def test_a_sensitive_file_stays_out_of_the_commit(env: Env, path: str, staged: bool) -> None:
     """A probe script a reviewer leaves can hold the exploit it tried, and one
@@ -275,12 +292,46 @@ def test_a_sensitive_file_stays_out_of_the_commit(env: Env, path: str, staged: b
     assert (env.state / path).exists()
 
 
-@pytest.mark.parametrize("path", [*SENSITIVE, HELD])
+@pytest.mark.parametrize("path", [*SENSITIVE, HELD, *AWKWARD])
 def test_a_sensitive_file_in_an_unpushed_commit_stops_the_push(env: Env, path: str) -> None:
     """C39 and C40."""
     env.committed(path)
 
-    assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+    assert_stopped(env, f"{path.split('/')[0]}: 1 report, such as {path}")
+
+
+@pytest.mark.parametrize("path", ORDINARY)
+@pytest.mark.parametrize("unpushed", [False, True])
+def test_a_folder_that_only_shares_the_name_still_syncs(env: Env, path: str, unpushed: bool) -> None:
+    """A worktree's unsaved `src/reviews/` was left out of the push while the
+    store said the remote had everything. The worktree is gone by then, so this
+    machine had the only copy."""
+    if unpushed:
+        env.committed(path)
+    else:
+        env.write(path)
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert path in files_at(env.remote)
+
+
+def test_a_file_the_store_leaves_out_by_its_folders_name_is_listed(env: Env) -> None:
+    """A branch called `a/reviews/b` can't be told from branch `a`, so its files
+    stay. The store's usual line would say the remote has everything."""
+    path = f"{PROJECT}/a/reviews/b/session-summary.md"
+    env.write(path)
+    env.write(OLD)
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert path not in files_at(env.remote)
+    assert (
+        "ℹ 1 file stayed on this machine, because wfctl takes a `reviews` or `held-findings` "
+        f"folder for review findings: {path}"
+    ) in stored.lines
 
 
 def test_commits_counts_and_sign_offs_still_sync(env: Env) -> None:
