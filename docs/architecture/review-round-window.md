@@ -229,3 +229,4 @@ matches today's count.
   cap `review start` reads
 - 2026-11-06  accepted    — #725 level-2 design session, 2026-11-05: Andre agreed a sign-off opens a per-group window, still covers its commits, and leaves the window size to the cap
 - 2026-12-15  amended     — #1207: the maintainer asked this record to cover three separate decisions: a new delivery, a chosen number of added rounds, and the sign-off. Authorizations cover no commits, are recorded for measurement, and can't come from auto-approve. The sign-off works as before.
+- 2026-12-15  accepted    — approved at the permission prompt

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, worktree-guard, agent-host
 supersedes: review-round-issue-key
@@ -184,3 +184,4 @@ by accepting this record.
 ## Log
 
 - 2026-12-15  proposed    — #1207 level 2. The maintainer decided that rounds are counted for each delivery, and approved one open delivery at a time.
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/review-rounds-per-delivery-data-flow.svg sha256:6e3d6aa25997
