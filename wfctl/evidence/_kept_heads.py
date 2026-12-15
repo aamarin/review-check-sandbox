@@ -64,7 +64,7 @@ _REASON_TEXT: dict[Reason, str] = {
     "old-bundle-unreadable": "can't read the earlier bundle",
     "incomplete": "some of the commit's files are gone",
     "cannot-write": "can't write to the private folder",
-    "timed-out": "Git took longer than 60 seconds",
+    "timed-out": "Git took too long",
     "git-failed": "Git couldn't build the bundle",
     "bundle-elsewhere": "an earlier removal kept {them} in another bundle",
     "bundle-in-use": "another removal is using the bundle",
