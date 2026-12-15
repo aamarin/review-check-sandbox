@@ -81,9 +81,9 @@ Rules for telling them apart:
 - **Keep domain rules out of controllers, schemas and scripts.** Where they have
   leaked there, that is a modeling finding. Drawing the layer boundary itself is
   `architecture-design`'s work.
-- **How the code expresses a settled model** — intention-revealing names,
-  functions free of side effects, stated assertions — is
-  `.agents/skills/clean-code`, at levels 3 and 4.
+- **How the code expresses a settled model** — intention-revealing names, and a
+  query kept apart from a command — is `.agents/skills/clean-code`, at levels 3
+  and 4.
 
 ## Cautions
 

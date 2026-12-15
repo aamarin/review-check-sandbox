@@ -161,6 +161,7 @@ code expresses a settled model, which is `.agents/skills/clean-code`.
 | to choose a construct or name a Context Map relationship | [references/ddd-heuristics.md](references/ddd-heuristics.md) |
 | to draw a Context Map, timeline or Aggregate | [references/visual-language.md](references/visual-language.md) |
 | to judge whether a claim is strong enough to hand on | [references/evidence.md](references/evidence.md) |
+| to update an accepted page, or see which of its lines wfctl reads | [references/evidence.md](references/evidence.md), its last two sections |
 | to write the durable model | copy [domain-model-template.md](domain-model-template.md) |
 | which book chapter a reference carries | [references/source-map.md](references/source-map.md) |
 
