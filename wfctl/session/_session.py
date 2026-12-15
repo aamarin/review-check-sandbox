@@ -533,8 +533,13 @@ def window_actions(agent_dir: Path, branch: str) -> list[tuple[str, str]]:
 
     The order is the log's, since its times are only exact to the second. An
     event in the same second as the stop belongs to the session that stopped.
+
+    The review events carry no branch. When another branch writes to the same
+    log, an entry with none could be that branch's, so its name says so and the
+    agent can ask rather than take it as this branch's work.
     """
     since, events = _window(agent_dir, branch)
+    shared = any(e.get("branch") not in (None, branch) for e in read_events(agent_dir))
     found = []
     for event in events:
         kind, ts = event.get("event"), event.get("ts")
@@ -544,5 +549,7 @@ def window_actions(agent_dir: Path, branch: str) -> list[tuple[str, str]]:
             name = str(event.get("action"))
         else:
             name = " ".join(str(part) for part in (kind, event.get("group")) if part)
+        if shared and event.get("branch") is None:
+            name += " (branch not recorded)"
         found.append((str(ts), name))
     return found[::-1]
