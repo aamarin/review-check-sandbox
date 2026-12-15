@@ -542,6 +542,12 @@ def _mention(issue: str | None) -> str | None:
     return f"#{issue}" if issue and issue.isdigit() else issue
 
 
+def _commits_unread(payload: dict) -> bool:
+    """Whether `git log` failed. `HEAD` always has a commit, so no count and no
+    list can't mean a branch with none."""
+    return payload["commits_ahead"] is None and not payload["commits"]
+
+
 def notices(payload: dict, stale_since: str | None) -> list[Notice]:
     """Every fact in the report that isn't in its ordinary state, in the order
     the contract gives. The agent's briefing includes each one, so what counts
@@ -583,12 +589,8 @@ def notices(payload: dict, stale_since: str | None) -> list[Notice]:
             "untracked-commits",
             f"{_count(untracked, 'commit')} {verb} mention {_mention(payload.get('issue'))}",
         ))
-    elif (
-        # `HEAD` always has a commit, so no count and no list means `git log`
-        # failed. A trunk branch checks no mentions, so it has none to miss.
-        payload["commits_ahead"] is None and not payload["commits"]
-        and payload.get("issue") not in (None, "unknown")
-    ):
+    elif _commits_unread(payload) and payload.get("issue") not in (None, "unknown"):
+        # A trunk branch checks no mentions, so it has none to miss.
         found.append(Notice(
             "untracked-commits",
             "git didn't list the branch's commits, so any that don't mention "
@@ -806,7 +808,9 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
             console.print(f"{label}: {status[key]}", markup=False)
 
     console.print()
-    if payload["commits_ahead"] is None:
+    if _commits_unread(payload):
+        console.print("Commits: unknown, git didn't answer", markup=False)
+    elif payload["commits_ahead"] is None:
         console.print("Commits: trunk not found", markup=False)
     else:
         console.print(
