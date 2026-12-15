@@ -86,6 +86,17 @@ def test_the_rules_leave_findings_and_scope_to_their_own_skill() -> None:
     assert ".agents/skills/resolving-engineering-findings/SKILL.md" in sentence
 
 
+def test_unattended_clarify_records_open_questions_before_it_stops() -> None:
+    """In the #1181 evaluation, three unattended runs asked with `wfctl ask` and
+    stopped before they recorded the question the repository couldn't settle.
+    The hold kept the step from reaching its own rule for that question."""
+    text = (_AGENTS / "commands" / "speckit.clarify.md").read_text()
+    how = " ".join(text.split("## How to ask")[1].split("\n## ")[0].split())
+    assert "Under auto-approve" in how
+    assert "Don't run `wfctl ask` or end your turn on a question until the step is finished" in how
+    assert "record every one it leaves open as `Outstanding` in the scan file" in how
+
+
 def test_every_link_opens_the_rules_in_an_installed_project(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
