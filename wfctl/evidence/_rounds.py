@@ -342,8 +342,7 @@ def _entries(
         if row is None:
             entry = {**before.get(finding.id, {}), **entry}
         else:
-            document_fix = (row["disposition"] in ("applied", "accepted") and not row.get("commits")
-                            and row["evidence"]["kind"] == "doc")
+            document_fix = _is_document_fix(row)
             problems += _rule_problems(finding.id, row, rules, is_security, withheld,
                                        document_fix=document_fix)
             if document_fix:
@@ -398,6 +397,14 @@ def _links(
     return links, sorted(problems)
 
 
+def _is_document_fix(decision: dict) -> bool:
+    """Whether a table's row or a stored entry is a fix shown by a file's
+    identity, which is the only case where wfctl checks that identity."""
+    return (decision.get("disposition") in ("applied", "accepted")
+            and not decision.get("commits") and not decision.get("commit_count")
+            and decision.get("evidence", {}).get("kind") == "doc")
+
+
 def _document_problems(
     spec_dir: Path, review: str, finding: str, ref: str | None, stored: dict,
 ) -> list[str]:
@@ -432,7 +439,7 @@ def _document_problems(
         return [f"{finding}: can't read {named}: {e}"]
     # Checked when it was first stored. The testing reviewer can have read the
     # fixed test plan since, and its report then lists this same identity.
-    if stored.get("evidence", {}).get("ref") == ref:
+    if _is_document_fix(stored) and stored["evidence"].get("ref") == ref:
         return []
     if given == _plan_review.reviewed_identities(text).get(row):
         return [f"{finding}: {given} is the {name} the review read, as {source}.md lists it, so it "
