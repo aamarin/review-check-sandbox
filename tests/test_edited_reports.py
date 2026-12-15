@@ -6,6 +6,7 @@ changed file. So the store sets the edit aside for the rebase and puts it back.
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -114,6 +115,48 @@ def test_a_new_edit_isnt_replaced_by_an_older_saved_one(env: Env) -> None:
     assert stored.code == 0, stored.text
     assert (env.state / OLD).read_text() == "a newer edit\n"
     assert saved() == [copy] and copy.read_text() == EDIT
+    assert saved_line(copy) in stored.lines
+
+
+def test_an_edit_isnt_put_back_over_a_link(env: Env, tmp_path: Path) -> None:
+    """Anyone who can push to the state repository could pick a file on this
+    machine, and the store would overwrite it with the report."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not a report\n")
+    with env.elsewhere() as other:
+        (other / OLD).unlink()
+        (other / OLD).symlink_to(outside)
+    env.handoff()
+
+    stored = env.store()
+
+    assert outside.read_text() == "not a report\n"
+    copy = the_saved_copy()
+    assert copy.read_text() == EDIT
+    assert saved_line(copy) in stored.lines
+
+
+def test_an_edit_isnt_put_back_through_a_linked_folder(env: Env) -> None:
+    """The report would land outside `reviews/`, where the next store takes it
+    for an ordinary file and pushes it with sync off."""
+    reviews = next(p for p in Path(OLD).parents if p.name == "reviews")
+    notes = reviews.with_name("notes")
+    inside = Path(OLD).relative_to(reviews)
+    with env.elsewhere() as other:
+        shutil.rmtree(other / reviews)
+        (other / notes / inside).parent.mkdir(parents=True)
+        (other / notes / inside).with_name("keep.md").write_text("theirs\n")
+        (other / reviews).symlink_to("notes")
+    env.handoff()
+
+    stored = env.store()
+    env.handoff()
+    env.store()
+
+    assert not (env.state / notes / inside).exists()
+    assert str(notes / inside) not in files_at(env.remote)
+    copy = the_saved_copy()
+    assert copy.read_text() == EDIT
     assert saved_line(copy) in stored.lines
 
 

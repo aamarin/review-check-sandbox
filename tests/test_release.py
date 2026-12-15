@@ -172,6 +172,13 @@ def test_a_private_github_repository_is_confirmed(gh: Path, address: str) -> Non
     "https://github.com:8443/o/r", "http://github.com/o/r", "ssh://git@ssh.github.com:443/o/r",
     "https://github.com/o/r/extra", "https://github.com/o", "https://github.com/../user",
     "https://github.com/o/r?x=1", "/srv/github.com/o/r.git", "",
+    # Git contacts the host before the `?` or `#`, not github.com.
+    "https://example.com?@github.com/o/r", "https://example.com#@github.com/o/r",
+    "https://user:token@example.com?@github.com/o/r", "https://example.com\\@github.com/o/r",
+    # Another domain, whose dotless or dotted i Python matches to `i` when it ignores case.
+    "https://g\N{LATIN SMALL LETTER DOTLESS I}thub.com/o/r",
+    "git@g\N{LATIN SMALL LETTER DOTLESS I}thub.com:o/r.git",
+    "https://G\N{LATIN CAPITAL LETTER I WITH DOT ABOVE}THUB.com/o/r",
 ])
 def test_any_other_address_isnt_confirmed(gh: Path, address: str) -> None:
     """GitHub can only answer for its own repositories, and an SSH alias can lead

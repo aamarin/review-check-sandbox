@@ -7,6 +7,7 @@ command can tell whether wfctl asked GitHub.
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -422,6 +423,29 @@ def test_a_folder_two_checkouts_wrote_to_is_never_sent(
         f"{env.private / '.checkouts'}"
     )
     assert not (sent(1) | sent(2)) & files_at(env.remote)
+
+
+def test_a_copied_checkout_isnt_the_one_it_was_copied_from(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`cp -r` copies everything in the Git folder, so an ID read from a file
+    there is the same in both. The copy can point at another project, whose
+    trunk allows sync when the first one's doesn't."""
+    env.review()
+    original = env.repo
+    env.repo = env.tmp / "copy" / PROJECT
+    shutil.copytree(original, env.repo, symlinks=True)
+    monkeypatch.chdir(env.repo)
+    env.sync()
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    assert (
+        f"⚠ {STAYED}another checkout, {original}, also wrote to {BRANCH}'s private folder"
+        in stored.lines
+    )
+    assert not sent() & files_at(env.remote)
 
 
 def test_every_worktree_of_one_checkout_is_the_same_checkout(
