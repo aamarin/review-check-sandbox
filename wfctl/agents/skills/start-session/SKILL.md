@@ -134,13 +134,12 @@ session, so leave it unopened unless you are changing this skill.
       aren't answers.
    6. Sync a branch that's behind or diverged only for a reason: something
       upstream the work needs, a merge conflict, or a change that invalidates
-      the work. A rebase, a pull, or any other git operation still
+      the work or its checks. A rebase, a pull, or any other git operation still
       needs its usual approval.
 
    On every route:
 
-   - The quote comes from `## Next Session TODO` and nowhere else, not
-     from `## In Flight`.
+   - The quote comes from `## Next Session TODO`, never from `## In Flight`.
    - When you ask a question that holds work, or the user gives a decision,
      write it to the handoff's `## In Flight` in the same turn, before you ask it
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
