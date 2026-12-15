@@ -216,6 +216,12 @@ class ReportSync:
                 self._warn(
                     f"another checkout, {others[0]}, also wrote to {branch}'s private folder", *fix,
                 )
+            elif unsure and run_record_of(f"{folder}/"):
+                # A reviewer's copy of the source, with a `reviews` folder in
+                # it. Naming a checkout there would send the copy.
+                self._lines.append(
+                    f"ℹ {STAYED}{folder} is inside a review run, so wfctl doesn't send it"
+                )
             elif unsure:
                 self._warn(f"nothing says which checkout wrote to {branch}'s private folder", *fix)
             else:
