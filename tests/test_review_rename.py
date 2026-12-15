@@ -643,14 +643,13 @@ def test_neither_a_delivery_nor_a_first_group_sign_off_lets_the_agent_past_a_ren
 SECOND = "626-second"
 
 
-def agent_is_refused_unreviewed(repo: Path, since: str = "") -> None:
+def agent_is_refused_with_rounds_elsewhere(repo: Path, here: int) -> None:
     result = sign(fix(repo))
     assert result.exit_code == 1, result.output
-    said = " ".join(result.output.split())
     assert (
-        "✗ security has used its rounds, but none of them ran on this branch"
-        f"{since}, so a person has to sign off"
-    ) in said
+        f"✗ security has used 4 of 4 rounds in delivery 1 of #626, and {here} of them ran on "
+        "this branch, so a person has to sign off"
+    ) in " ".join(result.output.split())
     found = _review.pending_at_head(repo, SECOND, for_status=True)
     assert set(found.capped) == {"security", "code"}
     assert not found.agent_may_sign and not found.agent_sign_off_open
@@ -667,11 +666,27 @@ def test_the_agent_cannot_sign_off_from_a_new_branch_that_ran_no_review(
     git(repo, "checkout", "-q", "-b", SECOND)
     grant(repo, SECOND)
 
-    agent_is_refused_unreviewed(repo)
+    agent_is_refused_with_rounds_elsewhere(repo, 0)
 
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
     assert sign(fix(repo)).exit_code == 0
+
+
+def test_one_clean_run_here_does_not_hide_a_blocker_from_another_branch(repo: Path) -> None:
+    """Code review c1, run 001. The second branch had a clean run of its own, so
+    asking only for a run here let the agent past the blocker the first branch
+    found in round 4. Merging that branch carries its review notes but not its
+    reports, so GitHub's recount passes too."""
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    rounds(repo, 1)
+    git(repo, "checkout", "-q", OLD)
+    rounds(repo, 3, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "checkout", "-q", SECOND)
+    git(repo, "merge", "-q", "--no-edit", OLD)
+
+    agent_is_refused_with_rounds_elsewhere(repo, 1)
 
 
 def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
@@ -679,16 +694,11 @@ def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
 ) -> None:
     """The second branch has a clean run of its own, but the person's sign-off came
     after it. The rounds used since then ran on the first branch, where they found a
-    blocker the person never saw. Merging that branch carries its review notes but
-    not its reports, so GitHub's recount passes too."""
-    minutes = iter(range(10_000))
-    monkeypatch.setattr(
-        _review, "utc_now", lambda: "2026-12-15T{:02d}:{:02d}:00Z".format(*divmod(next(minutes), 60)),
-    )
+    blocker the person never saw."""
     git(repo, "checkout", "-q", "-b", SECOND)
     grant(repo, SECOND)
     rounds(repo, 1)
-    signed = fix(repo)[:7]
+    fix(repo)
     person_signs_off(repo, monkeypatch)
 
     git(repo, "checkout", "-q", OLD)
@@ -698,7 +708,42 @@ def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
     git(repo, "checkout", "-q", SECOND)
     git(repo, "merge", "-q", "--no-edit", OLD)
 
-    agent_is_refused_unreviewed(repo, f" since the sign-off at {signed}")
+    agent_is_refused_with_rounds_elsewhere(repo, 0)
+
+
+def test_rounds_another_branch_ran_in_an_earlier_delivery_do_not_stop_the_agent(
+    repo: Path,
+) -> None:
+    """The second branch ran every round of the open delivery. The first delivery's
+    rounds belong to work that's done, so they don't hold up this one."""
+    rounds(repo, 4)
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    evidence.open_delivery(repo, SECOND, 2)
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 0, result.output
+
+
+def test_the_agents_refusal_counts_from_the_open_delivery(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Code review c1 and c2, run 001. With a delivery opened after the sign-off, the
+    refusal said 1 of 4 rounds ran since the sign-off, when 4 had."""
+    grant(repo, OLD)
+    rounds(repo, 1)
+    fix(repo)
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 3)
+    evidence.open_delivery(repo, OLD, 2)
+    rounds(repo, 1)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert "✗ security has run 1 of 4 rounds in delivery 2 of #626." in result.output
 
 
 # --- a reflog git can't read ------------------------------------------------------------
@@ -736,6 +781,10 @@ def test_a_reflog_that_cannot_be_read_refuses_every_count(
     assert not (_paths.resolve_round_dir(renamed, NEW) / "rounds").exists()
 
     signed = person_signs_off(renamed, monkeypatch)
-    assert "the earlier rounds still count" in " ".join(signed.output.split())
+    said = " ".join(signed.output.split())
+    assert "the earlier rounds still count" in said
+    # Signing off again on the same commit writes nothing, so the advice can't say to.
+    assert "run it again" not in said
+    assert "The user's next sign-off, after another commit, ends them." in said
     assert "earlier" not in json.loads((state(renamed, NEW) / "reviews" / "sign-off.json").read_text())
     assert _review.pending_at_head(renamed, NEW).pending == {}
