@@ -532,6 +532,17 @@ def fixture_states() -> dict[str, FixtureRepo]:
             no_spec.spec_dir, _design_exceptions.SPEC, "copy fix in one help string",
         )
 
+        # Two approvals that name no branch, as an older wfctl saved them. Every
+        # other state lists none, so without this the contract wouldn't record
+        # what an entry holds.
+        uncounted = build_fixture_repo("uncounted")
+        states["uncounted"] = uncounted
+        (uncounted.agent_dir / "mode.json").write_text(json.dumps({"auto_approve": True}))
+        (uncounted.agent_dir / "reviews").mkdir()
+        (uncounted.agent_dir / "reviews" / "sign-off.json").write_text(
+            json.dumps({"sha": "0" * 40, "rounds": {}})
+        )
+
         return states
     except BaseException:
         # A git subprocess failing partway through (disk full, a future

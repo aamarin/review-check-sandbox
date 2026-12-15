@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from wfctl.core import append_event, write_atomic
+from wfctl.core import append_event, uncounted, write_atomic
 
 from ._events import read_events
 
@@ -70,19 +70,8 @@ def holding_mode(agent_dir: Path) -> Iterator[None]:
         yield
 
 
-def auto_approve(agent_dir: Path) -> bool:
-    """Whether this feature's design gates and review stops may be answered
-    without a human. A review stop is a `review_required` pass or step, which
-    since #501 includes the plan review and the stop before `tasks`.
-
-    The one value here that is not re-derived, and the module docstring's
-    carve-out is why: no artifact implies it, so there is nothing to recompute it
-    from and nothing for it to go stale against. `current.json` rotted because
-    every field on it had a live answer elsewhere; this has none.
-
-    Absent, malformed or unreadable reads as `False`, never as granted. The
-    conservative direction is the whole point — a state dir that lost this file
-    must fall back to stopping for a human, not to running without one.
+def _saved_mode(agent_dir: Path) -> dict:
+    """What `mode.json` holds, or an empty dict when it can't be read.
 
     Three ways to be unreadable, and the shape is the one that bites. `ValueError`
     rather than `JSONDecodeError` because an invalid UTF-8 byte raises
@@ -93,16 +82,51 @@ def auto_approve(agent_dir: Path) -> bool:
     and `end` all failing for that branch until someone deletes the file by hand.
     `_verify.load_record` guards the same way for the same reason.
     """
-    path = agent_dir / MODE_NAME
     try:
-        data = json.loads(path.read_text())
+        data = json.loads((agent_dir / MODE_NAME).read_text())
     except (OSError, ValueError):
-        return False
-    return isinstance(data, dict) and data.get("auto_approve") is True
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def grant_auto_approve(agent_dir: Path, granted: bool, session: str | None = None) -> None:
+def auto_approve(agent_dir: Path, branch_id: str | None) -> bool:
+    """Whether this feature's design gates and review stops may be answered
+    without a human. A review stop is a `review_required` pass or step, which
+    since #501 includes the plan review and the stop before `tasks`.
+
+    `branch_id` is the current branch's ID. A saved grant counts only for the
+    branch it was given to, since the folder outlives its branch and a new one
+    can take the name (`approvals-carry-branch-id`).
+
+    The one value here that is not re-derived, and the module docstring's
+    carve-out is why: no artifact implies it, so there is nothing to recompute it
+    from and nothing for it to go stale against. `current.json` rotted because
+    every field on it had a live answer elsewhere; this has none.
+
+    Absent, malformed or unreadable reads as `False`, never as granted. The
+    conservative direction is the whole point — a state dir that lost this file
+    must fall back to stopping for a human, not to running without one.
+    """
+    data = _saved_mode(agent_dir)
+    return data.get("auto_approve") is True and not uncounted(data.get("branch_id"), branch_id)
+
+
+def uncounted_grant(agent_dir: Path, branch_id: str | None) -> str | None:
+    """Why a saved grant doesn't count for this branch, or None when it counts
+    or there isn't one."""
+    data = _saved_mode(agent_dir)
+    if data.get("auto_approve") is not True:
+        return None
+    return uncounted(data.get("branch_id"), branch_id)
+
+
+def grant_auto_approve(
+    agent_dir: Path, granted: bool, branch_id: str | None, session: str | None = None,
+) -> None:
     """Record the mode a person chose, and record that they chose it.
+
+    Turning the mode on needs the branch's ID, since a grant without one counts
+    for no branch. Turning it off saves none, so it never waits on git.
 
     Two writes for two questions. The file answers "what mode is this feature in
     now", which is what every later report reads. The event answers "when was
@@ -135,13 +159,18 @@ def grant_auto_approve(agent_dir: Path, granted: bool, session: str | None = Non
     after a hand edit, with or without an earlier revocation, no grant stands
     behind the mode, and this `on` is the one that gives the cap its start.
     """
+    if granted and not branch_id:
+        raise ValueError("auto-approve can't be turned on without the branch's ID")
     with _mode_lock(agent_dir):
-        if granted and auto_approve(agent_dir) and newest_is_grant(agent_dir):
+        if granted and auto_approve(agent_dir, branch_id) and newest_is_grant(agent_dir, branch_id):
             return
-        fields: dict[str, object] = {"auto_approve": granted}
+        saved: dict[str, object] = {"auto_approve": granted}
+        if granted:
+            saved["branch_id"] = branch_id
+        fields = dict(saved)
         if session is not None:
             fields["session"] = session
-        mode = json.dumps({"auto_approve": granted}, indent=2)
+        mode = json.dumps(saved, indent=2)
         if not granted:
             write_atomic(agent_dir / MODE_NAME, mode)
         append_event(agent_dir, "mode", **fields)
@@ -173,15 +202,11 @@ def revoke_auto_approve(agent_dir: Path, reason: str) -> None:
 def revoked(agent_dir: Path) -> str | None:
     """Why wfctl turned auto-approve off, or None when it did not.
 
-    Read with `auto_approve`'s guards, since both read one file and a damaged
-    file must not raise here either. A `revoked` value that is not a string
-    reads as none, so the line printed from it is always a sentence.
+    A `revoked` value that is not a string reads as none, so the line printed
+    from it is always a sentence.
     """
-    try:
-        data = json.loads((agent_dir / MODE_NAME).read_text())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or data.get("auto_approve") is True:
+    data = _saved_mode(agent_dir)
+    if data.get("auto_approve") is True:
         return None
     reason = data.get("revoked")
     return reason if isinstance(reason, str) and reason.strip() else None
@@ -226,8 +251,8 @@ def last_change(agent_dir: Path) -> ModeChange | None:
     return None
 
 
-def newest_is_grant(agent_dir: Path) -> bool:
-    """Whether the newest `mode` event of any kind is a grant.
+def newest_is_grant(agent_dir: Path, branch_id: str | None) -> bool:
+    """Whether the newest `mode` event of any kind is a grant to this branch.
 
     A grant is a `mode` event turning the mode on with no `by` field. The
     revocation counts as newest, which keeps a hand edit after the cap fired
@@ -238,4 +263,7 @@ def newest_is_grant(agent_dir: Path) -> bool:
     if not events:
         return False
     newest = events[-1]
-    return newest.get("auto_approve") is True and "by" not in newest
+    return (
+        newest.get("auto_approve") is True and "by" not in newest
+        and not uncounted(newest.get("branch_id"), branch_id)
+    )

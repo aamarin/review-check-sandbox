@@ -450,7 +450,8 @@ def send(
     rejection raises with git's message.
 
     Raises `NoOrigin` when there's no `origin`, and `ReviewError` holding
-    git's message when the push fails.
+    git's message when the push fails. `EventNotSaved` means the notes reached
+    `origin` and only the event for the push is missing.
     """
     from wfctl.evidence import record_outward_action
 
@@ -465,7 +466,10 @@ def send(
         _join(repo_root, timeout)
         _network(repo_root, push, timeout)
         outcome = "joined"
-    record_outward_action(agent_dir, branch, "store-reviews")
+    try:
+        record_outward_action(agent_dir, branch, "store-reviews")
+    except OSError as e:
+        raise _review.EventNotSaved(str(e)) from e
     return outcome
 
 

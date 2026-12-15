@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import BRANCH_ID, MODE_ON
 from wfctl import evidence
 from wfctl.cli import app
 
@@ -260,7 +261,7 @@ def test_off_still_turns_the_mode_off_when_the_event_log_fails(
 
     assert result.exit_code == 1
     assert "disk full" in result.output
-    assert not mode.auto_approve(storyctl_dir.agent_dir)
+    assert not mode.auto_approve(storyctl_dir.agent_dir, BRANCH_ID)
 
 
 def test_off_turns_the_mode_off_and_logs_it(
@@ -307,7 +308,7 @@ def test_off_is_never_refused_for_the_issue(
     result = runner.invoke(app, ["auto-approve", "off"])
 
     assert result.exit_code == 0, result.output
-    assert evidence.auto_approve(storyctl_dir.agent_dir) is False
+    assert evidence.auto_approve(storyctl_dir.agent_dir, BRANCH_ID) is False
 
 
 # --- User Story 2: see who turned the mode on ---
@@ -329,8 +330,8 @@ def test_the_bare_command_says_this_session_turned_it_on(
 ) -> None:
     """Scenario 1. The UTC time and the relation, in the spec's own wording."""
     _session(monkeypatch, "me")
-    _write_mode_event(storyctl_dir.agent_dir, auto_approve=True, session="me")
-    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    _write_mode_event(storyctl_dir.agent_dir, auto_approve=True, branch_id=BRANCH_ID, session="me")
+    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text(MODE_ON)
 
     lines = _show()
 
@@ -343,7 +344,7 @@ def test_the_bare_command_says_another_session_turned_it_on(
 ) -> None:
     """Scenario 2. This is how a reviewer spots a grant the run didn't ask for."""
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="them")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="them")
 
     assert _show()[1].endswith("by another session")
 
@@ -362,7 +363,7 @@ def test_the_bare_command_says_an_unknown_session_when_either_side_has_no_identi
         monkeypatch.delenv("WFCTL_SESSION_ID", raising=False)
     else:
         _session(monkeypatch, caller)
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session=event_session)
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session=event_session)
 
     assert _show()[1].endswith("by an unknown session")
 
@@ -372,7 +373,7 @@ def test_after_the_cap_fires_the_bare_command_shows_why_and_who_granted(
 ) -> None:
     """Scenario 4. The person who granted the mode needs both that it stopped and who started it."""
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="me")
     evidence.revoke_auto_approve(storyctl_dir.agent_dir, "wfctl turned it off after 3 plan reviews")
 
     lines = _show()
@@ -398,9 +399,9 @@ def test_a_hand_written_mode_file_has_no_grant_on_record(
     tell a reviewer a session granted a mode nobody granted.
     """
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="me")
     evidence.revoke_auto_approve(storyctl_dir.agent_dir, "cap fired")
-    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text(MODE_ON)
 
     lines = _show()
 
@@ -417,7 +418,7 @@ def test_a_mode_file_turned_off_outside_wfctl_says_so(
     line above it.
     """
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="me")
     (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text('{"auto_approve": false}')
 
     assert _show()[:2] == ["auto-approve off", "  turned off outside wfctl"]
@@ -428,8 +429,8 @@ def test_a_person_turning_it_off_is_shown_with_their_session(
 ) -> None:
     """The second line is the last change a person made, whichever way it went."""
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="them")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, False, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="them")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, False, None, session="me")
 
     lines = _show()
 
@@ -443,7 +444,7 @@ def test_the_bare_command_never_prints_a_session_id(
 ) -> None:
     """Scenario 6. `status` never prints the holder's id, and neither does this."""
     _session(monkeypatch, "sess-7f3a")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="sess-other-91c2")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="sess-other-91c2")
 
     output = runner.invoke(app, ["auto-approve"]).output
 

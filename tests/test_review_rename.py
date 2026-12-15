@@ -18,6 +18,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from tests.test_review import commit, git, review_repo
+from tests.conftest import BRANCH_ID
 from wfctl import _review
 from wfctl.core import _paths
 from wfctl.cli import app
@@ -96,7 +97,7 @@ def test_a_rename_drops_the_branchs_sign_off_and_the_cap_still_holds(repo: Path)
     loses it, which costs the user a second sign-off and opens no way past the cap."""
     start_rounds(4)
     head = git(repo, "rev-parse", "HEAD")
-    _review.sign_off(_paths.resolve_agent_dir(repo, "626-review-round-cap"), head)
+    _review.sign_off(_paths.resolve_agent_dir(repo, "626-review-round-cap"), head, BRANCH_ID)
     git(repo, "branch", "-m", "626-round-cap")
 
     result = run("review", "start", "security")

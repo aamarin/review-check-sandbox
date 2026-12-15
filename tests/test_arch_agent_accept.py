@@ -25,7 +25,7 @@ from wfctl.arch import _records as _arch
 from wfctl.cli import app
 from wfctl.evidence import grant_auto_approve, revoke_auto_approve
 
-from tests.conftest import init_git, use_state_folder
+from tests.conftest import BRANCH_ID, give_id, init_git, MODE_ON, use_state_folder
 
 runner = CliRunner()
 
@@ -122,7 +122,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
     # No terminal and no host that asks: the agent's accept needs neither.
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: False)
     monkeypatch.delenv("CLAUDECODE", raising=False)
-    grant_auto_approve(state, True)
+    give_id(clone, "814-work")
+    grant_auto_approve(state, True, BRANCH_ID)
     return Repo(clone, clone / "docs" / "architecture", state)
 
 
@@ -216,7 +217,7 @@ def test_the_listing_names_the_agents_command(repo: Repo) -> None:
 def test_auto_approve_off_refuses(repo: Repo) -> None:
     """Item 1. With the mode off, the user accepts every record, as before."""
     _new(repo)
-    grant_auto_approve(repo.state, False)
+    grant_auto_approve(repo.state, False, None)
 
     _refused(
         repo, "branch-decision",
@@ -254,7 +255,7 @@ def test_a_mode_file_with_no_grant_behind_it_refuses(repo: Repo) -> None:
     newest mode event is still the revocation."""
     _new(repo)
     revoke_auto_approve(repo.state, "cap")
-    (repo.state / "mode.json").write_text('{"auto_approve": true}')
+    (repo.state / "mode.json").write_text(MODE_ON)
 
     _refused(repo, "branch-decision", "found auto-approve on with no grant behind it")
 
@@ -330,7 +331,8 @@ def test_no_trunk_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(arch))
     monkeypatch.chdir(root)
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: False)
-    grant_auto_approve(state, True)
+    give_id(root, "814-work")
+    grant_auto_approve(state, True, BRANCH_ID)
     before = (arch / "r.md").read_bytes()
 
     result = runner.invoke(app, ["arch", "agent-accept", "r"])
@@ -602,7 +604,8 @@ def test_a_trunk_read_from_the_working_tree_refuses(
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(arch))
     monkeypatch.chdir(root)
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: False)
-    grant_auto_approve(state, True)
+    give_id(root, "814-work")
+    grant_auto_approve(state, True, BRANCH_ID)
     before = (arch / "r.md").read_bytes()
 
     result = runner.invoke(app, ["arch", "agent-accept", "r"])

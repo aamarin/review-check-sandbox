@@ -384,9 +384,8 @@ def test_a_sign_off_that_cant_be_saved_covers_nothing_and_says_so(
 
     assert result.exit_code == 1, result.output
     assert isinstance(result.exception, SystemExit), repr(result.exception)
-    failed = [line for line in result.output.splitlines() if line.startswith("✗ ")]
-    assert len(failed) == 1 and "Couldn't save the sign-off" in failed[0], result.output
-    assert "Permission denied" in failed[0]
+    # The prompt leaves the cursor on its own line here, so this follows it.
+    assert "✗ Couldn't save the sign-off: [Errno 13] Permission denied" in result.output
     assert "signed off through" not in result.output
     assert worktrees.head in owed(worktrees)
 

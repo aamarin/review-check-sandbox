@@ -14,6 +14,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from tests.test_review import commit, git, push_to_main, report, review_repo
+from tests.conftest import BRANCH_ID
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir, resolve_round_dir
 
@@ -78,7 +79,7 @@ def sign_off(tmp_path: Path, sha: str) -> None:
     terminal and typed sha the command asks a person for."""
     from wfctl import _review
 
-    _review.sign_off(state_of(tmp_path), sha)
+    _review.sign_off(state_of(tmp_path), sha, BRANCH_ID)
 
 
 def test_a_later_run_prints_its_round_of_the_cap(repo: Path) -> None:
@@ -1204,7 +1205,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     assert result.exit_code == 0, result.output
     record = json.loads((state_of(tmp_path) / "reviews" / "sign-off.json").read_text())
     assert record["rounds"] == {"security": 2}
-    assert _review.rounds_in_window(state_of(tmp_path), "security") == 1
+    assert _review.rounds_in_window(state_of(tmp_path), "security", BRANCH_ID) == 1
 
 
 def test_sign_off_with_anything_else_typed_writes_nothing(

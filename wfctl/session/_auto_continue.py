@@ -7,8 +7,9 @@ it through (`stop-hook-continues-autonomous-run`). The checks run in the order
 `contracts/hook-auto-continue.md` gives, and the first that holds decides:
 
 1. The input is malformed: let through, saying so if auto-approve is on.
-2. Auto-approve is off: let through, with no status run, since this hook runs
-   at every reply end of every session in the repository.
+2. Auto-approve is off for this branch: let through, with no status run, since
+   this hook runs at every reply end of every session in the repository. If git
+   doesn't give the branch's ID within 2 seconds, let through, saying why.
 3. Subagents are still running: let through, since their reports start the
    next turn.
 4. The context is past the restart threshold: let through, so only the
@@ -52,6 +53,8 @@ EVENT = "auto-continue"
 PROMPT_EVENT = "prompt"
 CAP = 3
 STATUS_TIMEOUT = 10
+# The hook runs at every reply end, so a stuck git would hold the session.
+ID_TIMEOUT = 2
 
 _USAGE = (
     "wfctl hook auto-continue reads a Claude Code Stop payload on stdin, e.g.\n"
@@ -148,22 +151,29 @@ def _malformed(payload: object) -> bool:
     return "background_tasks" in payload and not isinstance(payload["background_tasks"], list)
 
 
-def _state_dir(cwd: str) -> Path | None:
-    from wfctl.core import resolve_agent_dir, resolve_branch
+def _granted(cwd: object) -> tuple[Path, Path] | None:
+    """The repo root and state dir when auto-approve is on for the branch, or
+    None.
 
+    Raises `subprocess.TimeoutExpired` when git doesn't give the branch's ID in
+    `ID_TIMEOUT` seconds. A saved mode that's off counts for no branch, so its
+    ID isn't looked up, and a session that never used auto-approve doesn't pay
+    for the lookup at every reply end.
+    """
+    from wfctl.core import branch_id, resolve_agent_dir, resolve_branch
+    from wfctl.evidence import auto_approve, uncounted_grant
+
+    if not isinstance(cwd, str) or not cwd:
+        return None
     repo_root = find_repo_root(cwd)
     if repo_root is None:
         return None
-    return resolve_agent_dir(repo_root, resolve_branch(repo_root), create=False)
-
-
-def _auto_approve_on(cwd: object) -> bool:
-    from wfctl.evidence import auto_approve
-
-    if not isinstance(cwd, str) or not cwd:
-        return False
-    state_dir = _state_dir(cwd)
-    return state_dir is not None and state_dir.is_dir() and auto_approve(state_dir)
+    branch = resolve_branch(repo_root)
+    state_dir = resolve_agent_dir(repo_root, branch, create=False)
+    if uncounted_grant(state_dir, None) is None:
+        return None
+    own_id = branch_id(repo_root, branch, timeout=ID_TIMEOUT)
+    return (repo_root, state_dir) if auto_approve(state_dir, own_id) else None
 
 
 def run_hook(
@@ -177,24 +187,24 @@ def run_hook(
     `read_status` is the hook's one call outside its own process, taken as an
     argument so a test can hand it a payload.
     """
-    from wfctl.evidence import auto_approve
-
     try:
         payload = json.loads(stdin or "")
     except ValueError:
         payload = None
+    try:
+        granted = _granted(payload.get("cwd") if isinstance(payload, dict) else None)
+    except subprocess.TimeoutExpired:
+        return _message(
+            "Stopped: the auto-continue hook couldn't read this branch's git settings "
+            f"within {ID_TIMEOUT} seconds."
+        )
+    if granted is None:
+        return None
     if _malformed(payload):
-        cwd = payload.get("cwd") if isinstance(payload, dict) else None
-        return _message(_INPUT_FAILED) if _auto_approve_on(cwd) else None
+        return _message(_INPUT_FAILED)
     assert isinstance(payload, dict)
     session: str = payload["session_id"]
-
-    repo_root = find_repo_root(payload["cwd"])
-    state_dir = _state_dir(payload["cwd"])
-    if repo_root is None or state_dir is None:
-        return None
-    if not state_dir.is_dir() or not auto_approve(state_dir):
-        return None
+    repo_root, state_dir = granted
     try:
         return _decide(payload, session, repo_root, state_dir, environ, read_status)
     except Exception as e:

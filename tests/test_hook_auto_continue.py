@@ -24,6 +24,7 @@ from typing import Callable
 
 import pytest
 
+from tests.conftest import BRANCH_ID
 from wfctl.core import append_event
 from wfctl.evidence import grant_auto_approve, read_events
 from wfctl.session import _auto_continue as hook
@@ -64,7 +65,7 @@ def _no_status(_root: Path) -> dict:
 def repo(storyctl_dir: types.SimpleNamespace) -> types.SimpleNamespace:
     """The fixture repository with auto-approve granted and a pipeline prompt
     recorded for `SESSION`, so every check before the cap passes."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     append_event(storyctl_dir.agent_dir, "prompt", session=SESSION, kind="pipeline")
     return storyctl_dir
 
@@ -184,7 +185,7 @@ def test_a_turn_the_user_started_lets_the_stop_through(
     """C4 [O4]. A question typed mid-run gets an answer and a stop (US3). With
     no prompt recorded, the turn counts as the user's, since a missing event
     must not read as permission to push the agent on."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     for kind in prompts:
         append_event(storyctl_dir.agent_dir, "prompt", session=SESSION, kind=kind)
 
@@ -196,7 +197,7 @@ def test_another_sessions_prompt_and_sends_dont_count(
 ) -> None:
     """C23 [O4, O7]. Two sessions can share one branch's state dir. Session A's
     pipeline prompt must not push B on, and A's sends must not use up B's cap."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     append_event(storyctl_dir.agent_dir, "prompt", session="sess-b", kind="pipeline")
     for _ in range(3):
         append_event(

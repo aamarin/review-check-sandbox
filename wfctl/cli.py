@@ -22,7 +22,9 @@ from wfctl.core import load_manifest as _load_manifest
 from wfctl.core import save_manifest as _save_manifest
 from wfctl.core import BASE_SKILL_ROOT as _BASE_SKILL_ROOT
 from wfctl.core import SECURITY_FINDINGS_KEY as _SECURITY_FINDINGS_KEY
+from wfctl.core import branch_id as _branch_id
 from wfctl.core import (
+    BranchIdError,
     SPEC_DIR_OVERRIDE,
     SAVED_WORK_DIR,
     SAVED_WORK_STAGING_DIR,
@@ -36,6 +38,7 @@ from wfctl.core import (
     main_checkout,
     project_name,
     decided_on_this_branch,
+    ensure_branch_id,
     non_record_subtrees,
     records_on_this_branch,
     resolve_agent_dir,
@@ -305,7 +308,9 @@ def _refuse_unless_the_issue_allows_a_session() -> None:
 _AUTO_APPROVE_OFF_NOTICE = "auto-approve off — design gates and review stops wait for a human"
 
 
-def _set_auto_approve(agent_dir: Path, on: bool, caller: str | None) -> None:
+def _set_auto_approve(
+    agent_dir: Path, on: bool, caller: str | None, repo_root: Path, branch: str,
+) -> None:
     """Write the mode through the grant helper, and say that it took.
 
     `start --no-auto-approve` and `wfctl auto-approve` both land here, so the
@@ -316,13 +321,30 @@ def _set_auto_approve(agent_dir: Path, on: bool, caller: str | None) -> None:
 
     A failed write exits 1 rather than raising, because the traceback names a
     file in the state dir and says nothing about what the person asked for.
+
+    The branch's ID is saved under the lock the grant takes, and the lock is
+    released before the grant takes it again. A second first approval then finds
+    the ID rather than saving another (`approvals-carry-branch-id`).
     """
     from rich.markup import escape
 
-    from wfctl.evidence import grant_auto_approve
+    from wfctl.evidence import grant_auto_approve, holding_mode
 
     try:
-        grant_auto_approve(agent_dir, on, session=caller)
+        own_id = None
+        if on:
+            with holding_mode(agent_dir):
+                own_id = ensure_branch_id(repo_root, branch)
+        grant_auto_approve(agent_dir, on, own_id, session=caller)
+    except BranchIdError as exc:
+        console.print(
+            "[red]✗[/red] Couldn't turn auto-approve on: wfctl can't save this branch's ID "
+            "in git's settings",
+            soft_wrap=True,
+        )
+        for line in str(exc).splitlines():
+            console.print(f"  {escape(line)}", soft_wrap=True)
+        raise typer.Exit(1)
     except OSError as exc:
         console.print(
             f"[red]✗[/red] Couldn't record the auto-approve change: {escape(str(exc))}",
@@ -496,7 +518,7 @@ def start_cmd(
     # and must not be about the flag: a revocation swallowed by the guard below
     # would print "Already initialized" over a flag that did nothing.
     if auto_approve is False:
-        _set_auto_approve(agent_dir, False, caller)
+        _set_auto_approve(agent_dir, False, caller, repo_root, branch)
 
     # After the revocation, because the mode decides where the run stands: a
     # pass that needs a person is skipped under auto-approve, so a report built
@@ -612,8 +634,8 @@ def auto_approve_cmd(
         # No check at all. Turning the mode off raises the bar, and refusing it
         # for the holder or the issue would leave a run unattended that someone
         # is trying to stop.
-        agent_dir, _, _, _ = _resolve_context()
-        _set_auto_approve(agent_dir, False, caller)
+        agent_dir, repo_root, branch, _ = _resolve_context()
+        _set_auto_approve(agent_dir, False, caller, repo_root, branch)
         return
 
     _refuse_unprotected("wfctl auto-approve on")
@@ -637,12 +659,31 @@ def auto_approve_cmd(
         )
         console.print("  Run /start-session first.")
         raise typer.Exit(1)
-    _set_auto_approve(agent_dir, True, caller)
+    _set_auto_approve(agent_dir, True, caller, repo_root, branch)
 
 
 # "on" beside "off" and the revoked line, which the bare command prints in the
 # same slot. The meaning is the notice's, so the two can't drift apart.
 _AUTO_APPROVE_ON_LINE = f"[yellow]auto-approve on[/yellow] — {_AUTO_APPROVE_MEANING}"
+
+# Why a saved approval doesn't count, by the reason the status payload gives.
+_UNCOUNTED_GRANT = {
+    "earlier-branch": "it was turned on for an earlier branch with this name",
+    "no-branch-id": "it was turned on before wfctl recorded which branch it was for",
+}
+_UNCOUNTED_SIGN_OFF = {
+    "earlier-branch": "it was for an earlier branch with this name",
+    "no-branch-id": "it doesn't record which branch it was for",
+}
+
+
+def _print_uncounted_grant(reason: str) -> None:
+    """Say why the saved grant is off here, and how to turn it on. `status` and
+    the bare `auto-approve` both print this."""
+    console.print(
+        f"[yellow]auto-approve off[/yellow] — {_UNCOUNTED_GRANT[reason]}", soft_wrap=True,
+    )
+    console.print("  Run wfctl auto-approve on to turn it on for this branch.", soft_wrap=True)
 
 
 def _show_auto_approve() -> None:
@@ -652,11 +693,22 @@ def _show_auto_approve() -> None:
     cleanup `_resolve_context` runs is skipped, so a branch wfctl never used
     gets no directory from a person checking its mode.
     """
-    from wfctl.evidence import auto_approve, last_change, newest_is_grant, revoked
+    from wfctl.evidence import (
+        auto_approve, last_change, newest_is_grant, revoked, uncounted_grant,
+    )
 
     repo_root = _get_repo_root_or_exit()
-    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root), create=False)
-    on = auto_approve(agent_dir)
+    branch = resolve_branch(repo_root)
+    agent_dir = resolve_agent_dir(repo_root, branch, create=False)
+    own_id = _branch_id(repo_root, branch)
+    uncounted = uncounted_grant(agent_dir, own_id)
+    if uncounted is not None:
+        # Nothing about the last change. The log's newest grant belongs to
+        # another branch, or names none, so it doesn't explain this one's mode.
+        _print_uncounted_grant(uncounted)
+        _note_missing_grant_line(repo_root)
+        return
+    on = auto_approve(agent_dir, own_id)
     reason = revoked(agent_dir)
 
     if on:
@@ -670,7 +722,7 @@ def _show_auto_approve() -> None:
     # The change is shown only when it explains what `mode.json` holds now. An
     # older change beside a mode it didn't set would name a session for a mode
     # nobody in the log chose.
-    if change is None or (on and not newest_is_grant(agent_dir)):
+    if change is None or (on and not newest_is_grant(agent_dir, own_id)):
         console.print("  no grant on record")
     elif not on and not reason and change.on:
         console.print("  turned off outside wfctl")
@@ -941,6 +993,9 @@ def status_cmd(
             "no_spec": (
                 None if report.no_spec is None else report.no_spec._asdict()
             ),
+            # Always present, and empty when every saved approval counts, so a
+            # reader can tell that from a wfctl too old to say.
+            "uncounted_approvals": [u._asdict() for u in report.uncounted_approvals],
         }
         if session:
             # Only behind the flag: plain `status` runs on every pipeline step
@@ -1028,6 +1083,15 @@ def status_cmd(
         # person who granted it has to learn that the run stopped on its own
         # and why, or the attended status reads as if nobody ever granted it.
         console.print(_revocation_line(revoked), soft_wrap=True)
+    for item in report.uncounted_approvals:
+        if item.approval == "auto-approve":
+            _print_uncounted_grant(item.reason)
+        else:
+            console.print(
+                "The last sign-off covers its commits but opens no more review rounds, since "
+                f"{_UNCOUNTED_SIGN_OFF[item.reason]}.",
+                soft_wrap=True,
+            )
     console.print("[dim]" + "─" * 36 + "[/dim]")
     if spec_dir is None:
         console.print("[dim](no spec dir found)[/dim]")
@@ -1226,7 +1290,7 @@ def pre_open_cmd() -> None:
     from wfctl.evidence import auto_approve, run_checks, write_result
 
     agent_dir, repo_root, branch, _ = _resolve_context()
-    granted = auto_approve(agent_dir)
+    granted = auto_approve(agent_dir, _branch_id(repo_root, branch))
     result = run_checks(repo_root, branch)
     write_result(agent_dir, result)
     lines, code = _pre_open_report(result, granted)
@@ -1319,7 +1383,7 @@ def next_cmd() -> None:
     # needs a person is skipped under this mode, so inference and routing
     # below have to see the same value or this file names the pass `status`
     # has just passed by.
-    granted = read_auto_approve(agent_dir)
+    granted = read_auto_approve(agent_dir, _branch_id(repo_root, branch))
     steps = _infer_steps(spec_dir, repo_root, ev, auto_approve=granted)
     # Same hold `build_report` applies for `status`/`resume` (FR-010, FR-011):
     # without it, a step a host block is holding reads here as whatever its own
@@ -3488,7 +3552,7 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
     # (#838). That `accepted` line carries the drawing fingerprints too, so it
     # signs off a changed drawing as well, and the redraw path isn't needed.
     if agent:
-        _refuse_without_grant(agent_dir, record.slug)
+        _refuse_without_grant(agent_dir, record.slug, _branch_id(repo_root, branch))
         # Taken before any check, and compared again just before the write.
         checked_drawings = _arch.drawing_fingerprints(record)
     reaccept = _arch.needs_reaccept(record)
@@ -3837,7 +3901,7 @@ def arch_agent_accept_cmd(
     _accept_record(slug, None, False, agent=True)
 
 
-def _refuse_without_grant(agent_dir: Path, slug: str) -> None:
+def _refuse_without_grant(agent_dir: Path, slug: str, branch_id: str | None) -> None:
     """Exit 1 unless auto-approve is on with a grant behind it.
 
     Both halves, because `mode.json` is one value an edit can set, and the
@@ -3850,7 +3914,7 @@ def _refuse_without_grant(agent_dir: Path, slug: str) -> None:
     from wfctl.evidence import auto_approve, newest_is_grant, revoked
 
     ask = f"Ask the user to accept it with wfctl arch accept {escape(slug)}."
-    if not auto_approve(agent_dir):
+    if not auto_approve(agent_dir, branch_id):
         reason = revoked(agent_dir)
         why = f"wfctl turned it off: {escape(reason)}" if reason else "it's off"
         console.print(
@@ -3859,7 +3923,7 @@ def _refuse_without_grant(agent_dir: Path, slug: str) -> None:
             soft_wrap=True,
         )
         raise typer.Exit(1)
-    if not newest_is_grant(agent_dir):
+    if not newest_is_grant(agent_dir, branch_id):
         console.print(
             "[red]✗[/red] wfctl arch agent-accept found auto-approve on with no grant "
             "behind it in the event log.\n"
@@ -8948,6 +9012,8 @@ def _send_review_notes(repo_root: Path, agent_dir: Path, branch: str) -> None:
         _say(f"⚠ couldn't send review notes: {_one_line(e)}")
         _say("  The note is saved here. Run `wfctl store reviews` to send it.")
         return
+    except _review.EventNotSaved as e:
+        _say(f"⚠ The review notes are sent, but the event for it isn't saved: {_one_line(e)}")
     _say("✓ sent review notes to origin")
     _say_rerun(_review_notes.rerun(repo_root, branch), branch)
 
@@ -9522,9 +9588,30 @@ def review_sign_off_cmd(
     # Under the lock the agent's sign-off takes for its last reads and its
     # write, so this one lands before those reads or after that write, never
     # between them. The prompt stays outside, since a person can take minutes.
-    with holding_mode(agent_dir):
-        _review.sign_off(agent_dir, head, rounds, branch=branch)
+    # The branch's ID is saved under it too, for the reason `_set_auto_approve`
+    # gives. A sign-off still goes through without one, so a release never waits
+    # on git's settings.
+    no_id = no_event = None
+    try:
+        with holding_mode(agent_dir):
+            try:
+                own_id = ensure_branch_id(repo_root, branch)
+            except BranchIdError as e:
+                own_id, no_id = None, e
+            _review.sign_off(agent_dir, head, own_id, rounds, branch=branch)
+    except _review.EventNotSaved as e:
+        no_event = e
+    except OSError as e:
+        _say(f"✗ Couldn't save the sign-off: {_one_line(e)}")
+        raise typer.Exit(1)
     _say(f"✓ signed off through {head[:7]}")
+    if no_id is not None:
+        _say(
+            "⚠ This sign-off covers its commits but opens no more review rounds: "
+            f"{_one_line(no_id)}"
+        )
+    if no_event is not None:
+        _say(f"⚠ The sign-off is saved, but its event isn't: {_one_line(no_event)}")
     if _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)
 
@@ -9569,11 +9656,12 @@ def review_agent_sign_off_cmd(
             _say(line)
         raise typer.Exit(1)
 
-    if not auto_approve(agent_dir):
+    own_id = _branch_id(repo_root, branch)
+    if not auto_approve(agent_dir, own_id):
         reason = revoked(agent_dir)
         why = f"wfctl turned it off: {reason}" if reason else "it's off"
         refuse(f"✗ wfctl review agent-sign-off runs only while auto-approve is on, and {why}.", stop)
-    if not newest_is_grant(agent_dir):
+    if not newest_is_grant(agent_dir, own_id):
         refuse(
             "✗ wfctl review agent-sign-off found auto-approve on with no grant behind it "
             "in the event log.",
@@ -9636,11 +9724,12 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
         rounds_dir = resolve_round_dir(repo_root, branch, create=False)
-        since = f" since the sign-off at {person[:7]}" if person else " on this branch"
+        counted = person and _review.signed_off_rounds(agent_dir, own_id) is not None
+        since = f" since the sign-off at {person[:7]}" if person and counted else " on this branch"
         for g in groups:
             if g.name not in owing:
                 continue
-            used = _review.rounds_in_window(agent_dir, g.name, rounds_dir)
+            used = _review.rounds_in_window(agent_dir, g.name, own_id, rounds_dir)
             if used < cap:
                 refuse(
                     f"✗ {g.name} has run {used} of {cap} rounds{since}.",
@@ -9651,7 +9740,7 @@ def review_agent_sign_off_cmd(
             if g.name in owing and latest is not None and not latest.record.get("completed_at"):
                 refuse(f"✗ {g.name} run {latest.number:03d} hasn't completed.", stop)
         for g in groups:
-            found = _review.last_run_blocker(agent_dir, g, rounds_dir)
+            found = _review.last_run_blocker(agent_dir, g, own_id, rounds_dir)
             if found is not None:
                 said = "reports a blocker:" if found.counted else "has"
                 refuse(
@@ -9689,7 +9778,8 @@ def review_agent_sign_off_cmd(
     # takes no lock, so the tip read only narrows that window: a commit made
     # after it isn't covered, since the sign-off names `head`.
     with holding_mode(agent_dir):
-        if not (auto_approve(agent_dir) and newest_is_grant(agent_dir)):
+        own_id = _branch_id(repo_root, branch)
+        if not (auto_approve(agent_dir, own_id) and newest_is_grant(agent_dir, own_id)):
             refuse(
                 "✗ auto-approve was turned off while wfctl review agent-sign-off ran. "
                 "Nothing written.",
@@ -9760,7 +9850,7 @@ def _cap_line_under_auto_approve(
     from wfctl import _review
     from wfctl.evidence import auto_approve
 
-    if cap < 1 or not auto_approve(agent_dir):
+    if cap < 1 or not auto_approve(agent_dir, _branch_id(repo_root, branch)):
         return _ASK_FOR_SIGN_OFF
     # A person's sign-off doesn't rewrite the file, and the agent never runs
     # its own command once this line asks, so this is where the user hears of it.
@@ -10338,6 +10428,9 @@ def store_reviews_cmd() -> None:
     except _review.ReviewError as e:
         _say(f"✗ couldn't send review notes: {_one_line(e)}")
         raise typer.Exit(1)
+    except _review.EventNotSaved as e:
+        sent = "sent"
+        _say(f"⚠ The review notes are sent, but the event for it isn't saved: {_one_line(e)}")
     # The rerun runs with nothing to send too, since the CI failure says to
     # run this, and the notes can reach `origin` while that check is running.
     if sent is None:
@@ -10911,10 +11004,12 @@ def _pre_open_findings(body: str) -> list[str]:
         # `get_repo_root` returns it without asking git. With no HEAD there's no
         # commit for a result to match, so the step has nothing to report.
         return []
-    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root), create=False)
+    branch = resolve_branch(repo_root)
+    agent_dir = resolve_agent_dir(repo_root, branch, create=False)
     result = load_result(agent_dir)
     shipped = tuple(name for name, _ in CHECKS)
-    state, reason, display = assess(result, sha, dirty, shipped, auto_approve(agent_dir))
+    granted = auto_approve(agent_dir, _branch_id(repo_root, branch))
+    state, reason, display = assess(result, sha, dirty, shipped, granted)
     # A state with no reason is cleared by running the checks again. An error
     # at HEAD carries a reason because a re-run rarely clears it, so it prints
     # without the command. The attended wait on a person prints no line here:

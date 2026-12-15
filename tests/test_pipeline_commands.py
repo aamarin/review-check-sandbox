@@ -16,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.conftest import (
+    BRANCH_ID,
     ACCEPTABLE_RECORD,
     CLEAN_PLAN,
     CLEAN_SPEC,
@@ -2216,7 +2217,7 @@ def test_review_reads_done_when_a_person_approved_head(
     from wfctl import _review
 
     head = _implemented_on_a_feature_branch(storyctl_dir)
-    _review.sign_off(storyctl_dir.agent_dir, head)
+    _review.sign_off(storyctl_dir.agent_dir, head, BRANCH_ID)
 
     assert _review_row(_payload())["state"] == "done"
 
@@ -2249,7 +2250,7 @@ def test_the_review_row_reads_done_exactly_when_the_guard_finds_nothing_unreview
 
     head = _implemented_on_a_feature_branch(storyctl_dir)
     if approved:
-        _review.sign_off(storyctl_dir.agent_dir, head)
+        _review.sign_off(storyctl_dir.agent_dir, head, BRANCH_ID)
 
     guard = _review.pending_at_head(storyctl_dir.repo_root, "418-storyctl", head=head)
     row = _review_row(_payload())

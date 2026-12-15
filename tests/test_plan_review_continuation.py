@@ -15,7 +15,7 @@ import types
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import CLEAN_PLAN, CLEAN_SPEC, write_plan_review
+from tests.conftest import BRANCH_ID, CLEAN_PLAN, CLEAN_SPEC, write_plan_review
 from wfctl import evidence
 from wfctl._pipeline import PipelineReport, build_report
 from wfctl.core import spec_scan
@@ -33,7 +33,7 @@ def _planned(storyctl_dir: types.SimpleNamespace, granted: bool) -> None:
     storyctl_dir.make_spec_artifact("specify", content=CLEAN_SPEC)
     storyctl_dir.make_spec_artifact("plan", content=CLEAN_PLAN)
     if granted:
-        evidence.grant_auto_approve(storyctl_dir.agent_dir, True)
+        evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
 
 def _review(storyctl_dir: types.SimpleNamespace, blockers: int) -> None:

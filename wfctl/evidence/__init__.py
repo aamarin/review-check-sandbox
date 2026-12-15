@@ -65,6 +65,7 @@ if TYPE_CHECKING:
         newest_is_grant,
         revoke_auto_approve,
         revoked,
+        uncounted_grant,
     )
     from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
     from ._import_check import IMPORT_CHECK_SCRIPT
@@ -102,6 +103,7 @@ _LAZY = {
     "newest_is_grant": "._mode",
     "revoke_auto_approve": "._mode",
     "revoked": "._mode",
+    "uncounted_grant": "._mode",
     "PROMPTED": "._prompted",
     "Prompted": "._prompted",
     "bob_host": "._prompted",
@@ -185,6 +187,7 @@ __all__ = [
     "newest_is_grant",
     "revoke_auto_approve",
     "revoked",
+    "uncounted_grant",
     "PROMPTED",
     "Prompted",
     "bob_host",

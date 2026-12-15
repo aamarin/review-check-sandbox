@@ -1479,7 +1479,10 @@ def start(
     )
     with _start_lock(agent_dir, group.name):
         used = _rounds_used(agent_dir, tally_dir, group.name)
-        signed, recorded = latest_sign_off(agent_dir)
+        own_id = core.branch_id(
+            repo_root, branch or core.resolve_branch(repo_root, timeout), timeout,
+        )
+        signed, recorded = latest_sign_off(agent_dir, own_id)
         rounds = _in_window(used, recorded, group.name)
         since = signed if recorded is not None else None
         if not found.commits:
@@ -1755,28 +1758,50 @@ def sign_off_path(agent_dir: Path) -> Path:
     return agent_dir / "reviews" / "sign-off.json"
 
 
-def latest_sign_off(agent_dir: Path) -> tuple[str | None, dict[str, int] | None]:
+class EventNotSaved(Exception):
+    """What the command did stands, and only its event couldn't be saved. The
+    message is the reason."""
+
+
+def _saved_sign_off(agent_dir: Path) -> dict | None:
+    """The record in `sign-off.json`, or None when there isn't one. Raises
+    `ReviewError` when it names no commit."""
+    path = sign_off_path(agent_dir)
+    if not path.exists():
+        return None
+    record = _read_json(path)
+    sha = record.get("sha")
+    if not isinstance(sha, str) or not sha:
+        raise ReviewError(f"can't read {path}: no sha")
+    return record
+
+
+def latest_sign_off(
+    agent_dir: Path, branch_id: str | None,
+) -> tuple[str | None, dict[str, int] | None]:
     """The latest sign-off's commit and its round counts, from one read.
 
     `start` needs both from the same sign-off. Read separately, a person
     signing off between the two reads pairs the old counts with the new
     commit, and `start` skips the round the new sign-off granted.
 
-    The counts are None when there's no sign-off or it records none. A
+    `branch_id` is the branch's ID. The counts are None when the sign-off was
+    given to another branch, so a new branch with a deleted one's name gets
+    none of its rounds. The commit still comes back, since a person did approve
+    it (`approvals-carry-branch-id`).
+
+    The counts are None too when there's no sign-off or it records none. A
     sign-off from wfctl 0.26.0 or older has no `rounds` object, and its window
     is the whole branch. An entry that isn't a whole count of 0 or more is
     dropped, so a hand-edited file falls back to the whole branch rather than
     to a larger window.
     """
-    path = sign_off_path(agent_dir)
-    if not path.exists():
+    record = _saved_sign_off(agent_dir)
+    if record is None:
         return None, None
-    record = _read_json(path)
-    sha = record.get("sha")
-    if not isinstance(sha, str) or not sha:
-        raise ReviewError(f"can't read {path}: no sha")
+    sha: str = record["sha"]
     rounds = record.get("rounds")
-    if not isinstance(rounds, dict):
+    if not isinstance(rounds, dict) or core.uncounted(record.get("branch_id"), branch_id):
         return sha, None
     return sha, {
         g: n for g, n in rounds.items()
@@ -1786,7 +1811,22 @@ def latest_sign_off(agent_dir: Path) -> tuple[str | None, dict[str, int] | None]
 
 def signed_off(agent_dir: Path) -> str | None:
     """The commit a person last signed off through, or None."""
-    return latest_sign_off(agent_dir)[0]
+    record = _saved_sign_off(agent_dir)
+    return None if record is None else record["sha"]
+
+
+def uncounted_window(agent_dir: Path, branch_id: str | None) -> str | None:
+    """Why the latest sign-off opens no more rounds on this branch, or None
+    when it does or there isn't one.
+
+    A file that can't be read is no sign-off here. The review step reports that
+    error, and this only explains a sign-off wfctl could read.
+    """
+    try:
+        record = _saved_sign_off(agent_dir)
+    except ReviewError:
+        return None
+    return None if record is None else core.uncounted(record.get("branch_id"), branch_id)
 
 
 def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, int]:
@@ -1812,7 +1852,8 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
 
 
 def sign_off(
-    agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None, *, branch: str | None = None,
+    agent_dir: Path, sha: str, branch_id: str | None, rounds: Mapping[str, int] | None = None,
+    *, branch: str | None = None,
 ) -> None:
     """Record a person's sign-off through `sha`, replacing any earlier one.
 
@@ -1825,22 +1866,35 @@ def sign_off(
     command takes the counts before it asks the person to confirm, so a run
     started while they read the prompt counts against the new window. With no
     `rounds`, they are counted now in `agent_dir` alone.
+
+    `branch_id` is None when the branch has no ID and git couldn't save one.
+    The sign-off then covers its commits and opens no rounds.
+
+    An `OSError` means nothing was saved. `EventNotSaved` means the sign-off
+    stands and only its event is missing.
     """
     counts = dict(round_counts(agent_dir) if rounds is None else rounds)
     path = sign_off_path(agent_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"sha": sha, "at": utc_now(), "rounds": counts}
+    own = {"branch_id": branch_id} if branch_id else {}
+    record = {"sha": sha, "at": utc_now(), "rounds": counts, **own}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
     # The event log carries the counts too, so an edit to the file disagrees
     # with what the person signed, as a deleted run record leaves its
     # `review-start` event behind.
-    append_event(agent_dir, "review-sign-off", sha=sha, rounds=counts, **_naming(branch))
+    try:
+        append_event(
+            agent_dir, "review-sign-off", sha=sha, rounds=counts, **own, **_naming(branch),
+        )
+    except OSError as e:
+        raise EventNotSaved(str(e)) from e
 
 
-def signed_off_rounds(agent_dir: Path) -> dict[str, int] | None:
+def signed_off_rounds(agent_dir: Path, branch_id: str | None) -> dict[str, int] | None:
     """Each group's round count the latest sign-off recorded, or None when
-    there's no sign-off or it records no counts (`latest_sign_off`)."""
-    return latest_sign_off(agent_dir)[1]
+    there's no sign-off, it records no counts, or it was given to another
+    branch (`latest_sign_off`)."""
+    return latest_sign_off(agent_dir, branch_id)[1]
 
 
 def _in_window(used: int, recorded: Mapping[str, int] | None, group: str) -> int:
@@ -1854,7 +1908,9 @@ def _in_window(used: int, recorded: Mapping[str, int] | None, group: str) -> int
     return used if start > used else used - start
 
 
-def rounds_in_window(agent_dir: Path, group: str, rounds_dir: Path | None = None) -> int:
+def rounds_in_window(
+    agent_dir: Path, group: str, branch_id: str | None, rounds_dir: Path | None = None,
+) -> int:
     """The rounds `group` has started since the latest sign-off, which is what
     the round cap limits (`review-round-window`).
 
@@ -1865,7 +1921,7 @@ def rounds_in_window(agent_dir: Path, group: str, rounds_dir: Path | None = None
     status screen and the refusal can't disagree about a group.
     """
     used = _rounds_used(agent_dir, rounds_dir or agent_dir, group)
-    return _in_window(used, signed_off_rounds(agent_dir), group)
+    return _in_window(used, signed_off_rounds(agent_dir, branch_id), group)
 
 
 def first_sign_off_path(agent_dir: Path) -> Path:
@@ -1948,7 +2004,7 @@ def is_security_group(group: Group) -> bool:
 
 
 def last_run_blocker(
-    agent_dir: Path, group: Group, rounds_dir: Path | None = None,
+    agent_dir: Path, group: Group, branch_id: str | None, rounds_dir: Path | None = None,
 ) -> Blocker | None:
     """The first blocker in the latest completed run of `group` since the
     person's latest sign-off, or None.
@@ -1974,7 +2030,7 @@ def last_run_blocker(
     back, which can only find a blocker the person already saw.
     """
     numbers = run_numbers(agent_dir, group.name)
-    window = rounds_in_window(agent_dir, group.name, rounds_dir)
+    window = rounds_in_window(agent_dir, group.name, branch_id, rounds_dir)
     runs = group_dir(agent_dir, group.name) / "runs"
     security = is_security_group(group)
     for number in reversed(numbers[max(0, len(numbers) - window):] if window else []):
@@ -2314,14 +2370,18 @@ def pending_at_head(
                 pending=pending, since={}, capped=(), trunk_ref=trunk_ref,
                 error=None, remedy=None, first=first,
             )
-        cap, capped = _capped(repo_root, branch, agent_dir, pending, timeout)
+        own_id = core.branch_id(repo_root, branch, timeout)
+        cap, capped = _capped(repo_root, branch, agent_dir, pending, own_id, timeout)
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
-        may_sign = bool(capped) and agent_may_sign(agent_dir, groups, pending, rounds_dir)
+        may_sign = bool(capped) and agent_may_sign(
+            agent_dir, groups, pending, own_id, rounds_dir,
+        )
         # A capped group never runs again, so another group's round can't
         # clear its blocker, and that round would be spent before the run
         # stops for the user anyway.
-        sign_off_open = bool(capped) and agent_sign_off_open(agent_dir) and not _capped_blocker(
-            agent_dir, groups, capped, rounds_dir,
+        sign_off_open = (
+            bool(capped) and agent_sign_off_open(agent_dir, own_id)
+            and not _capped_blocker(agent_dir, groups, capped, own_id, rounds_dir)
         )
         if may_sign and cap is not None and set(pending) <= set(capped):
             # The command recounts from the review notes too, and status
@@ -2353,20 +2413,24 @@ def pending_at_head(
 
 
 def _capped_blocker(
-    agent_dir: Path, groups: Sequence[Group], capped: Collection[str], rounds_dir: Path,
+    agent_dir: Path, groups: Sequence[Group], capped: Collection[str],
+    branch_id: str | None, rounds_dir: Path,
 ) -> bool:
     """Whether a capped group's last run stops the agent's sign-off. A run
     that can't be read answers yes, as the other sign-off checks do, so
     status asks the user instead of reporting an error."""
     try:
-        return any(last_run_blocker(agent_dir, g, rounds_dir) for g in groups if g.name in capped)
+        return any(
+            last_run_blocker(agent_dir, g, branch_id, rounds_dir)
+            for g in groups if g.name in capped
+        )
     except ReviewError:
         return True
 
 
 def agent_may_sign(
     agent_dir: Path, groups: Sequence[Group], owing: Collection[str],
-    rounds_dir: Path | None = None,
+    branch_id: str | None, rounds_dir: Path | None = None,
 ) -> bool:
     """Whether the agent's sign-off would get past the refusals that read only
     the state dir: a grant is behind the mode, the agent hasn't signed off
@@ -2386,21 +2450,23 @@ def agent_may_sign(
     sign-off and the command's don't. The two differ only after an agent
     sign-off since the user's last one, which this refuses first.
     """
-    if not agent_sign_off_open(agent_dir):
+    if not agent_sign_off_open(agent_dir, branch_id):
         return False
     try:
         for name in owing:
             latest = latest_run(agent_dir, name)
             if latest is not None and not latest.record.get("completed_at"):
                 return False
-        if any(last_run_blocker(agent_dir, g, rounds_dir) is not None for g in groups):
+        if any(
+            last_run_blocker(agent_dir, g, branch_id, rounds_dir) is not None for g in groups
+        ):
             return False
     except ReviewError:
         return False
     return True
 
 
-def agent_sign_off_open(agent_dir: Path) -> bool:
+def agent_sign_off_open(agent_dir: Path, branch_id: str | None) -> bool:
     """Whether a grant is behind the mode and the agent hasn't signed off
     since the user's last sign-off.
 
@@ -2421,7 +2487,7 @@ def agent_sign_off_open(agent_dir: Path) -> bool:
             return False
     except ReviewError:
         return False
-    return newest_is_grant(agent_dir)
+    return newest_is_grant(agent_dir, branch_id)
 
 
 def _capped(
@@ -2429,6 +2495,7 @@ def _capped(
     branch: str,
     agent_dir: Path,
     pending: Mapping[str, tuple[str, ...]],
+    branch_id: str | None,
     timeout: float | None,
 ) -> tuple[int | None, tuple[str, ...]]:
     """The trunk's round cap, and the pending groups that have started as many
@@ -2452,7 +2519,7 @@ def _capped(
     rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
     return cap, tuple(
         group for group in pending
-        if rounds_in_window(agent_dir, group, rounds_dir) >= cap
+        if rounds_in_window(agent_dir, group, branch_id, rounds_dir) >= cap
     )
 
 

@@ -335,7 +335,7 @@ MANUAL_PASS_WHY = "a person performs this pass"
 # that file, which `test_packaging.py` catches before release, cannot break a
 # caller that only ever asked the running command. The shipped file records
 # the same value; `test_status_contract.py` is what proves the two agree.
-STATUS_PAYLOAD_VERSION = "1.5"
+STATUS_PAYLOAD_VERSION = "1.6"
 
 # The annotation every spec row carries on a branch that recorded "no spec".
 # The reason itself is carried once, in the payload's `no_spec` key, rather
@@ -1133,6 +1133,13 @@ class NoSpec(NamedTuple):
     path: str
 
 
+class UncountedApproval(NamedTuple):
+    """A saved approval that doesn't count for this branch, and why."""
+
+    approval: str  # `auto-approve` or `sign-off`
+    reason: str  # `earlier-branch` or `no-branch-id`
+
+
 @dataclass(frozen=True)
 class PipelineReport:
     """Where a feature stands — everything a caller needs from one inference.
@@ -1222,6 +1229,10 @@ class PipelineReport:
     # the seven rows it skips. The review panel reads the reason from it. `None`
     # when no "no" is in effect, including one a spec artifact outranks.
     no_spec: "NoSpec | None" = None
+    # Each saved approval that doesn't count because it was given to another
+    # branch or names none (`approvals-carry-branch-id`). Without it, a run that
+    # stopped being unattended gives no reason.
+    uncounted_approvals: tuple[UncountedApproval, ...] = ()
 
     def __post_init__(self) -> None:
         # The failure `_STEPS` was collapsed into one table to prevent: a step
@@ -1256,8 +1267,9 @@ def build_report(
     # `auto_approve=auto_approve(agent_dir)` two lines down reads as a
     # self-reference rather than a call.
     from wfctl.evidence import auto_approve as read_auto_approve
-    from wfctl.core import resolve_branch
-    from wfctl.evidence import session_open_for, session_started
+    from wfctl import _review
+    from wfctl.core import branch_id, resolve_branch
+    from wfctl.evidence import session_open_for, session_started, uncounted_grant
 
     branch = resolve_branch(repo_root)
 
@@ -1277,7 +1289,8 @@ def build_report(
     # Read before inference, not after it: a pass that needs a person reads
     # differently under each mode, and routing below must see the same mode
     # the passes were read under.
-    granted = read_auto_approve(agent_dir)
+    own_id = branch_id(repo_root, branch)
+    granted = read_auto_approve(agent_dir, own_id)
     raw = _infer_steps(spec_dir, repo_root, ev, auto_approve=granted)
     # After `_infer_steps` returns, never inside its loop — see
     # `_apply_block_hold`'s own docstring for why splicing it into the loop
@@ -1390,6 +1403,14 @@ def build_report(
         stall=stall,
         evidence_digest=digest_now,
         no_spec=_no_spec(ev, spec_dir),
+        uncounted_approvals=tuple(
+            UncountedApproval(approval, reason)
+            for approval, reason in (
+                ("auto-approve", uncounted_grant(agent_dir, own_id)),
+                ("sign-off", _review.uncounted_window(agent_dir, own_id)),
+            )
+            if reason is not None
+        ),
     )
 
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import BRANCH_ID
 from wfctl import _review
 from wfctl.core import _paths
 
@@ -118,6 +119,6 @@ def test_start_and_status_count_the_same_rounds(
     refused = shared.run("11-aaa", "review", "start", "code")
 
     assert coverage.capped == ("code",)
-    assert _review.rounds_in_window(agent, "code", rounds) == 4
+    assert _review.rounds_in_window(agent, "code", BRANCH_ID, rounds) == 4
     assert refused.exit_code == 1, refused.output
     assert "code has run 4 of 4 rounds" in refused.output

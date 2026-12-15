@@ -1,7 +1,7 @@
 """The shared core: the repo, branch, and trunk lookups every context needs.
 
-This package holds the lookups for the repo, the branch, the trunk, the spec
-and state dirs, and the arch root, along with atomic writes, the event log's
+This package holds the lookups for the repo, the branch and its ID, the trunk,
+the spec and state dirs, and the arch root, along with atomic writes, the event log's
 append helper, the install manifest, and the markdown fence walker. It belongs
 to no context, so any context may import it, and it imports no context
 (`docs/architecture/contexts-are-packages.md`). It may import `wfctl.tracker`,
@@ -23,6 +23,9 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ._branch_id import (
+        EARLIER_BRANCH, NO_BRANCH_ID, BranchIdError, branch_id, ensure_branch_id, uncounted,
+    )
     from ._io import append_event, write_atomic
     from ._manifest import BASE_SKILL_ROOT, MANIFEST_PATH, load_manifest, save_manifest
     from ._md import Line as MarkdownLine
@@ -92,6 +95,12 @@ if TYPE_CHECKING:
 
 # Each public name, and the module and attribute it comes from.
 _LAZY = {
+    "EARLIER_BRANCH": ("._branch_id", "EARLIER_BRANCH"),
+    "NO_BRANCH_ID": ("._branch_id", "NO_BRANCH_ID"),
+    "BranchIdError": ("._branch_id", "BranchIdError"),
+    "branch_id": ("._branch_id", "branch_id"),
+    "ensure_branch_id": ("._branch_id", "ensure_branch_id"),
+    "uncounted": ("._branch_id", "uncounted"),
     "append_event": ("._io", "append_event"),
     "write_atomic": ("._io", "write_atomic"),
     "BASE_SKILL_ROOT": ("._manifest", "BASE_SKILL_ROOT"),
@@ -164,6 +173,12 @@ _LAZY = {
 }
 
 __all__ = [
+    "EARLIER_BRANCH",
+    "NO_BRANCH_ID",
+    "BranchIdError",
+    "branch_id",
+    "ensure_branch_id",
+    "uncounted",
     "append_event",
     "write_atomic",
     "BASE_SKILL_ROOT",

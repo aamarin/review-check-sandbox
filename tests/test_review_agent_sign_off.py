@@ -14,6 +14,7 @@ import pytest
 
 from tests.test_review import commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST, run, state_of
+from tests.conftest import BRANCH_ID, MODE_ON
 from wfctl import _review, _review_notes, evidence
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -41,7 +42,7 @@ def state(tmp_path: Path) -> Path:
 
 
 def grant(tmp_path: Path) -> None:
-    evidence.grant_auto_approve(state(tmp_path), True)
+    evidence.grant_auto_approve(state(tmp_path), True, BRANCH_ID)
 
 
 def note(repo: Path, sha: str) -> list[str]:
@@ -209,7 +210,7 @@ def test_with_no_grant_behind_the_mode_it_refuses(tmp_path: Path, repo: Path) ->
     """C2. `mode.json` is one value an edit can set, so the grant event has to
     be there too, as `arch agent-accept` requires."""
     (state(tmp_path)).mkdir(parents=True, exist_ok=True)
-    (state(tmp_path) / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (state(tmp_path) / evidence.MODE_NAME).write_text(MODE_ON)
     rounds(repo, 4)
     tip = fix(repo)
 
@@ -681,7 +682,7 @@ def test_review_start_at_the_cap_with_no_grant_asks_the_user_though_a_group_has_
     rounds on a sign-off that refuses (code review c1 and c2 on #905, run
     008)."""
     state(tmp_path).mkdir(parents=True, exist_ok=True)
-    (state(tmp_path) / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (state(tmp_path) / evidence.MODE_NAME).write_text(MODE_ON)
     rounds(repo, 3)
     commit(repo, f"round-{next(_N)}")
     round_of(repo, "security")
@@ -870,7 +871,7 @@ def test_a_broken_agent_sign_off_record_refuses_a_second_sign_off(
     ]
     assert path.read_text() == "{not json"
     assert "signed off by auto-approve" not in note(repo, tip)
-    assert not _review.agent_sign_off_open(state(tmp_path))
+    assert not _review.agent_sign_off_open(state(tmp_path), BRANCH_ID)
 
 
 def test_a_failed_note_write_exits_one(
@@ -909,7 +910,7 @@ def test_auto_approve_turned_off_before_the_write_refuses(
     real = _review_notes.agent_sign_off_counts
 
     def revoke_then_count(*args: object, **kwargs: object) -> object:
-        evidence.grant_auto_approve(state(tmp_path), False)
+        evidence.grant_auto_approve(state(tmp_path), False, None)
         return real(*args, **kwargs)
 
     monkeypatch.setattr("wfctl._review_notes.agent_sign_off_counts", revoke_then_count)
@@ -1156,7 +1157,7 @@ def test_a_persons_sign_off_made_while_the_checks_ran_refuses(
     real = _review_notes.agent_sign_off_counts
 
     def person_signs_then_count(*args: object, **kwargs: object) -> object:
-        _review.sign_off(state(tmp_path), earlier)
+        _review.sign_off(state(tmp_path), earlier, BRANCH_ID)
         return real(*args, **kwargs)
 
     monkeypatch.setattr("wfctl._review_notes.agent_sign_off_counts", person_signs_then_count)

@@ -24,7 +24,7 @@ from wfctl import _review, _review_config, _review_gate
 from wfctl.guard import _hook
 from wfctl.core._paths import resolve_agent_dir
 
-from tests.conftest import git_repo
+from tests.conftest import BRANCH_ID, git_repo, give_id
 
 REPO = Path(__file__).resolve().parent.parent
 THIS_REPO = "acme/widgets"
@@ -139,6 +139,7 @@ def repos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repos:
     for branch in ("604-x", "630-x"):
         path = tmp_path / branch
         git(main, "worktree", "add", "-q", "-b", branch, str(path), "main")
+        give_id(main, branch)
         commit(path, f"{branch}.txt")
         git(path, "push", "-q", "origin", branch)
         worktrees.append(path)
@@ -316,7 +317,7 @@ def test_a_sign_off_allows_the_head_it_covers_and_not_a_commit_after_it(
     """US3 scenarios 4 and 5. A sign-off covers the commits that existed when a
     person read them, never one added later."""
     agent_dir = resolve_agent_dir(repos.feature, "604-x")
-    _review.sign_off(agent_dir, git(repos.feature, "rev-parse", "HEAD"))
+    _review.sign_off(agent_dir, git(repos.feature, "rev-parse", "HEAD"), BRANCH_ID)
     assert guard("gh pr create --fill", repos.feature) == (0, "")
 
     later = commit(repos.feature, "later.txt")
@@ -334,7 +335,7 @@ def test_an_ancestor_test_answering_no_is_an_answer_not_an_error(
     sign-off on another line of history would turn every check into the error
     refusal instead of listing the commits."""
     agent_dir = resolve_agent_dir(repos.feature, "604-x")
-    _review.sign_off(agent_dir, git(repos.other, "rev-parse", "HEAD"))
+    _review.sign_off(agent_dir, git(repos.other, "rev-parse", "HEAD"), BRANCH_ID)
 
     code, err = guard("gh pr create --fill", repos.feature)
 

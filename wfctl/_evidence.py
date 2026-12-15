@@ -1567,7 +1567,7 @@ def refused_record(repo_root: Path, agent_dir: Path) -> str | None:
     disagree, and the guard's refusal before the PR remains the backstop.
     """
     from wfctl import arch as _arch
-    from wfctl.core import is_in_tree
+    from wfctl.core import branch_id, is_in_tree, resolve_branch
     from wfctl.evidence import newest_is_grant
 
     arch = arch_root(repo_root)
@@ -1578,7 +1578,7 @@ def refused_record(repo_root: Path, agent_dir: Path) -> str | None:
     }
     if not proposed:
         return None
-    granted = newest_is_grant(agent_dir)
+    granted = newest_is_grant(agent_dir, branch_id(repo_root, resolve_branch(repo_root)))
     added = branch_records(repo_root, arch, added_only=True)
     every = _arch.load_records(arch)
     for slug in sorted(proposed):

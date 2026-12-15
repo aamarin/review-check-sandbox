@@ -77,6 +77,19 @@ def git_repo(path: Path) -> Path:
     return path
 
 
+# The ID a fixture gives its branch, and a `mode.json` turned on for that branch.
+# An approval counts only when the two match (#1212).
+BRANCH_ID = "a" * 32
+MODE_ON = json.dumps({"auto_approve": True, "branch_id": BRANCH_ID})
+
+
+def give_id(repo: Path, branch: str) -> None:
+    """Save `BRANCH_ID` for `branch`, as its first approval would."""
+    subprocess.run(
+        ["git", "-C", str(repo), "config", f"branch.{branch}.wfctl-id", BRANCH_ID], check=True,
+    )
+
+
 def use_state_folder(
     monkeypatch: pytest.MonkeyPatch, folder: Path, repo: Path, branch: str,
 ) -> Path:
@@ -723,6 +736,7 @@ def storyctl_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.Simpl
     agent_dir = use_state_folder(
         monkeypatch, tmp_path / ".agent-runs", tmp_path, "418-storyctl",
     )
+    give_id(tmp_path, "418-storyctl")
     spec_dir = tmp_path / "specs" / "418-storyctl"
     spec_dir.mkdir(parents=True)
 
@@ -824,6 +838,7 @@ def payload_of(
             }
         ),
         "no_spec": None if report.no_spec is None else report.no_spec._asdict(),
+        "uncounted_approvals": [u._asdict() for u in report.uncounted_approvals],
     }
 
 
@@ -997,6 +1012,7 @@ def prompted_repo(
 
     repo = git_repo(tmp_path / "repo")
     state = use_state_folder(monkeypatch, tmp_path / "state", repo, resolve_branch(repo))
+    give_id(repo, resolve_branch(repo))
     settings = repo / ".claude" / "settings.json"
     settings.parent.mkdir()
     rules = [f"Bash({e.text}:*)" for e in PROMPTED]
@@ -1009,7 +1025,7 @@ def prompted_repo(
         write_rules()
 
     def auto_approve(on: bool) -> None:
-        (state / "mode.json").write_text(json.dumps({"auto_approve": on}))
+        (state / "mode.json").write_text(MODE_ON if on else '{"auto_approve": false}')
 
     def run(
         command: str, tool: str | None = "Bash", mode: str | None = "default",
