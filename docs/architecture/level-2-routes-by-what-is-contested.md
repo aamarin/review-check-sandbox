@@ -122,12 +122,11 @@ engagement by scale would reinstate the test that sentence refuses.
   mirrored and cross-reference-tested. Nothing here has shown the two cannot be
   ordered, and that is the only finding that would earn it — see Consequences.
 - **A lifecycle sub-step under `brainstorm`.** `a-repo-concern-earns-a-step-hook-or-method`
-  refuses it: it stays a method, since nothing downstream depends on its output yet.
-  Brainstorm reads the model at level 2, and wfctl reads the page's header for
-  the names of its contexts and outside parties. No pipeline step after
-  brainstorm works from the model's language. That changes if `specify` starts reading it the way it
-  reads the UI design contract. Then something downstream *is* different, and
-  the concern moves to the lifecycle-step arm.
+  refuses it: it stays a method, since it says how level 2 is performed and no
+  pipeline step needs its output. A step that finds a domain page can use its
+  terms and context names, but a repository with no page runs the same steps, and
+  none of them waits for one. If `specify` starts to need the model the way it
+  needs the UI design contract, the concern moves to the lifecycle-step arm.
 - **A stage after `/speckit.implement`**, which was #464's first plan.
   `speckit.plan` Phase 1 names the fields in `data-model.md` and `contracts/`,
   and the Ubiquitous Language is what names them. A model built after the code
@@ -212,3 +211,6 @@ gate, so an edit that drops either pointer fails.
   model, listed the stable IDs among what was given up, and named where the
   finished #464 comparison is kept
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/level-2-routes-by-what-is-contested-component.svg sha256:1b9204309f60
+- 2026-12-15  amended     — #1096 review: the lifecycle sub-step option says no
+  pipeline step needs the model, instead of listing what reads it. The decision
+  is unchanged
