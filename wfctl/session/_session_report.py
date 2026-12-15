@@ -18,7 +18,8 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 
 from rich.console import Console
@@ -31,6 +32,8 @@ from ._session import (
     names_no_first_action,
     one_line,
     stale_handoff_since,
+    window_actions,
+    window_since,
 )
 
 # With no trunk to measure from, the report can't tell which commits are the
@@ -96,6 +99,19 @@ def _mention_pattern(key: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(token)}(?!\w)")
 
 
+def _branch_base(repo_root: Path) -> str | None:
+    """The commit the branch left its trunk at, or None when the trunk can't be
+    found. A trunk with no common ancestor is one the commits can't be counted
+    from, so it reads as not found too."""
+    trunk = commit_range(repo_root)
+    if trunk is None:
+        return None
+    try:
+        return _git(repo_root, "merge-base", trunk, "HEAD").strip()
+    except _GIT_ERRORS:
+        return None
+
+
 def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Commit]]:
     """How many commits the branch is ahead of its trunk, and those commits.
 
@@ -103,17 +119,8 @@ def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Com
     last `_FALLBACK_COMMITS` commits with none of them marked. `key` is the
     branch's issue key, or None on a trunk branch, which marks nothing either.
     """
-    trunk = commit_range(repo_root)
     fmt = f"--format=%h{_FIELD}%s{_FIELD}%b{_RECORD}"
-    base = None
-    if trunk is not None:
-        # A trunk with no common ancestor is a trunk the commits can't be
-        # counted from, so it reads as trunk not found and lists the same
-        # fallback commits.
-        try:
-            base = _git(repo_root, "merge-base", trunk, "HEAD").strip()
-        except _GIT_ERRORS:
-            trunk = None
+    base = _branch_base(repo_root)
     try:
         if base is None:
             out = _git(repo_root, "log", fmt, f"-{_FALLBACK_COMMITS}")
@@ -122,7 +129,7 @@ def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Com
     except _GIT_ERRORS:
         return None, []
 
-    pattern = _mention_pattern(key) if key and trunk is not None else None
+    pattern = _mention_pattern(key) if key and base is not None else None
     commits = []
     for record in out.split(_RECORD):
         record = record.strip("\n")
@@ -146,13 +153,54 @@ def read_uncommitted(repo_root: Path) -> list[str]:
 def read_window_commits(
     repo_root: Path, since: str | None, *, on_issue: bool,
 ) -> tuple[str, list[Commit] | None]:
-    """The commits inside the check route's window."""
-    return "", []
+    """The commits made since `since`, newest first, and which range they're from.
+
+    On an issue branch the range is the branch's own commits. On a trunk branch
+    it's everything `HEAD` reaches, because the merge base with the trunk is
+    `HEAD` itself once the work is pushed, and counting from it would hide that
+    work. An issue branch with no trunk has no range of its own, so it gets the
+    last few commits, and the scope says so.
+
+    The list is None when git didn't answer.
+    """
+    if not on_issue:
+        scope, revisions = "trunk", ["HEAD"]
+    elif base := _branch_base(repo_root):
+        scope, revisions = "branch", [f"{base}..HEAD"]
+    else:
+        scope, revisions = "last-20", [f"-{_FALLBACK_COMMITS}", "HEAD"]
+    if since is not None:
+        # As epoch seconds, so git doesn't interpret the text itself.
+        revisions.insert(0, f"--since=@{int(datetime.fromisoformat(since).timestamp())}")
+    try:
+        out = _git(repo_root, "log", f"--format=%h{_FIELD}%s", *revisions)
+    except _GIT_ERRORS:
+        return scope, None
+    rows = (line.partition(_FIELD) for line in out.split("\n") if line)
+    return scope, [Commit(sha, subject, None) for sha, _, subject in rows]
 
 
 def read_push_state(repo_root: Path) -> str:
-    """How `HEAD` stands against its upstream."""
-    return ""
+    """How `HEAD` stands against its upstream, in the words the report prints.
+
+    Read from `git status`, which names a missing upstream and an upstream that
+    is gone in one call and in a fixed format. `git rev-list @{upstream}...HEAD`
+    fails for both with the same exit code, and only its translated message
+    tells them apart.
+    """
+    try:
+        out = _git(
+            repo_root, "status", "--porcelain=v2", "--branch", "--ahead-behind",
+            "--untracked-files=no",
+        )
+    except _GIT_ERRORS:
+        return "unknown"
+    counts = re.search(r"^# branch\.ab \+(\d+) -(\d+)$", out, re.MULTILINE)
+    if counts is None:
+        return "unknown" if "\n# branch.upstream " in out else "no upstream"
+    ahead, behind = (int(n) for n in counts.groups())
+    parts = [f"{n} {word}" for n, word in ((ahead, "ahead"), (behind, "behind")) if n]
+    return ", ".join(parts) or "pushed"
 
 
 # The three tracker reads the report makes on an issue branch, by payload key.
@@ -165,6 +213,10 @@ _TRACKER_READS = (
 # The newest commits the report prints. Older ones print only when they don't
 # mention the issue, since step 6 of the skill reports those by name.
 _SHOWN_COMMITS = 5
+
+# The most entries each of the check route's lists shows. A window with a start
+# usually fits (#434 research R3), and one that doesn't prints its total.
+_WINDOW_ENTRIES = 20
 
 # Handoff sections the report leaves out, because the `Commits` and
 # `Uncommitted` lines above it already show the same work. The JSON keeps the
@@ -232,7 +284,8 @@ class StartRoute:
     window_since: str | None = None
     window_scope: str = ""
     window_commits: list[dict] = field(default_factory=list)
-    window_commit_total: int = 0
+    # None when git didn't answer, so the count isn't known.
+    window_commit_total: int | None = 0
     window_actions: list[dict] = field(default_factory=list)
     window_action_total: int = 0
     window_complete: bool = False
@@ -280,6 +333,12 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         except OSError:
             return None
 
+    def window(on_issue: bool) -> Window:
+        since = window_since(agent_dir, branch)
+        scope, commits = read_window_commits(repo_root, since, on_issue=on_issue)
+        actions = [LoggedAction(ts, name) for ts, name in window_actions(agent_dir, branch)]
+        return Window(since, scope, commits, actions, read_push_state(repo_root))
+
     return Readers(
         tracker=lambda section, verb, params: tracker.read_text(repo_root, section, verb, params),
         commits=lambda key: read_commits(repo_root, key),
@@ -288,6 +347,7 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         last_stop=lambda: evidence.last_stop(agent_dir, branch),
         records=records,
         stale_since=lambda: stale_handoff_since(agent_dir, branch),
+        window=window,
     )
 
 
@@ -340,15 +400,43 @@ def build_session_report(base: dict, readers: Readers) -> dict:
     })
     stale_since = readers.stale_since()
     payload["notices"] = [asdict(n) for n in notices(payload, stale_since)]
-    payload["start"] = asdict(start_route(
+    start = start_route(
         on_issue=on_issue,
         handoff=payload["handoff"],
         last_stop=payload["last_stop"],
         stale_since=stale_since,
         issue_read=answers["issue_view"],
         next_command=base.get("next_command"),
-    ))
+    )
+    if start.route == "check":
+        start = _with_window(start, readers.window(on_issue))
+    payload["start"] = asdict(start)
     return payload
+
+
+def _with_window(start: StartRoute, window: Window) -> StartRoute:
+    """The check route with its evidence, each list cut to `_WINDOW_ENTRIES`.
+
+    `window_complete` is what lets the agent conclude an action was not done, so
+    it's false whenever something the window should hold may be missing.
+    """
+    commits = window.commits or []
+    return replace(
+        start,
+        window_since=window.since,
+        window_scope=window.scope,
+        window_commits=[
+            {"sha": c.sha, "subject": c.subject} for c in commits[:_WINDOW_ENTRIES]
+        ],
+        window_commit_total=None if window.commits is None else len(commits),
+        window_actions=[asdict(a) for a in window.actions[:_WINDOW_ENTRIES]],
+        window_action_total=len(window.actions),
+        window_complete=(
+            window.commits is not None and window.scope != "last-20"
+            and max(len(commits), len(window.actions)) <= _WINDOW_ENTRIES
+        ),
+        push_state=window.push_state,
+    )
 
 
 def _why_no_first_action(handoff: str | None) -> str | None:
@@ -543,6 +631,43 @@ def _trim_issue(text: str, *, keep_body: bool) -> tuple[str, bool]:
     return "\n".join(header), True
 
 
+def _window_lines(start: dict) -> list[str]:
+    """The check route's commits and logged actions, each under its count.
+
+    A commit subject and the log are text anyone can write, so each entry goes
+    through `one_line`, and none of it can start a line of its own.
+    """
+    since = start["window_since"]
+    within = f"since {one_line(since)}" if since else "on this branch"
+    last_few = start["window_scope"] == "last-20"
+
+    def listed(noun: str, total: int, entries: list[str]) -> list[str]:
+        if not total:
+            return [f"  no {noun}s {within}"]
+        cut = total > len(entries)
+        counted = f"{len(entries)} of {_count(total, noun)}" if cut else _count(total, noun)
+        lines = [f"  {counted} {within}", *(f"    {one_line(entry)}" for entry in entries)]
+        return [*lines, "  incomplete: older entries left out"] if cut else lines
+
+    total = start["window_commit_total"]
+    if total is None:
+        commits = ["  commits: unknown, git didn't answer"]
+    else:
+        commits = listed(
+            "commit", total, [f"{c['sha']} {c['subject']}" for c in start["window_commits"]],
+        )
+        if last_few and total:
+            commits[0] = f"  {total} of the last {_FALLBACK_COMMITS} commits"
+            commits[0] += f" {within}" if since else ""
+    if last_few:
+        commits.append("  incomplete: no trunk found")
+    actions = listed(
+        "logged action", start["window_action_total"],
+        [f"{a['ts']} {a['name']}" for a in start["window_actions"]],
+    )
+    return commits + actions
+
+
 def _start_lines(start: dict) -> list[str]:
     """The `Start` line for each route, worded as the contract gives it.
 
@@ -565,6 +690,8 @@ def _start_lines(start: dict) -> list[str]:
     stopped = one_line(start["stale_since"])
     return [
         f"Start: check the handoff · it hasn't changed since the last stop at {stopped}",
+        *_window_lines(start),
+        f"  push state: {start['push_state']}",
         f"  pipeline's next command: {command or 'none, the story is complete'} · step 8 decides",
     ]
 

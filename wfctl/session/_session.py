@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from wfctl.core import append_event, write_atomic
-from wfctl.evidence import identity, last_stop_event
+from wfctl.evidence import identity, last_stop_event, read_events
 
 
 class Observations(NamedTuple):
@@ -459,11 +459,74 @@ def stale_handoff_since(agent_dir: Path, branch: str) -> str | None:
     return ts if isinstance(ts, str) else None
 
 
+# The event kinds that show work a commit doesn't. `notify-action` is a push
+# reported with `wfctl report-action`, and each tracker, change, or store write
+# that landed.
+_LOGGED_WORK = (
+    "notify-action", "review-complete", "review-sign-off", "review-first-sign-off",
+    "review-agent-sign-off", "sign-off",
+)
+
+
+def _readable_time(ts: object) -> bool:
+    """Whether `ts` is a full date and time. git reads any other text as some
+    time near now, which would leave a window that hides the commits in it."""
+    if not isinstance(ts, str):
+        return False
+    try:
+        return datetime.fromisoformat(ts).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def _window(agent_dir: Path, branch: str) -> tuple[str | None, list[dict]]:
+    """The `ts` of the stop the window starts at, and the events after it.
+
+    That stop is the latest `end` that recorded a different handoff from the one
+    on disk, or that wrote the handoff. The session after it is the one that
+    left the handoff unchanged, so its work is what the handoff may have missed.
+    Both digests of the current handoff count as unchanged, since a stop an
+    older wfctl recorded hashed In Flight in.
+
+    With no such stop the start is None and every event on the branch is inside.
+    A stop with no digest, or with a time git can't read, is passed over, which
+    only makes the window longer.
+    """
+    events = [e for e in read_events(agent_dir) if e.get("branch") in (None, branch)]
+    text = _read_handoff(agent_dir / "session-summary.md") or ""
+    unchanged = (handoff_digest(text), legacy_handoff_digest(text))
+    for i in range(len(events) - 1, -1, -1):
+        event = events[i]
+        digest = event.get("summary_sha256")
+        if event.get("event") != "end" or not isinstance(digest, str):
+            continue
+        if digest in unchanged and event.get("summary_written") is not True:
+            continue
+        if _readable_time(event.get("ts")):
+            return event["ts"], events[i + 1:]
+    return None, events
+
+
 def window_since(agent_dir: Path, branch: str) -> str | None:
-    """Where the check route's window starts."""
-    return ""
+    """When the session before the stale one ended, or None for the whole branch."""
+    return _window(agent_dir, branch)[0]
 
 
 def window_actions(agent_dir: Path, branch: str) -> list[tuple[str, str]]:
-    """The logged actions inside the check route's window."""
-    return []
+    """`(ts, name)` for each piece of logged work in the window, newest first.
+
+    The order is the log's, since its times are only exact to the second. An
+    event in the same second as the stop belongs to the session that stopped.
+    """
+    since, events = _window(agent_dir, branch)
+    found = []
+    for event in events:
+        kind, ts = event.get("event"), event.get("ts")
+        if kind not in _LOGGED_WORK or (since is not None and ts == since):
+            continue
+        if kind == "notify-action":
+            name = str(event.get("action"))
+        else:
+            name = " ".join(str(part) for part in (kind, event.get("group")) if part)
+        found.append((str(ts), name))
+    return found[::-1]
