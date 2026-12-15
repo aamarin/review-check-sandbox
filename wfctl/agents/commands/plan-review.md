@@ -809,10 +809,10 @@ Record at two points:
    whose review didn't run.
 2. **Before a reviewer overwrites a report**, record what was decided about
    its findings. That covers a revise run or continuation, whether it edited
-   the plan or only deferred or rejected findings. It also covers a `/test-planning` run that fixed
-   `TR` findings, which you record before the testing reviewer starts. Skip a
-   report that doesn't exist yet, and one with no decision its round doesn't
-   already hold.
+   the plan or only deferred or rejected findings. It also covers a
+   `/test-planning` run that fixed `TR` findings, which you record before the
+   testing reviewer starts. Skip a report that doesn't exist yet, and one with
+   no decision its round doesn't already hold.
 
 Write the table to a scratch file outside the state directory, the spec folder,
 and the repository, such as one in your host's scratch folder. Those three
@@ -856,7 +856,11 @@ undecided there, so decide it again. If wfctl refuses the report, it names the
 line it can't read. Have the reviewer correct the format, then record again.
 
 `wfctl status` lists the open MAJOR findings nobody decided beside `plan
-findings decided`. The line holds nothing.
+findings decided`. The line holds nothing. It reads this round's record, while
+sections 1 and 3 and `/speckit.tasks` read the handoff's `deferred` and
+`rejected` lines, so write both. For example, a MAJOR deferred in an earlier
+round isn't decided again in section 3, but the line lists it until this
+round's table repeats the deferral.
 
 ## 8. Hand back
 
