@@ -269,7 +269,9 @@ def test_a_second_table_keeps_what_it_doesnt_mention(repo: Path, spec: Path) -> 
     "", '{"format": "findings 1", "entr', "[]",
     '{"format": "findings 1", "group": "plan-review.md", "run": 1, "recorded_at": "x", "reports": [], "entries": 3}',
     '{"format": "findings 9", "group": "plan-review.md", "run": 1, "reports": {}, "entries": []}',
-], ids=["empty", "truncated", "a list", "wrong types", "newer format"])
+    '{"format": "findings 1", "group": "plan-review.md", "run": 1, "recorded_at": "x", "reports": {}, "entries": '
+    '[{"id": "plan-review.md/001/PR-001", "finding": "PR-001", "severity": "major", "status": "unsure"}]}',
+], ids=["empty", "truncated", "a list", "wrong types", "newer format", "an edited entry"])
 def test_a_damaged_round_file_is_refused_and_left_alone(text: str, repo: Path, spec: Path) -> None:
     """C37. Its decisions and its security marks can't be known."""
     reviewed(spec, plan_report(*THREE))
@@ -445,6 +447,17 @@ def test_a_test_plan_fix_is_identified_by_its_planned_part(repo: Path, spec: Pat
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
     record(repo, spec, [fix("TR-001", "test-plan.md", planned_part(spec))], "testing-review")
     assert entries(spec, 1, "testing-review")["TR-001"]["evidence"]["ref"].endswith(planned_part(spec))
+
+
+def test_a_test_plan_with_no_later_section_is_all_planned(repo: Path, spec: Path) -> None:
+    """C35. A plan written before the testing review has no `Assessment`."""
+    path = spec / "test-plan.md"
+    path.write_text("# Test plan\n\nC1\n")
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
+
+    record(repo, spec, [fix("TR-001", "test-plan.md", identity(path))], "testing-review")
+
+    assert planned_part(spec) == identity(path)
 
 
 def test_a_plan_review_fix_cant_cite_an_unchanged_test_plan(repo: Path, spec: Path) -> None:

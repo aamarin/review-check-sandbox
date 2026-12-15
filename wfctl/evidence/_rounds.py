@@ -20,7 +20,7 @@ from pathlib import Path
 from wfctl import _plan_review, _review, core
 
 from ._findings import (
-    DISPOSITIONS, FORMAT, FindingsRefused, _HEADING, _GroupRules, _branch_commits, _decision,
+    DISPOSITIONS, FORMAT, FindingsRefused, _GroupRules, _branch_commits, _decision,
     _read_table, _resolve_commits, _rule_problems, _security_findings, _shape_problems, _unfenced,
     _withhold, _withhold_elsewhere, withheld_fields,
 )
@@ -107,8 +107,6 @@ def read_findings(review: str, text: str) -> list[Reported]:
         else:
             given = {}
             for j in (j for j in section if i < j < until):
-                if _HEADING.match(lines[j]):
-                    break
                 if field := _FIELD.match(lines[j]):
                     given.setdefault(field.group(1), field.group(2))
         for field_name, allowed in (("Priority", PRIORITIES), ("Status", STATUSES)):
