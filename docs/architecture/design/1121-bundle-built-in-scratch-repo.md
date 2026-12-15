@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: evidence-and-derivation
 ---
 
@@ -101,3 +101,4 @@ fails its check.
 ## Log
 
 - 2026-12-15  proposed  — #1121: Git needs a ref for each commit it bundles, and the clone is shared
+- 2026-12-15  accepted  — the maintainer approved it in the orchestrator's session, which relayed the answer to the #1121 session
