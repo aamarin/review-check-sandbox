@@ -272,3 +272,19 @@ If a reassessment escalates and no fix commit follows, tell the person with the
 table, and append it at once under `## In Flight` in
 `$(wfctl state-dir)/session-summary.md`, adding the heading or the file if it
 isn't there.
+
+## 9. Stop when the work is enough
+
+The work is enough when both of these hold:
+
+1. Every criterion in the agreed scope is met, or the maintainer left it open.
+2. Every mandatory obligation has evidence, such as a required review, a test
+   the plan lists, or a security fix.
+
+A clean review, a passing check, or a used-up review budget isn't that
+evidence. Each one shows only what it looked at. Compare the criteria with the
+evidence yourself, one at a time.
+
+Once both hold, stop, even when review rounds are left, since the number of
+rounds is a limit and not a target. Then say three things: why the delivery is
+enough, what stays open, and what would justify more work.

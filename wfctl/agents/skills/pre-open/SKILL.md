@@ -17,6 +17,16 @@ running the command is the only way to finish the step.
 Commit any uncommitted change before you run the checks. A result recorded on a
 tree with uncommitted changes reads stale, and the step asks for another run.
 
+## Go through the agreed criteria
+
+Read `agreed-scope.md` in the folder `wfctl feature-paths` prints, or the issue
+when nothing is saved. For each acceptance criterion in it, say whether it's
+met and by what evidence, such as a test, a command's output, or a walkthrough.
+A criterion with no evidence is open, even when every check passes. If the
+agreed outcome needs it, go back and finish it. Otherwise leave it open and
+name it in the PR body. `.agents/skills/resolving-engineering-findings/SKILL.md`
+step 9 says when the work is enough.
+
 ## 2. Run the checks
 
 ```bash
@@ -57,6 +67,13 @@ declares no light list), the review groups, `/full-verify` when the pipeline
 names it, and then this step. `wfctl status` names each one in turn.
 
 ## 4. Leave each problem that needs a person
+
+You can settle one problem here yourself. `agreed scope not recorded` means the
+branch never saved the issue's text, so run `wfctl scope save`, and then run
+`wfctl pre-open` again. If the save refuses, the maintainer decides, so leave
+the problem for them. For `agreed scope not checked`, do what
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md` says
+for the state the lines name.
 
 You can't settle a problem under `⚠ needs a person`, such as a record nobody has
 accepted. An `approve-imports` problem is another: the branch widens what the
