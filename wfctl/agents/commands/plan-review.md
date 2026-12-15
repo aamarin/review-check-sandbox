@@ -320,9 +320,7 @@ section 8 after a review run.
    "Open for the maintainer" item when the finding needs a decision only the
    maintainer makes, such as one whose `Decides` names the maintainer. Add the
    item before running `/test-planning`, so the test plan records the edited
-   `plan.md`. If `/test-planning` then adds an `Escalations` entry whose
-   `Decides` names the maintainer and no item covers it, add the item
-   afterwards.
+   `plan.md`.
 4. Do not run `setup-plan.sh`, and do not run `/speckit.plan`. `setup-plan.sh`
    copies the plan template over `plan.md`, which deletes the plan this run is
    revising.
@@ -424,9 +422,19 @@ only the maintainer can make into one, whatever the approval mode:
    since the pass holds on this section and not on the test plan's
    `Escalations`. Such an item says what the maintainer decides in one
    sentence and points to the test plan's entry instead of repeating it. A
-   security finding is the exception: its item and its `Escalations` entry
-   both name only the ID, since `test-plan.md` is pushed too. Tell the
-   maintainer the question in the conversation.
+   security finding is the exception: its item names only the ID, and its
+   `Escalations` entry gives the ID in place of the question, since
+   `test-plan.md` is pushed too. Keep its `Decides: maintainer`, and a `Held`
+   that doesn't describe the weakness, since the testing reviewer looks for
+   both. Tell the maintainer the question in the conversation.
+
+   Read the test plan's `Escalations` after every `/test-planning` run this
+   command makes, and in a review before the testing reviewer starts. Each
+   entry whose `Decides` names the maintainer, with no `answered:` line and no
+   item, needs an item, whichever run wrote it. After adding one, update the
+   `plan.md` row of the test plan's `Inputs` table, so the testing reviewer
+   doesn't read the test plan as written from an older plan. In a review,
+   these items are the only edit to `plan.md` before the report.
 2. That edit makes the pass read stale, so the next review reads the item and
    grades it a BLOCKER, and the pipeline holds on wfctl's BLOCKER count.
 3. Never answer an item, edit `plan.md` to make one moot, or run `wfctl step
@@ -438,7 +446,9 @@ only the maintainer can make into one, whatever the approval mode:
 4. When the maintainer answers, whichever session hears it records the answer
    under the item, with who gave it and where, such as the conversation or an
    issue comment. An issue comment counts only when the maintainer's own
-   account posted it, since anyone can comment on a public tracker. The next
+   account posted it, since anyone can comment on a public tracker. For a
+   security item, record only that it was answered, by whom, and where, since
+   the plan is pushed. The next
    review reads the answer, and a revise run applies it, since the MAJOR the
    item names is undecided again.
 
@@ -498,7 +508,9 @@ The method names no pipeline, so the review run supplies these to it:
    open in `testing-review.md`. For a changed input or an open BLOCKER, pass
    `/test-planning` the IDs of the open BLOCKERs that cite `test-plan.md`, so
    it fixes those and no other finding. A planned part that no longer matches means the refinement already
-   ran and only its review is owed, so don't refine it again. Section 6 still
+   ran and only its review is owed, so don't refine it again. Either way, add
+   an item for each open maintainer escalation, as section 3's step on
+   maintainer decisions says, before the testing reviewer starts. Section 6 still
    starts the testing reviewer in a fresh context, so the session that wrote
    the test plan doesn't judge it.
 7. The testing review's report, `FEATURE_DIR/testing-review.md`, with the role

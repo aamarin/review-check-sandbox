@@ -33,7 +33,7 @@ The planning agent names a rule for each plan fix, the way the shared method nam
 
 The reviewer marks a new finding `Repeats PR-NNN` when it's the same kind of defect as an earlier finding in the report that a revision fixed, using an #871 family name where one fits. The links group findings into a family, and the count for a finding is the number of `fixed` findings in its family, read from the report. `references/report-format.md` is the one definition of which findings form a family and how they're counted. A revise run leaves the report unchanged, so its findings stay `open` until the next review. That's why the agent also counts the findings of the family that the current run has already fixed, or will fix before this one.
 
-When the count reaches two, the agent writes the shared method's reassessment, `references/reassessment.md` unchanged, into a `## Reassessment` section of `plan.md` before the third fix. A review that carries an earlier report's findings and finds a family with three fixed findings and no reassessment for it in `plan.md` raises a MAJOR `Assumption Challenge` finding.
+When the count reaches two, the agent writes the shared method's reassessment, `references/reassessment.md` unchanged, into a `## Reassessment` section of `plan.md` before the third fix. A security family is the exception. Its section holds only the finding IDs, the choice, and a line saying the maintainer has the answers, because the spec store is pushed. A review that carries an earlier report's findings and finds a family with three fixed findings and no reassessment for it in `plan.md` raises a MAJOR `Assumption Challenge` finding.
 
 ## Diagram
 
@@ -79,3 +79,4 @@ The count depends on the reviewer's judgment, and the rule is checked by a revie
 - 2026-12-14  proposed  — #1039 plan-review convergence design
 - 2026-12-14  revised  — the count reads the whole family, defined once in `report-format.md`, after plan review round 3
 - 2026-12-14  revised  — the count also includes the current run's own fixes, after CodeRabbit's review of PR #1195
+- 2026-12-15  revised  — a security family's answers stay out of `plan.md`, after security review run 003

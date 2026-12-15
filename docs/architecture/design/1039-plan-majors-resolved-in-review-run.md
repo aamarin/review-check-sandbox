@@ -44,7 +44,7 @@ Who approves each disposition depends on the approval mode, read from `auto_appr
 1. If auto-approve is on, the agent sets each disposition itself. Each one stays traceable in an artifact that outlasts the session: the finding in `plan-review.md` under its ID, a deferral as a filed issue, and a reassessment as a section of `plan.md`. The PR body lists them once #1159's finding record exists.
 2. If auto-approve is off, the agent shows the user a table with each open MAJOR, the disposition it proposes, and the reason or check behind it. It applies none of them until the user answers. The user can accept a row, change it, or say a finding stands.
 
-In either mode, a decision reserved for the maintainer becomes an item in the plan's "Open for the maintainer" section, and the reviewer grades each unanswered item a BLOCKER. A material security weakness the plan leaves unresolved is a BLOCKER too. Both reuse wfctl's existing hold, which reads the report on disk, so the hold outlasts compaction and a restart, and auto-approve doesn't let the agent waive it.
+In either mode, a decision reserved for the maintainer becomes an item in the plan's "Open for the maintainer" section, and the reviewer grades each unanswered item a BLOCKER. This includes a decision that was only escalated in the test plan, whichever command wrote it there. A material security weakness the plan leaves unresolved is a BLOCKER too. Both reuse wfctl's existing hold, which reads the report on disk, so the hold outlasts compaction and a restart, and auto-approve doesn't let the agent waive it.
 
 If the key is absent or the command fails, the agent treats auto-approve as off, since that mode keeps the user in the loop. This matches how brainstorm already moves approval to the PR only under auto-approve.
 
@@ -94,6 +94,8 @@ The rule is prose. A run that skips the MAJOR resolution leaves the report with 
 1. A `/plan-review` over a `done` pass with an undecided MAJOR selects the revise row. This also picks up the MAJORs an in-place review leaves behind.
 2. `/speckit.tasks` runs `/plan-review` first when the report still has an undecided MAJOR.
 
+`/speckit.tasks` also stops on its own while a decision for the maintainer is unanswered, whether it's an item in `plan.md` or an escalation in the test plan. The reviewer's BLOCKER is still the hold wfctl reads. The second check covers a question written after the last review, since `/speckit.tasks` can refine the test plan itself.
+
 The agent can still run `wfctl step sign-off`, which clears an open BLOCKER, and only the command text forbids it on a maintainer decision. Making that command wait for a person is #100's waiver-authority question.
 
 ## Verification
@@ -109,3 +111,4 @@ The agent can still run `wfctl step sign-off`, which clears an open BLOCKER, and
 - 2026-12-14  revised  — the maintainer asked that, with auto-approve off, the agent asks before acting on each MAJOR
 - 2026-12-14  revised  — after plan review round 3, the maintainer approved holding maintainer decisions and material security findings as BLOCKERs, and dropping the PR body until #1159
 - 2026-12-14  revised  — after plan review round 4, the maintainer accepted the E2 gap until #1159 on the condition that every MAJOR is resolved or escalated before tasks
+- 2026-12-15  revised  — `/speckit.tasks` stops on an unanswered maintainer decision, and test plan escalations count, after a live walkthrough and code review run 004
