@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: evidence-and-derivation
 ---
 
@@ -127,3 +127,4 @@ counts rounds as it did.
 ## Log
 
 - 2026-12-15  proposed  — #1207 code review run 003 found no record for what a sign-off does to the tally and when the agent trusts the count
+- 2026-12-15  approved  — the maintainer approved it in the #1207 review session
