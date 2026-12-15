@@ -116,6 +116,7 @@ class Env:
 
     def bare(self, name: str) -> Path:
         path = self.tmp / name
+        path.parent.mkdir(exist_ok=True)
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(path)], check=True)
         return path
 

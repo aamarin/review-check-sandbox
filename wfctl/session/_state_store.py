@@ -35,7 +35,7 @@ from ._release import Visibility, github_visibility
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed",
+    "commit_failed", "reports_held",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -63,6 +63,7 @@ class StateStoreResult(NamedTuple):
     unpushed: int = 0
     abort_failed: bool = False
     lock_file: str | None = None
+    address: str = ""
 
     @property
     def exit_code(self) -> int:
@@ -156,6 +157,8 @@ def report_line(result: StateStoreResult) -> list[str]:
             if r.lock_file:
                 lines.append(f"  If no Git process is running, delete {r.lock_file}")
             return lines
+        case "reports_held":
+            return []
         case "commit_failed":
             return [f"⚠ couldn't commit in the state dir: {r.reason}"]
 
