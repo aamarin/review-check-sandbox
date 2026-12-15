@@ -1722,7 +1722,11 @@ a clone of the other one.
 
 The fetch creates refs under `refs/kept-review-heads/` in your clone. A push that
 names them publishes the commits, and so does `git push --mirror`, which sends
-every ref. Delete them when you're done.
+every ref. Delete them when you're done:
+
+```bash
+git for-each-ref --format='delete %(refname)' refs/kept-review-heads/ | git update-ref --stdin
+```
 
 ## The architectural contract (`arch-root`, `arch context`)
 
