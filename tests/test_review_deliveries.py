@@ -228,6 +228,7 @@ BROKEN = {
     "added as an object": _second(added={}),
     "no authorization": _second(authorization=None),
     "branch as a number": _second(branch=2),
+    "a delivery as text": json.dumps({"deliveries": ["1"]}),
     "earlier as a list": _second(earlier=[]),
 }
 
@@ -261,6 +262,40 @@ def test_a_broken_delivery_record_refuses_every_count(repo: Path, text: str) -> 
         assert str(record_path(repo)) in flat, command
         assert RESTORE in flat, command
     assert not tally_folder(repo, 3).exists()
+
+
+def test_a_delivery_record_the_system_cannot_read_refuses_every_count(repo: Path) -> None:
+    """C20. A folder in the file's place stands in for a permission or disk error,
+    which root wouldn't get."""
+    start_rounds(2)
+    record_path(repo).unlink()
+    record_path(repo).mkdir()
+
+    for command, said in _refusals(repo).items():
+        flat = " ".join(said.split())
+        assert f"can't read {record_path(repo)}" in flat, command
+        assert RESTORE in flat, command
+
+
+def test_a_record_written_by_another_first_start_is_read(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C20. Status takes no lock, so another branch's first round can write the
+    record just after status finds it missing. That isn't a lost record."""
+    from wfctl.evidence import _deliveries
+
+    start_rounds(1)
+    kept = record_path(repo).read_text()
+    record_path(repo).unlink()
+    real = _deliveries._rounds_naming_a_delivery
+
+    def written_meanwhile(issue: evidence.Issue) -> int:
+        record_path(repo).write_text(kept)
+        return real(issue)
+
+    monkeypatch.setattr(_deliveries, "_rounds_naming_a_delivery", written_meanwhile)
+
+    assert _review.pending_at_head(repo, BRANCH, for_status=True).error is None
 
 
 def test_a_lost_delivery_record_refuses_every_count(repo: Path) -> None:

@@ -81,7 +81,8 @@ def test_the_skill_shows_the_round_in_the_start_header_and_the_cap_outcomes() ->
     ) in prose
     assert (
         "When it refuses at the cap, stop and follow `opening-a-change` Step 1, "
-        "which asks the user for a sign-off."
+        "which asks the user whether they want more rounds, a new delivery, or a "
+        "sign-off."
     ) in prose
 
 

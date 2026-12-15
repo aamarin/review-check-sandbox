@@ -620,6 +620,69 @@ def test_the_four_checks_agree_at_every_count(repo: Path) -> None:
     assert tip in _review_notes.counted_agent_sign_offs(repo, tip, [SECURITY, CODE])
 
 
+def test_the_agents_sign_off_refuses_when_only_the_notes_name_an_issue(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C58. `WFCTL_STATE_DIR` was set partway through the branch, so this sign-off
+    can't name the issue the earlier rounds name, and GitHub wouldn't count it."""
+    rounds(repo, 1)
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
+    (tmp_path / "pinned").mkdir()
+    evidence.grant_auto_approve(tmp_path / "pinned", True)
+    rounds(repo, 4)
+    tip = fix(repo)
+
+    said = sign(tip)
+
+    assert said.exit_code == 1
+    assert "this sign-off would name none, so the review check on GitHub" in " ".join(
+        said.output.split()
+    )
+    assert AGENT not in lines_on(repo, tip)
+
+
+def test_a_record_that_breaks_while_the_agent_signs_off_stops_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C60. The count is read again before the write, and one that can't be read
+    doesn't show the review is over."""
+    evidence.grant_auto_approve(state(repo), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    real = _review_notes.agent_sign_off_counts
+
+    def break_after_the_checks(*args: Any, **kwargs: Any) -> _review_notes.AgentRecount:
+        found = real(*args, **kwargs)
+        record_path(repo).write_text("{")
+        return found
+
+    monkeypatch.setattr(_review_notes, "agent_sign_off_counts", break_after_the_checks)
+
+    said = sign(tip)
+
+    assert said.exit_code == 1
+    assert "✗ can't count the rounds of #637" in said.output
+    assert _review.agent_signed_off(state(repo)) is None
+    assert AGENT not in lines_on(repo, tip)
+
+
+def test_a_lowered_cap_below_the_used_rounds_names_the_delivery(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """The limit here is the cap plus the added rounds, so naming `review.rounds`
+    would give a number the user can't find in `wfctl.json`."""
+    evidence.grant_auto_approve(state(repo), True)
+    rounds(repo, 1)
+    authorize("rounds", "2", "--delivery", "1")
+    rounds(repo, 5)
+    assert sign(fix(repo)).exit_code == 0
+    push_to_main(tmp_path, repo, "wfctl.json", json.dumps({"review": {"rounds": 3}}))
+
+    said = run("review", "start", "security").output
+
+    assert "security has run 6 rounds, more than the 5 this delivery allows; the sign-off at" in said
+
+
 @pytest.mark.parametrize("form", [("rounds", "1", "--delivery", "1"), ("delivery", "2")])
 def test_more_rounds_give_the_agent_no_second_sign_off(repo: Path, form: tuple[str, ...]) -> None:
     """C50. It signs off once between the user's sign-offs, and an authorization

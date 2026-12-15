@@ -9906,6 +9906,16 @@ def review_agent_sign_off_cmd(
         )
     groups, _ = _required_groups_or_exit(repo_root, branch, head)
     again = f"wfctl review agent-sign-off --head {short}"
+    issue = issue_of(repo_root, branch)
+    rounds_dir = resolve_round_dir(repo_root, branch, create=False)
+
+    def read_ledger() -> _RoundLedger:
+        return _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
+
+    def note_lines(counted: _RoundLedger) -> tuple[str, ...]:
+        # The sign-off's own line goes last, since CI counts it only beside the
+        # lines that say how many rounds it needed.
+        return (*counted.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE)
     try:
         person = _review.signed_off(agent_dir)
         if _review.agent_sign_off_unreadable(agent_dir):
@@ -9920,15 +9930,7 @@ def review_agent_sign_off_cmd(
         if earlier is not None and earlier.sha == head and earlier.after == person:
             # The state file is written before the note, so a failed note write
             # is repaired by running the command again (research R3b).
-            issue = issue_of(repo_root, branch)
-            ledger = _review.round_ledger(
-                repo_root, branch, agent_dir,
-                resolve_round_dir(repo_root, branch, create=False), issue,
-            )
-            added = _record_review_lines(
-                repo_root, head,
-                (*ledger.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE), again,
-            )
+            added = _record_review_lines(repo_root, head, note_lines(read_ledger()), again)
             if added is None:
                 raise typer.Exit(1)
             if not added:
@@ -9959,9 +9961,7 @@ def review_agent_sign_off_cmd(
                     f"✗ {g.name} hasn't reviewed this branch, and the trunk runs it first.",
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
-        rounds_dir = resolve_round_dir(repo_root, branch, create=False)
-        issue = issue_of(repo_root, branch)
-        ledger = _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
+        ledger = read_ledger()
         if names := ledger.unaccepted_names():
             refuse(
                 f"✗ this branch ran reviews as {' and '.join(names)}, so a person has to sign off",
@@ -10064,7 +10064,7 @@ def review_agent_sign_off_cmd(
                 stop,
             )
         try:
-            ledger = _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
+            ledger = read_ledger()
         except _review.ReviewError as e:
             _say_review_error(e)
             raise typer.Exit(1)
@@ -10077,15 +10077,12 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {name} for its next round, then ask again.",
                 )
         _review.agent_sign_off(agent_dir, head, person, branch=branch)
-        # The sign-off's own line goes last, since CI counts it only beside the
-        # lines that say how many rounds it needed.
-        lines = (*ledger.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE)
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
         f"  Name this sign-off and {short} in the PR body, with the issues filed "
         "for unfixed nonmaterial findings."
     )
-    if _record_review_lines(repo_root, head, lines, again) is None:
+    if _record_review_lines(repo_root, head, note_lines(ledger), again) is None:
         raise typer.Exit(1)
     _send_review_notes(repo_root, agent_dir, branch)
 
