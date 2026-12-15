@@ -103,6 +103,9 @@ NEXT_ACTION_PLACEHOLDER = "- [ ] (fill in)"
 # could sit either side of that heading without reaching its scan.
 IN_FLIGHT = "## In Flight"
 IN_FLIGHT_PLACEHOLDER = "- (fill in)"
+# What `end-session` writes when nothing was cut off. It's the section's
+# ordinary answer, so the session report gives no notice for it (#434).
+NOTHING_IN_FLIGHT = "Nothing; between tasks"
 
 
 def in_flight_unfilled(summary: str) -> bool:

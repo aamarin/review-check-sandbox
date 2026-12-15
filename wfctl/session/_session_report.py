@@ -18,7 +18,7 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from rich.console import Console
@@ -164,6 +164,62 @@ _FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,}) *")
 
 
 @dataclass(frozen=True)
+class Notice:
+    """One fact that isn't in its ordinary state, in words the agent can repeat
+    to the user (`session-briefing-covers-notices`)."""
+
+    kind: str
+    text: str
+
+
+@dataclass(frozen=True)
+class LoggedAction:
+    """One entry of the event log that shows work a commit doesn't, such as a
+    push, an issue comment, or a completed review."""
+
+    ts: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Window:
+    """What happened since the session before the one that left the handoff
+    unchanged, before the report cuts either list short.
+
+    `commits` is None when git didn't answer. An empty list says no commit was
+    made, which is a different fact.
+    """
+
+    since: str | None = None
+    scope: str = "branch"
+    commits: list[Commit] | None = field(default_factory=list)
+    actions: list[LoggedAction] = field(default_factory=list)
+    push_state: str = "unknown"
+
+
+@dataclass(frozen=True)
+class StartRoute:
+    """How the session starts, as the payload's `start` key carries it.
+
+    The fields after `next_command` hold the evidence of the `check` route, and
+    stay null or empty on every other route.
+    """
+
+    route: str
+    reason: str
+    next_command: str | None
+    stale_since: str | None = None
+    window_since: str | None = None
+    window_scope: str = ""
+    window_commits: list[dict] = field(default_factory=list)
+    window_commit_total: int = 0
+    window_actions: list[dict] = field(default_factory=list)
+    window_action_total: int = 0
+    window_complete: bool = False
+    push_state: str | None = None
+
+
+@dataclass(frozen=True)
 class Readers:
     """Where each part of the report comes from.
 
@@ -179,10 +235,18 @@ class Readers:
     # (accepted, applying): every accepted record, and how many bind the branch
     # when the set was narrowed, else None.
     records: Callable[[], tuple[int, int | None]]
+    # When the last stop was, if it left the handoff unchanged, else None.
+    stale_since: Callable[[], str | None] = lambda: None
+    # What happened since the session before that one. The argument says whether
+    # this is an issue branch, which decides the range of commits. Only the
+    # `check` route calls it, so no other session start pays for its git calls.
+    window: Callable[[bool], Window] = lambda on_issue: Window()
 
 
 def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
     from wfctl import _evidence, evidence, tracker
+
+    from ._session import stale_handoff_since
 
     def records() -> tuple[int, int | None]:
         # `applying` is None whenever nothing was left out, whether the branch's
@@ -205,6 +269,7 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         handoff=handoff,
         last_stop=lambda: evidence.last_stop(agent_dir, branch),
         records=records,
+        stale_since=lambda: stale_handoff_since(agent_dir, branch),
     )
 
 
