@@ -191,6 +191,23 @@ def test_untracked_file_reads_dirty(repo_root: Path) -> None:
     assert dirty is True
 
 
+def test_a_failed_git_status_reads_dirty(repo_root: Path) -> None:
+    """With a corrupt index, git still names the commit, but `git status` fails
+    and prints nothing. Reading that as clean let `wfctl measure` count the run
+    as one on committed code (#1199)."""
+    _commit(repo_root)
+    index = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    Path(index).write_bytes(b"not an index")
+
+    sha, dirty = _verify.code_identity(repo_root)
+
+    assert len(sha) == 40
+    assert dirty is True
+
+
 def test_commit_moves_the_sha(repo_root: Path) -> None:
     _commit(repo_root)
     first, _ = _verify.code_identity(repo_root)
