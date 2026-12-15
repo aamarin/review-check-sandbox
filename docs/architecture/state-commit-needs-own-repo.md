@@ -15,8 +15,8 @@ In every other case wfctl commits nothing and says why, and a failed push warns
 and lets the removal go ahead.
 
 Review reports and held security findings are the exception. wfctl commits and
-pushes them only if the trunk allows it and GitHub confirms the remote is
-private (`review-report-sync-opt-in.md`).
+pushes them only if the trunk allows it, the remote has one push address, and
+GitHub confirms that address is private (`review-report-single-destination.md`).
 
 ## Boundary
 
@@ -90,9 +90,9 @@ files that aren't wfctl's, and push them to a remote chosen for something else.
 3. The test suite runs the removal hook, so it needs a guard that keeps a test
    from committing in the developer's real state repository, the same way it
    already guards the spec store's remote.
-4. If an unpushed commit holds review reports that aren't allowed to leave the
-   machine, wfctl pushes nothing and says why, since a push sends every file in
-   the commit.
+4. If a push would send review reports already in the history, or wfctl can't
+   tell whether it would, wfctl pushes nothing and says why, since a push sends
+   every commit the address lacks.
 
 ## Log
 
@@ -100,3 +100,4 @@ files that aren't wfctl's, and push them to a remote chosen for something else.
 - 2026-12-05  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
 - 2026-12-15  amended     — #1175: review reports and held security findings are committed and pushed only as `review-report-sync-opt-in.md` allows
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
+- 2026-12-15  amended     — #1175: review reports sync to one push address, and a push that would send old reports is refused, as `review-report-single-destination.md` decides

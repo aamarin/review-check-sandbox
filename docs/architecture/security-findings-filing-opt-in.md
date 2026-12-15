@@ -14,7 +14,7 @@ The `writing-an-issue` skill publishes every security finding with `--security`,
 
 `install-skills` sets the setting, either from a flag or by asking when it runs attended. The change takes effect once it merges into the trunk.
 
-This setting controls only the tracker. A separate setting, `sync_security_findings`, controls whether review reports and held findings can sync to a private remote (`review-report-sync-opt-in.md`). Turning one on doesn't turn on the other.
+This setting controls only the tracker. A separate setting, `sync_security_findings`, controls whether review reports and held findings can sync to a private remote (`review-report-single-destination.md`). Turning one on doesn't turn on the other.
 
 ## Boundary
 
@@ -108,3 +108,4 @@ As a result, wfctl also refuses a security finding filed from the trunk's own ch
 - 2026-12-10  accepted    — approved at the permission prompt · drawing drawings/security-findings-filing-opt-in-data-flow.svg sha256:bdf1bf4797aa
 - 2026-12-15  amended     — #1175: says the setting covers only the tracker, and that a wfctl command saves a held finding's details
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/security-findings-filing-opt-in-data-flow.svg sha256:bdf1bf4797aa
+- 2026-12-15  amended     — #1175: names `review-report-single-destination.md`, which replaces the record for the sync setting
