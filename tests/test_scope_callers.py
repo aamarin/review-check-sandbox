@@ -1,0 +1,107 @@
+"""Every skill that has to notice a changed issue runs `wfctl scope check`.
+
+`tests/test_scope.py` covers the command. What these tests check is that each
+caller names it, points to the one page that says how to settle a change, and
+may run the commands that page uses (#1183). Whether an agent then stops and
+asks is checked by walkthroughs on the installed skills.
+"""
+from __future__ import annotations
+
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from wfctl.arch import _records as _arch
+
+# Resolved through `files("wfctl")`, since conftest's autouse `bundle` fixture
+# repoints the install bundle at a fake tree and this file reads the real one.
+_AGENTS = Path(str(files("wfctl"))) / "agents"
+_CORE_DIR = _AGENTS / "skills" / "resolving-engineering-findings"
+_SETTLING = "references/agreed-scope.md"
+_SETTLING_PATH = f".agents/skills/resolving-engineering-findings/{_SETTLING}"
+_GRANTS = (
+    "Bash(wfctl scope check*)",
+    "Bash(wfctl scope save*)",
+    "Bash(wfctl scope record*)",
+    "Bash(wfctl ask*)",
+)
+
+_CORE = "skills/resolving-engineering-findings/SKILL.md"
+_ORCHESTRATE = "skills/speckit-orchestrate/SKILL.md"
+_TEST_PLANNING = "skills/test-planning/SKILL.md"
+_CONTRACT = "skills/test-planning/references/plan-contract.md"
+
+_CALLERS = [
+    _CORE,
+    _TEST_PLANNING,
+    "commands/speckit.analyze.md",
+    "commands/speckit.implement.md",
+    "skills/design-passes/SKILL.md",
+]
+
+
+def _text(name: str) -> str:
+    return (_AGENTS / name).read_text()
+
+
+def _prose(text: str) -> str:
+    """Whitespace collapsed, so a rewrap can't fail an unchanged instruction."""
+    return " ".join(text.split())
+
+
+@pytest.mark.parametrize("caller", _CALLERS)
+def test_each_caller_runs_the_check_and_points_to_how_to_settle(caller: str) -> None:
+    """On #1039, a new criterion sat unnoticed for 22 minutes because no step
+    compared the issue with what the branch had agreed to."""
+    text = _prose(_text(caller))
+    assert "`wfctl scope check`" in text
+    assert (_SETTLING if caller == _CORE else _SETTLING_PATH) in text
+
+
+def test_orchestrate_settles_a_scope_line_before_the_next_step() -> None:
+    """`wfctl resume` prints the change between steps, which is what covers the
+    steps that run no check of their own, such as `/plan-review`. Running
+    `resume` again to confirm would count toward a stall, so the step confirms
+    with the check instead."""
+    text = _text(_ORCHESTRATE)
+    step_3 = _prose(text[text.index("3. Run `wfctl resume`"):text.index("4. Run `wfctl status --json`")])
+    assert "`scope:` line" in step_3
+    assert _SETTLING_PATH in step_3
+    assert "`wfctl scope check`" in step_3
+    assert "Don't run `wfctl resume` again" in step_3
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        *_CALLERS,
+        _ORCHESTRATE,
+        "commands/speckit.orchestrate.md",
+        "commands/test-planning.md",
+    ],
+)
+def test_each_caller_may_run_what_settling_a_change_needs(path: str) -> None:
+    """Any of them can meet a branch with nothing saved, or an edit to record. An
+    unattended run stops at the first command its caller doesn't grant (P7)."""
+    grants = _arch._frontmatter(_text(path)).get("allowed-tools", "")
+    for grant in _GRANTS:
+        assert grant in grants, f"{path}: {grant}"
+
+
+def test_test_planning_saves_the_scope_and_lists_it_as_the_input() -> None:
+    """With the live issue as the input, a typo fix makes a reviewed plan stale.
+    The saved scope changes only when the maintainer amends it."""
+    assert "`wfctl scope save`" in _prose(_text(_TEST_PLANNING))
+    contract = _text(_CONTRACT)
+    example = contract[contract.index("### Inputs"):contract.index("### Policy")].split("```")[1]
+    assert "| agreed-scope.md |" in example
+    assert "issue #" not in example
+
+
+def test_the_contract_still_reads_a_plan_that_lists_the_issue() -> None:
+    """Plans written before `wfctl scope` list the issue. Dropping how to hash
+    that row would send every one of them back to review after an upgrade."""
+    contract = _prose(_text(_CONTRACT))
+    assert "`issue #<n>`" in contract
+    assert "`wfctl issue content <n> | git hash-object --stdin`" in contract
