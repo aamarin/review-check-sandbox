@@ -33,6 +33,7 @@ from ._session import (
     one_line,
     stale_handoff_since,
     window_actions,
+    window_began,
     window_since,
 )
 
@@ -180,6 +181,26 @@ def read_window_commits(
     return scope, [Commit(sha, subject, None) for sha, _, subject in rows]
 
 
+def read_merged(repo_root: Path, began: str | None) -> bool:
+    """Whether the trunk may hold this branch's work from inside the window.
+
+    An issue branch's range starts where it left the trunk, so a commit that was
+    merged is no longer in it. A trunk commit made since the window began could
+    be one of those. Someone else's commit reads the same way, which costs a
+    question instead of work done twice. True too when git or the log can't say.
+    """
+    base = _branch_base(repo_root)
+    if base is None:
+        return False
+    if began is None:
+        return True
+    since = f"--since=@{int(datetime.fromisoformat(began).timestamp())}"
+    try:
+        return bool(_git(repo_root, "log", "-1", "--format=%h", since, base).strip())
+    except _GIT_ERRORS:
+        return True
+
+
 def read_push_state(repo_root: Path) -> str:
     """How `HEAD` stands against its upstream, in the words the report prints.
 
@@ -267,6 +288,8 @@ class Window:
     commits: list[Commit] | None = field(default_factory=list)
     actions: list[LoggedAction] = field(default_factory=list)
     push_state: str = "unknown"
+    # Whether work merged to the trunk may be missing from `commits`.
+    merged: bool = False
 
 
 @dataclass(frozen=True)
@@ -337,7 +360,8 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         since = window_since(agent_dir, branch)
         scope, commits = read_window_commits(repo_root, since, on_issue=on_issue)
         actions = [LoggedAction(ts, name) for ts, name in window_actions(agent_dir, branch)]
-        return Window(since, scope, commits, actions, read_push_state(repo_root))
+        merged = on_issue and read_merged(repo_root, window_began(agent_dir, branch))
+        return Window(since, scope, commits, actions, read_push_state(repo_root), merged)
 
     return Readers(
         tracker=lambda section, verb, params: tracker.read_text(repo_root, section, verb, params),
@@ -432,7 +456,7 @@ def _with_window(start: StartRoute, window: Window) -> StartRoute:
         window_actions=[asdict(a) for a in window.actions[:_WINDOW_ENTRIES]],
         window_action_total=len(window.actions),
         window_complete=(
-            window.commits is not None and window.scope != "last-20"
+            window.commits is not None and window.scope != "last-20" and not window.merged
             and max(len(commits), len(window.actions)) <= _WINDOW_ENTRIES
         ),
         push_state=window.push_state,
@@ -661,6 +685,16 @@ def _window_lines(start: dict) -> list[str]:
             commits[0] += f" {within}" if since else ""
     if last_few:
         commits.append("  incomplete: no trunk found")
+    elif (
+        # The one other cause `window_complete` covers, once a list cut short
+        # and a failed git read are ruled out. Each of those prints its own line.
+        total is not None and not start["window_complete"]
+        and max(total, start["window_action_total"]) <= _WINDOW_ENTRIES
+    ):
+        commits.append(
+            "  incomplete: the trunk has commits from this window, and merged work may be "
+            "among them"
+        )
     actions = listed(
         "logged action", start["window_action_total"],
         [f"{a['ts']} {a['name']}" for a in start["window_actions"]],

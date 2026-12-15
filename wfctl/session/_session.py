@@ -521,6 +521,13 @@ def window_since(agent_dir: Path, branch: str) -> str | None:
     return _window(agent_dir, branch)[0]
 
 
+def window_began(agent_dir: Path, branch: str) -> str | None:
+    """`window_since`, or the branch's first event when the window has no start.
+    None when the log holds no time git can read."""
+    since, events = _window(agent_dir, branch)
+    return since or next((e["ts"] for e in events if _readable_time(e.get("ts"))), None)
+
+
 def window_actions(agent_dir: Path, branch: str) -> list[tuple[str, str]]:
     """`(ts, name)` for each piece of logged work in the window, newest first.
 
