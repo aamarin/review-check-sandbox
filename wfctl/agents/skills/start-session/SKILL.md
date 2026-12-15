@@ -1,7 +1,7 @@
 ---
 name: start-session
 description: Use when starting a development session in a git worktree - initializes wfctl session state, loads handoff artifacts from the last session, and reports open work before any code is touched.
-allowed-tools: Read Bash(wfctl start*) Bash(wfctl status*) Bash(wfctl issue view*) Bash(wfctl arch context*) Bash(wfctl doctor*) Bash(uv run wfctl doctor*) Bash(uv run --project * wfctl doctor*) Bash(wfctl install-skills*) Bash(uv run wfctl install-skills*) Bash(uv run --project * wfctl install-skills*)
+allowed-tools: Read Bash(wfctl start*) Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl issue view*) Bash(wfctl arch context*) Bash(wfctl doctor*) Bash(uv run wfctl doctor*) Bash(uv run --project * wfctl doctor*) Bash(wfctl install-skills*) Bash(uv run wfctl install-skills*) Bash(uv run --project * wfctl install-skills*)
 compatibility: 'Requires wfctl to be installed'
 ---
 
@@ -146,7 +146,7 @@ session, so leave it unopened unless you are changing this skill.
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
      state-dir` prints.
    - If the report shows `waiting for a reply`, repeat the question and hold.
-   - Ask only for what you need, with a `?`. wfctl holds the run on one.
+   - Ask only for what you need, with a `?`. First run `wfctl ask "…"`.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted since the briefing, run `wfctl status

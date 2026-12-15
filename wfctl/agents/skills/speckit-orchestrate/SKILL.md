@@ -1,7 +1,7 @@
 ---
 name: 'speckit-orchestrate'
 description: 'Read pipeline state after a speckit step completes, then auto-advance or surface the next command based on the step auto flag.'
-allowed-tools: Read Bash(wfctl status*) Bash(wfctl resume*) Bash(gh pr list*)
+allowed-tools: Read Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bash(gh pr list*)
 ---
 
 ## Steps
@@ -146,12 +146,13 @@ allowed-tools: Read Bash(wfctl status*) Bash(wfctl resume*) Bash(gh pr list*)
 
 5. Branch on the result:
 
-   **On every branch, ask the user for anything you need from them as a
-   question, ending in a question mark.** wfctl reads your last message to see
-   whether you're waiting on the user. It misses a request with no question
-   mark, such as "Let me know which one you want", and under auto-approve it
-   then sends you on without an answer. Don't ask whether to run the next
-   command, since the question stops the run until the user replies.
+   **On every branch, when you need something from the user, first run
+   `wfctl ask "<question>"`.** Then end your message with the same question,
+   ending in a question mark. The command holds the run until the user replies. If you
+   skip it, wfctl only has your last message to go by. It misses a request with
+   no question mark, such as "Let me know which one you want", and under
+   auto-approve it then sends you on without an answer. Don't ask whether to run
+   the next command, since the question stops the run until the user replies.
 
    **Every branch below displays `warnings` first, and none of them changes
    because of it.** Each entry is a problem a check found after its step had

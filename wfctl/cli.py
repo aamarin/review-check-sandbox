@@ -842,6 +842,34 @@ def report_block_cmd(
         )
 
 
+@app.command("ask")
+def ask_cmd(
+    question: str = typer.Argument(..., help="What you need the user to decide, in one sentence."),
+) -> None:
+    """Record a question for the user, which holds an unattended run until they reply.
+
+    The auto-continue hook also finds a question by its question mark, but it
+    misses a request worded as a statement. Nothing here closes a question: only
+    the user's reply does (`question-holds-unattended-run`).
+    """
+    from rich.markup import escape
+
+    from wfctl.evidence import WAITING, auto_approve
+    from wfctl.session import question_line, record_question
+
+    agent_dir, _, branch, _ = _resolve_context()
+    asked = question_line(question)
+    if not asked:
+        console.print("[red]✗ the question is empty, so nothing holds the run[/red]")
+        raise typer.Exit(1)
+    if not auto_approve(agent_dir):
+        console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")
+        return
+    record_question(agent_dir, branch, _caller_identity() or "", asked)
+    console.print(f'[green]✓[/green] {WAITING}"{escape(asked)}"', soft_wrap=True, emoji=False)
+    console.print("  Ask it in your reply too, then stop. Only the user's reply closes it.")
+
+
 @app.command("status")
 def status_cmd(
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON"),

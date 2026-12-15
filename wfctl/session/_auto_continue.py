@@ -31,7 +31,8 @@ Between steps 2 and 3, the hook logs the question the agent's final message
 asks, if it asks one, and status then reports it as a reason a person is needed
 until the user replies (`question-holds-unattended-run`). It logs before the
 other checks because a question asked on a stop that steps 3 to 5 let through
-has to hold the next session too.
+has to hold the next session too. `wfctl ask` logs the same event while the
+agent works, so a request this hook can't recognize holds the run as well.
 
 Whether a person is needed is status's answer, read from the versioned payload
 the orchestrate skill reads too (`1009-hook-reads-status-output`), so this hook
@@ -239,29 +240,31 @@ def asked_question(message: object) -> str | None:
         return None
     end = marks[-1]
     start = max((m.end() for m in _SENTENCE_END.finditer(visible, 0, end)), default=0)
-    printable = "".join(c if c.isprintable() else " " for c in message[start:end + 1])
+    return question_line(message[start:end + 1])
+
+
+def question_line(text: str) -> str:
+    """`text` as one printable line of at most `QUESTION_MAX` characters."""
+    printable = "".join(c if c.isprintable() else " " for c in text)
     question = _LEADING_MARKS.sub("", " ".join(printable.split()))
     if len(question) > QUESTION_MAX:
-        # The question mark is at the end, so the start is what to cut.
+        # What is asked is usually at the end, so the start is what to cut.
         question = "…" + question[-(QUESTION_MAX - 1):]
     return question
 
 
-def _record_question(
-    payload: dict, session: str, repo_root: Path, state_dir: Path,
-) -> bool:
-    """Log the question this stop asks, and say whether it's the first one open.
+def record_question(state_dir: Path, branch: str, session: str, asked: str) -> bool:
+    """Log a question the agent asked, and say whether it's the first one open.
 
-    A message that repeats or quotes the open question logs nothing. A reworded
-    one is logged, so status shows the newest wording, but it isn't the first.
+    Text that repeats or quotes the open question logs nothing. A reworded one
+    is logged, so status shows the newest wording, but it isn't the first.
+
+    The Stop hook and `wfctl ask` both log through here, so an agent that does
+    both leaves one question open.
     """
-    from wfctl.core import append_event, resolve_branch
+    from wfctl.core import append_event
     from wfctl.evidence import open_question
 
-    asked = asked_question(payload.get("last_assistant_message"))
-    if asked is None:
-        return False
-    branch = resolve_branch(repo_root)
     already = open_question(state_dir, branch)
     if already is not None and already.removeprefix("…") in asked:
         return False
@@ -342,10 +345,13 @@ def _decide(
     environ: Mapping[str, str],
     read_status: Callable[[Path], dict],
 ) -> str | None:
-    from wfctl.core import append_event
+    from wfctl.core import append_event, resolve_branch
     from wfctl.evidence import WAITING, read_events
 
-    first_asked = _record_question(payload, session, repo_root, state_dir)
+    asked = asked_question(payload.get("last_assistant_message"))
+    first_asked = asked is not None and record_question(
+        state_dir, resolve_branch(repo_root), session, asked,
+    )
     transcript = payload.get("transcript_path")
     tasks = payload.get("background_tasks")
     if tasks is None:
