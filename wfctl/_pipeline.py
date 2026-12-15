@@ -759,22 +759,28 @@ def _approval(
     spec_dir: Path | None,
     repo_root: Path,
     agent_dir: Path,
+    branch: str,
     granted: bool,
 ) -> tuple[str, str] | None:
     """`(step, detail)` for a hold only a person can clear, or None
     (`1009-hold-names-person-approval`, data-model.md § Attention kind).
 
-    Three sources, and the first that applies wins:
+    Four sources, and the first that applies wins:
 
     1. The current step's own approval, such as a review past its round cap
        that the agent can't sign off. It applies in any mode.
     2. A proposed record on the branch that the agent's accept would refuse.
     3. An `Outstanding` row in the newest session of the clarify scan.
+    4. A question the agent asked that the user hasn't answered
+       (`question-holds-unattended-run`). It comes last because the others name
+       a command the user runs, which answering the question wouldn't do.
 
-    The last two apply only under auto-approve. In an attended session a
+    The last three apply only under auto-approve. In an attended session a
     person answers each of them at the prompt, and the auto-continue hook lets
     every stop through anyway.
     """
+    from wfctl.evidence import WAITING, open_question
+
     if current is not None and current.approval:
         return name, current.approval
     if not granted:
@@ -782,15 +788,17 @@ def _approval(
     slug = _evidence.refused_record(repo_root, agent_dir)
     if slug is not None:
         return name, f"wfctl arch accept {slug}"
-    if spec_dir is None:
-        return None
-    outstanding = _evidence.scan_outstanding(spec_dir, "clarify")
-    if outstanding:
-        scan = _evidence.spec_scan(spec_dir, "clarify")
-        return "clarify", (
-            f"/speckit.clarify, run attended: {scan} leaves "
-            f"{', '.join(outstanding)} outstanding"
-        )
+    if spec_dir is not None:
+        outstanding = _evidence.scan_outstanding(spec_dir, "clarify")
+        if outstanding:
+            scan = _evidence.spec_scan(spec_dir, "clarify")
+            return "clarify", (
+                f"/speckit.clarify, run attended: {scan} leaves "
+                f"{', '.join(outstanding)} outstanding"
+            )
+    question = open_question(agent_dir, branch)
+    if question is not None:
+        return name, f'{WAITING}"{question}"'
     return None
 
 
@@ -1373,7 +1381,7 @@ def build_report(
         facts=_evidence.facts(ev, repo_root, verification),
         attention=_derive_attention(
             name, block, outstanding, stall,
-            _approval(name, current, spec_dir, repo_root, agent_dir, granted),
+            _approval(name, current, spec_dir, repo_root, agent_dir, branch, granted),
         ),
         # From `raw` after the hold, like everything else here: a step a host
         # block holds has not passed, so its reason is not a warning.

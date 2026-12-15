@@ -799,6 +799,7 @@ it and only the implementation ships.
 | `issue` | Run the active issue tracker for a verb (`list`/`view`/`close`/`comment`/`create`/`label`/`edit`/`start`/`stop`) |
 | `report-action` | Record an outward action wfctl didn't perform itself (a `git push`); lifts a matching hold |
 | `report-block` | Record that your agent's own host refused an outward action before wfctl ran; holds the step |
+| `ask` | Record a question the agent needs you to answer. Under auto-approve, the run holds until you reply |
 | `change` | List/view/check code changes — GitHub PRs, Gerrit patchsets — via the tracker's `changes` backend |
 | `install-skills` | Copy the skills, commands and speckit `.specify/` runtime wfctl ships into the current project |
 | `uninstall-skills` | Remove what `install-skills` installed for `--agent`, restoring anything it overwrote |

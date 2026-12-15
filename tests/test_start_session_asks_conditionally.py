@@ -99,6 +99,8 @@ def test_the_check_route_leaves_the_judgment_to_the_agent() -> None:
     assert done < not_done < unsure
     assert "the pipeline's next command" in item[done:not_done]
     assert "start on it" in item[not_done:unsure]
+    # An attended user didn't ask for the step after the handoff's action (#1104).
+    assert item.index("start on it") < item.index("Under auto-approve") < unsure
     assert "ask" in item[unsure:] and "as the default" in item[unsure:]
 
 
