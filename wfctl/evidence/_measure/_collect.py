@@ -123,7 +123,9 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
 
     folder.mkdir(parents=True, exist_ok=True)
     _records.write_records(path, records)
-    summary = summarize(records, records_sha=hashlib.sha256(path.read_bytes()).hexdigest())
+    summary = summarize(
+        records, records_sha=hashlib.sha256(path.read_bytes()).hexdigest(),
+        mixed=_sources.may_be_anothers(records.by_id.values(), state, old, branch))
     write_atomic(folder / SUMMARY_FILE, json.dumps(summary, indent=1, sort_keys=True) + "\n")
     write_atomic(folder / REPORT_FILE, render(summary))
     warnings = records.warnings()

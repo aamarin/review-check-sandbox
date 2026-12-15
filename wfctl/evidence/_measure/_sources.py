@@ -13,7 +13,7 @@ import math
 import re
 import subprocess
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from wfctl.tracker import read_text
 from .._findings import (
     DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
 )
+from .._events import read_events
 from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
@@ -44,6 +45,30 @@ def branch_events(own: list[dict], old: list[dict], branch: str) -> list[dict]:
     counts. Nothing shows whose an unnamed one is, so it's left out.
     """
     return [*own, *(e for e in old if e.get("branch") == branch)]
+
+
+def may_be_anothers(records: Iterable[dict], own: Path, old: Path | None, branch: str) -> bool:
+    """Whether `records` holds an event or a review run from the `old` shared
+    folder that nothing ties to `branch`.
+
+    An older wfctl measured that folder, and a measurement keeps every record it
+    read. A record that's also in the branch's `own` folder is the branch's.
+    Every branch has a `code/1`, so a run matches on its head and start time too.
+    """
+    if old is None:
+        return False
+
+    def identity(record: dict) -> tuple:
+        return (record["kind"], record["id"], record.get("head"), record.get("started"))
+
+    def runs(folder: Path) -> list[dict]:
+        return [r for r in run_records(folder) if r["kind"] == "review-run"]
+
+    events = read_events(old)
+    ours = [*event_records(branch_events(read_events(own), events, branch)), *runs(own)]
+    others = [*event_records([e for e in events if e.get("branch") != branch]), *runs(old)]
+    doubtful = {identity(r) for r in others} - {identity(r) for r in ours}
+    return any(identity(r) in doubtful for r in records if r["kind"] in ("event", "review-run"))
 
 
 def event_records(events: list[dict]) -> list[dict]:

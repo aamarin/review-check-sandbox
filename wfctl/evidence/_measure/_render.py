@@ -78,6 +78,8 @@ def compact(summary: dict, folder: str) -> str:
                 else f"attributed {_attributed(summary['attribution'], detail=False)}"),
         f"  unavailable {len(summary['unavailable'])}: {gaps}",
         f"  {folder}/measurement.md",
+        *(["Uncertain: it holds events or review runs that may belong to another branch."]
+          if summary["uncertain"] else []),
     ])
 
 
