@@ -1182,7 +1182,10 @@ def status_cmd(
     if session:
         from wfctl import session as _session
 
-        base = {"issue": issue, "branch": branch, "session_holder": report.session_holder}
+        base = {
+            "issue": issue, "branch": branch, "session_holder": report.session_holder,
+            "next_command": report.next_command,
+        }
         _session.render_session_report(
             console,
             _session.build_session_report(

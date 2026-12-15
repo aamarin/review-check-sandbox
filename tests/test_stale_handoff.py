@@ -12,6 +12,7 @@ The design record is `docs/architecture/design/354-end-records-the-handoff-hash.
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import types
@@ -116,6 +117,98 @@ def test_the_amend_and_the_digest_share_one_heading() -> None:
 
     near_miss = HANDOFF + "\n## Recorded after this summary\n\n- pushed\n"
     assert _session.handoff_digest(near_miss) != _session.handoff_digest(HANDOFF)
+
+
+# A handoff whose In Flight section sits between two others, as the end-session
+# template puts it, so a cut that runs to the end of the file would show.
+IN_FLIGHT_HANDOFF = (
+    "This is a handoff written before the branch existed.\n\n"
+    "## In Flight\n\n"
+    "- Nothing; between tasks\n\n"
+    "## Where to start\n"
+    "Rebase onto main, then run the suite.\n"
+)
+
+
+def _with_question(handoff: str) -> str:
+    return handoff.replace(
+        "- Nothing; between tasks\n",
+        "- Asked the maintainer: run the review? No answer yet.\n",
+    )
+
+
+def test_recording_a_question_in_in_flight_is_not_a_refresh() -> None:
+    """#434 PR-041. The agent writes a question it asks to In Flight in the same
+    turn (FR-015). If that write changed the digest, an outdated handoff would
+    read as current the moment a question is recorded, and the next session
+    would quote its stale first action. The maintainer ruled that In Flight is
+    left out of the check."""
+    assert _session.handoff_digest(IN_FLIGHT_HANDOFF) == _session.handoff_digest(
+        _with_question(IN_FLIGHT_HANDOFF)
+    )
+
+
+def test_an_edit_outside_in_flight_still_counts_as_a_refresh() -> None:
+    """The exclusion ends at the next section. A cut that ran to the end of the
+    file would hide a rewritten first action, which is the refresh the check
+    exists to see."""
+    rewritten = IN_FLIGHT_HANDOFF.replace("Rebase onto main", "Open the PR")
+
+    assert _session.handoff_digest(rewritten) != _session.handoff_digest(
+        IN_FLIGHT_HANDOFF
+    )
+
+
+def test_start_still_warns_after_a_question_is_recorded(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """The end-to-end case: a kept handoff, then a question written to In Flight
+    before the next start. The warning has to survive the write."""
+    stop = _stop_over(storyctl_dir, IN_FLIGHT_HANDOFF)
+    _summary(storyctl_dir).write_text(_with_question(IN_FLIGHT_HANDOFF))
+
+    assert _line(stop["ts"]) in _start(storyctl_dir)
+
+
+def test_a_write_that_creates_the_in_flight_section_is_not_a_refresh() -> None:
+    """A `worktree-handoff` document has no In Flight section, so the first
+    question recorded adds the heading and the blank line before it."""
+    created = HANDOFF + "\n## In Flight\n\n- Asked: run the review?\n"
+
+    assert _session.handoff_digest(created) == _session.handoff_digest(HANDOFF)
+
+
+def test_an_in_flight_entry_over_several_lines_is_not_a_refresh() -> None:
+    """A quoted question runs over lines, and some of them hold `##` without
+    being a section heading."""
+    longer = IN_FLIGHT_HANDOFF.replace(
+        "- Nothing; between tasks\n",
+        "- Asked the maintainer:\n  ## In the reply, pick one\n\n  run it, or hold?\n",
+    )
+
+    assert _session.handoff_digest(longer) == _session.handoff_digest(
+        IN_FLIGHT_HANDOFF
+    )
+
+
+def test_a_stop_recorded_before_the_in_flight_rule_still_warns(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """A stop that an older wfctl recorded hashed In Flight in. Without a
+    fallback, the first session after the upgrade loses the warning on every
+    branch whose handoff was kept, which is the stale case #354 exists for."""
+    stop = _stop_over(storyctl_dir, IN_FLIGHT_HANDOFF)
+    events = _events(storyctl_dir)
+    for e in events:
+        if e is not None and e.get("event") == "end":
+            e["summary_sha256"] = hashlib.sha256(
+                IN_FLIGHT_HANDOFF.rstrip("\n").encode("utf-8")
+            ).hexdigest()
+    (storyctl_dir.agent_dir / "events.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events)
+    )
+
+    assert _line(stop["ts"]) in _start(storyctl_dir)
 
 
 # --- which stop is last ------------------------------------------------------
@@ -395,17 +488,19 @@ def test_an_empty_handoff_means_no_warning(
         assert STALE not in _start(storyctl_dir), repr(handoff)
 
 
-def test_status_session_does_not_repeat_the_warning(
+def test_status_session_lists_the_stale_handoff_once_as_a_notice(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
-    """C15. Start-session prints both `start` and `status --session`; the line
-    belongs to one of them (spec § Clarifications)."""
-    _stop_over(storyctl_dir, HANDOFF)
+    """C15 said the line belongs to `start` alone. Since #434 the briefing is
+    written from `status --session`, so the report lists the fact too, once, as
+    a notice. `start`'s own sentence still prints only there."""
+    stop = _stop_over(storyctl_dir, HANDOFF)
     runner.invoke(app, ["start"])
 
     result = runner.invoke(app, ["status", "--session"])
 
-    assert STALE not in result.output
+    assert result.output.count(f"  ⚠ {STALE} {stop['ts']}\n") == 1
+    assert "so it may be from before that session" not in result.output
 
 
 def test_a_timestamp_carrying_markup_prints_as_written(
