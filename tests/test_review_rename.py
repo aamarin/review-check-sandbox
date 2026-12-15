@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
+from tests.test_key_pattern import _configure_key_pattern
 from tests.test_review import commit, git, push_to_main, review_repo
 from tests.test_review_agent_sign_off import fix, rounds, sign
 from wfctl import _review, evidence
@@ -879,7 +880,7 @@ def test_a_sign_off_that_could_not_read_the_record_stops_the_agent(
     assert "since the last sign-off couldn't confirm the count" in " ".join(result.output.split())
 
 
-def older_reviews_found_a_blocker(repo: Path, branch: str) -> None:
+def older_reviews_found_a_blocker(repo: Path, branch: str, second: str = SECOND) -> None:
     """`branch` ran 4 rounds and found a blocker before the tally existed. A second
     branch then starts from it."""
     if git(repo, "branch", "--show-current") != branch:
@@ -889,8 +890,8 @@ def older_reviews_found_a_blocker(repo: Path, branch: str) -> None:
     for p in _paths.project_state_dir(repo).rglob("*.json"):
         if p.name in ("delivery.json", "deliveries.json"):
             p.unlink()
-    git(repo, "checkout", "-q", "-b", SECOND)
-    grant(repo, SECOND)
+    git(repo, "checkout", "-q", "-b", second)
+    grant(repo, second)
     fix(repo)
 
 
@@ -925,6 +926,37 @@ def test_a_new_delivery_ends_the_doubt_about_another_branchs_older_reviews(repo:
     rounds(repo, 4)
 
     assert sign(fix(repo)).exit_code == 0
+
+
+def test_older_reviews_stop_the_agent_when_the_issue_key_holds_a_slash(repo: Path) -> None:
+    """Security review s2, run 004. With this `key_pattern`, the issue of
+    `feat/626-first` is `feat/626`. wfctl looked for the issue in `feat`, the top
+    folder alone, so it skipped the first branch and its blocker."""
+    _configure_key_pattern(repo, r"[a-z]+/\d+")
+    older_reviews_found_a_blocker(repo, "feat/626-first", second="feat/626-second")
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    said = "feat/626-first was reviewed with an older wfctl, so a person has to sign off"
+    assert said in " ".join(result.output.split())
+
+
+def test_reviews_on_a_branch_that_names_no_issue_do_not_stop_the_agent(repo: Path) -> None:
+    """`626/foo` names no issue, so its runs never record a delivery. Its state is
+    in a folder under `626`, and wfctl took that folder's name for issue 626. The
+    agent then stopped on `626-second` and blamed an older wfctl."""
+    git(repo, "branch", "-m", "626/foo")
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    fix(repo)
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 0, result.output
 
 
 def test_another_issues_older_reviews_do_not_stop_the_agent(repo: Path) -> None:
