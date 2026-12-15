@@ -86,7 +86,7 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
         *_sources.event_records(
             _sources.branch_events(read_events(state), branch, shared=state_dir_pinned())),
         *_sources.run_records(state),
-        *_sources.finding_records(state),
+        *_sources.finding_records(state, feature_dir(branch, repo_root)),
         *_sources.section_records(_scan_text(branch, repo_root)),
         *_sources.commit_records(repo_root, branch, trunk),
         *_sources.pr_records(repo_root, branch, cutoff),

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from ._issue_check import gather as gather_issue_facts
     from ._issue_check import names_no_issue
     from ._auto_continue import hook_main as auto_continue_main
+    from ._auto_continue import QUESTION_MAX, question_line, record_question
     from ._restart import hook_main
     from ._session import (
         Observations,
@@ -60,6 +61,9 @@ _LAZY = {
     "names_no_issue": ("._issue_check", "names_no_issue"),
     "hook_main": ("._restart", "hook_main"),
     "auto_continue_main": ("._auto_continue", "hook_main"),
+    "QUESTION_MAX": ("._auto_continue", "QUESTION_MAX"),
+    "question_line": ("._auto_continue", "question_line"),
+    "record_question": ("._auto_continue", "record_question"),
     "Observations": ("._session", "Observations"),
     "end_session": ("._session", "end"),
     "end_refuses": ("._session", "end_refuses"),
@@ -91,6 +95,9 @@ __all__ = [
     "names_no_issue",
     "hook_main",
     "auto_continue_main",
+    "QUESTION_MAX",
+    "question_line",
+    "record_question",
     "Observations",
     "end_session",
     "end_refuses",

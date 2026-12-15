@@ -24,6 +24,7 @@ from wfctl.tracker import read_text
 from .._findings import (
     DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
 )
+from .._rounds import GROUPS, REVIEWS, ROUND_ID, round_files, round_problem
 from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
@@ -425,9 +426,9 @@ def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | No
     return _git(repo_root, "rev-parse", "--verify", "--quiet", f"{commit}:wfctl.json") if commit else None
 
 
-def finding_records(agent_dir: Path) -> list[dict]:
-    """Each run's finding table, as one `finding-table` record and one `finding`
-    record per entry.
+def finding_records(agent_dir: Path, spec_dir: Path | None = None) -> list[dict]:
+    """Each run's finding table, and each plan and testing review round's, as one
+    `finding-table` record and one `finding` record per entry.
 
     Neither a summary nor an evidence ref is copied, since both are text someone
     typed and the records are published with the specs.
@@ -463,7 +464,45 @@ def finding_records(agent_dir: Path) -> list[dict]:
             records[-1] = {**record, "availability": "unavailable", "reason": "invalid-entry"}
             continue
         records += [{**finding, "ts": ts} for finding in findings if finding is not None]
+    return records + (_round_records(spec_dir) if spec_dir else [])
+
+
+def _round_records(spec_dir: Path) -> list[dict]:
+    """The rounds' tables. A report isn't compared with the hash its round
+    recorded, since the next review always overwrites it."""
+    records: list[dict] = []
+    for review, group in zip(REVIEWS, GROUPS):
+        for number, path in round_files(spec_dir, review):
+            table = _json_object(path)
+            ts = _utc_of(table, "recorded_at") or _modified(path)
+            record = {"kind": "finding-table", "id": f"{group}/{number}", "ts": ts, "source": "review",
+                      "group": group, "run": number}
+            reason = None
+            if table.get("format", FORMAT) != FORMAT:
+                reason = "unknown-format"
+            elif not isinstance(table.get("entries"), list) or (
+                    table.get("format"), table.get("group"), table.get("run")) != (FORMAT, group, number):
+                reason = "unparsable"
+            elif round_problem(review, number, table):
+                # One entry that can't be read makes every count of the round wrong.
+                reason = "invalid-entry"
+            if reason:
+                records.append({**record, "availability": "unavailable", "reason": reason})
+                continue
+            records.append({**record, "availability": "measured"})
+            records += [{**finding, "status": entry["status"], "ts": ts} for entry in table["entries"]
+                        if (finding := _finding(entry, group, number, ROUND_ID)) is not None]
     return records
+
+
+def _modified(path: Path) -> str:
+    """When a round file with no readable time was last written, which places it
+    near the pass it belongs to."""
+    try:
+        at = path.stat().st_mtime
+    except OSError:
+        at = 0
+    return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
@@ -483,17 +522,17 @@ def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:
     return sorted(reports)
 
 
-def _finding(entry: object, group: str, number: int) -> dict | None:
+def _finding(entry: object, group: str, number: int, named: re.Pattern[str] = ID) -> dict | None:
     """One entry's published fields, each held to the values wfctl writes, since
-    `findings.json` is a file anyone can edit."""
-    if not isinstance(entry, dict) or not ID.fullmatch(str(entry.get("id"))):
+    `findings.json` is a file anyone can edit. `named` is the form of its ID."""
+    if not isinstance(entry, dict) or not named.fullmatch(str(entry.get("id"))):
         return None
     evidence = entry.get("evidence")
     allowed = {
         "slot": lambda v: isinstance(v, str) and bool(REVIEWER_ID.fullmatch(v)),
         "severity": lambda v: v in SEVERITIES,
         "disposition": lambda v: v in DISPOSITIONS,
-        "same_as": lambda v: isinstance(v, str) and bool(ID.fullmatch(v)),
+        "same_as": lambda v: isinstance(v, str) and bool(named.fullmatch(v)),
         "security": lambda v: v is True,
         "vulnerability": lambda v: v in VULNERABILITIES,
         "rule": lambda v: isinstance(v, str) and bool(RULE.fullmatch(v)),
