@@ -6,14 +6,15 @@ them is defined here, once, and a test holds these constants against the example
 the same wheel ships in the skill's `references/report-format.md`
 (`required-sections-are-wfctls`, research R6).
 
-wfctl reads two lines of the report and nothing else:
+This module reads two lines of the report:
 
 1. The `plan.md` row of the `## Reviewed inputs` table, which says which plan
    this review read.
 2. The `BLOCKER: <n>` line under `## Summary`, which counts the findings of
    priority BLOCKER still open in this report.
 
-Everything else in the report belongs to the skill.
+`wfctl/evidence/_rounds.py` reads the findings themselves and the other two
+counts, to record each round. The rest of the report belongs to the skill.
 
 The plan identity is a git blob hash taken with no filters (research R1). The
 reviewer computes it with `cat <path> | git hash-object --stdin`, which prints
