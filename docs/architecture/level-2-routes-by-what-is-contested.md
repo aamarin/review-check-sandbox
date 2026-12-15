@@ -176,8 +176,9 @@ dual-representation principle, and are not minted a second time here.
 The #464 comparison is finished in #1096. The skill's
 `references/source-map.md` lists, chapter by chapter, what the skill carries from
 each book and what it leaves out. This record lists what the draft carried that
-wfctl already owned. Two parts of Evans' distillation, Highlighted Core and
-Cohesive Mechanisms, are still open and are a later work package in #1096.
+wfctl already owned. Three parts of Evans' distillation are still open:
+Highlighted Core, Cohesive Mechanisms, and Segregated Core. They're a later work
+package in #1096.
 
 The routing has no check behind it, and `a-rule-is-expressed-as-a-check`
 explains why that is not a gap. A violation is a question sent to the wrong
