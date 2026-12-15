@@ -21,7 +21,7 @@ from wfctl import _plan_review, _review, core
 
 from ._findings import (
     DISPOSITIONS, FORMAT, FindingsRefused, _GroupRules, _branch_commits, _decision,
-    _read_table, _resolve_commits, _rule_problems, _security_findings, _shape_problems, _unfenced,
+    _read_table, _resolve_commits, _rule_problems, _security_findings, _shape_problems,
     _withhold, _withhold_elsewhere, withheld_fields,
 )
 
@@ -37,9 +37,12 @@ ROUND_ID = re.compile(r"((?:plan|testing)-review\.md)/(\d{3,})/((?:PR|TR)-\d+)")
 _PREFIX = {PLAN: "PR", TESTING: "TR"}
 _FINDING = {
     PLAN: re.compile(r"### (PR-\d+): \S"),
-    TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)"),
+    # A hyphen ends no word here, so `fixed-in-part` isn't read as `fixed`.
+    TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)(?![\w-])"),
 }
-_FIELD = re.compile(r"- (Priority|Status):\s*(\w+)")
+# A testing finding written some other way, such as in bold or in a list item.
+_LOOSE_TESTING = re.compile(r"[\W_]*TR-\d+\W+(?:BLOCKER|MAJOR|MINOR)\W+(?:open|fixed)\b", re.IGNORECASE)
+_FIELD = re.compile(r"- (Priority|Status):\s*(\w+)(?![\w-])")
 _COUNT = re.compile(r"(BLOCKER|MAJOR|MINOR):\s*(\d+)\s*$")
 _NOT_RUN = re.compile(r"Review state:\s*not run\b")
 _DOCUMENT = re.compile(r"(\S.*) ([0-9a-f]{40})")
@@ -71,6 +74,21 @@ class RecordedRound:
 # --- the report -------------------------------------------------------------------
 
 
+def _unfenced(lines: list[str]) -> tuple[list[int], int | None]:
+    """The indexes of the lines outside fenced blocks, and of a fence that
+    never closes, which hides every line after it."""
+    found, mark, opening = [], "", None
+    for i, line in enumerate(lines):
+        if mark:
+            if core.closes_fence(line, mark):
+                mark = ""
+        elif opened := core.opens_fence(line):
+            mark, opening = opened, i
+        else:
+            found.append(i)
+    return found, opening if mark else None
+
+
 def read_findings(review: str, text: str) -> list[Reported]:
     """The findings under a report's `## Findings`, in order.
 
@@ -78,7 +96,8 @@ def read_findings(review: str, text: str) -> list[Reported]:
     since a list missing one finding would read as everything the round raised.
     """
     lines = text.splitlines()
-    free = sorted(_unfenced(lines))
+    outside, unclosed = _unfenced(lines)
+    free = [i for i in outside if not lines[i].startswith("    ")]
     name = f"{review}.md"
     if any(_NOT_RUN.match(lines[i]) for i in free):
         raise FindingsRefused([f"{name} says its review didn't run, so it has no findings to record"])
@@ -89,12 +108,24 @@ def read_findings(review: str, text: str) -> list[Reported]:
     named = re.compile(rf"#+\s+{_PREFIX[review]}-\d+")
     found: list[Reported] = []
     problems: list[str] = []
+    if unclosed is not None:
+        problems.append(f"{name} line {unclosed + 1} opens a code block that never closes: "
+                        f"{lines[unclosed].strip()}")
     section = []
     for i in (i for i in free if i > start):
         # A finding one heading level too high would end the section early.
         if re.match(r"##?\s", lines[i]) and not named.match(lines[i]):
             break
         section.append(i)
+    problems += [f"{name} line {i + 1} is a finding outside `## Findings`: {lines[i].strip()}"
+                 for i in free if i not in section and named.match(lines[i])]
+    if review == TESTING:
+        # This review states no counts, so nothing else would show one was lost.
+        # An indented line is checked too, since a finding can sit in a list.
+        end = section[-1] if section else start
+        problems += [f"{name} line {i + 1} isn't a heading for one finding: {lines[i].strip()}"
+                     for i in outside if start < i <= end and _LOOSE_TESTING.match(lines[i])
+                     and not named.match(lines[i])]
     headings = [i for i in section
                 if re.match(r"###?\s", lines[i]) or named.match(lines[i])]
     for i, until in zip(headings, [*headings[1:], len(lines)]):
@@ -125,18 +156,25 @@ def read_findings(review: str, text: str) -> list[Reported]:
 
 
 def _count_problems(name: str, lines: list[str], found: list[Reported]) -> list[str]:
-    """Where the report's own summary disagrees with the findings it lists. A
-    finding written as a paragraph would otherwise go unrecorded in silence."""
+    """Where the report's own summary disagrees with the findings it lists, or
+    doesn't give a count. A finding written as a paragraph would otherwise go
+    unrecorded in silence."""
     listed = Counter(f.severity for f in found if f.status == "open")
-    problems, section = [], None
+    stated: dict[str, list[int]] = {priority.upper(): [] for priority in PRIORITIES}
+    section = None
     for line in lines:
         if line.startswith(("# ", "## ")):
             section = line.rstrip()
         elif section == "## Summary" and (count := _COUNT.match(line)):
-            priority, stated = count.group(1), int(count.group(2))
-            if stated != listed[priority.lower()]:
-                problems.append(f"{name} says {priority}: {stated}, and lists "
-                                f"{listed[priority.lower()]} open under `## Findings`")
+            stated[count.group(1)].append(int(count.group(2)))
+    problems = []
+    for priority, counts in stated.items():
+        if len(counts) != 1:
+            problems.append(f"{name} needs one `{priority}: <n>` line under `## Summary`, with "
+                            f"nothing else on the line, and has {len(counts)}")
+        elif counts[0] != listed[priority.lower()]:
+            problems.append(f"{name} says {priority}: {counts[0]}, and lists "
+                            f"{listed[priority.lower()]} open under `## Findings`")
     return problems
 
 
