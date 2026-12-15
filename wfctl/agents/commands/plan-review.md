@@ -360,10 +360,8 @@ has no row in the table, so its reassessment goes into `plan.md` before the
 third fix in either mode. A finding that is deferred or
 rejected owes no reassessment, since nothing is fixed a third time.
 
-For a security family, the subsection holds only the finding IDs, the choice,
-and a line saying the maintainer has the five answers, since `plan.md` is
-pushed and the answers describe how the weakness works. Give the maintainer
-those answers in the conversation.
+A security family's subsection follows the rule under "What a security finding
+puts in the plan files", below.
 
 Item 3 of those answers reads the earlier findings in the family, and the
 plan identities in the `Reviewed` lines of the earlier sections in
@@ -422,11 +420,7 @@ only the maintainer can make into one, whatever the approval mode:
    since the pass holds on this section and not on the test plan's
    `Escalations`. Such an item says what the maintainer decides in one
    sentence and points to the test plan's entry instead of repeating it. A
-   security finding is the exception: its item names only the ID, and its
-   `Escalations` entry gives the ID in place of the question, since
-   `test-plan.md` is pushed too. Keep its `Decides: maintainer`, and a `Held`
-   that doesn't describe the weakness, since the testing reviewer looks for
-   both. Tell the maintainer the question in the conversation.
+   security finding follows the rule at the end of this section instead.
 
    Read the test plan's `Escalations` after every `/test-planning` run this
    command makes, and in a review before the testing reviewer starts. Each
@@ -446,9 +440,7 @@ only the maintainer can make into one, whatever the approval mode:
 4. When the maintainer answers, whichever session hears it records the answer
    under the item, with who gave it and where, such as the conversation or an
    issue comment. An issue comment counts only when the maintainer's own
-   account posted it, since anyone can comment on a public tracker. For a
-   security item, record only that it was answered, by whom, and where, since
-   the plan is pushed. The next
+   account posted it, since anyone can comment on a public tracker. The next
    review reads the answer, and a revise run applies it, since the MAJOR the
    item names is undecided again.
 
@@ -471,6 +463,24 @@ BLOCKERs.
 Nothing checks that a revise run left the report alone. The rule is prose, and
 a revise run that rewrote the report would change the report's hash, which the
 review cap counts as a review.
+
+### What a security finding puts in the plan files
+
+`plan.md` and `test-plan.md` are both pushed to `specs-trunk`, so neither one
+describes a weakness that isn't fixed:
+
+1. The "Open for the maintainer" item names only the finding's ID.
+2. The `Escalations` entry gives the ID in place of the question, and keeps
+   `Decides: maintainer` and a `Held` that doesn't describe the weakness, since
+   the testing reviewer looks for both.
+3. The reassessment holds only the finding IDs, the choice, and a line saying
+   the maintainer has the five answers.
+4. The maintainer's answer, whether under the item or on the test plan's
+   `answered:` line, says only that it was answered, by whom, and where.
+
+Give the maintainer everything left out in the conversation. A session that
+finds such an answer and wasn't in that conversation asks the maintainer for it
+again, and never infers it.
 
 ## 4. What this pipeline names that the method does not
 
