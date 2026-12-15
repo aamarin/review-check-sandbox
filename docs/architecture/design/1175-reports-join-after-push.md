@@ -21,11 +21,13 @@ That record commits the reports to the state repository's branch before the push
 - `_send` pushes a checked commit by its ID rather than the branch, so it can push a commit the branch doesn't hold yet.
 - In a throwaway repository with git 2.43.0, a commit built with a temporary index left the branch, the index, and an edited file unchanged when the remote rejected it. After a push that worked, `git merge --ff-only` moved the branch to it and kept the edit.
 - In the same repository, an untracked file at a report's path made git refuse to move the branch, and refuse a later rebase.
+- With two push addresses, `git push <remote>` sent a commit to the second one after the first refused it. Pushing to one address at a time and stopping at the first failure left the second untouched.
+- An empty second push address received an old report that the fetch address already held. `git ls-remote` showed what each address held, and one repository under two addresses showed the same commit.
 - `git log -c` didn't list the upstream's reports under a merge commit, and it did list a report the merge added itself. `git log -m` listed both.
 
 ## Assumed
 
-- A rejected push leaves nothing on the remote. If the push times out but still arrives, the next store finds the reports in the upstream's history and doesn't send them again.
+- An address that refuses a push keeps nothing from it. If a push fails or times out, the store reads the address again before it says where the reports are. If it can't, it says it couldn't tell, and the next store finds any report that arrived in the upstream's history.
 
 ## Direct baseline
 
@@ -36,6 +38,8 @@ Keep the order in `1175-one-release-check.md`: copy the reports, commit them wit
 The store commits and rebases the rest of the state first. If the release check passes, it builds a second commit that holds the reports, with the branch's commit as its parent. The branch doesn't move yet. The store runs the release check again, pushes the new commit by its ID, and moves the branch to it only after the push works.
 
 The branch never holds a report this version of wfctl hasn't sent. As a result, the store stops on every unpushed commit that adds or changes a report, whatever the setting or GitHub's answer. Such a commit comes from an older wfctl or from the user, and the user decides what to do with it.
+
+Each push address is its own destination. The store checks the commits each address lacks, rather than the ones the fetch address lacks, since a push sends an empty address the whole history. With several addresses, it pushes to one at a time and stops at the first failure.
 
 One function in `wfctl/session/_release.py` still answers whether reports can leave, and the function that asks GitHub is still a parameter. `_review.py` still reads the trunk for both settings.
 
@@ -77,6 +81,7 @@ The decision has one caller of `_release` instead of two. The change it absorbs 
 - **Keep the commit on the branch and add a trailer.** This is the direct baseline. We didn't choose this because it doesn't stop two projects from blocking each other, and every later store has to judge a commit an earlier one made.
 - **Check the earlier commits before copying new reports.** This would stop the two projects from blocking each other. We didn't choose this because a failed push still leaves a commit with reports on the branch.
 - **Undo the report commit when the push fails.** We didn't choose this because wfctl never rewrites the branch, and a store that's killed before the undo leaves the commit there.
+- **Send reports only if there's one push address.** This would avoid a commit that reaches one address and not another. We didn't choose this because the accepted spec sends reports if every push address is private.
 - **Build the report commit in a temporary worktree.** `git commit` would then run the state repository's hooks. We didn't choose this because a store that's killed would leave a worktree holding the reports.
 
 ## Consequences
@@ -85,13 +90,15 @@ The decision has one caller of `_release` instead of two. The change it absorbs 
 2. If an older wfctl left an unpushed commit that holds reports, wfctl never pushes it, even with sync on. The user pushes it or removes it.
 3. The report commit skips the state repository's `pre-commit` hook. A `pre-push` hook still runs.
 4. If the remote rejects the report commit, the store pushes the rest of the state without it, says why, and exits 1.
-5. A store that sends reports still asks GitHub twice, and one with no reports to send never asks.
+5. If one push address takes the reports and a later one refuses them, the store says so. The user then has to push to the second address or remove it before the next store works.
+6. A store that sends reports still runs the GitHub check twice, and one with no reports to send never asks.
 
 ## Verification
 
 - A test for each form under `Must keep catching` in `review-report-sync-opt-in.md`, run against a throwaway repository with an upstream.
 - A test rejects the report commit, then checks that the branch holds no report, the rest of the state was pushed, and the next store sends the reports.
 - A test changes GitHub's answer between the two checks, and checks that nothing is pushed and the branch holds no report.
+- A test adds an empty push address while the history holds an old report, and checks that nothing is pushed. Its control is one repository under two addresses.
 - A test has two projects with reports and a failed push, and checks that each one's next store works.
 
 ## Log
