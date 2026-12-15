@@ -9,7 +9,7 @@ handoffs:
     agent: speckit.implement
     prompt: Start the implementation in phases
     send: true
-allowed-tools: Read Glob Write Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
+allowed-tools: Read Glob Write Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(git show origin/*:wfctl.json) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
 ---
 
 ## User Input
@@ -44,7 +44,9 @@ If `plan.md` has an unanswered "Open for the maintainer" item, generate no
 tasks, with auto-approve on or off. An answer that doesn't name who gave it
 and where counts as no answer. Name each unanswered item and stop, since only
 the maintainer can answer it. Once the answer is recorded under the item, run
-`/plan-review`, which reads the answer, and then `/speckit.tasks` again.
+`/plan-review`, which reads the answer, and then `/speckit.tasks` again. An
+answer about a security finding follows "What a security finding puts in the
+plan files" in the `/plan-review` command, since `plan.md` is pushed.
 
 An `Escalations` entry in `test-plan.md` whose `Decides` names the maintainer
 stops this step the same way while it has no `answered:` line and no answered

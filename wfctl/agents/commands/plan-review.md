@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER and undecided MAJOR findings the last review left open, either in a run of its own or as the continuation of a review that left no BLOCKER open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(git show origin/*:wfctl.json) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -468,12 +468,28 @@ review cap counts as a review.
 
 ### What a security finding puts in the plan files
 
-This rule doesn't apply when the trunk's `wfctl.json` sets
-`file_security_findings` to `true`, since that repository files its security
-findings in the open. There, write a security finding like any other.
+First read the setting from the trunk, never from the working tree, since a
+branch can edit its own copy:
 
-`plan.md` and `test-plan.md` are both pushed to `specs-trunk`, so neither one
-describes a weakness that isn't fixed:
+```bash
+git show origin/HEAD:wfctl.json
+```
+
+If that copy's `trunk` names another branch, read `git show
+origin/<trunk>:wfctl.json` too. This rule is off only when every copy you read
+sets `file_security_findings` to `true`. It stays on for anything else: a
+missing file or key, any other value, such as `"yes"`, or a read that fails or
+can't run.
+
+Where the rule is off, write a security finding in these two files like any
+other, since the maintainer merged the setting that allows it. This covers only
+`plan.md` and `test-plan.md`. Step 6 of
+`.agents/skills/resolving-engineering-findings/SKILL.md` still keeps the
+details out of every other place it names.
+
+Where the rule is on, follow the list below. `plan.md` and `test-plan.md` are
+both pushed to `specs-trunk`, so neither one describes a weakness that isn't
+fixed:
 
 1. The "Open for the maintainer" item names only the finding's ID.
 2. The `Escalations` entry gives the ID in place of the question, and keeps
