@@ -88,6 +88,12 @@ if TYPE_CHECKING:
         uncommitted_records,
         worktree_branches,
     )
+    from ._private import (
+        PrivateFolderRefused,
+        open_private_folder,
+        private_dir,
+        private_root,
+    )
 
 # Each public name, and the module and attribute it comes from.
 _LAZY = {
@@ -159,6 +165,10 @@ _LAZY = {
     "trunk_merge_base": ("._paths", "trunk_merge_base"),
     "uncommitted_records": ("._paths", "uncommitted_records"),
     "worktree_branches": ("._paths", "worktree_branches"),
+    "PrivateFolderRefused": ("._private", "PrivateFolderRefused"),
+    "open_private_folder": ("._private", "open_private_folder"),
+    "private_dir": ("._private", "private_dir"),
+    "private_root": ("._private", "private_root"),
 }
 
 __all__ = [
@@ -230,6 +240,10 @@ __all__ = [
     "trunk_merge_base",
     "uncommitted_records",
     "worktree_branches",
+    "PrivateFolderRefused",
+    "open_private_folder",
+    "private_dir",
+    "private_root",
 ]
 
 
