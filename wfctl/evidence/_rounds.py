@@ -40,9 +40,15 @@ _FINDING = {
     # A hyphen ends no word here, so `fixed-in-part` isn't read as `fixed`.
     TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)(?![\w-])"),
 }
-# Not `\b`, since the underscores of bold text count as part of a word.
-_ID = {review: re.compile(rf"(?<![A-Za-z0-9]){prefix}-\d+(?!\d)")
+# The number of any finding ID a line names, in any case and with either hyphen
+# an editor can put in place of `-`. Not `\b`, since the underscores of bold text
+# count as part of a word.
+_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}\N{{NON-BREAKING HYPHEN}}](\d+)",
+                          re.IGNORECASE)
        for review, prefix in _PREFIX.items()}
+# A plan finding's link can outlive the finding it names, and `/plan-review`
+# tells the user which one does.
+_REPEATS = re.compile(r"\s*- Repeats:")
 _FIELD = re.compile(r"- (Priority|Status):\s*(\w+)(?![\w-])")
 _COUNT = re.compile(r"(BLOCKER|MAJOR|MINOR):\s*(\d+)\s*$")
 _NOT_RUN = re.compile(r"Review state:\s*not run\b")
@@ -125,7 +131,10 @@ def read_findings(review: str, text: str) -> list[Reported]:
     # left one out. An indented line is checked too, since a finding can sit in a list.
     headed = {_ID[review].findall(lines[i])[0] for i in free if named.match(lines[i])}
     for i in outside:
-        lost = [given for given in dict.fromkeys(_ID[review].findall(lines[i])) if given not in headed]
+        if review == PLAN and _REPEATS.match(lines[i]):
+            continue
+        lost = [f"{_PREFIX[review]}-{number}" for number in dict.fromkeys(_ID[review].findall(lines[i]))
+                if number not in headed]
         if lost:
             problems.append(f"{name} line {i + 1} names {', '.join(lost)}, which has no heading "
                             f"of its own: {lines[i].strip()}")

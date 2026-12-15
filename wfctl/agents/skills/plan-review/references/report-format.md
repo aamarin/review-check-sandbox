@@ -33,7 +33,8 @@ when it can't read one:
    findings of that priority under `## Findings`.
 2. Every finding is under the one `## Findings` heading, with its own heading in
    the form `### PR-001: <title>`. A heading never covers a range of findings.
-   A `PR` ID named anywhere else in the report needs its own heading too.
+   A `PR` ID named anywhere else in the report, outside a code block, needs its
+   own heading too. A `Repeats` link is the exception.
 3. Each finding has a `- Priority:` line with BLOCKER, MAJOR, or MINOR, and a
    `- Status:` line that starts with `open` or `fixed`. Text can follow the
    status, such as `fixed in 6c67500`, but `fixed-in-part` is refused.

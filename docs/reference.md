@@ -385,7 +385,10 @@ one entry for each finding to `findings/<review>/<round>.json` there:
    identified by its planned part. wfctl refuses an identity that isn't the
    file's current one, or that the review already read.
 4. wfctl refuses a report that holds a finding it can't read, and names the
-   line. A plan review report also needs a `BLOCKER`, `MAJOR`, and `MINOR` count
+   line. It also refuses a report that names a finding ID, such as `TR-004`,
+   when no heading in the report gives that ID, since that can be a finding
+   written the wrong way. Text in a code block and a plan finding's `Repeats`
+   link aren't checked. A plan review report also needs a `BLOCKER`, `MAJOR`, and `MINOR` count
    that matches the open findings it lists.
 
 `wfctl measure` counts each round's findings raised, repeated, fixed, and
