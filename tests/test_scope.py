@@ -934,3 +934,24 @@ def test_the_body_check_never_asks_the_tracker(edited: Branch) -> None:
     edited.asked.unlink()
     assert body_findings(edited, "Nothing.\n") != []
     assert not edited.asked.exists()
+
+
+@pytest.mark.parametrize("text", ["", "Notes\n", _scope._HEADER], ids=["empty", "prose", "no-rows"])
+def test_a_record_with_no_first_row_is_unknown(branch: Branch, text: str) -> None:
+    """C36. Read as a record with nothing settled, it would hide that the rows
+    are gone, and the body check would find no reason to ask for."""
+    branch.recorded()
+    (branch.folder / _scope.CHANGES).write_text(text)
+    code, out = branch.run("check")
+    assert code == 2
+    assert "scope-changes.md can't be read, so a change is unknown" in flat(out)
+    assert body_findings(branch, "Nothing.\n") == []
+
+
+def test_a_judged_text_that_cannot_be_read_only_shortens_the_difference(edited: Branch) -> None:
+    """C36. The agreed text is still there to compare with, so the change has to
+    be reported."""
+    (edited.folder / _scope.JUDGED).write_bytes(b"\xff\xfe")
+    code, out = edited.run("check")
+    assert code == 1
+    assert "+ - [ ] The bundle is encrypted" in out

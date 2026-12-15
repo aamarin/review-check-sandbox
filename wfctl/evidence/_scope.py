@@ -69,7 +69,6 @@ _PLACEHOLDER = re.compile(r"<[^>]*>")
 _SETTLE = "settle it: resolving-engineering-findings, references/agreed-scope.md"
 _REPLACE = 'wfctl scope save --by <name> --where "<place>" --reason "<what was lost>"'
 
-
 # The same for `record`.
 UNKNOWN_OUTCOME = "unknown-outcome"
 EDITORIAL_NAMES_A_DECISION = "editorial-names-a-decision"
@@ -167,7 +166,7 @@ def _rows(text: str) -> list[Row]:
     Strict rather than skipping a line it can't read, because the line it
     skipped could be the one that declined a requirement.
     """
-    bad = _Damaged(f"a row in {CHANGES} can't be read, so {CHANGES} can't be read")
+    bad = _Damaged(f"{CHANGES} can't be read")
     if not text.startswith(_HEADER):
         raise bad
     found = []
