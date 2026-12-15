@@ -391,7 +391,7 @@ def test_session_json_carries_the_start_route_with_every_field(
     assert set(start) == {
         "route", "reason", "next_command", "stale_since", "window_since", "window_scope",
         "window_commits", "window_commit_total", "window_actions", "window_action_total",
-        "window_complete", "push_state",
+        "window_complete", "window_merged", "push_state",
     }
     # This repo has no tracker, so the issue read has no answer, and no handoff.
     assert start["route"] == "ask"

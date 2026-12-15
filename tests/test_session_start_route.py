@@ -406,9 +406,19 @@ def test_a_new_branch_with_no_commits_still_has_a_complete_window(tmp_path: Path
     assert _session_report.default_readers(root, agent_dir, "432-x").window(True).merged is False
 
 
-def test_a_window_that_may_miss_merged_work_says_it_is_incomplete() -> None:
-    payload = _check(Window(SINCE, "branch", [], [], "pushed", merged=True))
+def test_a_failed_read_of_the_trunk_counts_as_possibly_merged(tmp_path: Path) -> None:
+    """A complete list is what lets the agent redo work, so a git failure can't
+    be what makes the list complete."""
+    assert _session_report.read_merged(tmp_path / "not-a-repo", SINCE) is True
 
+
+@pytest.mark.parametrize("actions", [0, 25])
+def test_a_window_that_may_miss_merged_work_says_it_is_incomplete(actions: int) -> None:
+    """Step 8 reads each list on its own, so a cut in the logged actions can't
+    stand in for the mark on the commits."""
+    payload = _check(Window(SINCE, "branch", [], _actions(actions), "pushed", merged=True))
+
+    assert payload["start"]["window_merged"] is True
     assert payload["start"]["window_complete"] is False
     assert (
         "  incomplete: the trunk has commits from this window, and merged work may be among them"

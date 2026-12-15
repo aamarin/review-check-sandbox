@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from wfctl.tracker import _tracker
-from wfctl.session import _session_report
+from wfctl.session import _session, _session_report
 
 
 def _git(root: Path, *args: str) -> str:
@@ -917,6 +917,26 @@ def test_in_flight_gives_a_notice_only_when_something_was_in_flight(
     assert [k for k, _ in _notices(payload)] == ([kind] if kind else [])
 
 
+@pytest.mark.parametrize(("section", "entries"), [
+    # The ordinary answer, however it wraps or whatever its sentence holds.
+    ("- Nothing; between tasks\n  the suite - all of it - is green", 0),
+    ("Nothing; between tasks. The suite\nis green - all of it.", 0),
+    # A question under it, in each shape markdown gives a separate line.
+    ("- Nothing; between tasks\nAsked: run the review?", 1),
+    ("- Nothing; between tasks\n\n  Asked: run the review?", 1),
+    ("Nothing; between tasks\n\nAsked: run the review?", 1),
+    ("- Nothing; between tasks\n  - asked: a?\n  - asked: b?", 2),
+    # Entries of their own, where indented lines are detail and not entries.
+    ("- asked: a?\n  - why - because b\n\n  more on a\n- asked: c?", 2),
+    ("- asked: a?\n  foo - bar", 1),
+])
+def test_in_flight_entries_are_counted_by_shape(section: str, entries: int) -> None:
+    """The briefing repeats the count and the agent quotes that many entries, so
+    a question under the ordinary answer has to count, and a dash inside a
+    sentence must not."""
+    assert _session.in_flight_entries(f"# Handoff\n\n## In Flight\n{section}\n") == entries
+
+
 def test_a_question_saved_to_a_worktree_handoff_gives_a_notice() -> None:
     """Step 8 tells the agent to save its question under In Flight in whatever
     handoff the branch has, and the first one in a worktree isn't a file `end`
@@ -950,3 +970,6 @@ def test_a_failed_git_log_is_not_a_branch_whose_commits_all_mention_the_issue(
     payload = _session_report.build_session_report(base, _readers(commits=lambda key: (None, [])))
 
     assert [k for k, _ in _notices(payload)] == kinds
+    out = _render(payload).splitlines()
+    assert "Commits: unknown, git didn't answer" in out
+    assert "Commits: trunk not found" not in out
