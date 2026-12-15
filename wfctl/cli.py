@@ -8469,10 +8469,6 @@ def _is_reply(prompt: str) -> bool:
 def _record_prompt(repo_root: Path) -> None:
     """Append a `prompt` event saying whether a pipeline command started this turn.
 
-    It also says whether the prompt is the user's reply, and on which branch, so
-    status can tell when a question the agent asked has been answered
-    (`1104-prompt-event-marks-replies`).
-
     The auto-continue Stop hook reads it to tell a turn the pipeline started
     from one the user started with a question (#1009,
     `1009-turn-owner-from-prompt-hook`). It writes nothing on a terminal, on
@@ -8483,6 +8479,10 @@ def _record_prompt(repo_root: Path) -> None:
     anyway, and a first `/start-session` that also turns auto-approve on would
     otherwise leave the Stop hook no pipeline prompt to find. Any failure
     writes nothing and leaves the digests to print, as before.
+
+    The event also says whether the prompt is the user's reply, and on which
+    branch, so status can tell when a question the agent asked has been answered
+    (`1104-prompt-event-marks-replies`).
     """
     from wfctl._pipeline import pipeline_commands
     from wfctl.core import append_event

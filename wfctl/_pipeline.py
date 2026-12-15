@@ -788,15 +788,14 @@ def _approval(
     slug = _evidence.refused_record(repo_root, agent_dir)
     if slug is not None:
         return name, f"wfctl arch accept {slug}"
-    outstanding = (
-        None if spec_dir is None else _evidence.scan_outstanding(spec_dir, "clarify")
-    )
-    if spec_dir is not None and outstanding:
-        scan = _evidence.spec_scan(spec_dir, "clarify")
-        return "clarify", (
-            f"/speckit.clarify, run attended: {scan} leaves "
-            f"{', '.join(outstanding)} outstanding"
-        )
+    if spec_dir is not None:
+        outstanding = _evidence.scan_outstanding(spec_dir, "clarify")
+        if outstanding:
+            scan = _evidence.spec_scan(spec_dir, "clarify")
+            return "clarify", (
+                f"/speckit.clarify, run attended: {scan} leaves "
+                f"{', '.join(outstanding)} outstanding"
+            )
     question = open_question(agent_dir, branch)
     if question is not None:
         return name, f'{WAITING}"{question}"'
