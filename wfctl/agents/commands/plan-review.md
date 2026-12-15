@@ -362,6 +362,11 @@ has no row in the table, so its reassessment goes into `plan.md` before the
 third fix in either mode. A finding that is deferred or
 rejected owes no reassessment, since nothing is fixed a third time.
 
+For a security family, the subsection holds only the finding IDs, the choice,
+and a line saying the maintainer has the five answers, since `plan.md` is
+pushed and the answers describe how the weakness works. Give the maintainer
+those answers in the conversation.
+
 Item 3 of those answers reads the earlier findings in the family, and the
 plan identities in the `Reviewed` lines of the earlier sections in
 `FEATURE_DIR/scans/plan-review.md`. The report keeps only the latest review's
@@ -418,7 +423,10 @@ only the maintainer can make into one, whatever the approval mode:
    `specs-trunk`. Add the item even when the finding cites only `test-plan.md`,
    since the pass holds on this section and not on the test plan's
    `Escalations`. Such an item says what the maintainer decides in one
-   sentence and points to the test plan's entry instead of repeating it.
+   sentence and points to the test plan's entry instead of repeating it. A
+   security finding is the exception: its item and its `Escalations` entry
+   both name only the ID, since `test-plan.md` is pushed too. Tell the
+   maintainer the question in the conversation.
 2. That edit makes the pass read stale, so the next review reads the item and
    grades it a BLOCKER, and the pipeline holds on wfctl's BLOCKER count.
 3. Never answer an item, edit `plan.md` to make one moot, or run `wfctl step

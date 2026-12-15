@@ -240,7 +240,9 @@ defines it. A family with three `fixed` findings needs a `## Reassessment`
 subsection in `plan.md` headed `### <first ID in the family>`, giving the five
 answers of a reassessment and a choice of continue, redesign, or escalate. If
 that subsection is missing, or its heading has no answers and choice under it,
-file a MAJOR `Assumption Challenge` finding.
+file a MAJOR `Assumption Challenge` finding. A security family's
+subsection needs only the finding IDs, the choice, and a line saying the
+maintainer has the answers, since the plan can be published before the fix.
 
 Grade every finding with exactly one of these three priorities:
 
