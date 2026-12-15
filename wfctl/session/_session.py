@@ -457,3 +457,13 @@ def stale_handoff_since(agent_dir: Path, branch: str) -> str | None:
         return None
     ts = stop.get("ts")
     return ts if isinstance(ts, str) else None
+
+
+def window_since(agent_dir: Path, branch: str) -> str | None:
+    """Where the check route's window starts."""
+    return ""
+
+
+def window_actions(agent_dir: Path, branch: str) -> list[tuple[str, str]]:
+    """The logged actions inside the check route's window."""
+    return []

@@ -143,6 +143,18 @@ def read_uncommitted(repo_root: Path) -> list[str]:
     return [line for line in out.splitlines() if line.strip()]
 
 
+def read_window_commits(
+    repo_root: Path, since: str | None, *, on_issue: bool,
+) -> tuple[str, list[Commit] | None]:
+    """The commits inside the check route's window."""
+    return "", []
+
+
+def read_push_state(repo_root: Path) -> str:
+    """How `HEAD` stands against its upstream."""
+    return ""
+
+
 # The three tracker reads the report makes on an issue branch, by payload key.
 _TRACKER_READS = (
     ("issue_view", "verbs", "view", "id"),
