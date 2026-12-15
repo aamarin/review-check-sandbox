@@ -93,7 +93,12 @@ def _says(rule: str, text: str) -> bool:
 
 _NOT = r"(don't|do not|never)"
 _EASIER_TESTS = r"easier tests[^.]*\bnot a port\b"
-_STAYS_PUT = rf"{_NOT} move a transaction or an authorization check"
+# Anchored to its sentence, so "Never keep" doesn't match.
+_DIRECT_DEFAULT = r"(?:^|\. )keep the direct design when it already meets the need"
+_STAYS_PUT = (
+    rf"{_NOT} move a transaction or an authorization check just to make a rule "
+    r"easier to test"
+)
 _NO_LAYERS = r"(without requiring|(doesn't|does not) require) its layers"
 _NO_ADAPTER = rf"{_NOT} ask for an adapter test where no adapter exists"
 _NO_SUBSTITUTE = r"one check (doesn't|does not|can't) stand in for another"
@@ -121,7 +126,7 @@ def test_step_3_pairs_each_need_with_one_approach_and_defaults_to_the_direct_des
     assert _says(r"replaceable.*ports and adapters", items[1])
     assert _says(r"independently of the core.*extension contract", items[2])
 
-    assert _says(r"keep the direct design when it already meets the need", text)
+    assert _says(_DIRECT_DEFAULT, text)
     assert _says(r"no driver or invariant states one", text)
 
 
@@ -237,7 +242,13 @@ def test_step_3_says_separating_a_rule_needs_no_level_2_record() -> None:
     ("rule", "reversed_text"),
     [
         (_EASIER_TESTS, "Wanting easier tests justifies the first approach or a port."),
+        (_DIRECT_DEFAULT, "Never keep the direct design when it already meets the need."),
         (_STAYS_PUT, "Move a transaction or an authorization check to test a rule."),
+        (
+            _STAYS_PUT,
+            "Don't move a transaction or an authorization check unless it makes a rule "
+            "easier to test.",
+        ),
         (_NO_LAYERS, "Dependencies point toward the rule, requiring its layers."),
         (_NO_ADAPTER, "Ask for an adapter test where no adapter exists."),
         (_NO_SUBSTITUTE, "One check can stand in for another."),
