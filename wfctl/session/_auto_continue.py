@@ -63,14 +63,14 @@ QUESTION_MAX = 200
 CAP = 3
 STATUS_TIMEOUT = 10
 
-_FENCE = re.compile(
-    r"^[ \t]*(`{3,}+|~{3,}+)[^`\n]*\n(?:.*?\n)?[ \t]*\1[`~]*[ \t]*$", re.MULTILINE | re.DOTALL,
-)
+# A fence can open on a list item's own line or inside a blockquote.
+_FENCE = re.compile(r"[ \t]*(?:(?:>|(?:[-*+]|\d+[.)])(?=[ \t]))[ \t]*)*(`{3,}|~{3,})([^`]*)$")
 _CODE_SPAN = re.compile(r"(?<!`)(`++)(.+?)(?<!`)\1(?!`)")
-_LINK = re.compile(r"\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
-# Ends at a letter, digit, underscore, or slash, so a question mark after the
-# URL stays the sentence's own.
-_URL = re.compile(r"https?://\S*[\w/]")
+_LINK = re.compile(r"\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
+# Ends at a letter, digit, underscore, or slash, and takes a question mark only
+# when a query follows it, so one after the URL stays the sentence's own. ASCII
+# only, since Chinese and Japanese put no space between a URL and the next word.
+_URL = re.compile(r"(?:https?://|www\.)(?:[!->@-~]|\?(?=[A-Za-z0-9_%]))*[A-Za-z0-9_/]")
 # Chinese and Japanese use the full-width mark, and Arabic has its own.
 _QUESTION_MARK = re.compile("[?？؟]")
 # A sentence can close its emphasis, quote, or bracket after the full stop.
@@ -165,6 +165,32 @@ def _hidden(match: re.Match[str]) -> str:
     return "_" * len(match[0])
 
 
+def _without_fences(message: str) -> str:
+    """`message` with each closed code fence hidden.
+
+    A fence that never closes hides nothing. A line that opens another one, such
+    as ```` ```bash ````, shows the fence before it never closed, so the search
+    starts again from that line.
+    """
+    lines = message.split("\n")
+    opened: tuple[int, str] | None = None
+    for i, line in enumerate(lines):
+        match = _FENCE.match(line)
+        if match is None:
+            continue
+        marker, info = match[1], match[2].strip()
+        if opened is None:
+            opened = i, marker
+        elif marker.startswith(opened[1]):
+            if info:
+                opened = i, marker
+                continue
+            for j in range(opened[0], i + 1):
+                lines[j] = "_" * len(lines[j])
+            opened = None
+    return "\n".join(lines)
+
+
 def _without_code_spans(line: str) -> str:
     """`line` with each inline code span hidden, or the line as it is when a
     run of backticks on it has no partner. A stray backtick would otherwise
@@ -185,7 +211,7 @@ def asked_question(message: object) -> str | None:
     """
     if not isinstance(message, str):
         return None
-    visible = _FENCE.sub(_hidden, message)
+    visible = _without_fences(message)
     visible = "\n".join(_without_code_spans(line) for line in visible.split("\n"))
     visible = _URL.sub(_hidden, _LINK.sub(_hidden, visible))
     marks = [m.start() for m in _QUESTION_MARK.finditer(visible)]
