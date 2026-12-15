@@ -72,7 +72,9 @@ For each relationship between contexts, answer:
 - What evidence supports all of this?
 
 Only then name the relationship — `ddd-heuristics.md` lists the nine. Record the
-team relationship and the technical one separately.
+team relationship and the technical one separately. If an event carries the
+relationship, section 4's *When something else has to react* says what to write
+for it, at any depth.
 
 ## 4. Tactical design
 
@@ -92,6 +94,9 @@ transaction, not an object graph.
 
 Challenge every transaction that spans Aggregates: is it one invariant, a
 process, reporting convenience, or an implementation shortcut?
+
+Choose each building block by its responsibility. `ddd-heuristics.md` has the
+palette and the rules for telling them apart.
 
 ### When something else has to react
 
@@ -120,9 +125,6 @@ questions for that one crossing, and put the event on the Context Map.
 Naming an event doesn't require a message broker or Event Sourcing. If a
 quality such as latency or durability decides how it's delivered, that question
 goes to `architecture-design`.
-
-Choose each building block by its responsibility. `ddd-heuristics.md` has the
-palette and the rules for telling them apart.
 
 ## 5. Implementation feedback
 
