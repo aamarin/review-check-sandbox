@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: evidence-and-derivation, session-continuity
 ---
 
@@ -113,3 +113,4 @@ new here, since `approvals-carry-branch-id.md` draws it.
 ## Log
 
 - 2026-12-15  proposed  — #1212 level 3, where wfctl compares the branch's ID
+- 2026-12-15  approved  — the maintainer approved it in the #1212 design session

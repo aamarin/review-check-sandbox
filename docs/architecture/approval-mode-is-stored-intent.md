@@ -424,3 +424,4 @@ and a read that can't establish it has to leave one in.
 - 2026-12-15  amended     — #1212: a grant carries the branch's ID, so a new
   branch that reuses a deleted branch's name doesn't get the mode, and a grant
   from before this change has to be given again
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/approval-mode-is-stored-intent-data-flow.svg sha256:e8c760567009
