@@ -817,3 +817,101 @@ def test_a_subagents_report_leaves_the_question_open(
     _prompt(unattended, "<task-notification>\n<task-id>a1</task-id>\n</task-notification>")
 
     assert _held(unattended) == ("approval", WAITING)
+
+
+# --- #1104: `wfctl ask`, which holds the run without reading a message --------
+
+
+def _asked(d: types.SimpleNamespace) -> list[str]:
+    return [e["text"] for e in read_events(d.agent_dir) if e.get("event") == "question"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Let me know about the push.", "```\nShould I push?\n```", "Ready for a review slot.", ""],
+)
+def test_a_question_the_agent_records_holds_whatever_its_message_says(
+    unattended: types.SimpleNamespace, message: str,
+) -> None:
+    """C40. The question mark was the only thing that held the run for an
+    ordinary decision, so a request worded as a statement was sent on."""
+    _prompt(unattended, "/speckit.implement")
+
+    result = runner.invoke(app, ["ask", QUESTION])
+
+    assert result.exit_code == 0, result.output
+    assert WAITING in " ".join(result.output.split())
+    assert _stop(unattended, message) is None
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_only_the_users_reply_closes_a_recorded_question(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C41. A restart types `/start-session`, and `report-action` lifts a hold
+    `report-block` filed. Neither is the user's answer."""
+    assert runner.invoke(app, ["ask", QUESTION]).exit_code == 0
+
+    _prompt(unattended, "/start-session")
+    assert runner.invoke(app, ["report-action", QUESTION]).exit_code == 0
+    assert _held(unattended) == ("approval", WAITING)
+
+    _prompt(unattended, "yes, push it")
+    assert _held(unattended) is None
+
+
+def test_asking_in_the_message_too_records_one_question(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C42. The skills tell the agent to do both, so this is the usual case."""
+    _prompt(unattended, "/speckit.implement")
+    for _ in range(2):
+        assert runner.invoke(app, ["ask", QUESTION]).exit_code == 0
+
+    assert _stop(unattended, f"The work is done. {QUESTION}") is None
+    assert _asked(unattended) == [QUESTION]
+
+
+def test_asking_with_auto_approve_off_records_nothing(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C43. The user is at the prompt. A question kept from an attended session
+    would hold the run as soon as they turned auto-approve on."""
+    result = runner.invoke(app, ["ask", QUESTION])
+
+    assert result.exit_code == 0, result.output
+    assert "auto-approve is off" in result.output
+    assert _asked(storyctl_dir) == []
+
+
+@pytest.mark.parametrize("text", ["", "  \n ", "\x1b\x07"])
+def test_asking_nothing_is_refused(unattended: types.SimpleNamespace, text: str) -> None:
+    """C44. Status skips an empty question, so exiting 0 would tell the agent
+    the run is held when it isn't."""
+    assert runner.invoke(app, ["ask", text]).exit_code == 1
+    assert _asked(unattended) == []
+
+
+def test_a_recorded_question_is_one_clean_line_of_200_characters(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C45. Status prints it on a terminal, and `[/b]` is markup to rich."""
+    result = runner.invoke(app, ["ask", "Drop [/b]\n\x1b or " + "a" * 300 + "?"])
+
+    assert result.exit_code == 0, result.output
+    (text,) = _asked(unattended)
+    assert len(text) == 200 and text.isprintable() and text.endswith("a?")
+    assert runner.invoke(app, ["ask", "Drop [/b]\n\x1bnow?"]).exit_code == 0
+    assert _asked(unattended)[-1] == "Drop [/b] now?"
+
+
+@pytest.mark.parametrize("skill", ["start-session", "speckit-orchestrate"])
+def test_both_skills_tell_the_agent_to_record_its_question(skill: str) -> None:
+    """C46. A command no skill names is never run, and one the skill may not
+    run stops at a permission prompt with nobody there."""
+    text = (
+        Path(_auto_continue.__file__).parents[1] / "agents" / "skills" / skill / "SKILL.md"
+    ).read_text()
+
+    assert 'wfctl ask "' in text
+    assert "Bash(wfctl ask*)" in text.split("---")[1]
