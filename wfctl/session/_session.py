@@ -177,7 +177,7 @@ def in_flight_entries(summary: str) -> int:
     )
 
 
-# The line that says `end` wrote this file:the title `_render_session_summary`
+# The line that says `end` wrote this file: the title `_render_session_summary`
 # opens with, which `end-session`'s own fill-in template repeats verbatim.
 #
 # Not `**Step**:`, which this was first and is too weak to carry it. That is an
