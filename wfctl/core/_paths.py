@@ -1510,32 +1510,48 @@ def is_moved_save(name: str) -> bool:
 
 
 def project_state_dir(repo_root: Path, timeout: float | None = None) -> Path:
-    """`$XDG_STATE_HOME/wfctl/<project>`, the parent of every branch's state dir."""
-    xdg_base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
-    return xdg_base / "wfctl" / project_name(repo_root, timeout=timeout)
+    """The parent of every branch's state dir: `<folder>/<project>`.
+
+    The folder is `WFCTL_STATE_DIR`, or `$XDG_STATE_HOME/wfctl` when that's
+    unset or empty. This is the only lookup that reads the variable to place
+    new state, and the others build on it. The variable once named one folder
+    for every branch, and each lookup had its own case for it, so one branch
+    read another's approvals and reviews (`state-folder-per-branch`).
+    """
+    override = os.environ.get(STATE_DIR_OVERRIDE)
+    if override:
+        base = Path(override)
+    else:
+        xdg_base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
+        base = xdg_base / "wfctl"
+    return base / project_name(repo_root, timeout=timeout)
+
+
+def unattributed_state_dir() -> Path | None:
+    """The top of the folder `WFCTL_STATE_DIR` names, or None when it's unset.
+
+    An older wfctl wrote every branch's state there, and most of those files
+    name no branch. So a reader counts the review rounds in it and the events
+    that name a branch, and trusts no approval from it. wfctl never writes
+    there, and this never creates the folder.
+    """
+    override = os.environ.get(STATE_DIR_OVERRIDE)
+    return Path(override) if override else None
 
 
 def state_root(repo_root: Path) -> Path:
     """The directory holding every state dir a session here may write to.
 
-    `WFCTL_STATE_DIR` names one state dir and nothing beside it, so it is its
-    own root. Otherwise it is the project's directory, which holds every
-    branch's, since a worktree handoff writes into a child branch's state dir
-    from the parent's worktree.
+    The project's directory, which holds every branch's, since a worktree
+    handoff writes into a child branch's state dir from the parent's worktree.
     """
-    override = os.environ.get(STATE_DIR_OVERRIDE)
-    return Path(override) if override else project_state_dir(repo_root)
-
-
-def state_dir_pinned() -> bool:
-    """Is `WFCTL_STATE_DIR` set, so that one folder serves every branch?"""
-    return bool(os.environ.get(STATE_DIR_OVERRIDE))
+    return project_state_dir(repo_root)
 
 
 def resolve_agent_dir(
     repo_root: Path, branch: str, create: bool = True, timeout: float | None = None,
 ) -> Path:
-    """Return state dir: WFCTL_STATE_DIR → `$XDG_STATE_HOME/wfctl/<project>/<branch>`.
+    """Return the branch's state dir, `<project_state_dir>/<branch>`.
 
     Creates the dir unless `create` is False. Project directories sit directly
     under wfctl's own XDG namespace — no `repos/` or `stories/` level, since
@@ -1547,8 +1563,7 @@ def resolve_agent_dir(
     repo with the claude layer, and creating a directory there would leave one
     behind for each branch anyone replied on.
     """
-    override = os.environ.get(STATE_DIR_OVERRIDE)
-    d = Path(override) if override else project_state_dir(repo_root, timeout=timeout) / branch
+    d = project_state_dir(repo_root, timeout=timeout) / branch
     if create:
         d.mkdir(parents=True, exist_ok=True)
     return d
@@ -1576,15 +1591,11 @@ def resolve_round_dir(
     commits one branch had reviewed, and CI reads that from notes reachable
     from the branch.
 
-    A branch that names no issue, such as `main`, keeps its own state folder,
-    and so does a `WFCTL_STATE_DIR` override, which pins one folder for every
-    branch.
+    A branch that names no issue, such as `main`, keeps its own state folder.
     """
     # Local so loading `core` doesn't load `tracker`; #901 picks the direction.
     from wfctl import tracker
 
-    if os.environ.get(STATE_DIR_OVERRIDE):
-        return resolve_agent_dir(repo_root, branch, create=create, timeout=timeout)
     key = extract_issue_key(branch, tracker.load_key_pattern(repo_root))
     if key == "unknown":
         return resolve_agent_dir(repo_root, branch, create=create, timeout=timeout)

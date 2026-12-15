@@ -157,9 +157,11 @@ def _passes_this_sitting(events: Path, branch: str | None) -> list[dict]:
     its already-initialized guard having recorded nothing. `end` counts too, for
     the sitting that closed properly rather than being abandoned.
 
-    **Filtered by branch**, because `WFCTL_STATE_DIR` can point several branches
-    at one log — which is exactly how a notify grant made on a feature branch once
-    answered for the trunk, before that grant was removed (#384).
+    **Filtered by branch**, because a log can hold several branches' lines. An
+    older wfctl kept one log for every branch when `WFCTL_STATE_DIR` was set, and
+    a user can move that log into a branch's folder. That is how a notify grant
+    made on a feature branch once answered for the trunk, before that grant was
+    removed (#384).
     Sub-issue branches of one epic are the sharp case here: a grouping map
     resolves them to a single spec dir, so their digests are identical and their
     step names usually are too. A line written before this field existed carries

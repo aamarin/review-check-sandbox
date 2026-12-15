@@ -44,7 +44,6 @@ from wfctl.core import (
     resolve_spec_dir,
     spec_root,
     spec_root_declaration,
-    state_dir_pinned,
     touched_on_this_branch,
     trunk_branch,
 )
@@ -1847,10 +1846,7 @@ def state_dir_cmd(
     ),
 ) -> None:
     """Print a state directory path — the active branch's, or --branch's."""
-    import os
     import subprocess as sp
-
-    from wfctl.core import STATE_DIR_OVERRIDE
 
     # This command's whole contract is that stdout is a path — `cd "$(wfctl
     # state-dir)"`, and the handoff writer, which copies to the path `wfctl
@@ -1880,17 +1876,6 @@ def state_dir_cmd(
         )
         if ref_ok.returncode != 0 or branch.startswith("-"):
             err.print(f"[red]✗ not a valid branch name: {branch}[/red]")
-            raise typer.Exit(1)
-        # The override names one directory outright and has no branch component
-        # to substitute, so it can only ever answer for the active branch.
-        # Answering with it anyway hands the caller the *active* branch's dir
-        # under another branch's name — and the caller is about to write a
-        # handoff there, over its own.
-        if os.environ.get(STATE_DIR_OVERRIDE):
-            err.print(
-                f"[red]✗ {STATE_DIR_OVERRIDE} pins one directory; "
-                f"it cannot resolve --branch {branch}[/red]"
-            )
             raise typer.Exit(1)
         agent_dir = resolve_agent_dir(repo_root, branch)
 
@@ -2413,8 +2398,7 @@ def timings_cmd(
     window = _parse_window(since)
     repo_root = _get_repo_root_or_exit()
     root = core.state_root(repo_root)
-    pinned = state_dir_pinned()
-    events = load_branch_events(root, pinned=pinned)
+    events = load_branch_events(root, unattributed=core.unattributed_state_dir())
     # An open worktree comes from git, not a log, so a project whose first
     # feature is still open has something to report before any log exists.
     open_worktrees = read_open_worktrees(repo_root)
@@ -2426,7 +2410,7 @@ def timings_cmd(
         return
     summary = compute_summary(
         events, open_worktrees, trunk_branch(repo_root), window,
-        datetime.now(timezone.utc), pinned=pinned,
+        datetime.now(timezone.utc),
         main_branch=main_checkout_branch(repo_root),
     )
     for line in render_summary(summary):
@@ -9082,6 +9066,11 @@ def review_start_cmd(
         raise typer.Exit(1)
     except _review.RoundCapReached as e:
         _say(f"✗ {e}")
+        if e.old is not None:
+            _say(
+                f"  {e.old.count} of these rounds are from an older wfctl and name no "
+                f"branch: {e.old.path}"
+            )
         # An ordinary sign-off would also waive security and code, which a
         # first group stuck at the cap has no reason to cost.
         if any(g.first and g.name == e.group for g in groups):
@@ -10457,7 +10446,7 @@ contract_app = typer.Typer(no_args_is_help=True, help="The `status --json` shape
 app.add_typer(contract_app, name="contract")
 
 
-def _contract_status_payload(cwd: Path, agent_dir: Path | None = None) -> dict:
+def _contract_status_payload(cwd: Path, state_folder: Path) -> dict:
     """One `wfctl status --json` run in `cwd`, parsed — production's version
     of the subprocess call `test_status_contract.py._live_payload` makes for
     the test suite, reused here rather than duplicated a third time because
@@ -10467,10 +10456,9 @@ def _contract_status_payload(cwd: Path, agent_dir: Path | None = None) -> dict:
 
     from wfctl._contract import isolated_subprocess_env, wfctl_binary
 
-    overrides = {"WFCTL_STATE_DIR": str(agent_dir)} if agent_dir is not None else {}
     result = subprocess.run(
         [wfctl_binary(), "status", "--json"],
-        cwd=cwd, env=isolated_subprocess_env(**overrides),
+        cwd=cwd, env=isolated_subprocess_env(WFCTL_STATE_DIR=str(state_folder)),
         capture_output=True, check=True, timeout=15,
     )
     return json.loads(result.stdout)  # type: ignore[no-any-return]
@@ -10521,10 +10509,10 @@ def contract_regenerate_cmd(
     live_root = build_live_probe_repo()
     try:
         maps = [
-            type_paths(_contract_status_payload(env.repo_root, env.agent_dir))
+            type_paths(_contract_status_payload(env.repo_root, env.state_folder))
             for env in states.values()
         ]
-        # `agent_dir` isolated the same way `test_status_contract.py`'s own
+        # `state_folder` isolated the same way `test_status_contract.py`'s own
         # live run does (`_live_payload`): without it, `WFCTL_STATE_DIR` from
         # the invoking shell leaks into what this probe promises is isolated,
         # and `spec_dir`'s observed type flips depending on what that shell
@@ -11614,13 +11602,9 @@ def _archive_destination(repo_root: Path) -> str:
     `resolve_agent_dir` would answer this but also mkdirs, and a health check that
     creates directories while reporting on them is a check with side effects.
     """
-    import os
+    from wfctl.core import project_state_dir
 
-    override = os.environ.get("WFCTL_STATE_DIR")
-    if override:
-        return f"{override}/{SAVED_WORK_DIR}/"
-    xdg = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
-    path = xdg / "wfctl" / project_name(repo_root) / "<branch>" / SAVED_WORK_DIR
+    path = project_state_dir(repo_root) / "<branch>" / SAVED_WORK_DIR
     try:
         return f"~/{path.relative_to(Path.home())}/"
     except ValueError:

@@ -187,6 +187,9 @@ class FixtureRepo:
     needs to be run against it."""
 
     repo_root: Path
+    # The folder a subprocess gets as `WFCTL_STATE_DIR`, and the branch's own
+    # state dir inside it, which is where the subprocess reads from.
+    state_folder: Path
     agent_dir: Path
     spec_dir: Path
     branch: str = FIXTURE_BRANCH
@@ -261,11 +264,14 @@ def build_fixture_repo(name: str) -> FixtureRepo:
     `specs/contract-fixture/` for the feature).
     """
     root = _init_throwaway_repo(f"contract-fixture-{name}-", FIXTURE_BRANCH)
-    agent_dir = root / ".agent-runs"
-    agent_dir.mkdir()
+    state_folder = root / ".agent-runs"
+    agent_dir = state_folder / root.name / FIXTURE_BRANCH
+    agent_dir.mkdir(parents=True)
     spec_dir = root / "specs" / FIXTURE_BRANCH
     spec_dir.mkdir(parents=True)
-    return FixtureRepo(repo_root=root, agent_dir=agent_dir, spec_dir=spec_dir)
+    return FixtureRepo(
+        repo_root=root, state_folder=state_folder, agent_dir=agent_dir, spec_dir=spec_dir,
+    )
 
 
 def build_live_probe_repo() -> Path:
@@ -432,7 +438,7 @@ def _pre_opened(env: FixtureRepo) -> None:
     from wfctl import _verify
     from wfctl.evidence import CHECKS, write_result
 
-    _ignore_untracked(env.repo_root, env.agent_dir)
+    _ignore_untracked(env.repo_root, env.state_folder)
     sha, dirty = _verify.code_identity(env.repo_root)
     write_result(env.agent_dir, {
         "sha": sha, "dirty": dirty, "at": "2026-01-01T00:00:00Z",

@@ -150,14 +150,6 @@ def test_the_issue_folder_cannot_collide_with_a_branch_folder(repo: Path) -> Non
     assert refused.returncode != 0
 
 
-def test_the_state_override_still_pins_one_folder(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
-
-    assert _paths.resolve_round_dir(repo, "626-x") == tmp_path / "pinned"
-
-
 def linked_worktree(repo: Path, branch: str, *, tracker: bool = True) -> Path:
     """A linked worktree on `branch`, as `workmux add` leaves one. The manifest is
     what tells wfctl the repository has a tracker, so the refusal applies."""
@@ -223,17 +215,6 @@ def test_a_detached_worktree_is_refused_with_a_remedy_that_works(
     assert "detached HEAD" in result.output
     assert "git switch -c <key>-<slug>" in result.output
     assert "git branch -m" not in result.output
-
-
-def test_the_state_override_exempts_a_keyless_worktree_branch(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The override pins one folder for every branch, so a rename can't reset the
-    count there and the refusal has nothing to protect."""
-    monkeypatch.chdir(linked_worktree(repo, "scratch"))
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
-
-    assert run("review", "start", "security").exit_code == 0
 
 
 def test_a_round_that_loses_the_race_for_a_folder_takes_the_next_one(

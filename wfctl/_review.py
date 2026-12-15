@@ -133,13 +133,21 @@ class RoundCapReached(ReviewError):
 
     The first line follows the count and the cap, so a lowered cap and a cap of
     0 don't read as "run 4 of 3".
+
+    `old` is the rounds among them that an older wfctl recorded without a
+    branch. The caller prints where they are, since the branch may have run no
+    review and the count alone would look wrong.
     """
 
-    def __init__(self, group: str, rounds: int, cap: int, since: str | None = None) -> None:
+    def __init__(
+        self, group: str, rounds: int, cap: int, since: str | None = None,
+        old: OldRounds | None = None,
+    ) -> None:
         self.group = group
         self.rounds = rounds
         self.cap = cap
         self.since = since
+        self.old = old
         # `rounds` is the count since the sign-off when `since` names one, so
         # the line says so. Otherwise a count that dropped from 3 to 0 at a
         # sign-off would read as a reset nobody explained.
@@ -1079,13 +1087,54 @@ def rounds_tallied(rounds_dir: Path, group: str) -> int:
     return sum(1 for p in tally.iterdir() if p.name.isdigit())
 
 
+@dataclass(frozen=True)
+class OldRounds:
+    """Rounds recorded by an older wfctl, which name no branch, and the folder
+    that holds them."""
+
+    count: int
+    path: Path
+
+
+def _old_rounds(group: str) -> OldRounds | None:
+    """The rounds an older wfctl recorded for `group` in a shared
+    `WFCTL_STATE_DIR`, or None when there are none.
+
+    They can be in the tally or in the run records, depending on the version
+    that wrote them, so the larger count applies.
+    """
+    old = core.unattributed_state_dir()
+    if old is None:
+        return None
+    found = max(
+        OldRounds(rounds_tallied(old, group), _tally_dir(old, group)),
+        OldRounds(runs_started(old, group), group_dir(old, group) / "runs"),
+        key=lambda rounds: rounds.count,
+    )
+    return found if found.count else None
+
+
 def _rounds_used(agent_dir: Path, rounds_dir: Path, group: str) -> int:
     """Every round `group` has started, on this branch or on the issue.
 
-    The larger of the two counts, since a rename leaves the branch's runs behind
-    and only the tally still shows them.
+    The largest of three counts. A rename leaves the branch's runs behind, and
+    only the tally still shows them. Old rounds in a shared folder name no
+    branch, so every issue starts from them, or an upgrade would give back
+    rounds already used (`state-folder-per-branch`).
     """
-    return max(runs_started(agent_dir, group), rounds_tallied(rounds_dir, group))
+    old = _old_rounds(group)
+    return max(
+        runs_started(agent_dir, group), rounds_tallied(rounds_dir, group),
+        old.count if old else 0,
+    )
+
+
+def _old_rounds_in_window(recorded: Mapping[str, int] | None, group: str) -> OldRounds | None:
+    """The old rounds of `group` past the count the latest sign-off saved, or
+    None when there are none."""
+    old = _old_rounds(group)
+    left = old.count - (recorded or {}).get(group, 0) if old else 0
+    return replace(old, count=left) if old and left > 0 else None
 
 
 def _tally_round(rounds_dir: Path, group: str, used: int) -> None:
@@ -1353,8 +1402,8 @@ def _start_lock(agent_dir: Path, group: str) -> Iterator[None]:
 def _naming(branch: str | None) -> dict[str, str]:
     """The `branch` field of an event, left out when the caller gave none.
 
-    `wfctl measure` splits a shared `WFCTL_STATE_DIR` log by it, and an event
-    without it counts toward no branch there.
+    A branch's log can be moved, such as out of a folder several branches once
+    shared, and the field is then all that says whose the event is.
     """
     return {"branch": branch} if branch else {}
 
@@ -1446,7 +1495,9 @@ def start(
             tips = tuple(t for t in (signed, by_agent.sha if by_agent else None) if t)
             present = present_tips(repo_root, tips, timeout)
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
-                raise RoundCapReached(group.name, rounds, cap, since)
+                raise RoundCapReached(
+                    group.name, rounds, cap, since, _old_rounds_in_window(recorded, group.name),
+                )
             alone = next(
                 (
                     t for t in present
@@ -1467,7 +1518,11 @@ def start(
         runs = group_dir(agent_dir, group.name) / "runs"
         runs.mkdir(parents=True, exist_ok=True)
         previous = latest_run(agent_dir, group.name)
-        number = (previous.number if previous else 0) + 1
+        # Numbered past the old runs too. A stored measurement keeps a run by
+        # its group and number, so a second `code/1` would replace the first.
+        old = core.unattributed_state_dir()
+        taken = run_numbers(old, group.name) if old else []
+        number = max([previous.number if previous else 0, *taken]) + 1
         # `exist_ok=False` so two starts racing for one number can't share a folder.
         while True:
             path = runs / f"{number:03d}"
@@ -1736,19 +1791,22 @@ def signed_off(agent_dir: Path) -> str | None:
 
 def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, int]:
     """Each group's round count, counted the way `start` counts it, for every
-    group with runs on the branch or a tally on the issue.
+    group with runs on the branch, a tally on the issue, or old rounds. A
+    sign-off saves these counts, so a group left out of them would stay at the
+    cap after the user signed off.
 
     A caller that passes no `rounds_dir` counts in `agent_dir` alone, as
     `start` does.
     """
     tally_dir = rounds_dir or agent_dir
+    old = [d] if (d := core.unattributed_state_dir()) else []
     groups: set[str] = set()
-    reviews = agent_dir / "reviews"
-    if reviews.is_dir():
-        groups.update(p.name for p in reviews.iterdir() if (p / "runs").is_dir())
-    tallies = tally_dir / "rounds"
-    if tallies.is_dir():
-        groups.update(p.name for p in tallies.iterdir() if p.is_dir())
+    for reviews in (d / "reviews" for d in (agent_dir, *old)):
+        if reviews.is_dir():
+            groups.update(p.name for p in reviews.iterdir() if (p / "runs").is_dir())
+    for tallies in (d / "rounds" for d in (tally_dir, *old)):
+        if tallies.is_dir():
+            groups.update(p.name for p in tallies.iterdir() if p.is_dir())
     counts = {g: _rounds_used(agent_dir, tally_dir, g) for g in sorted(groups)}
     return {g: n for g, n in counts.items() if n > 0}
 

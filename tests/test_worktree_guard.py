@@ -1018,9 +1018,9 @@ def test_the_hook_refuses_a_commit_into_a_state_dir_in_the_main_checkout(
     main, _, feature = _store_layout(tmp_path)
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(main))
     monkeypatch.setenv("WFCTL_STATE_DIR", str(main / ".state"))
-    (main / ".state").mkdir()
+    (main / ".state" / "project").mkdir(parents=True)
 
-    refused = _hook(feature, f"git -C {main}/.state commit -m x")
+    refused = _hook(feature, f"git -C {main}/.state/project commit -m x")
     assert refused.exit_code == 2
     assert "would not land on a branch of its own" in (refused.stderr or refused.output)
     assert _hook(feature, f"git -C {feature} commit -m x").exit_code == 0

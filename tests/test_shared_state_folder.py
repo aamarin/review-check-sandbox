@@ -83,7 +83,7 @@ def test_a_verify_on_one_branch_leaves_another_needing_its_own(
     """C3. The result is matched on the commit and the tree, which are the same
     on both branches here."""
     shared = shared_worktrees
-    commit(shared.paths["11-aaa"], "wfctl.json", '{"verify": ["true"]}')
+    commit(shared.paths["11-aaa"], "wfctl.json", '{"verify": [["true"]]}')
     git(shared.paths["22-bbb"], "merge", "-q", "--ff-only", "11-aaa")
     passed = shared.run("11-aaa", "verify")
     assert passed.exit_code == 0, passed.output
