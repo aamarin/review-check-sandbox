@@ -759,7 +759,6 @@ def test_a_test_plan_only_major_still_puts_its_maintainer_decision_in_the_plan()
     assert "before running `/test-planning`" in route
     assert "even when the finding cites only `test-plan.md`" in step
     assert "points to the test plan's entry instead of repeating it" in step
-    assert "A security finding is the exception: its item names only the ID, and its `Escalations` entry gives the ID in place of the question" in step
 
 
 def test_every_open_escalation_gets_an_item_whichever_run_wrote_it() -> None:
@@ -778,16 +777,34 @@ def test_every_open_escalation_gets_an_item_whichever_run_wrote_it() -> None:
     assert "add an item for each open maintainer escalation, as section 3's step on maintainer decisions says" in names
 
 
-def test_a_security_escalation_keeps_the_parts_its_readers_need() -> None:
-    """Code review c1, run 004. The testing rubric accepts an escalation only
-    when it says who decides and what holds until then, so an entry holding
-    just an ID read as a gap. The maintainer's answer is pushed with the plan
-    too, so it can't carry what the question left out."""
-    step = _revise()
-    step = step[step.index("### A decision only the maintainer makes") :]
+def _security_text() -> str:
+    revise = _revise()
+    return revise[revise.index("### What a security finding puts in the plan files") :]
 
-    assert "Keep its `Decides: maintainer`, and a `Held` that doesn't describe the weakness" in step
-    assert "For a security item, record only that it was answered, by whom, and where" in step
+
+def test_one_rule_says_what_a_security_finding_puts_in_the_plan_files() -> None:
+    """Security review s1, runs 003 and 004, and code review c1, run 004.
+    Three fixes each added an exception where a reviewer had found one, and
+    the next review found another place. The rule lists every place once. The
+    testing rubric accepts an escalation only when it says who decides and
+    what holds until then, so the entry keeps both."""
+    rule = _security_text()
+
+    assert "`plan.md` and `test-plan.md` are both pushed" in rule
+    assert "neither one describes a weakness that isn't fixed" in rule
+    assert "The \"Open for the maintainer\" item names only the finding's ID" in rule
+    assert "The `Escalations` entry gives the ID in place of the question, and keeps `Decides: maintainer` and a `Held` that doesn't describe the weakness" in rule
+    assert "The reassessment holds only the finding IDs, the choice, and a line saying the maintainer has the five answers" in rule
+    assert "under the item or on the test plan's `answered:` line, says only that it was answered, by whom, and where" in rule
+    assert _revise().count("a `Held` that doesn't describe the weakness") == 1
+
+
+def test_a_session_that_missed_a_security_answer_asks_for_it_again() -> None:
+    """Security review s1, run 004. The recorded answer leaves out what was
+    decided, so a session started after a restart could guess it."""
+    rule = _security_text()
+
+    assert "A session that finds such an answer and wasn't in that conversation asks the maintainer for it again, and never infers it" in rule
 
 
 def test_tasks_stop_on_an_open_maintainer_escalation() -> None:
@@ -1162,8 +1179,7 @@ def test_a_security_familys_reassessment_keeps_the_mechanism_out_of_the_plan() -
     step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
     skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
 
-    assert "For a security family, the subsection holds only the finding IDs, the choice, and a line saying the maintainer has the five answers" in step
-    assert "Give the maintainer those answers in the conversation" in step
+    assert "A security family's subsection follows the rule under \"What a security finding puts in the plan files\"" in step
     assert "A security family's subsection needs only the finding IDs, the choice, and a line saying the maintainer has the answers" in skill
 
 
