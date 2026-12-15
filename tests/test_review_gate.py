@@ -1340,17 +1340,23 @@ def test_judging_another_branch_creates_no_state_directory(
     assert not state.exists()
 
 
-def test_a_state_dir_override_refuses_judging_another_branch(
-    repos: Repos, guard: Guard, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("command", ["gh pr merge 630", "gh pr create --head 630-x --fill"])
+def test_a_shared_state_folder_judges_another_branch_on_its_own_reviews(
+    repos: Repos, guard: Guard, monkeypatch: pytest.MonkeyPatch, command: str,
 ) -> None:
-    """R5. The override names one branch's directory, and reading it for
-    another would judge that branch against the wrong records."""
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(repos.tmp / "pinned"))
+    """The guard refused here while every branch shared one folder, since it
+    would have judged `630-x` on whichever branch reviewed last. Each branch
+    has its own folder now, so another branch's review still doesn't count and
+    its own does."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(repos.tmp / "shared"))
+    repos.complete(repos.feature, "604-x")
 
-    code, err = guard("gh pr merge 630", repos.main)
-
+    code, err = guard(command, repos.main)
     assert code == 2
-    assert "WFCTL_STATE_DIR names one branch's state directory" in err
+    assert "630-x has commits no review covered" in err
+
+    repos.complete(repos.other, "630-x")
+    assert guard(command, repos.main) == (0, "")
 
 
 def test_a_branch_override_naming_another_branch_than_the_cwd_is_refused(

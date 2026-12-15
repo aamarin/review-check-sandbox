@@ -99,7 +99,9 @@ def _number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def load_branch_events(root: Path, pinned: bool = False) -> dict[str, list[dict]]:
+def load_branch_events(
+    root: Path, pinned: bool = False, unattributed: Path | None = None,
+) -> dict[str, list[dict]]:
     """Every branch's events, keyed by the branch's path under the project state folder.
 
     A branch name with a slash, such as `release/v0.30.0`, sits in a nested

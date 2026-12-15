@@ -994,3 +994,47 @@ def prompted_repo(
     return types.SimpleNamespace(
         root=repo, settings=settings, run=run, drop_rule=drop_rule, auto_approve=auto_approve,
     )
+
+
+@pytest.fixture
+def shared_worktrees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> types.SimpleNamespace:
+    """Two real worktrees, `11-aaa` and `22-bbb`, on one commit, sharing one
+    `WFCTL_STATE_DIR`.
+
+    The shared commit matters. A sign-off or a verify on one branch that reached
+    the other through the folder would cover it there, so a test on two separate
+    commits would pass with the folders still mixed.
+
+    `use(branch)` moves into that branch's worktree, and `run(branch, *args)`
+    runs a command there. Each worktree presents its own session ID, as two
+    agents in two panes do.
+    """
+    from typer.testing import CliRunner
+
+    from tests.test_review import commit, git, review_repo
+    from wfctl.cli import app
+
+    repo = review_repo(tmp_path, monkeypatch)
+    folder = tmp_path / "shared"
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(folder))
+    git(repo, "checkout", "-q", "main")
+    paths = {"11-aaa": tmp_path / "wt-11", "22-bbb": tmp_path / "wt-22"}
+    git(repo, "worktree", "add", "-q", "-b", "11-aaa", str(paths["11-aaa"]), "main")
+    head = commit(paths["11-aaa"], "shared")
+    git(repo, "worktree", "add", "-q", "-b", "22-bbb", str(paths["22-bbb"]), "11-aaa")
+
+    def use(branch: str) -> Path:
+        monkeypatch.chdir(paths[branch])
+        monkeypatch.setenv("WFCTL_SESSION_ID", f"session-{branch}")
+        return paths[branch]
+
+    def run(branch: str, *args: str, input: str | None = None) -> object:
+        use(branch)
+        return CliRunner().invoke(app, list(args), input=input)
+
+    return types.SimpleNamespace(
+        repo=repo, folder=folder, head=head, paths=paths, use=use, run=run,
+    )

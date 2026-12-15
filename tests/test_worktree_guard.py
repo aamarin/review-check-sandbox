@@ -965,13 +965,17 @@ def test_the_hook_allows_a_handoff_into_a_state_root_inside_the_main_checkout(
 def test_the_hook_honours_the_state_dir_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`WFCTL_STATE_DIR` names one state dir, so that dir is exempt and its
-    neighbours in the same checkout are not."""
+    """Every branch's folder under the shared one is exempt, since a handoff
+    writes into a child branch's. The top holds state from an older wfctl, which
+    wfctl no longer changes, so inside another checkout the guard refuses a
+    write there like any other file."""
     monkeypatch.delenv("WFCTL_SPEC_DIR", raising=False)
     main, _, feature = _store_layout(tmp_path)
     monkeypatch.setenv("WFCTL_STATE_DIR", str(main / ".state"))
+    child = main / ".state" / "project" / "130-child"
 
-    assert _hook(feature, f"touch {main}/.state/events.jsonl").exit_code == 0
+    assert _hook(feature, f"cp /tmp/h.md {child}/session-summary.md").exit_code == 0
+    assert _hook(feature, f"touch {main}/.state/events.jsonl").exit_code == 2
     assert _hook(feature, f"touch {main}/.other/events.jsonl").exit_code == 2
 
 
