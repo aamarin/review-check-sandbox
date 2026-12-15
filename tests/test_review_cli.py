@@ -1204,7 +1204,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     assert _review.rounds_in_window(tmp_path / "state", "security") == 1
 
 
-def test_sign_off_with_anything_else_typed_writes_nothing(
+def test_sign_off_with_anything_else_typed_records_no_sign_off(
     tmp_path: Path, repo: Path, terminal: None,
 ) -> None:
     """An `y` or a stray Enter isn't a decision about these commits."""
@@ -1213,7 +1213,7 @@ def test_sign_off_with_anything_else_typed_writes_nothing(
     result = run("review", "sign-off", input="y\n")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[-1].endswith("✗ not signed off; nothing written")
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
     assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
 
 
@@ -2142,7 +2142,7 @@ def test_sign_off_at_a_terminal_still_asks_with_claudecode_set(
     result = run("review", "sign-off", input="y\n")
 
     assert result.exit_code == 1
-    assert "✗ not signed off; nothing written" in result.output
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
 
 
 def test_sign_off_under_claude_code_without_head_refuses_and_names_the_sha(

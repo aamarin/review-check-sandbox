@@ -134,15 +134,14 @@ def test_the_panel_step_says_wfctl_enforces_the_round_cap() -> None:
 
 
 def test_the_panel_step_lists_the_refusals_over_who_ran_a_round() -> None:
-    """The agent's sign-off reads only its own branch's reports, so it refuses when
-    another branch ran a counted round or nothing records which branch did. The list
-    of refusals went out of date when the second one was added (code review c1 and
-    c2 on #1207, run 002)."""
+    """The agent's sign-off reads only its own branch's reports. The skill listed each
+    case where a round may not be this branch's, and the list went out of date with
+    every new case (code review c1 and c2 on #1207, run 002). It gives the rule
+    instead."""
     assert (
-        "It also refuses when another branch for the issue ran any of a group's rounds, "
-        "when an older wfctl didn't record which branch ran them, when the user's last "
-        "sign-off came from an older wfctl, or when this branch ran reviews under an "
-        "earlier name"
+        "It also refuses when wfctl can't show that this branch ran every one of those "
+        "rounds. Another branch for the issue may have run some, or reviews and sign-offs "
+        "from an older wfctl may not record who did."
     ) in _prose()
 
 

@@ -807,7 +807,7 @@ def test_the_agent_does_not_build_on_an_older_wfctls_sign_off(
 
     said = (
         "and 4 of them ran on this branch, but rounds another branch ran may be missing, since "
-        "the last sign-off is from an older wfctl"
+        "the last sign-off couldn't confirm the count"
     )
     assert result.exit_code == 1, result.output
     assert f"{said}, so a person has to sign off" in " ".join(result.output.split())
@@ -818,6 +818,26 @@ def test_the_agent_does_not_build_on_an_older_wfctls_sign_off(
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
     assert sign(fix(repo)).exit_code == 0
+
+
+def test_a_cancelled_sign_off_does_not_claim_it_wrote_nothing(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Code review c2, run 003. The branch's older runs go into the issue's tally before
+    the person answers, so a round started meanwhile gets a later number. They were
+    used either way, and cancelling leaves them counted."""
+    rounds(repo, 4)
+    tally = _paths.resolve_round_dir(repo, OLD) / "rounds"
+    shutil.rmtree(tally)
+    fix(repo)
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+
+    result = CliRunner().invoke(app, ["review", "sign-off"], input="no\n")
+
+    assert result.exit_code == 1
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
+    assert not (state(repo, OLD) / "reviews" / "sign-off.json").exists()
+    assert len(list((tally / "security").iterdir())) == 4
 
 
 def test_a_sign_off_does_not_hide_a_lost_tally(
@@ -834,7 +854,91 @@ def test_a_sign_off_does_not_hide_a_lost_tally(
     said = person_signs_off(repo, monkeypatch).output
 
     assert "so this sign-off couldn't end any added rounds" in said
+    assert "the agent can't sign off at the cap until a later sign-off" in " ".join(said.split())
     assert not tally.exists()
+
+
+def test_a_sign_off_that_could_not_read_the_record_stops_the_agent(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Code review c1 and c2, run 003. This version wrote the sign-off, so the message
+    can't blame an older wfctl."""
+    grant(repo, OLD)
+    rounds(repo, 2)
+    record = _paths.resolve_round_dir(repo, OLD) / "deliveries.json"
+    whole = record.read_text()
+    record.write_text("{")
+    fix(repo)
+    person_signs_off(repo, monkeypatch)
+    record.write_text(whole)
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert "since the last sign-off couldn't confirm the count" in " ".join(result.output.split())
+
+
+def older_reviews_found_a_blocker(repo: Path, branch: str) -> None:
+    """`branch` ran 4 rounds and found a blocker before the tally existed. A second
+    branch then starts from it."""
+    if git(repo, "branch", "--show-current") != branch:
+        git(repo, "branch", "-m", branch)
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    shutil.rmtree(_paths.resolve_round_dir(repo, branch) / "rounds")
+    for p in _paths.project_state_dir(repo).rglob("*.json"):
+        if p.name in ("delivery.json", "deliveries.json"):
+            p.unlink()
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    fix(repo)
+
+
+@pytest.mark.parametrize("first", [OLD, "feat/626-first"])
+def test_another_branchs_reviews_from_before_the_tally_stop_the_agent(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, first: str,
+) -> None:
+    """Code review c1, run 003. No count holds the first branch's rounds, and the second
+    branch has no older sign-off, so every counted round looked complete. A branch
+    name with a slash keeps its state one folder deeper."""
+    older_reviews_found_a_blocker(repo, first)
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    said = f"rounds another branch ran may be missing, since {first} was reviewed with an older wfctl"
+    assert result.exit_code == 1, result.output
+    assert f"{said}, so a person has to sign off" in " ".join(result.output.split())
+    assert said in " ".join(run("review", "start", "security").output.split())
+    found = _review.pending_at_head(repo, SECOND, for_status=True)
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_a_new_delivery_ends_the_doubt_about_another_branchs_older_reviews(repo: Path) -> None:
+    """The usual second PR for an issue. Its first PR merged before the upgrade."""
+    older_reviews_found_a_blocker(repo, OLD)
+    evidence.open_delivery(repo, SECOND, 2)
+    rounds(repo, 4)
+
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_another_issues_older_reviews_do_not_stop_the_agent(repo: Path) -> None:
+    """Issue 62's folder name starts like issue 626's."""
+    git(repo, "checkout", "-q", "-b", "62-other")
+    commit(repo, "other")
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    for p in _paths.project_state_dir(repo).rglob("delivery.json"):
+        p.unlink()
+    git(repo, "checkout", "-q", OLD)
+    grant(repo, OLD)
+    rounds(repo, 4)
+
+    assert sign(fix(repo)).exit_code == 0
 
 
 def test_a_new_delivery_ends_the_doubt_about_an_older_sign_off(
