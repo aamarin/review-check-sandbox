@@ -23,9 +23,9 @@ from typer.testing import CliRunner
 
 from tests.conftest import git_repo
 from tests.test_review import commit, git, push_to_main
-from wfctl import _review
+from wfctl import _review, _review_notes
 from wfctl.cli import app
-from wfctl.core import _paths
+from wfctl.core import BranchIdError, _paths, branch_id, ensure_branch_id
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -60,6 +60,12 @@ def recreate(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
     git(found.repo, "worktree", "remove", "--force", str(path))
     git(found.repo, "branch", "-D", branch)
     git(found.repo, "worktree", "add", "-q", "-b", branch, str(path), found.head)
+
+
+def branches_with_an_id(found: types.SimpleNamespace) -> set[str]:
+    """`637-x` always has one, since `review_repo` gives it one."""
+    lines = git(found.repo, "config", "--local", "--get-regexp", r"^branch\..*\.wfctl-id$")
+    return {line.split()[0].split(".")[1] for line in lines.splitlines()}
 
 
 def ok(found: types.SimpleNamespace, branch: str, *args: str, input: str | None = None) -> str:
@@ -408,6 +414,48 @@ def test_a_sign_off_saved_without_its_event_says_which_part_failed(
     assert "round 1 of 4" in ok(found, BRANCH, "review", "start", "code")
 
 
+def test_sending_the_notes_without_its_event_says_they_were_sent(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """C53. The notes are on `origin` by then, so an error would send the user to
+    send them again."""
+    found = shared_worktrees
+    _review_notes.record(found.paths[BRANCH], found.head, "reviewed by security")
+    own = state(found)
+    own.mkdir(parents=True, exist_ok=True)
+    (own / "events.jsonl").touch()
+    with read_only(own / "events.jsonl"):
+        result = found.run(BRANCH, "store", "reviews")
+
+    assert result.exit_code == 0, result.output
+    assert "⚠ The review notes are sent, but the event for it isn't saved: " in result.output
+    assert "✓ sent review notes to origin" in result.output
+    assert _review_notes.unsent(found.repo) is False
+
+
+def test_a_sign_off_that_names_no_commit_leaves_status_working(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """Status says why a sign-off opens no rounds, and it reads the file again to
+    do so. A damaged file can't be allowed to stop every status run."""
+    found = shared_worktrees
+    write_approvals(found, sha="")
+
+    result = found.run(BRANCH, "status", "--json")
+
+    assert result.exit_code == 0, result.output
+    uncounted = json.loads(result.output)["uncounted_approvals"]
+    assert [u["approval"] for u in uncounted] == ["auto-approve"]
+
+
+def test_a_branch_has_no_id_when_git_cant_run(tmp_path: Path) -> None:
+    """An approval then counts for no branch and the user is asked again, rather
+    than the command stopping on a traceback."""
+    assert branch_id(tmp_path / "gone", BRANCH) is None
+    with pytest.raises(BranchIdError):
+        ensure_branch_id(tmp_path / "gone", BRANCH)
+
+
 def test_a_sign_off_for_another_branch_saves_that_branchs_id(
     shared_worktrees: types.SimpleNamespace, terminal: None,
 ) -> None:
@@ -445,7 +493,7 @@ def test_auto_approve_needs_a_branch_that_exists(
     result = found.run(BRANCH, "auto-approve", "on")
 
     assert result.exit_code == 1, result.output
-    assert "wfctl-id" not in (found.repo / ".git" / "config").read_text()
+    assert branches_with_an_id(found) == {"637-x"}
 
 
 def test_a_sign_off_on_a_detached_head_covers_its_commits_and_opens_no_rounds(
@@ -460,7 +508,7 @@ def test_a_sign_off_on_a_detached_head_covers_its_commits_and_opens_no_rounds(
     assert "⚠ This sign-off covers its commits but opens no more review rounds: " in said
     name = _paths.resolve_branch(found.paths[BRANCH])
     assert found.head not in owed_at(found, name)
-    assert "wfctl-id" not in (found.repo / ".git" / "config").read_text()
+    assert branches_with_an_id(found) == {"637-x"}
 
 
 def owed_at(found: types.SimpleNamespace, name: str) -> tuple[str, ...]:

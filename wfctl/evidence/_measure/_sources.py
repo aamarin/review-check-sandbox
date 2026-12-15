@@ -21,10 +21,10 @@ from wfctl._review import REASONS, REVIEWER_ID, verdict_at_end
 from wfctl.core import load_manifest
 from wfctl.tracker import read_text
 
+from .._events import read_events
 from .._findings import (
     DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
 )
-from .._events import read_events
 from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",

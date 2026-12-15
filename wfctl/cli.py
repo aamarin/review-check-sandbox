@@ -12804,8 +12804,8 @@ def doctor_cmd(
     of done, the record set, record placement, abandoned entries and managed
     hooks) — `npm outdated` and `npm doctor` under one name.
     `_warn_missing_bootstrap`, the double-claimed-key report, the stock PR
-    template note, the old state note, and the missing-agent-layer notice are in neither, because none of them ever
-    becomes a finding. Named rather than counted: a numeral here has gone stale
+    template note, the old state note, and the missing-agent-layer notice are in
+    neither, because none of them ever becomes a finding. Named rather than counted: a numeral here has gone stale
     three times, and one that has to agree with the list beside it is a second
     place to be wrong.
 
