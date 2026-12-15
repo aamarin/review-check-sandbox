@@ -169,7 +169,7 @@ class CapPlace:
     @property
     def choices(self) -> str:
         """The three decisions, each with its own command, since none of them
-        stands in for another (`delivery-rounds-follow-branch`)."""
+        stands in for another (`delivery-rounds-limit-agent-sign-off`)."""
         return "\n".join((
             "  Ask the user which they want, then run it once they say to:",
             "  More review of this work: wfctl review authorize rounds <count> "

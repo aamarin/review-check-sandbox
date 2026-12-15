@@ -474,7 +474,7 @@ first letter.
 default is 4. A delivery is a piece of work on an issue that the user
 authorized. Every branch that names the issue shares the open delivery's rounds,
 and a renamed branch keeps the ones it used
-(`delivery-rounds-follow-branch`). `wfctl review start` refuses a run past the
+(`delivery-rounds-limit-agent-sign-off`). `wfctl review start` refuses a run past the
 cap until the user does one of three things:
 
 1. Adds rounds to the open delivery (using `wfctl review authorize rounds <count>

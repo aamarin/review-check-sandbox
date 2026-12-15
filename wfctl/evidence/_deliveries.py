@@ -2,9 +2,9 @@
 
 A delivery is a piece of work on an issue that the user authorized, and a merge
 doesn't close it. Each one gets its own rounds, and only the user opens the next
-one or adds rounds to the open one (`delivery-rounds-follow-branch`). The issue's
-tally keeps counting up across deliveries, and `deliveries.json` beside it
-records each group's count when a delivery opened
+one or adds rounds to the open one (`delivery-rounds-limit-agent-sign-off`). The
+issue's tally keeps counting up across deliveries, and `deliveries.json` beside
+it records each group's count when a delivery opened
 (`1207-delivery-records-start-counts`).
 
 A record that's lost or broken raises `DeliveryError` instead of reading as
