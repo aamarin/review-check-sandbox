@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: evidence-and-derivation
 ---
 
@@ -136,3 +136,4 @@ change to what git logs touches `earlier_runs` alone.
 ## Log
 
 - 2026-12-15  proposed  — #1207: the maintainer asked for a rename to another issue's number to keep its rounds
+- 2026-12-15  approved  — the maintainer approved it in the #1207 planning session
