@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: component
 governs: design-method
 ---
@@ -211,3 +211,4 @@ gate, so an edit that drops either pointer fails.
   counts as a level-2 answer, which is no longer true, corrected what reads the
   model, listed the stable IDs among what was given up, and named where the
   finished #464 comparison is kept
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/level-2-routes-by-what-is-contested-component.svg sha256:1b9204309f60
