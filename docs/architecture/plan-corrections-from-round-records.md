@@ -8,7 +8,7 @@ governs: evidence-and-derivation, design-method
 
 ## Decision
 
-Before the agent fixes a plan review finding, wfctl counts how many times that rule has already been corrected, using the round records in `findings/plan-review/`. If the count is two or more, or wfctl can't tell, the agent writes a reassessment before it makes another fix.
+Before the agent fixes a plan review finding, wfctl counts how many times that rule has already been corrected, using the round records in `findings/plan-review/`. If the count is two or more, the agent writes a reassessment before it makes another fix. If the count is unknown, the agent recovers the missing history or escalates to the maintainer, and makes no fix until then.
 
 wfctl counts in four steps:
 
@@ -19,7 +19,7 @@ wfctl counts in four steps:
 
 For example, PR-001 is fixed, and then PR-002 is added with `Repeats: PR-001`. Fixing PR-002 brings PR-001 back. The rule has been corrected twice, so wfctl prints 2, and the agent reassesses before the third fix.
 
-An unknown count is never printed as zero. wfctl prints it as unknown, with the corrections it did find and the reviews that have no record.
+An unknown count is never printed as zero. wfctl prints it as unknown, with the corrections it did find and the reviews that have no record. The agent can recover a round by recording a report that's still on disk, or by restoring a round file from the spec store. If neither works, it escalates the finding to the maintainer, the way `/plan-review` already does for a decision only the maintainer makes.
 
 This replaces the count in `design/1039-plan-repeats-counted-from-report.md`. The `Repeats` links and the rest of that record still apply, including what a security finding's reassessment leaves out.
 
@@ -55,20 +55,24 @@ The reviewer owns "is this the same kind of defect as an earlier one?". wfctl ca
 - The agent's `rule` name on each record, matching how commits are counted. We didn't choose this because the agent would decide which of its own fixes count together, and the field is left out of a security finding's record.
 - Counting only findings that go from `open` to `fixed`. We didn't choose this because a fix that didn't work wouldn't count, so an agent could make three failed corrections with no reassessment.
 - Counting each review round once, however many related findings it fixed. This is closer to how commits are counted. We didn't choose this because the accepted record already counts each finding, and counting rounds would delay the reassessment.
+- Reassessing on an unknown count and then going ahead with the fix. We didn't choose this because the agent would be approving what could be a third correction without knowing what the earlier ones were.
 - Finding a missed round from a gap in the round numbers. We didn't choose this because an unrecorded review leaves no gap.
 
 ## Consequences
 
 The count needs no new file and no new field in the round records. The reassessment in `plan.md` gains one line naming its round. The agent records each fix before it counts for the next related finding, so fixes made in the same run count too.
 
-A plan that was already under review when #1182 shipped has reviews with no record. Its older findings read as unknown, so the next fix to one of them needs a reassessment. That reassessment names its round, and the count is known from there.
+A plan that was already under review when #1182 shipped has reviews with no record. Its older findings read as unknown, so the next fix to one of them waits for the maintainer unless the history can be recovered. Once the maintainer answers, the reassessment names its round, and the count is known from there.
 
-If the agent records a round late, after the next review has started, wfctl treats the earlier review as unrecorded. This costs one extra reassessment, and never skips one.
+If the agent records a round late, after the next review has started, wfctl treats the earlier review as unrecorded. This can cost an extra question to the maintainer, and never skips a reassessment.
 
 The third fix can be to the test plan alone. The agent still writes the reassessment in `plan.md`, so a revise run is allowed to edit that section for a finding that cites only `test-plan.md`.
 
 The count still depends on the reviewer linking a repeat. If the reviewer misses one, the finding counts alone, as it does today.
 
+#1224 counts review rounds to decide whether another review is allowed. That's a separate count, and this one doesn't change it.
+
 ## Log
 
 - 2026-12-15  proposed    — #1190 gap 10: a reopened finding lowered the count, so a third fix could go ahead with no reassessment
+- 2026-12-15  proposed    — #1190: an unknown count is recovered or escalated, as the issue now requires
