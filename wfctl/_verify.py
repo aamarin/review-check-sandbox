@@ -199,16 +199,21 @@ def code_identity(repo_root: Path) -> tuple[str, bool]:
 
     A repository with no commits yields an empty sha, which never matches a later
     read. That is honest: there is nothing to verify against yet.
+
+    If `git status` fails, the tree reads as dirty. It prints nothing when it
+    fails, so its output alone would read as a clean tree.
     """
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True
     )
     sha = head.stdout.strip() if head.returncode == 0 else ""
     porcelain = subprocess.run(
-        ["git", "status", "--porcelain", "--", ":/", *_measurement_excludes(repo_root)],
+        # The flag overrides `status.showUntrackedFiles`, which can hide new files.
+        ["git", "status", "--porcelain", "--untracked-files=normal", "--", ":/",
+         *_measurement_excludes(repo_root)],
         cwd=repo_root, capture_output=True, text=True
     )
-    return sha, bool(porcelain.stdout.strip())
+    return sha, porcelain.returncode != 0 or bool(porcelain.stdout.strip())
 
 
 class CommandResult(NamedTuple):
@@ -400,6 +405,10 @@ def _run_and_record(
     append_event(
         agent_dir, "verify", branch=branch, kind=kind, exit=exit_code, sha=sha_before,
         failed=[shlex.join(c) for c in failed], inconclusive=inconclusive,
+        # `wfctl measure` reads the event, not the record, to tell whether the
+        # run was on committed code. `inconclusive` doesn't say, since a tree
+        # that was dirty before and after the run is conclusive.
+        dirty=dirty_before,
         seconds=round(total_seconds, 1),
         # `wfctl timings` groups runs by this text, so it's `shlex.join`: with a
         # plain join, `["a b"]` and `["a", "b"]` would count as one command.

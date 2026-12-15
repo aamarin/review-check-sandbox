@@ -191,6 +191,38 @@ def test_untracked_file_reads_dirty(repo_root: Path) -> None:
     assert dirty is True
 
 
+def test_an_untracked_file_reads_dirty_when_git_hides_untracked_files(repo_root: Path) -> None:
+    """A user can set `status.showUntrackedFiles` to `no`, which leaves new files
+    out of `git status`. A run that tested a new file then read as clean, and
+    `wfctl measure` counted it (#1199)."""
+    _commit(repo_root)
+    subprocess.run(
+        ["git", "-C", str(repo_root), "config", "status.showUntrackedFiles", "no"], check=True,
+    )
+    assert _verify.code_identity(repo_root)[1] is False
+
+    (repo_root / "brand_new.py").write_text("def f(): ...\n")
+
+    assert _verify.code_identity(repo_root)[1] is True
+
+
+def test_a_failed_git_status_reads_dirty(repo_root: Path) -> None:
+    """With a corrupt index, git still names the commit, but `git status` fails
+    and prints nothing. Reading that as clean let `wfctl measure` count the run
+    as one on committed code (#1199)."""
+    _commit(repo_root)
+    index = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    Path(index).write_bytes(b"not an index")
+
+    sha, dirty = _verify.code_identity(repo_root)
+
+    assert len(sha) == 40
+    assert dirty is True
+
+
 def test_commit_moves_the_sha(repo_root: Path) -> None:
     _commit(repo_root)
     first, _ = _verify.code_identity(repo_root)
@@ -503,6 +535,32 @@ def test_the_verify_event_names_its_branch(verify_repo: Path, repo_root: Path) -
     events = [json.loads(line) for line in (verify_repo / "events.jsonl").read_text().splitlines()]
     (verify,) = [e for e in events if e["event"] == "verify"]
     assert verify["branch"] == "69-machine-checked-done"
+
+
+@pytest.mark.parametrize("dirty", [True, False], ids=["dirty", "clean"])
+def test_the_verify_event_says_whether_the_tree_was_dirty(
+    dirty: bool, verify_repo: Path, repo_root: Path,
+) -> None:
+    """`wfctl measure` reads the event, not `verify.json`. Without the flag there,
+    a run on uncommitted changes confirmed a fix (#1199)."""
+    _write_config(repo_root, json.dumps({"verify": [["true"]]}))
+    (repo_root / ".gitignore").write_text(".wfctl-state/\n")
+    subprocess.run(["git", "-C", str(repo_root), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-m", "config"], check=True, capture_output=True,
+    )
+    if dirty:
+        (repo_root / "uncommitted.txt").write_text("x")
+
+    assert _verify.perform(verify_repo, repo_root, "69-machine-checked-done") == 0
+
+    (verify,) = [
+        e for e in map(json.loads, (verify_repo / "events.jsonl").read_text().splitlines())
+        if e["event"] == "verify"
+    ]
+    rec = _verify.load_record(verify_repo)
+    assert rec is not None and rec["dirty"] is dirty
+    assert verify.get("dirty") is dirty
 
 
 def test_every_run_reruns_every_command(verify_repo: Path, repo_root: Path) -> None:
