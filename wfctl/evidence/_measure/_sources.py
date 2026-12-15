@@ -31,6 +31,18 @@ _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "aut
                  "inconclusive")
 
 
+def branch_events(events: list[dict], branch: str, *, shared: bool) -> list[dict]:
+    """The events that count toward `branch`.
+
+    A shared folder holds every branch's events, so only one naming `branch`
+    counts. One that names no branch was written before its event carried the
+    field, and nothing shows whose it is, so it's left out. A per-branch folder
+    holds one branch's events, so all of them count, including any written
+    under the name the branch had before a rename.
+    """
+    return [e for e in events if e.get("branch") == branch] if shared else events
+
+
 def event_records(events: list[dict]) -> list[dict]:
     records = []
     for event in events:

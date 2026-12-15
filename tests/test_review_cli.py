@@ -1122,6 +1122,36 @@ def test_sign_off_lists_the_commits_then_asks_for_the_head_sha(
     assert '"review-sign-off"' in events and head in events
 
 
+def _event_branches(tmp_path: Path, name: str) -> list[object]:
+    lines = (tmp_path / "state" / "events.jsonl").read_text().splitlines()
+    return [e.get("branch") for e in map(json.loads, lines) if e["event"] == name]
+
+
+def test_a_started_run_and_a_sign_off_name_their_branch_in_the_log(
+    tmp_path: Path, repo: Path, terminal: None,
+) -> None:
+    """`WFCTL_STATE_DIR` gives every branch one log, and `wfctl measure` counts
+    only the events that name the branch it measures (#1196)."""
+    head = commit(repo, "a")
+    assert run("review", "start", "security").exit_code == 0
+    assert run("review", "sign-off", input=f"{head[:7]}\n").exit_code == 0
+
+    assert _event_branches(tmp_path, "review-start") == ["637-x"]
+    assert _event_branches(tmp_path, "review-sign-off") == ["637-x"]
+
+
+def test_the_first_groups_sign_off_names_its_branch_in_the_log(
+    tmp_path: Path, repo: Path, terminal: None,
+) -> None:
+    declare_on_main(tmp_path, repo, RABBIT_FIRST)
+    head = commit(repo, "a")
+
+    result = run("review", "sign-off", "--group", "rabbit", input=f"{head[:7]}\n")
+
+    assert result.exit_code == 0, result.output
+    assert _event_branches(tmp_path, "review-first-sign-off") == ["637-x"]
+
+
 def test_sign_off_records_each_groups_rounds_for_the_window_after_it(
     tmp_path: Path, repo: Path, terminal: None, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
