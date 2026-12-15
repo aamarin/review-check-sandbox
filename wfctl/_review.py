@@ -1137,6 +1137,21 @@ def _old_rounds_in_window(recorded: Mapping[str, int] | None, group: str) -> Old
     return replace(old, count=left) if old and left > 0 else None
 
 
+def old_rounds_reach_cap(
+    agent_dir: Path, group: str, branch_id: str | None, cap: int,
+) -> bool:
+    """Whether `group`'s old rounds since the user's last sign-off reach the cap
+    without any of this branch's own.
+
+    The agent's sign-off refuses then. The old rounds reviewed some other
+    branch, so signing off would cover commits no reviewer read. The count is
+    the old folder's and not the tally's, since the tally is raised to include
+    old rounds and can't show which ones they were.
+    """
+    old = _old_rounds_in_window(signed_off_rounds(agent_dir, branch_id), group)
+    return old is not None and old.count >= cap
+
+
 def _tally_round(rounds_dir: Path, group: str, used: int) -> None:
     """Record one more round, where `used` is the rounds already counted.
 
@@ -2300,13 +2315,14 @@ class HeadCoverage:
     the trunk's first group, if any, so a remedy can name its own sign-off
     rather than the ordinary one. `agent_may_sign` says whether the agent's
     sign-off would get past the checks that read only the state dir: the
-    grant, one agent sign-off per user sign-off, a completed latest run in
-    each group that owes commits, and no blocker in the last completed round.
+    grant, one agent sign-off per user sign-off, no group capped by old rounds
+    alone, a completed latest run in each group that owes commits, and no
+    blocker in the last completed round.
     Once every group that owes commits is capped, it also holds the notes
     recount the command runs. Status points an unattended run at that
     sign-off only when those checks pass. It still reads `capped` beside it,
     since the sign-off also waits for every group that owes commits to use
-    its rounds. `agent_sign_off_open` holds the first two checks and no
+    its rounds. `agent_sign_off_open` holds the first three checks and no
     blocker in a capped group, none of which a round of another group can
     change, so status sends the run to a group with rounds left only while
     they pass.
@@ -2373,14 +2389,15 @@ def pending_at_head(
         own_id = core.branch_id(repo_root, branch, timeout)
         cap, capped = _capped(repo_root, branch, agent_dir, pending, own_id, timeout)
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
-        may_sign = bool(capped) and agent_may_sign(
-            agent_dir, groups, pending, own_id, rounds_dir,
+        may_sign = bool(capped) and cap is not None and agent_may_sign(
+            agent_dir, groups, pending, own_id, cap, rounds_dir,
         )
         # A capped group never runs again, so another group's round can't
-        # clear its blocker, and that round would be spent before the run
-        # stops for the user anyway.
+        # clear its blocker or replace its old rounds, and that round would be
+        # spent before the run stops for the user anyway.
         sign_off_open = (
-            bool(capped) and agent_sign_off_open(agent_dir, own_id)
+            bool(capped) and cap is not None and agent_sign_off_open(agent_dir, own_id)
+            and not any(old_rounds_reach_cap(agent_dir, g, own_id, cap) for g in capped)
             and not _capped_blocker(agent_dir, groups, capped, own_id, rounds_dir)
         )
         if may_sign and cap is not None and set(pending) <= set(capped):
@@ -2430,12 +2447,13 @@ def _capped_blocker(
 
 def agent_may_sign(
     agent_dir: Path, groups: Sequence[Group], owing: Collection[str],
-    branch_id: str | None, rounds_dir: Path | None = None,
+    branch_id: str | None, cap: int, rounds_dir: Path | None = None,
 ) -> bool:
     """Whether the agent's sign-off would get past the refusals that read only
     the state dir: a grant is behind the mode, the agent hasn't signed off
-    since the user's last sign-off, the latest run of every group in `owing`
-    has completed, and no group's last completed run reports a blocker.
+    since the user's last sign-off, no group in `owing` reached `cap` on old
+    rounds alone, the latest run of each has completed, and no group's last
+    completed run reports a blocker.
 
     Status and the cap refusal in `review start` both read it, so neither
     sends an unattended run toward a sign-off that refuses, and the skills
@@ -2454,6 +2472,8 @@ def agent_may_sign(
         return False
     try:
         for name in owing:
+            if old_rounds_reach_cap(agent_dir, name, branch_id, cap):
+                return False
             latest = latest_run(agent_dir, name)
             if latest is not None and not latest.record.get("completed_at"):
                 return False

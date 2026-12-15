@@ -3033,7 +3033,7 @@ def test_coverage_for_status_answers_no_when_a_state_file_cant_be_read(
     _review.agent_sign_off(agent_dir, commit(repo, "b"), None)
     _review.sign_off_path(agent_dir).write_text("{not json")
 
-    assert not _review.agent_may_sign(agent_dir, [SECURITY], (), BRANCH_ID)
+    assert not _review.agent_may_sign(agent_dir, [SECURITY], (), BRANCH_ID, 4)
 
 
 def test_coverage_for_the_guard_reads_no_caps_and_creates_no_tally_folder(

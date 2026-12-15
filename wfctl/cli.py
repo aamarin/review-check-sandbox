@@ -49,6 +49,7 @@ from wfctl.core import (
     spec_root_declaration,
     touched_on_this_branch,
     trunk_branch,
+    unattributed_state_dir,
 )
 
 if TYPE_CHECKING:
@@ -423,6 +424,38 @@ def _report_unfilled_in_flight(agent_dir: Path) -> None:
         )
 
 
+# The names an older wfctl wrote at the top of a shared folder. The folder can
+# also be a Git repository, and it holds each project's folder, so only these
+# mean there's old state.
+_OLD_STATE_NAMES = (
+    "mode.json", "events.jsonl", "verify.json", "verify-light.json", "pre-open.json",
+    "session-summary.md", "reviews", "rounds", "unsaved",
+)
+
+
+def _report_old_state() -> None:
+    """Say that the shared folder holds state that names no branch, and that it
+    grants nothing.
+
+    After an upgrade, auto-approve reads off and a new branch can start past
+    round 1, and this is where the user learns why. Never a finding: nothing in
+    the repository is wrong, and wfctl leaves the files for the user to keep.
+    """
+    folder = unattributed_state_dir()
+    if folder is None:
+        return
+    found = [
+        f"{name}/" if (folder / name).is_dir() else name
+        for name in _OLD_STATE_NAMES if (folder / name).exists()
+    ]
+    if not found:
+        return
+    _say(
+        f"ℹ {folder} holds state from an older wfctl that names no branch: {', '.join(found)}"
+    )
+    _say("  It grants nothing, and wfctl won't change it. Its review rounds still count.")
+
+
 def _report_stale_handoff(agent_dir: Path, branch: str) -> None:
     """Say when the last stop left the handoff exactly as it found it (#354).
 
@@ -512,6 +545,7 @@ def start_cmd(
     agent_dir, repo_root, branch, _ = _resolve_context()
     _report_unfilled_in_flight(agent_dir)
     _report_stale_handoff(agent_dir, branch)
+    _report_old_state()
     spec_dir = resolve_spec_dir(branch, repo_root)
 
     # Before the early return, not after. `start` is idempotent about the session
@@ -9726,6 +9760,15 @@ def review_agent_sign_off_cmd(
         rounds_dir = resolve_round_dir(repo_root, branch, create=False)
         counted = person and _review.signed_off_rounds(agent_dir, own_id) is not None
         since = f" since the sign-off at {person[:7]}" if person and counted else " on this branch"
+        # Before the rounds left, since a group capped by old rounds keeps the
+        # sign-off refused whatever another group's next round finds.
+        for g in groups:
+            if g.name in owing and _review.old_rounds_reach_cap(agent_dir, g.name, own_id, cap):
+                refuse(
+                    f"✗ {g.name} reached the cap on rounds from an older wfctl, which name "
+                    "no branch.",
+                    stop,
+                )
         for g in groups:
             if g.name not in owing:
                 continue
@@ -12761,7 +12804,7 @@ def doctor_cmd(
     of done, the record set, record placement, abandoned entries and managed
     hooks) — `npm outdated` and `npm doctor` under one name.
     `_warn_missing_bootstrap`, the double-claimed-key report, the stock PR
-    template note, and the missing-agent-layer notice are in neither, because none of them ever
+    template note, the old state note, and the missing-agent-layer notice are in neither, because none of them ever
     becomes a finding. Named rather than counted: a numeral here has gone stale
     three times, and one that has to agree with the list beside it is a second
     place to be wrong.
@@ -12812,6 +12855,7 @@ def doctor_cmd(
     # becoming a finding, so they have no bearing on the exit code to contribute.
     _warn_missing_bootstrap(repo_root)
     _report_stock_pr_template(repo_root)
+    _report_old_state()
     _report_double_claimed_keys(
         repo_root,
         only=extract_issue_key(resolve_branch(repo_root), tracker.load_key_pattern(repo_root))
