@@ -12,14 +12,16 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.test_review import SECURITY, commit, git, review_repo
-from wfctl import _review, evidence
+from tests.test_review import SECURITY, commit, git, push_to_main, review_repo
+from tests.test_review_cli import RABBIT_FIRST
+from wfctl import _evidence, _review, _review_notes, evidence
 from wfctl.cli import app
 from wfctl.core import _paths
 
@@ -304,6 +306,161 @@ def test_a_malformed_round_file_never_hides_a_lost_record(repo: Path, text: str)
     result = run("review", "start", "security")
     assert result.exit_code == 1, result.output
     assert "1 round names a delivery" in " ".join(result.output.split())
+
+
+# --- what the cap says --------------------------------------------------------------
+
+
+def at_the_cap(repo: Path, branch: str = BRANCH) -> list[str]:
+    """What `review start` says at the cap, after checking that status gives the
+    same count and the same choices."""
+    result = run("review", "start", "security")
+    assert result.exit_code == 1, result.output
+    lines = result.output.splitlines()
+    reading = _evidence.review(_at_review(repo, branch))
+    assert reading.reason is not None and reading.remedy is not None
+    assert lines[0].removeprefix("✗ ") in reading.reason
+    assert reading.remedy.splitlines() == lines[-4:]
+    return lines
+
+
+def _at_review(repo: Path, branch: str) -> Any:
+    """What the review step reads once implement is done, on the real coverage."""
+    from tests.test_evidence import _implemented
+
+    coverage = _review.pending_at_head(repo, branch, for_status=True)
+    pending = {"security": coverage.pending["security"]}
+    return _implemented(repo, replace(coverage, pending=pending))
+
+
+def test_the_cap_message_names_the_delivery_and_each_choice(repo: Path) -> None:
+    """C22 of #1207. The maintainer's three decisions each have their own command,
+    so nobody signs off on unreviewed commits only to get more rounds."""
+    start_rounds(4)
+    head = git(repo, "rev-parse", "--short=7", "HEAD")
+
+    assert at_the_cap(repo) == [
+        "✗ security has used 4 of 4 rounds in delivery 1 of #1079, and 4 of them ran on this branch",
+        "  Ask the user which they want, then run it once they say to:",
+        '  More review of this work: wfctl review authorize rounds <count> --delivery 1 --reason "<why>"',
+        '  A new delivery: wfctl review authorize delivery 2 --reason "<why>"',
+        f"  Accept the commits unreviewed: wfctl review sign-off --head {head}",
+    ]
+
+
+@pytest.mark.parametrize(("here", "before_this_change"), [(0, False), (1, False), (1, True), (3, True)])
+def test_the_cap_message_counts_the_rounds_this_branch_ran(
+    repo: Path, here: int, before_this_change: bool,
+) -> None:
+    """C22. The #1079 branch met the cap with none of its own rounds used, and
+    the message has to show that. A round an older wfctl counted names no
+    branch, so the branch's run records stand in for it."""
+    start_rounds(4 - here)
+    git(repo, "checkout", "-q", "-b", "1079-second")
+    commit(repo, "b")
+    start_rounds(here)
+    if before_this_change:
+        for p in issue_dir(repo).parent.rglob("round.json"):
+            p.unlink()
+        for p in issue_dir(repo).parent.rglob("delivery.json"):
+            p.unlink()
+        record_path(repo).unlink()
+
+    assert at_the_cap(repo, "1079-second")[0] == (
+        f"✗ security has used 4 of 4 rounds in delivery 1 of #1079, and {here} of them "
+        "ran on this branch"
+    )
+
+
+def test_a_malformed_round_file_is_not_counted_as_this_branchs(repo: Path) -> None:
+    """C22. It names no branch, and nothing shows this one ran it."""
+    start_rounds(4)
+    (tally_folder(repo, 2) / "round.json").write_text("{")
+
+    assert "and 3 of them ran on this branch" in at_the_cap(repo)[0]
+
+
+def test_the_cap_message_counts_added_rounds_and_only_this_deliverys(repo: Path) -> None:
+    """C22. The earlier delivery's rounds are over, so the message leaves them out."""
+    start_rounds(2)
+    evidence.open_delivery(repo, BRANCH, 2)
+    evidence.add_rounds(repo, BRANCH, 2, 1)
+    start_rounds(5)
+
+    lines = at_the_cap(repo)
+    assert lines[0] == (
+        "✗ security has used 5 of 5 rounds in delivery 2 of #1079, and 5 of them ran on this branch"
+    )
+    assert "authorize delivery 3" in lines[3]
+
+
+def test_a_count_past_a_lowered_cap_does_not_read_as_a_miscount(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C22. "4 of 3" would look like wfctl counted wrong."""
+    start_rounds(4)
+    cap = _review.trunk_rounds(repo)
+    monkeypatch.setattr(_review, "trunk_rounds", lambda *_, **__: replace(cap, cap=3))
+
+    assert at_the_cap(repo)[0] == (
+        "✗ security has used 4 rounds in delivery 1 of #1079, more than the 3 it allows, "
+        "and 4 of them ran on this branch"
+    )
+
+
+def test_a_first_group_at_the_cap_is_offered_only_its_own_sign_off(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """C48. It reviews once for each branch. More rounds would go to every group,
+    and an ordinary sign-off would waive security and code."""
+    push_to_main(tmp_path, repo, "wfctl.json", RABBIT_FIRST)
+    git(repo, "rebase", "-q", "origin/main")
+    start_rounds(4, "rabbit")
+
+    result = run("review", "start", "rabbit")
+
+    assert result.exit_code == 1, result.output
+    assert "authorize" not in result.output
+    assert "--group rabbit" in result.output.splitlines()[-1]
+
+
+def test_a_release_branch_signs_off_as_before(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C44. It names no issue, so it has no delivery to end."""
+    start_rounds(1)
+    evidence.open_delivery(repo, BRANCH, 2)
+    before = record_path(repo).read_bytes()
+    release = "release/v0.33.0"
+    git(repo, "checkout", "-q", "-b", release)
+    head = commit(repo, "b")
+
+    assert _sign_off_command(repo, monkeypatch).exit_code == 0
+
+    assert _review.pending_at_head(repo, release).pending == {}
+    note = git(repo, "notes", "--ref=wfctl-review", "show", head)
+    assert note.split("\n") == [_review_notes.SIGN_OFF_LINE]
+    assert record_path(repo).read_bytes() == before
+
+
+def test_rounds_added_during_a_sign_offs_prompt_still_apply(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C60. The sign-off ends what the user had given when it began to ask, and
+    not rounds they gave while they read it."""
+    start_rounds(4)
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    head = git(repo, "rev-parse", "HEAD")
+
+    def add_meanwhile(_: str = "") -> str:
+        evidence.add_rounds(repo, BRANCH, 1, 2)
+        return head[:7]
+
+    monkeypatch.setattr("builtins.input", add_meanwhile)
+    assert run("review", "sign-off").exit_code == 0
+    commit(repo, "b")
+
+    assert "round 1 of 6" in run("review", "start", "security").output
 
 
 # --- interrupted and concurrent starts ----------------------------------------------

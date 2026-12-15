@@ -445,6 +445,32 @@ def test_a_new_delivery_keeps_an_earlier_blocker_in_the_agents_way(
     assert sign(fix(repo)).exit_code == 0
 
 
+def test_rounds_added_while_the_agent_signs_off_stop_it(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C60 of #1207. The user just gave the delivery more rounds, so the review
+    isn't over and the agent can't end it."""
+    monkeypatch.delenv("WFCTL_STATE_DIR")
+    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    real = _review_notes.agent_sign_off_counts
+
+    def add_after_the_checks(*args: object, **kwargs: object) -> object:
+        found = real(*args, **kwargs)  # type: ignore[arg-type]
+        evidence.add_rounds(repo, "637-x", 1, 2)
+        return found
+
+    monkeypatch.setattr(_review_notes, "agent_sign_off_counts", add_after_the_checks)
+
+    result = sign(tip)
+
+    assert result.exit_code == 1, result.output
+    assert "✗ security has run 4 of 6 rounds" in result.output
+    assert "Nothing written." in result.output
+    assert _review.agent_signed_off(_paths.resolve_agent_dir(repo, "637-x")) is None
+
+
 def test_review_start_still_refuses_after_an_agent_sign_off(
     tmp_path: Path, repo: Path,
 ) -> None:

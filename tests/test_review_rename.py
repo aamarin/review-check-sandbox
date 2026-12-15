@@ -61,7 +61,9 @@ def test_a_rename_keeps_the_round_count(repo: Path) -> None:
     result = run("review", "start", "security")
 
     assert result.exit_code == 1, result.output
-    assert "security has run 4 of 4 rounds" in result.output
+    assert (
+        "security has used 4 of 4 rounds in delivery 1 of #626, and 4 of them ran on this branch"
+    ) in result.output
 
 
 def test_a_rename_keeps_the_count_of_runs_recorded_before_the_tally(repo: Path) -> None:
@@ -75,7 +77,9 @@ def test_a_rename_keeps_the_count_of_runs_recorded_before_the_tally(repo: Path) 
     result = run("review", "start", "security")
 
     assert result.exit_code == 1, result.output
-    assert "security has run 4 of 4 rounds" in result.output
+    assert (
+        "security has used 4 of 4 rounds in delivery 1 of #626, and 4 of them ran on this branch"
+    ) in result.output
 
 
 def test_a_second_branch_on_the_same_issue_shares_the_count(repo: Path) -> None:
@@ -88,6 +92,7 @@ def test_a_second_branch_on_the_same_issue_shares_the_count(repo: Path) -> None:
     result = run("review", "start", "security")
 
     assert result.exit_code == 1, result.output
+    assert "and 0 of them ran on this branch" in result.output
 
 
 def test_another_issue_starts_its_own_count(repo: Path) -> None:
@@ -113,7 +118,9 @@ def test_a_rename_drops_the_branchs_sign_off_and_the_cap_still_holds(repo: Path)
     result = run("review", "start", "security")
 
     assert result.exit_code == 1, result.output
-    assert "security has run 4 of 4 rounds" in result.output
+    assert (
+        "security has used 4 of 4 rounds in delivery 1 of #626, and 4 of them ran on this branch"
+    ) in result.output
 
 
 def test_a_review_finished_on_a_stacked_branch_does_not_cover_its_parent(repo: Path) -> None:
@@ -329,6 +336,9 @@ def refused_at_the_cap(repo: Path, branch: str, earlier: str) -> None:
     result = run("review", "start", "security")
     assert result.exit_code == 1, result.output
     assert "4 of 4 rounds" in result.output
+    # A branch with no issue has no delivery to name, so its message stays short.
+    here = "and 4 of them ran on this branch" if branch[0].isdigit() else "rounds on this branch"
+    assert here in result.output
     assert f"4 of them ran while this branch was named {earlier}" in result.output
     assert "security" in capped(repo, branch)
 
@@ -405,6 +415,29 @@ def test_a_rename_into_a_used_issue_charges_only_the_renamed_branch(repo: Path) 
     assert run("review", "start", "security").exit_code == 1
     git(repo, "checkout", "-q", "983-other")
     assert "round 4 of 4" in run("review", "start", "security").output
+
+
+def test_a_rename_into_an_issue_reviewed_before_this_change_counts_no_round_twice(
+    repo: Path,
+) -> None:
+    """C22 of #1207. The issue's 2 rounds name no branch, and this branch's 2 runs
+    are stored under another issue. They can't also stand in for the issue's."""
+    start_rounds(2)
+    git(repo, "checkout", "-q", "-b", "983-other", "main")
+    commit(repo, "b")
+    start_rounds(2)
+    for p in state(repo, OLD).parent.rglob("*.json"):
+        if p.name in ("round.json", "delivery.json", "deliveries.json"):
+            p.unlink()
+    git(repo, "branch", "-m", OLD, NEW)
+    git(repo, "checkout", "-q", NEW)
+
+    result = run("review", "start", "security")
+
+    assert (
+        "security has used 4 of 4 rounds in delivery 1 of #983, and 2 of them ran on this branch"
+    ) in result.output
+    assert f"2 of them ran while this branch was named {OLD}" in result.output
 
 
 # --- what ends the earlier rounds -----------------------------------------------------
