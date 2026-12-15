@@ -6,11 +6,12 @@ import subprocess
 import types
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from wfctl._evidence import _REQUIRED_PLAN_SECTIONS, _REQUIRED_SPEC_SECTIONS
+from wfctl.core import resolve_agent_dir, resolve_branch
 from wfctl.core._paths import spec_scan
 from wfctl._plan_review import REPORT_NAME, identity
 
@@ -76,6 +77,40 @@ def git_repo(path: Path) -> Path:
     return path
 
 
+def use_state_folder(
+    monkeypatch: pytest.MonkeyPatch, folder: Path, repo: Path, branch: str,
+) -> Path:
+    """Point `WFCTL_STATE_DIR` at `folder`, and return the state dir `branch`
+    gets inside it.
+
+    It asks `resolve_agent_dir` rather than building the path, so a test that
+    isn't about the layout doesn't depend on it. `test_paths.py` tests the
+    layout."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(folder))
+    return resolve_agent_dir(repo, branch)
+
+
+def stub_commands(
+    monkeypatch: pytest.MonkeyPatch, fake: Callable[..., subprocess.CompletedProcess[str]],
+) -> None:
+    """Answer every `subprocess.run` with `fake`, except git's.
+
+    wfctl asks git for the project's name to find the state folder, so a fake
+    that answered that call too would move the state or record an extra call."""
+    real_run = subprocess.run
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return real_run(argv, **kwargs) if argv[0] == "git" else fake(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def repo_of(agent_dir: Path) -> Path:
+    """The repository the `agent_dir` fixture built, which holds its state
+    folder: `<repo>/.wfctl-state/<project>/<branch>`."""
+    return agent_dir.parents[2]
+
+
 def reviewed_branch(path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """`path` as a repository whose feature branch has nothing left to review.
 
@@ -95,15 +130,15 @@ def finished_branch(path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """`path` as a `reviewed_branch` whose pre-open result is recorded too, so
     a story with every task closed reads complete.
 
-    The state dir is pinned to `path` itself, because these tests hand `path`
-    to `build_report` as the state dir, and a walk built without one resolves
-    the state dir from the environment. Left unpinned, that walk would read
-    the developer's XDG state dir, and the result written here would land
-    there.
+    The result is recorded twice. These tests hand `path` to `build_report` as
+    the state dir, while a walk built without one resolves the branch's state
+    dir from the environment. `WFCTL_STATE_DIR` is set so that walk doesn't
+    read the developer's XDG state dir.
     """
     reviewed_branch(path, monkeypatch)
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(path))
+    state = use_state_folder(monkeypatch, path, path, "1-feature")
     pre_opened(path, path)
+    pre_opened(path, state)
     return path
 
 
@@ -411,12 +446,11 @@ def agent_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         ["git", "-C", str(tmp_path), "commit", "-m", "init"],
         check=True, capture_output=True,
     )
-    d = tmp_path / ".wfctl-state"
-    d.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(d))
     monkeypatch.setenv("WFCTL_BRANCH", "342-state-workflow")
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(tmp_path))
-    return d
+    return use_state_folder(
+        monkeypatch, tmp_path / ".wfctl-state", tmp_path, "342-state-workflow",
+    )
 
 
 @pytest.fixture
@@ -686,12 +720,12 @@ def storyctl_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.Simpl
         check=True, capture_output=True,
     )
 
-    agent_dir = tmp_path / ".agent-runs"
-    agent_dir.mkdir()
+    agent_dir = use_state_folder(
+        monkeypatch, tmp_path / ".agent-runs", tmp_path, "418-storyctl",
+    )
     spec_dir = tmp_path / "specs" / "418-storyctl"
     spec_dir.mkdir(parents=True)
 
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(agent_dir))
     monkeypatch.setenv("WFCTL_BRANCH", "418-storyctl")
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(tmp_path / "specs"))
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(tmp_path))
@@ -962,9 +996,7 @@ def prompted_repo(
     from wfctl.guard import _hook
 
     repo = git_repo(tmp_path / "repo")
-    state = tmp_path / "state"
-    state.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    state = use_state_folder(monkeypatch, tmp_path / "state", repo, resolve_branch(repo))
     settings = repo / ".claude" / "settings.json"
     settings.parent.mkdir()
     rules = [f"Bash({e.text}:*)" for e in PROMPTED]

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-import wfctl.tracker._tracker as _tracker
+from tests.conftest import repo_of, stub_commands
 from wfctl.cli import app
 
 runner = CliRunner()
@@ -66,7 +66,7 @@ def _answers(monkeypatch: pytest.MonkeyPatch, change: object, issue: object) -> 
             return subprocess.CompletedProcess(argv, nxt, stdout="", stderr="unreachable")
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(nxt), stderr="")
 
-    monkeypatch.setattr(_tracker.subprocess, "run", fake_run)
+    stub_commands(monkeypatch, fake_run)
     return seen
 
 
@@ -77,7 +77,7 @@ def _require(repo_root: Path, *keys: str) -> None:
 def test_a_change_missing_what_its_issue_carries_is_reported_and_exits_one(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     _answers(monkeypatch, change={"labels": []}, issue={"labels": ["P1"]})
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
@@ -92,7 +92,7 @@ def test_a_change_carrying_everything_expected_exits_zero_and_says_what_it_read(
     Naming each key it verified is what separates a run that passed from one
     that checked nothing — the same distinction the `ℹ` state below carries.
     """
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     _answers(monkeypatch, change={"labels": ["P1"]}, issue={"labels": ["P1"]})
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 0
@@ -103,7 +103,7 @@ def test_nothing_required_and_nothing_to_inherit_says_so_rather_than_passing(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`ℹ`, never `✓`. A check that did nothing must not look like one that passed."""
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     _answers(monkeypatch, change={"milestone": None}, issue={"milestone": None})
     result = runner.invoke(app, ["change", "check", "305"])
     assert result.exit_code == 0
@@ -124,7 +124,7 @@ def test_a_backend_that_declines_fields_is_skipped_and_says_how_to_fix_it(
     remedy appears. It used to name `install-skills --tracker`, which refreshes
     nothing since the GitHub backend became built in (#266).
     """
-    _configure(agent_dir.parent, {"verbs": {"list": ["gh"]}, "changes": {"list": ["gh"]}})
+    _configure(repo_of(agent_dir), {"verbs": {"list": ["gh"]}, "changes": {"list": ["gh"]}})
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 0
     assert "skipping" in result.output
@@ -141,7 +141,7 @@ def test_no_tracker_at_all_is_skipped_not_failed(agent_dir: Path) -> None:
 def test_a_change_read_that_did_not_return_exits_non_zero(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     _answers(monkeypatch, change=1, issue={})
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
@@ -151,7 +151,7 @@ def test_a_change_read_that_did_not_return_exits_non_zero(
 def test_a_timed_out_read_exits_non_zero_without_a_traceback(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     _answers(monkeypatch, change=subprocess.TimeoutExpired(["gh"], 15), issue={})
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
@@ -167,8 +167,8 @@ def test_an_issue_read_that_failed_still_reports_what_was_checkable(
     the run still refuses, because a run that saw half of what it needed must
     never exit like a clean one.
     """
-    _configure(agent_dir.parent)
-    _require(agent_dir.parent, "assignees")
+    _configure(repo_of(agent_dir))
+    _require(repo_of(agent_dir), "assignees")
     _answers(monkeypatch, change={"assignees": []}, issue=1)
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
@@ -179,7 +179,7 @@ def test_an_issue_read_that_failed_still_reports_what_was_checkable(
 def test_a_payload_the_verb_never_flattened_names_the_config_not_a_traceback(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     _answers(monkeypatch, change={"labels": [{"name": "P1"}]}, issue={})
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
@@ -197,9 +197,9 @@ def test_a_malformed_change_check_declaration_is_reported_before_any_read(
     put a tracker's failure in front of a reader whose actual problem is a file
     in their own repo.
     """
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
     seen = _answers(monkeypatch, change={}, issue={})
-    (agent_dir.parent / "wfctl.json").write_text(json.dumps({"change_check": "assignees"}))
+    (repo_of(agent_dir) / "wfctl.json").write_text(json.dumps({"change_check": "assignees"}))
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
     assert "change_check" in result.output
@@ -225,8 +225,8 @@ def test_list_and_view_still_dispatch_to_the_backend(
         calls.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
-    monkeypatch.setattr(_tracker.subprocess, "run", fake_run)
-    _configure(agent_dir.parent)
+    stub_commands(monkeypatch, fake_run)
+    _configure(repo_of(agent_dir))
     runner.invoke(app, ["change", "view", "128"])
     assert calls == [["gh", "pr", "view", "128"]]
 
@@ -243,8 +243,8 @@ def test_a_branch_with_no_issue_key_still_checks_what_the_repo_requires(
     the repository's own requirements are knowable without one.
     """
     monkeypatch.setenv("WFCTL_BRANCH", "docs-typo")
-    _configure(agent_dir.parent)
-    _require(agent_dir.parent, "assignees")
+    _configure(repo_of(agent_dir))
+    _require(repo_of(agent_dir), "assignees")
     seen = _answers(monkeypatch, change={"assignees": []}, issue={"labels": ["P1"]})
     result = runner.invoke(app, ["change", "check", "305"])
     assert result.exit_code == 1
@@ -265,7 +265,7 @@ def test_a_declined_issue_read_is_not_reported_as_an_issue_with_nothing_set(
     from the only thing that would fix it.
     """
     _configure(
-        agent_dir.parent,
+        repo_of(agent_dir),
         {"verbs": {"list": ["gh"]},
          "changes": {"list": ["gh"], "fields": ["gh", "pr", "view", "{id}"]}},
     )
@@ -286,12 +286,12 @@ def test_backend_stderr_carrying_markup_is_shown_rather_than_eaten(
     diagnostic costs everything. `_tracker.dispatch` answers this with
     `markup=False`; these lines carry a marker of their own and escape instead.
     """
-    _configure(agent_dir.parent)
+    _configure(repo_of(agent_dir))
 
     def fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="[error] no [/x]")
 
-    monkeypatch.setattr(_tracker.subprocess, "run", fake_run)
+    stub_commands(monkeypatch, fake_run)
     result = runner.invoke(app, ["change", "check", "301"])
     assert result.exit_code == 1
     assert "[error]" in result.output
@@ -304,8 +304,8 @@ def test_a_key_as_long_as_the_column_still_has_a_gap_after_it(
     """`reviewRequests` is exactly the width the column used to be fixed at, and
     ships in the default payload — so the shipped config rendered
     `reviewRequestsempty; …` with no separator at all."""
-    _configure(agent_dir.parent)
-    _require(agent_dir.parent, "reviewRequests")
+    _configure(repo_of(agent_dir))
+    _require(repo_of(agent_dir), "reviewRequests")
     _answers(monkeypatch, change={"reviewRequests": []}, issue={})
     result = runner.invoke(app, ["change", "check", "301"])
     assert "reviewRequests " in result.output
@@ -327,11 +327,11 @@ def test_a_verdict_over_an_unread_issue_says_what_it_did_not_cover(
     that the run says which half it covered.
     """
     _configure(
-        agent_dir.parent,
+        repo_of(agent_dir),
         {"verbs": {"list": ["gh"]},
          "changes": {"list": ["gh"], "fields": ["gh", "pr", "view", "{id}"]}},
     )
-    _require(agent_dir.parent, "assignees")
+    _require(repo_of(agent_dir), "assignees")
     _answers(monkeypatch, change={"assignees": ["aamarin"]}, issue={})
     result = runner.invoke(app, ["change", "check", "311"])
     assert result.exit_code == 0
@@ -350,8 +350,8 @@ def test_a_branch_with_no_issue_key_claims_no_missing_coverage(
     to skim past it in the case above, where it is the whole point.
     """
     monkeypatch.setenv("WFCTL_BRANCH", "docs-typo")
-    _configure(agent_dir.parent)
-    _require(agent_dir.parent, "assignees")
+    _configure(repo_of(agent_dir))
+    _require(repo_of(agent_dir), "assignees")
     _answers(monkeypatch, change={"assignees": ["aamarin"]}, issue={})
     result = runner.invoke(app, ["change", "check", "305"])
     assert result.exit_code == 0

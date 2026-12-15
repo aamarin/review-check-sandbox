@@ -95,7 +95,7 @@ def test_raw_stdout_keeps_non_ascii_bytes_as_utf8() -> None:
     try:
         result = subprocess.run(
             [wfctl_binary(), "status", "--json"], cwd=env.repo_root,
-            env={**os.environ, "WFCTL_STATE_DIR": str(env.agent_dir)},
+            env={**os.environ, "WFCTL_STATE_DIR": str(env.state_folder)},
             capture_output=True, check=True,
         )
     finally:

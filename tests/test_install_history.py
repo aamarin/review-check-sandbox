@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from tests.fixtures.measure import builders as b
 from wfctl import cli, install
 from wfctl.cli import app
@@ -132,13 +133,13 @@ def test_each_layer_gets_an_event_with_the_one_bundle_hash(agent_dir: Path) -> N
 
 
 def test_an_install_in_a_shared_folder_is_counted_on_the_branch_it_ran_on(agent_dir: Path) -> None:
-    """Every branch logs its installs to one folder when `WFCTL_STATE_DIR` is
-    set, so an event that names no branch is nobody's (#1196)."""
+    """Every branch once logged its installs to one shared folder, so in that
+    old log an event that names no branch is nobody's (#1196)."""
     installed("--agent", "claude")
 
     found = events(agent_dir)
     assert [e.get("branch") for e in found] == ["342-state-workflow"] * 2
-    assert _sources.branch_events(found, "342-state-workflow", shared=True) == found
+    assert _sources.branch_events([], found, "342-state-workflow") == found
 
 
 def test_a_detached_head_writes_no_event_and_says_so(
@@ -146,7 +147,7 @@ def test_a_detached_head_writes_no_event_and_says_so(
 ) -> None:
     """C15. An install with no branch isn't on any branch's timeline."""
     monkeypatch.delenv("WFCTL_BRANCH")
-    git(agent_dir.parent, "checkout", "-q", "--detach")
+    git(repo_of(agent_dir), "checkout", "-q", "--detach")
     monkeypatch.setenv("NO_COLOR", "1")
 
     output = installed()
@@ -166,7 +167,7 @@ def test_an_event_that_cant_be_written_warns_and_keeps_the_install(
 
     output = installed()
 
-    assert (agent_dir.parent / ".wf-skills-manifest.json").exists()
+    assert (repo_of(agent_dir) / ".wf-skills-manifest.json").exists()
     assert "install event" in " ".join(output.split())
 
 

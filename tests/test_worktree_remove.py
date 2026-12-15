@@ -17,6 +17,7 @@ from tests.test_spec_copy import make_bare_worktree
 from tests.test_spec_store import BRANCH, _git, _remote_files, _store_setup, _write
 from tests.test_spec_store import _store as store_once
 from wfctl.cli import app
+from wfctl.core import resolve_agent_dir
 
 runner = CliRunner()
 
@@ -24,9 +25,10 @@ runner = CliRunner()
 @pytest.fixture
 def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The branch's state dir, outside the worktree being removed."""
-    d = tmp_path / "state"
-    d.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(d))
+    # `make_repo` builds the repository after this, so the path is spelled out.
+    d = tmp_path / "state" / "main" / "40-feature"
+    d.mkdir(parents=True)
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.delenv("WFCTL_SPEC_DIR", raising=False)
     monkeypatch.delenv("WM_WORKTREE_PATH", raising=False)
@@ -157,6 +159,8 @@ def test_a_layout_with_no_main_checkout_saves_the_spec_dir_under_unsaved(
 ) -> None:
     """With nowhere to copy to, the spec files travel with the unsaved work (FR-032)."""
     worktree = make_bare_worktree(tmp_path)
+    # A bare repository has no checkout, so the project takes its parent's name.
+    state_dir = resolve_agent_dir(worktree, "40-feature")
     _spec(worktree, **{"spec.md": "s\n"})
     repo = Repo(remote=tmp_path, main=tmp_path, worktree=worktree, branch="40-feature")
 
@@ -200,6 +204,8 @@ def test_a_listed_specs_folder_keeps_the_spec_dir_when_there_is_no_main_checkout
     leaving it out of both would delete the spec files with the worktree.
     """
     worktree = make_bare_worktree(tmp_path)
+    # A bare repository has no checkout, so the project takes its parent's name.
+    state_dir = resolve_agent_dir(worktree, "40-feature")
     _spec(worktree, **{"spec.md": "s\n"})
     (worktree / "specs" / "scratch.md").write_text("scratch\n")
     (worktree / "wfctl.json").write_text('{"save_on_remove": ["specs/"]}')
@@ -531,6 +537,7 @@ def test_a_stored_spec_dir_still_leaves_the_untracked_files_saved(
     later edit that moved the save under the copy-out branch would leave a
     spec store user's untracked files to be deleted with the worktree."""
     env = _store_setup(tmp_path)
+    state_dir = resolve_agent_dir(env.project, BRANCH)
     _write(env.spec_dir, "spec.md")
     (env.project / "notes.md").write_text("notes\n")
 
@@ -552,6 +559,7 @@ def test_a_store_that_raises_still_saves_the_untracked_files(
     from wfctl import _spec_store
 
     env = _store_setup(tmp_path)
+    state_dir = resolve_agent_dir(env.project, BRANCH)
     _write(env.spec_dir, "spec.md")
     (env.project / "notes.md").write_text("notes\n")
 
@@ -744,7 +752,7 @@ def test_a_state_dir_inside_the_plain_folder_is_named_and_not_copied(
 
     assert code == 0, out
     assert f"⚠ {spec_dir} is not backed up anywhere, and no copy is saved" in out
-    assert not (state / "unsaved").exists()
+    assert not list(state.rglob("unsaved"))
 
 
 def test_a_plain_folder_inside_the_state_dir_is_named_and_not_copied(
@@ -844,8 +852,8 @@ def test_an_allowed_removal_writes_one_span(tmp_path: Path, state_dir: Path) -> 
     (span,) = _spans(state_dir)
     assert span["created"] == _creation(repo)
     assert span["removed"] == span["ts"]
-    # `wfctl timings` splits a shared `WFCTL_STATE_DIR` log by this field, so a
-    # span without it lands under a nameless branch.
+    # `wfctl timings` groups events by this field, so a span without it lands
+    # under a nameless branch.
     assert span["branch"] == repo.branch
 
 
@@ -985,18 +993,19 @@ def test_a_detached_worktree_writes_its_span_beside_its_other_saves(
 
 
 def _state_repo(tmp_path: Path, state_dir: Path) -> Path:
-    """Make the pinned state dir a Git repository with a bare remote, the way a
+    """Make the shared state folder a Git repository with a bare remote, the way a
     user who syncs their state sets it up."""
+    folder = tmp_path / "state"
     remote = tmp_path / "state-remote.git"
     _git(tmp_path, "init", "--bare", "-b", "main", str(remote))
-    _git(state_dir, "init", "-b", "main")
+    _git(folder, "init", "-b", "main")
     for key, val in (("user.email", "test@test.com"), ("user.name", "Test")):
-        _git(state_dir, "config", key, val)
+        _git(folder, "config", key, val)
     _write(state_dir, "session-summary.md")
-    _git(state_dir, "add", "-A")
-    _git(state_dir, "commit", "-m", "init")
-    _git(state_dir, "remote", "add", "origin", str(remote))
-    _git(state_dir, "push", "-u", "origin", "main")
+    _git(folder, "add", "-A")
+    _git(folder, "commit", "-m", "init")
+    _git(folder, "remote", "add", "origin", str(remote))
+    _git(folder, "push", "-u", "origin", "main")
     return remote
 
 
@@ -1011,7 +1020,7 @@ def test_removal_stores_the_state_after_the_span_event(tmp_path: Path, state_dir
 
     assert code == 0, out
     assert "✓ committed 1 file in the state dir and pushed it to origin/main" in out
-    log = _git(remote, "show", "main:events.jsonl")
+    log = _git(remote, "show", "main:main/40-feature/events.jsonl")
     assert '"worktree-span"' in log
     assert out.rstrip().splitlines()[-1].startswith("✓ committed")
 
@@ -1080,4 +1089,4 @@ def test_the_catch_all_still_stores_the_state(
 
     assert code == 0
     assert "worktree-remove failed (disk on fire)" in out
-    assert '"worktree-span"' in _git(remote, "show", "main:events.jsonl")
+    assert '"worktree-span"' in _git(remote, "show", "main:main/40-feature/events.jsonl")

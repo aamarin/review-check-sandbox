@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.install import _workmux
 from wfctl.arch._records import LEVEL_2_SECTION
 from wfctl.cli import app
@@ -118,7 +119,7 @@ def _doctor(monkeypatch: pytest.MonkeyPatch, *, interactive: bool, answer: str =
 def test_doctor_warns_when_pre_remove_is_not_wired(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
     result = _doctor(monkeypatch, interactive=False)
     assert "pre_remove does not call" in result.output
@@ -129,7 +130,7 @@ def test_doctor_non_interactive_changes_nothing(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The path /start-session takes: report, never prompt, never write."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     wf = _seed_workmux(repo_root)
     before = wf.read_text()
     _doctor(monkeypatch, interactive=False)
@@ -140,7 +141,7 @@ def test_doctor_non_interactive_names_how_to_reach_the_fix(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without this the automated path reports a problem with no route to a fix."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
     result = _doctor(monkeypatch, interactive=False)
     assert "from a terminal" in result.output
@@ -151,7 +152,7 @@ def test_doctor_states_where_unsaved_files_would_go_before_asking(
 ) -> None:
     """Consent to a change whose entire value is a destination the developer
     cannot otherwise see."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
     result = _doctor(monkeypatch, interactive=False)
     assert "Unsaved files would be written to:" in result.output
@@ -163,7 +164,7 @@ def test_doctor_fails_over_an_unwired_hook_with_no_terminal(
 ) -> None:
     """The path CI takes. No TTY means the offer is skipped, so the hook is still
     unwired when doctor returns — and the exit code says so."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
 
     assert _doctor(monkeypatch, interactive=False).exit_code == 1
@@ -173,7 +174,7 @@ def test_doctor_fails_over_an_unwired_hook_when_the_fix_is_declined(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Declining leaves the drift in place, so it is still a finding."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
     monkeypatch.setattr("typer.confirm", lambda *a, **k: False)
 
@@ -190,7 +191,7 @@ def test_doctor_passes_when_the_offered_fix_is_accepted(
     Asserts the file too: an exit code of 0 with the hook still unwired would be
     the dangerous version of this passing.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
     monkeypatch.setattr("typer.confirm", lambda *a, **k: True)
 
@@ -221,7 +222,7 @@ def test_doctor_ignores_the_superseded_dir_entirely(
     rescued at teardown — but reporting it here told the reader about a path
     they could not lose anything through, in a repo that may never be torn down.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".agent").mkdir()
     (repo_root / ".agent" / "spec.md").write_text("legacy design\n")
 
@@ -241,7 +242,7 @@ def test_doctor_ignores_a_hook_naming_the_former_command(
     hook runs rather than whenever doctor happens to be invoked. Asserting the
     silence here is what keeps the two from both reporting it.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(
         repo_root,
         'pre_remove:\n  - command -v wfctl && wfctl archive-story "$X"\n',
@@ -257,7 +258,7 @@ def test_doctor_ignores_a_hook_naming_the_former_command(
 def test_doctor_wires_the_hook_when_confirmed(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     wf = _seed_workmux(repo_root)
     _doctor(monkeypatch, interactive=True, answer="y\n")
     text = wf.read_text()
@@ -275,7 +276,7 @@ def test_doctor_replaces_the_placeholder_with_the_hook(
     old one back into place.
     """
     from wfctl.install import _workmux
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     wf = _seed_workmux(repo_root)
     before = wf.read_text().splitlines()
     _doctor(monkeypatch, interactive=True, answer="y\n")
@@ -287,7 +288,7 @@ def test_doctor_declining_writes_nothing_and_is_not_recorded(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Drift recurs, so it is re-reported rather than silenced by one decline."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     wf = _seed_workmux(repo_root)
     _doctor(monkeypatch, interactive=True, answer="n\n")
     assert wf.read_text() == _UNWIRED
@@ -298,7 +299,7 @@ def test_doctor_declining_writes_nothing_and_is_not_recorded(
 def test_doctor_refuses_a_customized_pre_remove(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     custom = "worktree_dir: wt\npre_remove:\n  - echo mine\n"
     wf = _seed_workmux(repo_root, custom)
     result = _doctor(monkeypatch, interactive=True, answer="y\n")
@@ -318,7 +319,7 @@ def test_doctor_silent_when_no_workmux_config(
 def test_doctor_silent_when_already_wired(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root, f"worktree_dir: wt\n{_workmux.WIRED_PRE_REMOVE}")
     result = _doctor(monkeypatch, interactive=False)
     assert "pre_remove does not call" not in result.output
@@ -329,7 +330,7 @@ def test_doctor_never_reports_an_unsubstituted_prefix(
 ) -> None:
     """A cosmetic warning beside a data-loss warning trains the reader to skim
     past both. This has no task-level symptom, so only a test holds the line."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(
         repo_root,
         f'# window_prefix: "<project>__"\n{_workmux.WIRED_PRE_REMOVE}',
@@ -348,7 +349,7 @@ def test_doctor_still_warns_when_archive_story_appears_outside_the_hook(
     unrelated occurrence — a pane command here — report the repo as protected
     while `pre_remove: []` left teardown unwired.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(
         repo_root,
         "windows:\n"
@@ -401,7 +402,7 @@ def test_unwired_warning_names_the_current_command(
     the compatibility alias rather than the command. The existing warning test
     asserts the sentence but not the command, so nothing caught it.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_workmux(repo_root)
 
     out = _doctor(monkeypatch, interactive=False).output
@@ -415,7 +416,7 @@ def test_doctor_says_when_pre_remove_swallows_the_stop(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A hook ending in `|| true` is reported, with the one change that fixes it."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text(
         'pre_remove:\n  - command -v wfctl && wfctl archive-specs "$X" || true\n'
     )
@@ -460,7 +461,7 @@ def _record(
 
 
 def _arch_root(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     return root
 
@@ -585,7 +586,7 @@ def _design(
 ) -> None:
     """The branch's spec folder, holding a design.md whose header is `header`,
     or no design.md at all when it is None."""
-    specs = agent_dir.parent / "specs"
+    specs = repo_of(agent_dir) / "specs"
     folder = specs / "342-state-workflow"
     folder.mkdir(parents=True, exist_ok=True)
     if header is not None:
@@ -707,7 +708,7 @@ def test_arch_context_prints_every_record_when_the_branch_lists_no_contexts(
         "Every accepted record is printed, since design.md lists no contexts "
         "for this branch yet."
     )
-    monkeypatch.setenv("WFCTL_SPEC_DIR", str(agent_dir.parent / "no-specs"))
+    monkeypatch.setenv("WFCTL_SPEC_DIR", str(repo_of(agent_dir) / "no-specs"))
 
     for header in ("missing folder", None, "Title only", "Contexts:"):
         if header != "missing folder":

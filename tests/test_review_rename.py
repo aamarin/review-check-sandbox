@@ -6,8 +6,7 @@ the cap an empty folder and three more rounds, and nothing recorded that the cap
 was passed (#666). These tests rename a real branch, since a test that never
 renames can't see the failure.
 
-`WFCTL_STATE_DIR` stays unset because it pins one folder for every branch, which
-is the one setup where the bug can't happen.
+`WFCTL_STATE_DIR` stays unset here, so these tests cover the default location.
 """
 from __future__ import annotations
 

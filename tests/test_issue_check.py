@@ -507,8 +507,9 @@ def test_a_refused_start_leaves_an_existing_state_directory_byte_identical(
     tmp_path: Path, monkeypatch
 ) -> None:
     """`_resolve_context()` deletes fossil files, so the check has to run first."""
-    _, state = _refusing_worktree(tmp_path, monkeypatch)
-    state.mkdir()
+    _, folder = _refusing_worktree(tmp_path, monkeypatch)
+    state = folder / "main" / "spike-foo"
+    state.mkdir(parents=True)
     (state / "events.jsonl").write_text('{"event": "note"}\n')
     (state / "current.md").write_text("fossil\n")
     before = {p.name: p.read_bytes() for p in state.iterdir()}
@@ -538,7 +539,7 @@ def test_a_tracker_with_no_answer_warns_and_the_session_starts(
 
     assert result.exit_code == 0, result.output
     assert "⚠ could not ask the tracker whether #497 is open (connection refused)" in result.output
-    assert '"event": "start"' in (state / "events.jsonl").read_text()
+    assert '"event": "start"' in (state / "main" / "497-x" / "events.jsonl").read_text()
 
 
 def test_a_refusal_prints_a_long_remedy_command_on_one_line(

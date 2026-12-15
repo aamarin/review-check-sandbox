@@ -2,10 +2,9 @@
 `worktree-handoff` skill's own copy of that invocation still runs.
 
 The flag exists for one caller: a session writing a handoff into the state dir
-of a branch it has never been on. Two ways that goes wrong silently, and both
-end with the handoff in the wrong directory rather than with an error —
-`WFCTL_STATE_DIR` answering for the active branch under another branch's name,
-and the skill's prose drifting from the flag it names.
+of a branch it has never been on. If the skill's prose drifts from
+the flag it names, the handoff ends in the wrong directory rather than with an
+error.
 """
 import re
 import shlex
@@ -40,12 +39,7 @@ def _wfctl_binary() -> str | None:
 
 @pytest.fixture
 def xdg_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A repo whose state resolves through XDG, not through the pin.
-
-    The suite's `agent_dir` fixture sets `WFCTL_STATE_DIR`, which is exactly the
-    condition `--branch` refuses — so it cannot be used to test the resolution
-    it is meant to do.
-    """
+    """A repo whose state resolves through XDG, the default."""
     repo = git_repo(tmp_path / "repo")
     monkeypatch.delenv("WFCTL_STATE_DIR", raising=False)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -64,29 +58,16 @@ def test_branch_resolves_a_branch_that_is_not_checked_out(xdg_repo: Path) -> Non
     assert Path(other.stdout.strip()).is_dir()
 
 
-def test_the_pin_is_refused_rather_than_answered_with(
+def test_a_shared_folder_still_answers_for_the_active_branch(
     xdg_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`WFCTL_STATE_DIR` has no branch component, so answering with it would hand
-    back the *active* branch's dir — and the caller is about to write a handoff
-    into whatever it gets. A wrong path here overwrites this session's own
-    summary, which is the artifact the feature exists to protect."""
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
-    result = runner.invoke(app, ["state-dir", "--branch", "200-other"])
-    assert result.exit_code == 1
-    assert "WFCTL_STATE_DIR" in result.output
-
-
-def test_the_pin_still_answers_for_the_active_branch(
-    xdg_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Naming the branch you are already on is not the ambiguous case, and
-    refusing it would break `--branch "$(git branch --show-current)"`."""
-    pinned = tmp_path / "pinned"
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(pinned))
+    """`--branch "$(git branch --show-current)"` has to print what the command
+    prints with no flag. `test_shared_state_folder.py` covers another branch."""
+    shared = tmp_path / "shared"
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(shared))
     result = runner.invoke(app, ["state-dir", "--branch", "100-active"])
     assert result.exit_code == 0
-    assert result.stdout.strip() == str(pinned)
+    assert result.stdout.strip() == str(shared / "repo" / "100-active")
 
 
 def test_a_branch_name_git_would_reject_does_not_become_a_path(
@@ -120,7 +101,7 @@ def test_a_refusal_never_reaches_stdout(xdg_repo: Path, monkeypatch) -> None:
     if wfctl is None:
         pytest.skip("wfctl is not installed in this environment")
     monkeypatch.setenv("WFCTL_STATE_DIR", str(xdg_repo / "pinned"))
-    for bad in (["--branch", "200-other"], ["--branch", "../escaped"]):
+    for bad in (["--branch=-x"], ["--branch", "../escaped"]):
         out = subprocess.run(
             [wfctl, "state-dir", *bad], capture_output=True, text=True, cwd=xdg_repo
         )

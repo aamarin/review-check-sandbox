@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import repo_of
 from wfctl.core._paths import (
     DECLARATIONS_DIR,
     STEP_CLAIMS_DIR,
@@ -924,7 +925,7 @@ def test_worktree_branches_drops_a_worktree_whose_directory_is_gone(
     """
     import subprocess
 
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     ghost = tmp_path / "ghost-worktree"
     subprocess.run(
         ["git", "-C", str(repo_root), "worktree", "add", "-b", "42-ghost", str(ghost)],

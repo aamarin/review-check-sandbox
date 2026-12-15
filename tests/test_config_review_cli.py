@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from tests.test_review import commit, git, push_to_main, report, review_repo
+from tests.test_review_cli import state_of
 from wfctl.cli import app
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -63,7 +64,7 @@ def store(repo: Path, clone: dict | None = None, branches: dict | None = None) -
 
 
 def record(tmp_path: Path, group: str = "code") -> dict:
-    runs = sorted((tmp_path / "state" / "reviews" / group / "runs").iterdir())
+    runs = sorted((state_of(tmp_path) / "reviews" / group / "runs").iterdir())
     return json.loads((runs[-1] / "run.json").read_text())
 
 
@@ -480,7 +481,7 @@ def test_a_stored_count_that_no_longer_fits_stops_the_start(
 
     assert result.exit_code == 1, result.output
     assert "wfctl config review code --unset" in result.output
-    assert not (tmp_path / "state" / "reviews" / "code" / "runs").exists()
+    assert not (state_of(tmp_path) / "reviews" / "code" / "runs").exists()
 
 
 def test_an_override_does_not_change_which_groups_are_required(repo: Path) -> None:

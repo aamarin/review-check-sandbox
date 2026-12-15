@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_review import commit, git, push_to_main, review_repo
-from tests.test_review_cli import RABBIT_FIRST, run
+from tests.test_review_cli import RABBIT_FIRST, run, state_of
 from wfctl import _review, _review_notes, evidence
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -37,7 +37,7 @@ NOTES = "refs/notes/wfctl-review"
 
 
 def state(tmp_path: Path) -> Path:
-    return tmp_path / "state"
+    return state_of(tmp_path)
 
 
 def grant(tmp_path: Path) -> None:
@@ -123,8 +123,8 @@ def test_at_the_cap_it_signs_off_writes_its_note_and_sends_it(
 
 
 def test_the_agents_sign_off_names_its_branch_in_the_log(tmp_path: Path, repo: Path) -> None:
-    """A shared `WFCTL_STATE_DIR` log is split by the branch each event names,
-    so without one the sign-off is missing from the branch's measurement (#1196)."""
+    """`wfctl timings` groups events by the branch each one names, so a sign-off
+    that names none counts for no branch (#1196)."""
     grant(tmp_path)
     rounds(repo, 4)
     assert sign(fix(repo)).exit_code == 0

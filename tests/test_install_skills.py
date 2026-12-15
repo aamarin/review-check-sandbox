@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.cli import (
     _MIRRORED_SKILLS,
     _free_backup_path,
@@ -991,7 +992,7 @@ def test_doctor_is_silent_once_an_agent_layer_is_installed(
     """
     monkeypatch.delenv("WFCTL_AGENT", raising=False)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
-    assert (agent_dir.parent / ".claude").is_dir()
+    assert (repo_of(agent_dir) / ".claude").is_dir()
     assert "no agent layer" not in runner.invoke(app, ["doctor"]).output
 
 
@@ -1064,7 +1065,7 @@ def test_doctor_reports_stale_across_versions(bundle: Path, agent_dir: Path) -> 
     The bundle is edited for real rather than the hash faked, so this asserts the
     comparison and not a string put there by the test.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
 
     (bundle / "agents" / "skills" / "test-skill" / "SKILL.md").write_text("# v2\n")
@@ -1101,7 +1102,7 @@ def test_doctor_warns_on_a_record_without_a_fingerprint(agent_dir: Path) -> None
     exiting 1 on a manifest the user cannot have known to avoid would fail every
     pre-upgrade repo's CI over nothing.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     with _edit_manifest(repo_root) as manifest:
         del manifest["claude"]["content_hash"]
@@ -1154,7 +1155,7 @@ def test_doctor_names_an_installed_path_that_fell_out_of_the_record(
     a wrong exit code here fails a consumer's build over their own file. The
     certainty lives in the flag, and the flag half still exits 1.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     forgotten = _forget_one_item(repo_root, "test-cmd.md")
 
@@ -1174,7 +1175,7 @@ def test_doctor_never_removes_what_it_reports(agent_dir: Path) -> None:
     when a layer is deselected rather than dropped upstream — this check cannot
     tell either case from a genuine rename, so it must not act on any of them.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     forgotten = _forget_one_item(repo_root, "test-cmd.md")
     (repo_root / forgotten).write_text("edited by hand\n")
@@ -1190,7 +1191,7 @@ def test_an_abandoned_directory_is_one_finding_however_many_files_it_holds(
     """SC-007. A skill is installed and recorded as one directory, so a renamed
     one is one finding — not one per file inside it, which is what a recursive
     walk would produce and what makes a single upstream rename unreadable."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (bundle / "agents" / "skills" / "test-skill" / "extra.md").write_text("x\n")
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     forgotten = _forget_one_item(repo_root, "skills/test-skill")
@@ -1209,7 +1210,7 @@ def test_doctor_does_not_report_a_command_the_user_wrote_themselves(
     """`.claude/` is the user's own agent directory. wfctl copies into it, but a
     slash command someone authored there is not wfctl's abandoned output — and
     under this contract, reporting it would fail their build over their file."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     mine = repo_root / ".claude" / "commands" / "my-own-thing.md"
     mine.parent.mkdir(parents=True, exist_ok=True)
@@ -1235,7 +1236,7 @@ def test_doctor_does_not_report_a_skill_the_repo_commits_beside_the_installed_on
     Asserts the orphan beside it still reports, because the cheap wrong fix is a
     fallback that treats everything as tracked and silences the check outright.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     forgotten = _forget_one_item(repo_root, "test-cmd.md")
 
@@ -1267,7 +1268,7 @@ def test_doctor_does_not_report_a_hand_authored_tracker_config(
     the repository's. Scanning it would call the repo's own config abandoned and
     fail its build over a file wfctl never wrote.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     mine = repo_root / ".agents" / "trackers" / "jira.json"
     mine.parent.mkdir(parents=True)
     mine.write_text('{"verbs": {"list": "jira issue list"}}\n')
@@ -1290,7 +1291,7 @@ def test_an_orphan_is_reported_even_as_its_directorys_last_recorded_entry(
     the check exists for. Here `.agents/commands/` holds one recorded file and it
     is the one that falls out.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     forgotten = _forget_one_item(repo_root, ".agents/commands/test-cmd.md")
     remaining = [
@@ -1326,7 +1327,7 @@ def test_doctor_reports_a_mirror_left_behind_when_a_skill_stops_being_mirrored(
     Reads the name out of `_MIRRORED_SKILLS` rather than hardcoding one: a literal
     would keep passing as a no-op the day that skill stops being mirrored.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     name = sorted(_MIRRORED_SKILLS)[0]
     skill = bundle / "agents" / "skills" / name
     skill.mkdir(parents=True)
@@ -1372,7 +1373,7 @@ def test_a_skill_dropped_from_the_bundle_leaves_an_existing_install_on_prune(
     them as wfctl's output. The tracker half is #209, where a second install once
     read the config as dropped and `--prune` would have deleted it.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     name = "gone-skill"
     skill = bundle / "agents" / "skills" / name
     skill.mkdir(parents=True)
@@ -1422,7 +1423,7 @@ def test_an_unmirrored_skill_keeps_its_agents_copy_and_gains_its_wrapper(
     `test_doctor_reports_a_mirror_left_behind_when_a_skill_stops_being_mirrored`
     covers what `doctor` says in between.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     name = "kept-skill"
     skill = bundle / "agents" / "skills" / name
     skill.mkdir(parents=True)
@@ -1457,7 +1458,7 @@ def test_doctor_does_not_report_a_claude_skill_the_user_wrote_themselves(
     What separates the two is the base-layer copy: a mirror is a copy of a skill
     under `.agents/skills/`, and a skill someone wrote has no counterpart there.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude", "--yes"])
     mine = repo_root / ".claude" / "skills" / "my-own-skill"
     mine.mkdir(parents=True)
@@ -1486,7 +1487,7 @@ def test_doctor_does_not_report_a_claude_skill_in_a_bob_installed_repo(
     silenced the scan outright would pass the first assertion for the wrong
     reason.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "bob", "--yes"])
     mine = repo_root / ".claude" / "skills" / "my-own-skill"
     mine.mkdir(parents=True)
@@ -1519,7 +1520,7 @@ def test_doctor_does_not_report_a_hand_placed_skill_as_abandoned(
     test below is what stops this one from being reached by turning the check
     off.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude", "--yes"])
     mine = repo_root / ".agents" / "skills" / "my-own-skill"
     mine.mkdir(parents=True)
@@ -1602,7 +1603,7 @@ def test_doctor_names_a_bracketed_path_verbatim(agent_dir: Path) -> None:
     single path component can carry one, and the scan is one level deep — the
     crash is unreachable here even though the same string raises off a filesystem.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude", "--yes"])
     (repo_root / ".agents" / "skills" / "[draft]-skill").mkdir(parents=True)
 
@@ -1756,7 +1757,7 @@ def test_doctor_reports_a_wrapper_the_claude_layer_no_longer_installs(
     current at the same time. Only asking what the installer would plan today
     names it.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     # A second command keeps the Claude layer non-empty once the first is
     # suppressed; a layer that installs nothing reads as deselected, not diffed.
     (bundle / "agents" / "commands" / "other-cmd.md").write_text("# other\n")
@@ -1791,7 +1792,7 @@ def test_doctor_is_silent_on_a_pre_layer_manifest(
     exits 1 on a valid install. The installer's own orphan diff is not keyed by
     layer for the same reason.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude", "--yes"])
     manifest_file = repo_root / ".wf-skills-manifest.json"
     manifest = json.loads(manifest_file.read_text())
@@ -1836,7 +1837,7 @@ def test_doctor_does_not_scan_for_abandoned_entries_with_nothing_installed(
 ) -> None:
     """With no layers recorded, every file in the owned trees is unrecorded. The
     scan sits behind the manifest gate so it never reports all of them."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".agents" / "commands").mkdir(parents=True)
     (repo_root / ".agents" / "commands" / "stray.md").write_text("x\n")
 
@@ -1869,7 +1870,7 @@ def test_install_skills_errors_on_a_missing_bundle(bundle: Path, agent_dir: Path
     The hash is taken before the copy for this reason: failing afterwards would
     leave files on disk with no manifest naming them, which uninstall cannot undo.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     shutil.rmtree(bundle / "agents")
 
     result = runner.invoke(app, ["install-skills", "--agent", "claude"])
@@ -1886,7 +1887,7 @@ def test_reinstall_migrates_a_pre_change_record(agent_dir: Path) -> None:
     dropped rather than carried: a record asserting a commit the tool cannot act
     on is worse than one that says nothing about where the files came from.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--agent", "claude"])
     with _edit_manifest(repo_root) as manifest:
         entry = manifest["claude"]
@@ -1911,7 +1912,7 @@ def test_uninstall_restores_backups_recorded_before_the_change(agent_dir: Path) 
     provenance keys and took `backup` with it would lose their content silently,
     on the install that was meant to be a no-op.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     mine = repo_root / ".agents" / "commands" / "test-cmd.md"
     mine.parent.mkdir(parents=True)
     mine.write_text("# mine, not wfctl's\n")
@@ -1937,7 +1938,7 @@ def test_doctor_says_nothing_about_a_layer_that_installed_nothing(agent_dir: Pat
     layer would produce a staleness verdict about a layer holding no files —
     and, being hash-compared like any other, could report it as stale.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     assert runner.invoke(app, ["install-skills", "--agent", "none"]).exit_code == 0
     assert "none" not in json.loads((repo_root / ".wf-skills-manifest.json").read_text())
     assert "none:" not in runner.invoke(app, ["doctor"]).output
@@ -3277,7 +3278,7 @@ def test_install_from_a_named_source_copies_that_source(
     source and copied the running bundle would satisfy the line and none of the
     reason for it.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     source = _named_source(tmp_path_factory.mktemp("named-source"))
 
     result = runner.invoke(app, ["install-skills", "--from", str(source)])
@@ -3296,7 +3297,7 @@ def test_install_from_a_checkout_root_finds_the_package_inside_it(
     this covers that `install-skills` goes through it rather than joining the
     path itself.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     checkout = tmp_path_factory.mktemp("checkout")
     _named_source(checkout / "wfctl")
 
@@ -3316,7 +3317,7 @@ def test_a_named_source_is_recorded_absolute_and_a_default_records_nothing(
     written as `"default"` the first assertion would still pass, and every
     manifest predating this feature would read as unmeasurable.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     source = _named_source(tmp_path_factory.mktemp("named-source"))
     manifest_path = repo_root / ".wf-skills-manifest.json"
 
@@ -3362,7 +3363,7 @@ def test_a_relative_source_still_resolves_from_a_different_directory(
     """
     import os
 
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     source = _named_source(tmp_path_factory.mktemp("named-source"))
     monkeypatch.chdir(repo_root)
     runner.invoke(app, ["install-skills", "--from", os.path.relpath(source, repo_root)])
@@ -3383,7 +3384,7 @@ def test_a_source_holding_neither_tree_leaves_the_repo_untouched(
     report success over a tree the caller did not ask for, which is the exact
     confusion #146 opens with.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     empty = tmp_path_factory.mktemp("not-a-checkout")
 
     result = runner.invoke(app, ["install-skills", "--from", str(empty)])
@@ -3404,7 +3405,7 @@ def test_a_bare_install_over_a_named_source_says_so_even_under_yes(
     case it exists for: `/start-session` passes `--yes`, so a suppressed notice
     would make the discard silent in the only place it happens automatically.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     source = _named_source(tmp_path_factory.mktemp("named-source"))
     runner.invoke(app, ["install-skills", "--from", str(source)])
 
@@ -3427,7 +3428,7 @@ def test_prune_diffs_against_the_named_source_not_the_running_bundle(
     against a bundle nobody named. The renamed command still ships under the
     running bundle, so a prune reading that would keep the old path.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     source = _named_source(tmp_path_factory.mktemp("named-source"))
     runner.invoke(app, ["install-skills", "--agent", "claude", "--yes", "--from", str(source)])
     _rename_shipped_command(source, "test-cmd.md", "speckit.test-cmd.md")
@@ -3676,7 +3677,7 @@ def test_a_bare_install_says_nothing_about_a_backend_it_cannot_fill(
     on a run that selected nothing. `/start-session` runs the bare form, so that
     is once per session start with no repair the fill can perform.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     assert runner.invoke(app, ["install-skills", "--yes"]).exit_code == 0
     manifest_path = repo_root / ".wf-skills-manifest.json"
     manifest = json.loads(manifest_path.read_text())
@@ -4631,7 +4632,7 @@ def test_a_bare_install_removes_the_github_copies_an_older_install_recorded(
     """Without `--prune` these copies used to stay on disk marked `orphaned`,
     looking live while wfctl ran its own backend, and `doctor` reported them on
     every run. They hold bytes wfctl shipped, so they go with no backup."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     paths = _an_older_github_install(repo_root)
 
     result = runner.invoke(app, ["install-skills", "--yes"])
@@ -4652,7 +4653,7 @@ def test_an_edited_github_copy_is_backed_up_and_recorded_before_it_goes(
     Deleting it would lose that work, so install moves it to the backup folder
     and keeps a record that `uninstall-skills` restores from. `--prune` used to
     delete an orphan with no backup, so it gets the same treatment here."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     board = repo_root / _TRACKERS / "github-board.sh"
     edited = board.read_bytes() + b"# our columns\n"
@@ -4681,7 +4682,7 @@ def test_a_github_copy_that_replaced_an_original_puts_the_original_back(
     """An older install that wrote over the repository's own `github.json` kept
     it as a backup. Dropping the record without restoring it would strand the
     repository's file in the backup folder with nothing left to restore it."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     backup = repo_root / ".wf-skills-backup" / _TRACKERS / "github.json"
     backup.parent.mkdir(parents=True)
@@ -4705,7 +4706,7 @@ def test_a_second_install_after_the_cleanup_changes_nothing(
 ) -> None:
     """The cleanup runs once. A repeat that printed the lines again would read
     as wfctl deleting something new on every session start."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     runner.invoke(app, ["install-skills", "--yes"])
     before = _manifest(repo_root)["base"]["items"]
@@ -4726,7 +4727,7 @@ def test_a_symlinked_or_missing_github_copy_is_handled_without_a_backup(
     """A recorded path that is a link has the link removed and never its target,
     as `--prune` does, since the link is what wfctl recorded. A recorded path
     already gone has its record dropped and isn't counted."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     target = tmp_path / "elsewhere.sh"
     target.write_text("#!/usr/bin/env bash\n")
@@ -4751,7 +4752,7 @@ def test_github_copies_below_a_symlink_are_left_and_kept_on_record(
     """A path below a symlink may sit outside the repository, so install leaves
     it, as `--prune` does, and keeps its record unchanged so the next install
     tries again. Marking it `orphaned` would have `doctor` report it forever."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     real = tmp_path / "real-trackers"
     shutil.move(str(repo_root / _TRACKERS), str(real))
@@ -4776,7 +4777,7 @@ def test_an_edited_github_copy_stays_when_the_backup_folder_is_a_symlink(
     the repository. A repository can commit that link, and this step runs on
     every unattended install, so the copy stays where it is and keeps its record.
     The unedited copies never move into the backup folder, so they still go."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     board = repo_root / _TRACKERS / "github-board.sh"
     edited = board.read_bytes() + b"# our columns\n"
@@ -4802,7 +4803,7 @@ def test_a_folder_at_a_recorded_github_path_is_backed_up_not_deleted(
     """wfctl recorded a file at the path, so a folder found there is the
     repository's own. Deleting it would lose its contents with no backup,
     where an edited file at the same path is kept."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     board = repo_root / _TRACKERS / "github-board.sh"
     board.unlink()
@@ -4823,7 +4824,7 @@ def test_a_recorded_backup_below_a_symlink_is_not_moved_into_the_repository(
     """A manifest names the backup it restores, and a repository can commit both
     the manifest and a symlinked folder on that path. Restoring through the link
     would move a file from outside the repository and delete it there."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -4852,7 +4853,7 @@ def test_a_recorded_backup_outside_the_backup_folder_is_not_restored(
     naming one anywhere else was written by hand or committed. Restoring it
     would move any file in the repository into `.agents/trackers/` on an
     unattended install."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     app_file = repo_root / "src" / "app.py"
     app_file.parent.mkdir()
@@ -4880,7 +4881,7 @@ def test_uninstall_restores_a_retired_github_copy_and_installs_leave_its_record(
     copy back. Later installs must carry it as it is: treating it as a copy to
     remove, or as an orphan, would lose the backup's only pointer. Nothing is
     written at its path, so it gets no ignore entry either."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     board = repo_root / _TRACKERS / "github-board.sh"
     edited = board.read_bytes() + b"# our columns\n"
@@ -4915,7 +4916,7 @@ def test_an_unrecorded_github_json_is_kept_and_reported_as_unused(
     committed, so install never deletes it. Since nothing reads it any more,
     `doctor` says so, or the user keeps editing a file that does nothing. The
     notice leaves the exit code alone, since the file breaks nothing."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--tracker", "github", "--yes"])
     mine = repo_root / _TRACKERS / "github.json"
     mine.parent.mkdir(parents=True)
@@ -4938,7 +4939,7 @@ def test_a_github_json_beside_another_backend_gets_no_notice(
     """On a custom backend, a file named `github.json` is the repository's
     business, and wfctl isn't running any GitHub backend it could be confused
     with."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     folder = repo_root / _TRACKERS
     folder.mkdir(parents=True)
     (folder / "jira.json").write_text('{"verbs": {"list": ["true"]}}\n')
@@ -4960,7 +4961,7 @@ def test_an_edited_copy_beside_an_earlier_backup_keeps_both_files(
     `doctor` then reports the restored file as unused, and uninstall leaves both
     files where they are and names the backup, rather than writing the edit
     over the original."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _an_older_github_install(repo_root)
     config = repo_root / _TRACKERS / "github.json"
     config.write_text('{"edited": true}\n')
@@ -5020,7 +5021,7 @@ def test_prune_does_not_restore_a_backup_through_a_symlinked_folder(
     """The retirement step refused this move, and `--prune` made it. Restoring
     through the link moves a file from outside the repository into it and
     deletes it where it was."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install_claude()
     victim = _a_backup_through_a_symlink(repo_root, tmp_path)
     _rename_shipped_command(bundle, "test-cmd.md", "speckit.test-cmd.md")
@@ -5040,7 +5041,7 @@ def test_prune_does_not_restore_a_backup_outside_the_backup_folder(
     """Every backup wfctl makes is under `.wf-skills-backup/`, so a record
     naming `src/app.py` would move a file of the repository's own into
     `.claude/commands/` on an unattended install."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install_claude()
     app_file = repo_root / "src" / "app.py"
     app_file.parent.mkdir()
@@ -5067,7 +5068,7 @@ def test_uninstall_does_not_restore_a_backup_through_a_symlinked_folder(
     bundle: Path, agent_dir: Path, tmp_path: Path,
 ) -> None:
     """The same move on the teardown path, which reads the same record."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install_claude()
     victim = _a_backup_through_a_symlink(repo_root, tmp_path)
 
@@ -5084,7 +5085,7 @@ def test_uninstall_does_not_restore_a_backup_outside_the_backup_folder(
     bundle: Path, agent_dir: Path,
 ) -> None:
     """The same hand-edited record on the teardown path."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install_claude()
     app_file = repo_root / "src" / "app.py"
     app_file.parent.mkdir()
@@ -5111,7 +5112,7 @@ def test_a_malformed_recorded_backup_is_left_alone_instead_of_crashing(
     a path, so both raised partway through instead of printing a warning. The
     backup folder itself passed the check and would have moved every backup in
     it onto one installed path."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install_claude()
     with _edit_manifest(repo_root) as manifest:
         for item in manifest["claude"]["items"]:
@@ -5134,7 +5135,7 @@ def test_uninstall_warns_about_a_retired_record_whose_backup_is_not_a_path(
     """Uninstall's warning for an occupied `retired` path printed the backup
     before anything checked it, so a number in a committed manifest raised
     partway through uninstall."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     runner.invoke(app, ["install-skills", "--yes"])
     occupied = repo_root / _TRACKERS / "github-board.sh"
     occupied.parent.mkdir(parents=True, exist_ok=True)

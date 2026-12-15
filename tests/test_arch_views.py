@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import git_repo
+from tests.conftest import git_repo, repo_of
 from wfctl.arch import _contexts, _views
 from wfctl.cli import app
 
@@ -273,14 +273,14 @@ def _write_view(arch: Path, name: str, covers: str | None = "README.md") -> Path
 def _cli_repo(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     """The repository `agent_dir` sits in, and its arch root, pointed at by
     `WFCTL_ARCH_DIR` so the test builds the record set by writing files."""
-    repo = agent_dir.parent
+    repo = repo_of(agent_dir)
     arch = repo / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(arch))
     return repo, arch
 
 
 def _design(agent_dir: Path, monkeypatch: pytest.MonkeyPatch, contexts: str) -> None:
-    specs = agent_dir.parent / "specs"
+    specs = repo_of(agent_dir) / "specs"
     folder = specs / "342-state-workflow"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "design.md").write_text(f"# t\n\nContexts: {contexts}\n\n## Problem\n")

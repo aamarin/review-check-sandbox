@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import repo_of
 from tests.test_arch_threat_codes import (
     item,
     marker_blockers,
@@ -2302,7 +2303,7 @@ def test_the_agents_check_stays_fast_on_a_long_paragraph() -> None:
 
 def _accept_cli(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The arch root under a repo the CLI resolves, with a terminal faked."""
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     monkeypatch.setenv("NO_COLOR", "1")
     # The real accept refuses without a terminal (FR-024), and CliRunner is

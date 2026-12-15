@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import git_repo
+from tests.conftest import git_repo, use_state_folder
 from tests.fixtures.measure import builders as b
 from wfctl.cli import app
 from wfctl.evidence._measure import _sources
@@ -27,6 +27,12 @@ class Measured:
     def folder(self) -> Path:
         return self.specs / b.BRANCH
 
+    @property
+    def shared(self) -> Path:
+        """The folder `WFCTL_STATE_DIR` names, where an older wfctl put every
+        branch's log."""
+        return self.state.parents[1]
+
     def session(self, *entries: dict, name: str = "s1") -> None:
         b.write_session(self.logs, name, list(entries))
 
@@ -43,11 +49,11 @@ class Measured:
 def measured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Measured:
     repo = git_repo(tmp_path / "other-project")
     subprocess.run(["git", "-C", str(repo), "checkout", "-b", b.BRANCH], check=True, capture_output=True)
-    specs, state = tmp_path / "specs", tmp_path / "state"
+    specs = tmp_path / "specs"
     (specs / b.BRANCH).mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(specs))
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    state = use_state_folder(monkeypatch, tmp_path / "state", repo, b.BRANCH)
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
     logs = b.log_folder(tmp_path / "home" / ".claude" / "projects", repo.resolve())
@@ -212,10 +218,11 @@ def _event(minute: int, name: str, branch: object, **fields: object) -> dict:
 
 def test_a_shared_state_folder_counts_only_the_measured_branchs_installs_and_verifies(
         measured: Measured) -> None:
-    """With `WFCTL_STATE_DIR` set, every branch appends to one log, so a
-    measurement named another branch's skill bundle and counted its verify
-    runs (#1196)."""
-    b.write_events(measured.state, [
+    """Every branch once appended to the log at the top of `WFCTL_STATE_DIR`, so
+    a measurement named another branch's skill bundle and counted its verify
+    runs (#1196). wfctl still reads that old log for the events that name the
+    branch."""
+    b.write_events(measured.shared, [
         _event(2, "install", b.BRANCH, layer="base", wfctl_version="1.0", content_hash="own"),
         _event(3, "install", "8-other", layer="base", wfctl_version="1.0", content_hash="other"),
         _event(4, "verify", b.BRANCH, kind="full", exit=0, sha="a" * 40),
@@ -237,7 +244,8 @@ def test_a_shared_state_folder_keeps_every_kind_of_event_the_summary_reads(
     no log does."""
     own = ("start", "resume", "end", "sign-off", "review-start", "review-sign-off",
            "review-first-sign-off", "review-agent-sign-off", "session-restart-send")
-    b.write_events(measured.state, [_event(i + 2, name, b.BRANCH) for i, name in enumerate(own)])
+    (measured.state / "events.jsonl").unlink()
+    b.write_events(measured.shared, [_event(i + 2, name, b.BRANCH) for i, name in enumerate(own)])
     monkeypatch.setattr(_sources, "read_text", lambda *args: ("#41 title", 0))
 
     measured.run()
@@ -254,7 +262,7 @@ def test_a_shared_folder_leaves_out_an_event_that_names_no_branch(unnamed: dict)
     own = _event(1, "install", b.BRANCH)
     event = {"ts": T.format(2), "event": "install", **unnamed}
 
-    assert _sources.branch_events([own, event], b.BRANCH, shared=True) == [own]
+    assert _sources.branch_events([], [own, event], b.BRANCH) == [own]
 
 
 def test_a_per_branch_folder_counts_every_event() -> None:
@@ -262,7 +270,7 @@ def test_a_per_branch_folder_counts_every_event() -> None:
     has its earlier name on the events it wrote before the rename."""
     events = [{"ts": T.format(1), "event": "install"}, _event(2, "verify", "7-earlier-name")]
 
-    assert _sources.branch_events(events, b.BRANCH, shared=False) == events
+    assert _sources.branch_events(events, [], b.BRANCH) == events
 
 
 def test_naming_the_branch_on_an_event_keeps_its_record_id() -> None:

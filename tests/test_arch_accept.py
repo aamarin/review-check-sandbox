@@ -14,6 +14,7 @@ import pytest
 from click.testing import Result
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.cli import app
 
 runner = CliRunner()
@@ -45,7 +46,7 @@ def _record(
 
 
 def _arch_root(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     # The real accept refuses without a terminal (FR-024), and CliRunner is
     # never one. The test for that refusal patches it back.

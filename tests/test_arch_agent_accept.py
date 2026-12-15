@@ -25,7 +25,7 @@ from wfctl.arch import _records as _arch
 from wfctl.cli import app
 from wfctl.evidence import grant_auto_approve, revoke_auto_approve
 
-from tests.conftest import init_git
+from tests.conftest import init_git, use_state_folder
 
 runner = CliRunner()
 
@@ -114,11 +114,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
         _git(clone, "config", key, val)
     _git(clone, "switch", "-q", "-c", "814-work")
 
-    state = tmp_path / "state"
-    state.mkdir()
+    state = use_state_folder(monkeypatch, tmp_path / "state", clone, "814-work")
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(clone))
     monkeypatch.setenv("WFCTL_BRANCH", "814-work")
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(clone / "docs" / "architecture"))
     monkeypatch.chdir(clone)
     # No terminal and no host that asks: the agent's accept needs neither.
@@ -326,11 +324,9 @@ def test_no_trunk_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     (arch / "r.md").write_text(_record_text("r"))
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "r")
-    state = tmp_path / "state"
-    state.mkdir()
+    state = use_state_folder(monkeypatch, tmp_path / "state", root, "814-work")
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(root))
     monkeypatch.setenv("WFCTL_BRANCH", "814-work")
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(arch))
     monkeypatch.chdir(root)
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: False)
@@ -600,11 +596,9 @@ def test_a_trunk_read_from_the_working_tree_refuses(
     (arch / "r.md").write_text(_record_text("r"))
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "r")
-    state = tmp_path / "state"
-    state.mkdir()
+    state = use_state_folder(monkeypatch, tmp_path / "state", root, "814-work")
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(root))
     monkeypatch.setenv("WFCTL_BRANCH", "814-work")
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(arch))
     monkeypatch.chdir(root)
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: False)

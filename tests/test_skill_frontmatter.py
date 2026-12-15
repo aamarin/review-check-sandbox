@@ -12,6 +12,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 import wfctl
 from wfctl.cli import app
 from wfctl.arch import _records as _arch
@@ -112,4 +113,4 @@ def test_the_issue_skill_ships_and_installs(
     monkeypatch.setattr("wfctl.install.BUNDLE_ROOT", SKILLS_ROOT.parents[1])
     result = CliRunner().invoke(app, ["install-skills", "--yes"])
     assert result.exit_code == 0, result.output
-    assert (agent_dir.parent / ".agents" / "skills" / "writing-an-issue" / "SKILL.md").exists()
+    assert (repo_of(agent_dir) / ".agents" / "skills" / "writing-an-issue" / "SKILL.md").exists()

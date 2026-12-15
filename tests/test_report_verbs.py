@@ -94,7 +94,8 @@ def test_a_branch_with_no_feature_still_stores_the_report(
     result = runner.invoke(app, ["report-block", "push", "--reason", "refused on trunk"])
     assert result.exit_code == 0, result.output
     assert "no step is being held" in result.output
-    blocked = [e for e in _events(storyctl_dir) if e.get("event") == "blocked"]
+    log = storyctl_dir.agent_dir.parent / trunk / "events.jsonl"
+    blocked = [e for e in map(json.loads, log.read_text().splitlines()) if e["event"] == "blocked"]
     assert len(blocked) == 1
     assert blocked[0]["step"] is None
 

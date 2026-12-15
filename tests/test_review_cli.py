@@ -15,6 +15,7 @@ from typer.testing import CliRunner, Result
 
 from tests.test_review import commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
+from wfctl.core import resolve_agent_dir, resolve_round_dir
 
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -29,12 +30,17 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return repo
 
 
+def state_of(tmp_path: Path) -> Path:
+    """The state dir of `637-x`, the branch `repo` checks out."""
+    return resolve_agent_dir(tmp_path / "work", "637-x", create=False)
+
+
 def run(*args: str, input: str | None = None) -> Result:
     return CliRunner().invoke(app, list(args), input=input)
 
 
 def runs(tmp_path: Path, group: str = "security") -> Path:
-    return tmp_path / "state" / "reviews" / group / "runs"
+    return state_of(tmp_path) / "reviews" / group / "runs"
 
 
 # --- review start --------------------------------------------------------------
@@ -72,7 +78,7 @@ def sign_off(tmp_path: Path, sha: str) -> None:
     terminal and typed sha the command asks a person for."""
     from wfctl import _review
 
-    _review.sign_off(tmp_path / "state", sha)
+    _review.sign_off(state_of(tmp_path), sha)
 
 
 def test_a_later_run_prints_its_round_of_the_cap(repo: Path) -> None:
@@ -179,7 +185,7 @@ def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_togethe
     start_rounds(4)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
-    _review.agent_sign_off(tmp_path / "state", agent, person)
+    _review.agent_sign_off(state_of(tmp_path), agent, person)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
 
@@ -1093,7 +1099,7 @@ def test_sign_off_without_a_terminal_refuses(repo: Path) -> None:
 
     assert result.exit_code == 1
     assert result.output == "✗ wfctl review sign-off needs a person at an interactive terminal\n"
-    assert not (Path(str(repo)).parent / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(repo.parent) / "reviews" / "sign-off.json").exists()
 
 
 def test_sign_off_lists_the_commits_then_asks_for_the_head_sha(
@@ -1115,23 +1121,23 @@ def test_sign_off_lists_the_commits_then_asks_for_the_head_sha(
         f"Type {head[:7]} to sign off on these commits: ✓ signed off through {head[:7]}",
         "✓ sent review notes to origin",
     ]
-    record = json.loads((tmp_path / "state" / "reviews" / "sign-off.json").read_text())
+    record = json.loads((state_of(tmp_path) / "reviews" / "sign-off.json").read_text())
     assert record["sha"] == head
     assert record["rounds"] == {}
-    events = (tmp_path / "state" / "events.jsonl").read_text()
+    events = (state_of(tmp_path) / "events.jsonl").read_text()
     assert '"review-sign-off"' in events and head in events
 
 
 def _event_branches(tmp_path: Path, name: str) -> list[object]:
-    lines = (tmp_path / "state" / "events.jsonl").read_text().splitlines()
+    lines = (state_of(tmp_path) / "events.jsonl").read_text().splitlines()
     return [e.get("branch") for e in map(json.loads, lines) if e["event"] == name]
 
 
 def test_a_started_run_and_a_sign_off_name_their_branch_in_the_log(
     tmp_path: Path, repo: Path, terminal: None,
 ) -> None:
-    """`WFCTL_STATE_DIR` gives every branch one log, and `wfctl measure` counts
-    only the events that name the branch it measures (#1196)."""
+    """`wfctl timings` groups events by the branch each one names, so an event
+    with no branch counts for no branch (#1196)."""
     head = commit(repo, "a")
     assert run("review", "start", "security").exit_code == 0
     assert run("review", "sign-off", input=f"{head[:7]}\n").exit_code == 0
@@ -1153,27 +1159,24 @@ def test_the_first_groups_sign_off_names_its_branch_in_the_log(
 
 
 def test_sign_off_records_each_groups_rounds_for_the_window_after_it(
-    tmp_path: Path, repo: Path, terminal: None, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, repo: Path, terminal: None,
 ) -> None:
     """The command counts the tally in the issue's round folder as well as the
     branch's runs. Without that, a branch whose rounds another branch on the
     issue started would get a window larger than the cap.
 
-    `WFCTL_STATE_DIR` puts the tally in the branch's own folder, so the issue's
-    folder is patched in apart from it. Without that, the test passed with the
-    round folder dropped from the command (code panel on #725)."""
+    The tally holds one round more than the branch's runs. With the two equal,
+    the test passed with the round folder dropped from the command (code panel
+    on #725)."""
     commit(repo, "a")
     start_rounds(2)
     head = commit(repo, "b")
-    issue = tmp_path / "issue"
-    for n in ("001", "002", "003"):
-        (issue / "rounds" / "security" / n).mkdir(parents=True)
-    monkeypatch.setattr("wfctl.cli.resolve_round_dir", lambda *a, **k: issue)
+    (resolve_round_dir(repo, "637-x") / "rounds" / "security" / "003").mkdir()
 
     result = run("review", "sign-off", input=f"{head[:7]}\n")
 
     assert result.exit_code == 0, result.output
-    record = json.loads((tmp_path / "state" / "reviews" / "sign-off.json").read_text())
+    record = json.loads((state_of(tmp_path) / "reviews" / "sign-off.json").read_text())
     assert record["rounds"] == {"security": 3}
 
 
@@ -1191,7 +1194,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     head = commit(repo, "b")
 
     def typed(prompt: str = "") -> str:
-        _review.start(repo, tmp_path / "state", SECURITY, cap=9)
+        _review.start(repo, state_of(tmp_path), SECURITY, cap=9)
         return head[:7]
 
     monkeypatch.setattr("builtins.input", typed)
@@ -1199,9 +1202,9 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     result = run("review", "sign-off")
 
     assert result.exit_code == 0, result.output
-    record = json.loads((tmp_path / "state" / "reviews" / "sign-off.json").read_text())
+    record = json.loads((state_of(tmp_path) / "reviews" / "sign-off.json").read_text())
     assert record["rounds"] == {"security": 2}
-    assert _review.rounds_in_window(tmp_path / "state", "security") == 1
+    assert _review.rounds_in_window(state_of(tmp_path), "security") == 1
 
 
 def test_sign_off_with_anything_else_typed_writes_nothing(
@@ -1214,7 +1217,7 @@ def test_sign_off_with_anything_else_typed_writes_nothing(
 
     assert result.exit_code == 1
     assert result.output.splitlines()[-1].endswith("✗ not signed off; nothing written")
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
 
 
 def test_sign_off_with_nothing_unreviewed_needs_none(
@@ -1225,7 +1228,7 @@ def test_sign_off_with_nothing_unreviewed_needs_none(
 
     assert result.exit_code == 0
     assert result.output == "nothing unreviewed; no sign-off needed\n"
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
 
 
 def test_sign_off_that_cannot_say_what_ci_would_count_refuses(
@@ -1253,7 +1256,7 @@ def test_sign_off_that_cannot_say_what_ci_would_count_refuses(
         "✗ can't list the commits CI would count as signed off: origin/x doesn't exist",
         "  Check trunk in wfctl.json and git fetch, then sign off again.",
     ]
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
 
 
 def test_sign_off_lists_what_a_branch_declared_trunk_would_hide(
@@ -1292,7 +1295,7 @@ def test_sign_off_with_no_origin_refuses(
         "✗ can't list the commits CI would count as signed off: origin/main doesn't exist",
         "  Add an origin remote and push the trunk, then sign off again.",
     ]
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
 
 
 def test_sign_off_refusal_names_no_trunk_remedy_for_another_error(
@@ -1301,7 +1304,7 @@ def test_sign_off_refusal_names_no_trunk_remedy_for_another_error(
     """The trunk hint once followed every error, so a damaged run record told
     the person to fix `trunk` and fetch, neither of which helps."""
     commit(repo, "a")
-    run_dir = tmp_path / "state" / "reviews" / "security" / "runs" / "001"
+    run_dir = state_of(tmp_path) / "reviews" / "security" / "runs" / "001"
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text("[]")
 
@@ -1326,8 +1329,8 @@ def test_sign_off_after_a_rebase_dropped_the_last_signed_off_commit_still_works(
     git(repo, "checkout", "-q", "-B", "637-x")
     head = commit(repo, "a")
     gone = "0" * 40
-    (tmp_path / "state" / "reviews").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "state" / "reviews" / "sign-off.json").write_text(json.dumps({"sha": gone}))
+    (state_of(tmp_path) / "reviews").mkdir(parents=True, exist_ok=True)
+    (state_of(tmp_path) / "reviews" / "sign-off.json").write_text(json.dumps({"sha": gone}))
 
     result = run("review", "sign-off", input=f"{head[:7]}\n")
 
@@ -1528,7 +1531,7 @@ def test_check_records_a_completed_run_on_its_head_and_sends_it(
     ]
     assert note_on(repo, head) == "reviewed by security"
     assert note_on(tmp_path / "origin.git", head) == "reviewed by security"
-    reviewed = tmp_path / "state" / "reviews" / "security" / "last-reviewed.json"
+    reviewed = state_of(tmp_path) / "reviews" / "security" / "last-reviewed.json"
     assert json.loads(reviewed.read_text())["sha"] == head
 
 
@@ -2112,7 +2115,7 @@ def test_sign_off_with_no_terminal_under_claude_code_signs_off_without_asking(
         f"✓ signed off through {head[:7]}",
         "✓ sent review notes to origin",
     ]
-    record = json.loads((tmp_path / "state" / "reviews" / "sign-off.json").read_text())
+    record = json.loads((state_of(tmp_path) / "reviews" / "sign-off.json").read_text())
     assert record["sha"] == head
 
 
@@ -2128,7 +2131,7 @@ def test_sign_off_with_no_terminal_and_only_wfctl_agent_set_refuses(
 
     assert result.exit_code == 1
     assert result.output == "✗ wfctl review sign-off needs a person at an interactive terminal\n"
-    assert not (Path(str(repo)).parent / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(repo.parent) / "reviews" / "sign-off.json").exists()
 
 
 def test_sign_off_at_a_terminal_still_asks_with_claudecode_set(
@@ -2162,7 +2165,7 @@ def test_sign_off_under_claude_code_without_head_refuses_and_names_the_sha(
         f"✗ name the commit Claude Code's prompt approves: run "
         f"`wfctl review sign-off --head {head[:7]}`."
     )
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
     assert note_on(repo, head) is None
 
 
@@ -2182,7 +2185,7 @@ def test_sign_off_under_claude_code_with_an_older_head_refuses(
         f"✗ --head {approved[:7]} isn't the commit being approved, which is "
         f"{head[:7]}. Nothing written."
     )
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
 
 
 @pytest.mark.parametrize("named", ["HEAD", "637-x", "abc12"])
@@ -2278,7 +2281,7 @@ def test_sign_off_with_branch_ahead_of_origin_refuses_and_writes_nothing(
         f"✗ 637-x is at {local[:7]} and origin/637-x is at {pushed[:7]}. "
         "Push or pull until they match, so the sign-off lands on the commit CI checks.",
     ]
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
     assert note_on(repo, local) is None
 
 
@@ -2426,7 +2429,7 @@ def test_start_ignores_a_first_group_only_the_working_tree_or_branch_marks(
 
 
 def _first_sign_off_path(tmp_path: Path) -> Path:
-    return tmp_path / "state" / "reviews" / "first-sign-off.json"
+    return state_of(tmp_path) / "reviews" / "first-sign-off.json"
 
 
 def test_group_sign_off_signs_off_the_first_group_alone(
@@ -2449,7 +2452,7 @@ def test_group_sign_off_signs_off_the_first_group_alone(
         "✓ sent review notes to origin",
     ]
     assert json.loads(_first_sign_off_path(tmp_path).read_text())["group"] == "rabbit"
-    assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
+    assert not (state_of(tmp_path) / "reviews" / "sign-off.json").exists()
     assert "signed off for rabbit by a person" in git(
         repo, "notes", "--ref=wfctl-review", "show", b,
     )
@@ -2536,7 +2539,7 @@ def test_group_sign_off_writes_a_missing_note_again_on_a_branch_with_none_of_its
     git(repo, "checkout", "-q", "main")
     unpushed = commit(repo, "unpushed")
     git(repo, "checkout", "-q", "-B", "637-x")
-    _review.first_sign_off(tmp_path / "state", unpushed, "rabbit")
+    _review.first_sign_off(state_of(tmp_path), unpushed, "rabbit")
 
     result = run("review", "sign-off", "--group", "rabbit")
 
@@ -2598,7 +2601,7 @@ def test_group_sign_off_refuses_when_it_cant_list_what_ci_would_count(
     only while it still owes a review."""
     declare_on_main(tmp_path, repo, RABBIT_FIRST)
     commit(repo, "a")
-    run_dir = tmp_path / "state" / "reviews" / "rabbit" / "runs" / "001"
+    run_dir = state_of(tmp_path) / "reviews" / "rabbit" / "runs" / "001"
     run_dir.mkdir(parents=True)
     (run_dir / "run.json").write_text("[]")
 
@@ -2627,7 +2630,7 @@ def test_group_sign_off_refuses_a_group_that_is_not_first(
         "✗ only the first group can be signed off alone, and that's rabbit",
         "  To sign off every group, run wfctl review sign-off without --group.",
     ]
-    assert not (tmp_path / "state" / "reviews").exists()
+    assert not (state_of(tmp_path) / "reviews").exists()
 
 
 def test_group_sign_off_with_no_first_group_refuses(
@@ -2641,7 +2644,7 @@ def test_group_sign_off_with_no_first_group_refuses(
     assert result.output == (
         "✗ this repository has no first review group, so --group has nothing to sign off\n"
     )
-    assert not (tmp_path / "state" / "reviews").exists()
+    assert not (state_of(tmp_path) / "reviews").exists()
 
 
 def test_group_sign_off_refuses_a_head_that_is_not_the_branchs(
@@ -2686,7 +2689,7 @@ def test_group_sign_off_writes_a_missing_note_again(
 
     declare_on_main(tmp_path, repo, RABBIT_FIRST)
     head = commit(repo, "a")
-    _review.first_sign_off(tmp_path / "state", head, "rabbit")
+    _review.first_sign_off(state_of(tmp_path), head, "rabbit")
 
     result = run("review", "sign-off", "--group", "rabbit")
 
@@ -2708,7 +2711,7 @@ def test_group_sign_off_writes_a_missing_note_after_a_later_commit(
 
     declare_on_main(tmp_path, repo, RABBIT_FIRST)
     approved = commit(repo, "a")
-    _review.first_sign_off(tmp_path / "state", approved, "rabbit")
+    _review.first_sign_off(state_of(tmp_path), approved, "rabbit")
     later = commit(repo, "b")
 
     result = run("review", "sign-off", "--group", "rabbit")
@@ -2733,7 +2736,7 @@ def test_prompted_group_sign_off_repairs_the_note_on_the_approved_head(
     monkeypatch.setenv("CLAUDECODE", "1")
     declare_on_main(tmp_path, repo, RABBIT_FIRST)
     approved = commit(repo, "a")
-    _review.first_sign_off(tmp_path / "state", approved, "rabbit")
+    _review.first_sign_off(state_of(tmp_path), approved, "rabbit")
     commit(repo, "b")
 
     result = run("review", "sign-off", "--group", "rabbit", "--head", approved[:7])

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import git_repo
+from tests.conftest import git_repo, use_state_folder
 from wfctl import _spec_store
 
 
@@ -754,12 +754,10 @@ def _cli(monkeypatch: pytest.MonkeyPatch, spec_root: Path, project: Path,
 
     from wfctl.cli import app
 
-    state = project.parent / "state"
-    state.mkdir(exist_ok=True)
+    state = use_state_folder(monkeypatch, project.parent / "state", project, branch)
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(spec_root))
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(project))
     monkeypatch.setenv("WFCTL_BRANCH", branch)
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
     result = CliRunner().invoke(app, ["store", "specs"])
     return result.exit_code, result.output, state
 
