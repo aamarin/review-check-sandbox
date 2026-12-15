@@ -154,3 +154,25 @@ proof-skills' `tlaplus-model` runner is the candidate worth evaluating for selec
 1. Whether a re-review of unchanged inputs replaces a person's plan sign-off (finding 4's stricter reading).
 2. Whether only a person may run `wfctl step sign-off`, which #100 owns.
 3. Whether to evaluate vendoring proof-skills' `tlaplus-model` runner, and whether this round justifies the historical models.
+
+## Session 2026-12-15
+
+- Verdict: inconclusive
+- Scope: sections 1 and 2 of #1079. The rows below were committed before the research and the walkthrough produced any result.
+
+### Coverage
+
+| Row | What was checked | Status |
+| --- | --- | --- |
+| A | TLA+, TLC, and Apalache: what they establish, limits, and AWS's experience | Outstanding (not started) |
+| B | Lean 4: what it establishes, what a proof trusts, proof automation, and Cedar's experience | Outstanding (not started) |
+| C | Lighter methods: state machines, decision tables, executable contracts, and property-based, model-based, and differential testing | Outstanding (not started) |
+| D | Implementation-level verification and refinement | Outstanding (not started) |
+| E | Functional core, hexagonal architecture, and small verified kernels, as ways to make a critical rule easier to verify | Outstanding (not started) |
+| F | A rerunnable comparison of Lean, TLA+, and plain Python on the same rule, each with a broken variant | Outstanding (not started) |
+| G | What each tool reports for an unfinished proof, an unreachable rule, and a run that was stopped | Outstanding (not started) |
+| H | The first experiment's 46 configurations, rerun on a fixed TLC release | Outstanding (not started) |
+| I | The five upstream projects: contents, license, maintenance, provenance, hosts, dependencies, and verification behavior | Outstanding (not started) |
+| J | Adopt unchanged, vendor, adapt, or write a small wfctl-owned method, for each project | Outstanding (not started) |
+| K | Maintenance cost and adoption criteria | Outstanding (not started) |
+| L | The maintainer's decision on the recommendation | Outstanding (not started) |
