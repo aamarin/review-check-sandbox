@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: evidence-and-derivation, session-continuity, worktree-guard, install-and-drift
 ---
 
@@ -122,3 +122,4 @@ the decision, it touches one. No ownership boundary is new here, since
 ## Log
 
 - 2026-12-15  proposed  — #1212 level 3, where wfctl reads the folder override
+- 2026-12-15  approved  — the maintainer approved it on 2026-12-15, relayed by the orchestrator session to the #1212 session
