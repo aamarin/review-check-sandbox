@@ -52,7 +52,7 @@ when this drawing stops matching it. See **Staleness** below.
    │ │ _prompted 114   _timings 443                             │ │
    │ │ _faults 880   _fault_copy 360   _fault_outcome 139       │ │
    │ │ _junit 82   _corrections 308   _brief 411                │ │
-   │ │ _findings 759                                            │ │
+   │ │ _findings 759   _kept_heads 563                          │ │
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ tracker/ ────────────────────────────────────────────────┐ │
    │ │ tracker 66   _tracker 497                                │ │
@@ -63,7 +63,7 @@ when this drawing stops matching it. See **Staleness** below.
       ▼ ┊  tracker._tracker → core.DEFAULT_KEY_PATTERN    edge, and the
    ╭─ resolution ─────────────────────────────────────╮     only cycle
    │ core 218   core/_paths 931   core/_manifest 42   │
-   │ install/_provenance 173                          │
+   │ install/_provenance 173   core/_private 137      │
    ╰──────────────────────────────────────────────────╯
 
    ╭─ mechanism ──────────────────────────────────────╮  ◄── arch session._session
@@ -155,6 +155,8 @@ is the third thing this drawing cannot show you.
 next". Move the line up and every domain module grows its own idea of where the
 spec dir is, which is the split-artifact failure `resolve_spec_dir`'s docstring
 already refuses. Move it down and `core._paths` starts deciding pipeline questions.
+`core._private` answers the same question for files that mustn't sync, and refuses
+a folder a repository could commit.
 
 **resolution / mechanism.** Both modules here know nothing about wfctl: `core._io`
 knows about tempfiles and `os.replace`, `core._md` about where a fenced block starts
@@ -354,8 +356,8 @@ red rather than stale.
 
 ```layers
 surface     cli _entry guard guard._hook session session._restart_send
-domain      _pipeline _evidence arch arch._records arch._drawing arch._threat_codes arch._frontmatter arch._contexts arch._views session._archive _spec_store session._state_store session._spec_copy guard._guard _verify tracker tracker._tracker tracker._attach session._issue_check _shape session._session session._session_report _change _sections _stall session._restart session._auto_continue _declared _contract _plan_review _completion _review_config _review _review_gate _review_notes _design_exceptions _record_gate evidence evidence._events evidence._mode evidence._import_check evidence._pre_open evidence._prompted evidence._timings evidence._faults evidence._fault_copy evidence._fault_outcome evidence._junit evidence._overrides evidence._corrections evidence._findings evidence._brief evidence._measure evidence._measure._activity evidence._measure._claude evidence._measure._collect evidence._measure._enrollment evidence._measure._records evidence._measure._render evidence._measure._sources evidence._measure._summary install install._bundle install._settings install._workmux install._bob_settings install._pr_template
-resolution  core core._paths core._manifest install._provenance
+domain      _pipeline _evidence arch arch._records arch._drawing arch._threat_codes arch._frontmatter arch._contexts arch._views session._archive _spec_store session._state_store session._spec_copy guard._guard _verify tracker tracker._tracker tracker._attach session._issue_check _shape session._session session._session_report _change _sections _stall session._restart session._auto_continue _declared _contract _plan_review _completion _review_config _review _review_gate _review_notes _design_exceptions _record_gate evidence evidence._events evidence._mode evidence._import_check evidence._pre_open evidence._prompted evidence._timings evidence._faults evidence._fault_copy evidence._fault_outcome evidence._junit evidence._overrides evidence._corrections evidence._findings evidence._kept_heads evidence._brief evidence._measure evidence._measure._activity evidence._measure._claude evidence._measure._collect evidence._measure._enrollment evidence._measure._records evidence._measure._render evidence._measure._sources evidence._measure._summary install install._bundle install._settings install._workmux install._bob_settings install._pr_template
+resolution  core core._paths core._private core._manifest install._provenance
 mechanism   core._io core._md session._copy_out
 ```
 
