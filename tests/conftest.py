@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import types
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -274,6 +275,27 @@ def _no_real_state_repo(
         )
 
     monkeypatch.setattr("wfctl.session._state_store.check_repo", refuse_unless_under_tmp)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_private_folder(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point `XDG_STATE_HOME` at a folder of this test's own, outside its
+    `tmp_path`.
+
+    Review reports go to `$XDG_STATE_HOME/wfctl-private`, and pinning
+    `WFCTL_STATE_DIR` doesn't move that folder. Without this, a test that pins
+    the state dir and runs a review would write its reports beside the
+    developer's real ones. It also keeps a test that pins nothing away from the
+    real state repository, before `check_repo` has to refuse.
+
+    Outside `tmp_path`, because many fixtures make `tmp_path` a git repository,
+    and wfctl refuses a private folder inside one that tracks it. Only the name
+    is set. Nothing is created until a test writes there.
+    """
+    home = tmp_path_factory.getbasetemp() / "state-homes" / uuid.uuid4().hex
+    monkeypatch.setenv("XDG_STATE_HOME", str(home))
 
 
 @pytest.fixture(autouse=True)
