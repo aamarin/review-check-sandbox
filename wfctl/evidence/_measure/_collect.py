@@ -14,6 +14,7 @@ from wfctl.core import (
     feature_dir,
     is_own_spec_dir,
     resolve_agent_dir,
+    state_dir_pinned,
     trunk_branch,
     write_atomic,
 )
@@ -82,7 +83,8 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     state = resolve_agent_dir(repo_root, branch)
     found = [
         *logged,
-        *_sources.event_records(read_events(state)),
+        *_sources.event_records(
+            _sources.branch_events(read_events(state), branch, shared=state_dir_pinned())),
         *_sources.run_records(state),
         *_sources.finding_records(state),
         *_sources.section_records(_scan_text(branch, repo_root)),

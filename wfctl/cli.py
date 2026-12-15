@@ -7273,9 +7273,10 @@ def _record_install(
         commit = _checkout_commit(where) if where else None
         if commit:
             event["source_commit"] = commit
-        agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+        branch = resolve_branch(repo_root)
+        agent_dir = resolve_agent_dir(repo_root, branch)
         for layer in layers:
-            append_event(agent_dir, "install", layer=layer, **event)
+            append_event(agent_dir, "install", branch=branch, layer=layer, **event)
     except (OSError, subprocess.SubprocessError) as e:
         console.print(f"[yellow]⚠[/yellow] couldn't write the install event: {e}", soft_wrap=True)
 
@@ -9530,7 +9531,7 @@ def review_sign_off_cmd(
     # write, so this one lands before those reads or after that write, never
     # between them. The prompt stays outside, since a person can take minutes.
     with holding_mode(agent_dir):
-        _review.sign_off(agent_dir, head, rounds)
+        _review.sign_off(agent_dir, head, rounds, branch=branch)
     _say(f"✓ signed off through {head[:7]}")
     if _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)
@@ -9730,7 +9731,7 @@ def review_agent_sign_off_cmd(
                 "last sign-off, from another run. Nothing written.",
                 stop,
             )
-        _review.agent_sign_off(agent_dir, head, person)
+        _review.agent_sign_off(agent_dir, head, person, branch=branch)
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
         f"  Name this sign-off and {short} in the PR body, with the issues filed "
@@ -9969,7 +9970,7 @@ def _sign_off_first_group(
         _say(pending_line)
     if not prompted:
         _typed_head_or_exit(head)
-    _review.first_sign_off(agent_dir, head, first.name)
+    _review.first_sign_off(agent_dir, head, first.name, branch=branch)
     _say(f"✓ signed off {first.name} at {head[:7]}; security and code still review every commit")
     if _record_review_note(repo_root, head, line, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)

@@ -796,6 +796,7 @@ def run_hook(
                 "parent": os.getpid(),
                 "handle": decision.handle,
                 "session": session,
+                "branch": branch,
                 "state_dir": str(state_dir),
                 "texts": decision.texts,
             })
@@ -808,7 +809,7 @@ def run_hook(
             # vocabulary `_send` already uses for "could not run" — it routes
             # into the existing not-taken report instead of a new state.
             append_event(
-                state_dir, SEND_EVENT, session=session, text=decision.texts[0], exit=-1,
+                state_dir, SEND_EVENT, branch=branch, session=session, text=decision.texts[0], exit=-1,
             )
     text = message(decision, repo_root)
     return json.dumps({"systemMessage": text}) if text else None

@@ -1350,6 +1350,15 @@ def _start_lock(agent_dir: Path, group: str) -> Iterator[None]:
         os.close(fd)
 
 
+def _naming(branch: str | None) -> dict[str, str]:
+    """The `branch` field of an event, left out when the caller gave none.
+
+    `wfctl measure` splits a shared `WFCTL_STATE_DIR` log by it, and an event
+    without it counts toward no branch there.
+    """
+    return {"branch": branch} if branch else {}
+
+
 def start(
     repo_root: Path,
     agent_dir: Path,
@@ -1507,7 +1516,7 @@ def start(
     )
     append_event(
         agent_dir, "review-start", group=group.name, run=number, head=head,
-        reviewers=len(started.expected),
+        reviewers=len(started.expected), **_naming(branch),
     )
     return started
 
@@ -1744,7 +1753,9 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
     return {g: n for g, n in counts.items() if n > 0}
 
 
-def sign_off(agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None) -> None:
+def sign_off(
+    agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None, *, branch: str | None = None,
+) -> None:
     """Record a person's sign-off through `sha`, replacing any earlier one.
 
     One file for every group, since a sign-off is one decision about the
@@ -1765,7 +1776,7 @@ def sign_off(agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None)
     # The event log carries the counts too, so an edit to the file disagrees
     # with what the person signed, as a deleted run record leaves its
     # `review-start` event behind.
-    append_event(agent_dir, "review-sign-off", sha=sha, rounds=counts)
+    append_event(agent_dir, "review-sign-off", sha=sha, rounds=counts, **_naming(branch))
 
 
 def signed_off_rounds(agent_dir: Path) -> dict[str, int] | None:
@@ -1803,7 +1814,7 @@ def first_sign_off_path(agent_dir: Path) -> Path:
     return agent_dir / "reviews" / "first-sign-off.json"
 
 
-def first_sign_off(agent_dir: Path, sha: str, group: str) -> None:
+def first_sign_off(agent_dir: Path, sha: str, group: str, *, branch: str | None = None) -> None:
     """Record a person's sign-off of the first group alone through `sha`,
     replacing any earlier one.
 
@@ -1816,7 +1827,7 @@ def first_sign_off(agent_dir: Path, sha: str, group: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"sha": sha, "group": group, "at": utc_now()}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
-    append_event(agent_dir, "review-first-sign-off", group=group, head=sha)
+    append_event(agent_dir, "review-first-sign-off", group=group, head=sha, **_naming(branch))
 
 
 def first_signed_off(agent_dir: Path, groups: Sequence[Group]) -> str | None:
@@ -1950,7 +1961,7 @@ class AgentSignOff:
     after: str | None
 
 
-def agent_sign_off(agent_dir: Path, sha: str, after: str | None) -> None:
+def agent_sign_off(agent_dir: Path, sha: str, after: str | None, *, branch: str | None = None) -> None:
     """Record auto-approve's sign-off through `sha`, replacing any earlier one.
 
     A file of its own rather than a field of `sign-off.json`, since that file
@@ -1963,7 +1974,7 @@ def agent_sign_off(agent_dir: Path, sha: str, after: str | None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"sha": sha, "at": utc_now(), "after": after}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
-    append_event(agent_dir, "review-agent-sign-off", sha=sha, after=after)
+    append_event(agent_dir, "review-agent-sign-off", sha=sha, after=after, **_naming(branch))
 
 
 def agent_signed_off(agent_dir: Path) -> AgentSignOff | None:
