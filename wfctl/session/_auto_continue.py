@@ -63,8 +63,8 @@ QUESTION_MAX = 200
 CAP = 3
 STATUS_TIMEOUT = 10
 
-# A fence can open on a list item's own line or inside a blockquote.
-_FENCE = re.compile(r"[ \t]*(?:(?:>|(?:[-*+]|\d+[.)])(?=[ \t]))[ \t]*)*(`{3,}|~{3,})([^`]*)$")
+# What can stand before a fence on its line: a list marker or a quote mark.
+_BEFORE_FENCE = " \t>*+-.)0123456789"
 _CODE_SPAN = re.compile(r"(?<!`)(`++)(.+?)(?<!`)\1(?!`)")
 _LINK = re.compile(r"\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
 # Ends at a letter, digit, underscore, or slash, and takes a question mark only
@@ -172,26 +172,30 @@ def _hidden(match: re.Match[str]) -> str:
 def _without_fences(message: str) -> str:
     """`message` with each closed code fence hidden.
 
-    A fence that never closes hides nothing. A line that opens another one, such
-    as ```` ```bash ````, shows the fence before it never closed, so the search
-    starts again from that line.
+    Markdown decides where a fence starts and ends, since a line inside one can
+    look like its end. A fence that never closes hides nothing. One that holds a
+    line opening another fence probably never closed either, so only the part
+    from that line on is hidden.
     """
+    if "```" not in message and "~~~" not in message:
+        return message
+    # Imported here because most stops hold no fence, and this hook runs at each.
+    from markdown_it import MarkdownIt
+
     lines = message.split("\n")
-    opened: tuple[int, str] | None = None
-    for i, line in enumerate(lines):
-        match = _FENCE.match(line)
-        if match is None:
+    for token in MarkdownIt("commonmark").disable("inline").parse(message):
+        if token.type != "fence" or token.map is None:
             continue
-        marker, info = match[1], match[2].strip()
-        if opened is None:
-            opened = i, marker
-        elif marker.startswith(opened[1]):
-            if info:
-                opened = i, marker
-                continue
-            for j in range(opened[0], i + 1):
-                lines[j] = "_" * len(lines[j])
-            opened = None
+        start, end = token.map
+        content = token.content.removesuffix("\n").split("\n") if token.content else []
+        if end - start != len(content) + 2:
+            continue  # No closing line, so it never closes.
+        for i, line in enumerate(content, start + 1):
+            marker = line.lstrip(_BEFORE_FENCE)
+            if marker.startswith(token.markup) and marker.strip(token.markup[0] + " \t"):
+                start = i
+        for i in range(start, end):
+            lines[i] = "_" * len(lines[i])
     return "\n".join(lines)
 
 
@@ -215,6 +219,8 @@ def asked_question(message: object) -> str | None:
     """
     if not isinstance(message, str):
         return None
+    # Markdown reads all three line endings, and the positions have to agree.
+    message = message.replace("\r\n", "\n").replace("\r", "\n")
     visible = _without_fences(message)
     visible = "\n".join(_without_code_spans(line) for line in visible.split("\n"))
     visible = _URL.sub(_hidden, _LINK.sub(_hidden, visible))
