@@ -2156,6 +2156,33 @@ def last_run_blocker(
     return None
 
 
+def ran_no_review(agent_dir: Path, groups: Collection[str]) -> list[str]:
+    """Each of `groups` that started no run on this branch since the person's
+    latest sign-off.
+
+    The issue's count includes the rounds other branches ran, and their reports
+    stay in those branches' folders. A group can then be at the cap here with no
+    report for `last_run_blocker` to read, and None would pass for a clean
+    review. A new branch's reflog names no earlier branch, so
+    `RoundLedger.unaccepted_names` doesn't find those runs either.
+
+    It compares times because the sign-off's counts are the issue's, so they
+    can't show which of this branch's runs came first. If a sign-off has no time,
+    no run counts, and the person's next sign-off records one.
+    """
+    path = sign_off_path(agent_dir)
+    signed_at = _read_json(path).get("at") if path.exists() else ""
+
+    def started_since(group: str) -> bool:
+        latest = latest_run(agent_dir, group)
+        if latest is None or not isinstance(signed_at, str):
+            return False
+        # A run from the same second counts, since the times hold whole seconds.
+        return str(latest.record.get("started_at") or "") >= signed_at
+
+    return [g for g in groups if not started_since(g)]
+
+
 def agent_sign_off_path(agent_dir: Path) -> Path:
     return agent_dir / "reviews" / "agent-sign-off.json"
 
@@ -2394,16 +2421,17 @@ class HeadCoverage:
     the trunk's first group, if any, so a remedy can name its own sign-off
     rather than the ordinary one. `agent_may_sign` says whether the agent's
     sign-off would get past the checks that read only the state dir: the
-    grant, one agent sign-off per user sign-off, a completed latest run in
-    each group that owes commits, and no blocker in the last completed round.
+    grant, one agent sign-off per user sign-off, a run on this branch in each
+    capped group, a completed latest run in each group that owes commits, and
+    no blocker in the last completed round.
     Once every group that owes commits is capped, it also holds the notes
     recount the command runs. Status points an unattended run at that
     sign-off only when those checks pass. It still reads `capped` beside it,
     since the sign-off also waits for every group that owes commits to use
-    its rounds. `agent_sign_off_open` holds the first two checks and no
-    blocker in a capped group, none of which a round of another group can
-    change, so status sends the run to a group with rounds left only while
-    they pass.
+    its rounds. `agent_sign_off_open` holds the first two checks, and a run on
+    this branch with no blocker in each capped group. A round of another group
+    can't change any of these, so status sends the run to a group with rounds
+    left only while they pass.
     `agent_sign_off_unreadable` says the agent's sign-off file can't be read,
     which keeps both False until the user deletes it, so status can say why.
     `limit` is the cap plus the rounds the user added, the same for every group.
@@ -2475,15 +2503,18 @@ def pending_at_head(
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
-        may_sign = bool(capped) and not past_a_rename and agent_may_sign(
+        # `unread` checks only the capped groups, since a group with rounds left
+        # can still run here.
+        unread = _ran_elsewhere(agent_dir, capped)
+        may_sign = bool(capped) and not past_a_rename and not unread and agent_may_sign(
             agent_dir, groups, pending, rounds_dir,
         )
         # A capped group never runs again, so another group's round can't
-        # clear its blocker, and that round would be spent before the run
-        # stops for the user anyway.
+        # clear its blocker or give it a report on this branch. That round
+        # would be spent before the run stops for the user anyway.
         sign_off_open = (
             bool(capped) and not past_a_rename and agent_sign_off_open(agent_dir)
-            and not _capped_blocker(agent_dir, groups, capped, rounds_dir)
+            and not unread and not _capped_blocker(agent_dir, groups, capped, rounds_dir)
         )
         if may_sign and cap is not None and set(pending) <= set(capped):
             # The command recounts from the review notes too, and status
@@ -2514,6 +2545,15 @@ def pending_at_head(
         agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
         agent_sign_off_unreadable=unreadable,
     )
+
+
+def _ran_elsewhere(agent_dir: Path, capped: Collection[str]) -> bool:
+    """Whether a capped group ran none of its rounds on this branch. A run that
+    can't be read answers yes, as `_capped_blocker` does."""
+    try:
+        return bool(ran_no_review(agent_dir, capped))
+    except ReviewError:
+        return True
 
 
 def _capped_blocker(

@@ -427,7 +427,9 @@ review ran, its rounds go with it, and only you can sign off on it the next time
 Under auto-approve, the agent signs off itself once every group that owes
 commits has used its rounds (using `wfctl review agent-sign-off --head
 <sha>`). It refuses on a blocker or any security finding in a group's last
-completed run, and a second agent sign-off waits for a person's. Before it
+completed run, and a second agent sign-off waits for a person's. It also refuses
+if a group's rounds all ran on another branch for the issue, since their
+findings aren't in this branch's reports. Before it
 runs the command, the agent stops for you on a material finding that wasn't
 fixed or couldn't be checked, which wfctl can't detect. The agent's
 sign-off resets no rounds, and the review check on GitHub counts it only
