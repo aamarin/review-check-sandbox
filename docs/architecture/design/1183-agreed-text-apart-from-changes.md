@@ -33,7 +33,7 @@ The spec folder holds two files:
 1. `agreed-scope.md` is the issue text as the tracker printed it. It changes only when the maintainer amends the scope.
 2. `scope-changes.md` has one row for each outcome: the date, the issue's hash, the outcome, who decided, where they said it, and the reason.
 
-The check treats the issue as settled when its hash matches `agreed-scope.md` or the newest row.
+The check treats the issue as settled when its hash matches `agreed-scope.md` or any row since the scope was last agreed or amended.
 
 ## Diagram
 
