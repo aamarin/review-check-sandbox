@@ -194,3 +194,29 @@ def test_no_run_of_resume_reaches_tasks_while_a_blocker_is_open(
         payload = json.loads(runner.invoke(app, ["status", "--json"]).output)
         assert payload["next_command"] == "/plan-review"
         assert payload["auto"] is True
+
+
+def test_an_unanswered_maintainer_item_keeps_resume_off_tasks(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """A run that puts a decision to the maintainer adds an item to a plan
+    whose review had no BLOCKER. With auto-approve on, `resume` would go on to
+    `tasks` from there unless the edit made the pass stale, and then unless
+    the BLOCKER the next review grades the item holds it."""
+    _planned(storyctl_dir, granted=False)
+    assert runner.invoke(app, ["start"]).exit_code == 0
+    assert runner.invoke(app, ["auto-approve", "on"]).exit_code == 0
+    _review(storyctl_dir, blockers=0)
+    assert _report(storyctl_dir).next_command == "/speckit.tasks"
+
+    plan_md = storyctl_dir.spec_dir / "plan.md"
+    plan_md.write_text(
+        plan_md.read_text() + "\n## Open for the maintainer\n\n1. PR-020: test-plan.md E1.\n"
+    )
+    for graded in (False, True):
+        if graded:
+            _review(storyctl_dir, blockers=1)
+        assert runner.invoke(app, ["resume"]).exit_code == 0
+        written = (storyctl_dir.agent_dir / "next-step.md").read_text()
+        assert "Next step: /plan-review" in written
+        assert "/speckit.tasks" not in written
