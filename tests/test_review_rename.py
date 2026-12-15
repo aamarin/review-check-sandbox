@@ -456,11 +456,11 @@ def test_a_sign_off_of_the_first_group_alone_ends_no_earlier_rounds(renamed: Pat
 def test_a_delivery_opened_here_ends_the_earlier_rounds_for_good(renamed: Path) -> None:
     """C71 of #1207. They stay ended when another branch opens the next delivery,
     and when this branch is renamed again within its issue."""
-    evidence.open_delivery(renamed, NEW)
+    evidence.open_delivery(renamed, NEW, 2)
     assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
 
     git(renamed, "branch", "983-other")
-    evidence.open_delivery(renamed, "983-other")
+    evidence.open_delivery(renamed, "983-other", 3)
     assert "delivery 3 · round 1 of 4" in run("review", "start", "security").output
 
     git(renamed, "branch", "-m", "983-newer-name")
@@ -470,7 +470,7 @@ def test_a_delivery_opened_here_ends_the_earlier_rounds_for_good(renamed: Path) 
 def test_a_delivery_opened_from_another_branch_ends_no_earlier_rounds_here(renamed: Path) -> None:
     """C71 of #1207. The user decided about the other branch's rounds."""
     git(renamed, "branch", "983-other", "main")
-    evidence.open_delivery(renamed, "983-other")
+    evidence.open_delivery(renamed, "983-other", 2)
 
     refused_at_the_cap(renamed, NEW, OLD)
 
@@ -480,7 +480,7 @@ def test_a_delivery_opened_from_one_copy_changes_nothing_for_the_other(repo: Pat
     start_rounds(4)
     git(repo, "branch", "-c", "983-a")
     git(repo, "branch", "-c", OLD, "983-b")
-    evidence.open_delivery(repo, "983-a")
+    evidence.open_delivery(repo, "983-a", 2)
 
     git(repo, "checkout", "-q", "983-a")
     assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
@@ -495,7 +495,7 @@ def test_a_delivery_opened_by_the_branch_a_copy_came_from_changes_nothing_for_it
     """C71 of #1207. `983-b`'s reflog names `983-new-name` as a copy and the old
     name as a rename, so reading both alike would give `983-b` 4 new rounds."""
     git(renamed, "branch", "-c", "983-b")
-    evidence.open_delivery(renamed, NEW)
+    evidence.open_delivery(renamed, NEW, 2)
     assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
 
     git(renamed, "checkout", "-q", "983-b")
@@ -594,7 +594,7 @@ def test_neither_a_delivery_nor_a_first_group_sign_off_lets_the_agent_past_a_ren
     rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
     git(repo, "branch", "-m", NEW)
     grant(repo, NEW)
-    evidence.open_delivery(repo, NEW)
+    evidence.open_delivery(repo, NEW, 2)
     rounds(repo, 4)
     agent_is_refused(repo, NEW)
 

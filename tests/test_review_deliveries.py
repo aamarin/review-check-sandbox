@@ -101,7 +101,7 @@ def test_the_next_delivery_of_an_issue_starts_at_round_one(tmp_path: Path, repo:
     commit(repo, "c")
     assert run("review", "start", "security").exit_code == 1
 
-    evidence.open_delivery(repo, second)
+    evidence.open_delivery(repo, second, 2)
 
     result = run("review", "start", "security")
     assert result.exit_code == 0, result.output
@@ -392,7 +392,7 @@ def test_a_round_that_starts_while_a_delivery_opens_belongs_to_one_of_them(
     monkeypatch.setattr(_review, "round_counts", slow_counts)
     monkeypatch.setattr(_review, "_tally_round", watched_tally)
     said: list[str] = []
-    opening = threading.Thread(target=evidence.open_delivery, args=(repo, BRANCH))
+    opening = threading.Thread(target=evidence.open_delivery, args=(repo, BRANCH, 2))
     opening.start()
     counted.wait(timeout=1)
     _start(repo, BRANCH, said)

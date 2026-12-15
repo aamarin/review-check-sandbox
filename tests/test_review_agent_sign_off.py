@@ -431,7 +431,7 @@ def test_a_new_delivery_keeps_an_earlier_blocker_in_the_agents_way(
     commit(repo, f"round-{next(_N)}")
     round_of(repo, "rabbit", {"r1": "BLOCKER: the count is wrong"})
     rounds(repo, 4)
-    evidence.open_delivery(repo, "637-x")
+    evidence.open_delivery(repo, "637-x", 2)
     rounds(repo, 4)
     tip = fix(repo)
 

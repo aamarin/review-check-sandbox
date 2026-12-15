@@ -17,7 +17,7 @@ import os
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -43,7 +43,7 @@ _RESTORE_RECORD = (
 class DeliveryError(Exception):
     """The issue's rounds can't be counted. `remedy` is the step that fixes it."""
 
-    def __init__(self, message: str, remedy: str) -> None:
+    def __init__(self, message: str, remedy: str = "") -> None:
         self.remedy = remedy
         super().__init__(message)
 
@@ -429,8 +429,46 @@ def open_first(issue: Issue) -> Delivery:
     return deliveries[-1]
 
 
-def open_delivery(repo_root: Path, branch: str) -> Delivery:
-    """Open the next delivery of the issue `branch` names, starting at each
+def check_number(issue: Issue, deliveries: Sequence[Delivery], number: int, *, opens: bool) -> None:
+    """Refuse an authorization for a delivery other than the one it can apply
+    to: the next one when it opens a delivery, else the open one.
+
+    The user named the number, so a different one means they read a state that
+    no longer holds.
+    """
+    last = deliveries[-1].number
+    if opens and number != last + 1:
+        raise DeliveryError(f"delivery {last} of {issue.name} is open, so the next one is {last + 1}")
+    if not opens and number != last:
+        raise DeliveryError(
+            f"delivery {last} of {issue.name} is open, so rounds can't go to delivery {number}"
+        )
+
+
+def _next_authorization(deliveries: Sequence[Delivery]) -> int:
+    return max(d.last_authorization for d in deliveries) + 1
+
+
+def add_rounds(repo_root: Path, branch: str, number: int, rounds: int) -> tuple[Delivery, dict[str, int]]:
+    """Add `rounds` to the open delivery `number`. Returns it with each group's
+    count at that moment, which the event log keeps for a restore."""
+    from wfctl import _review
+
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        raise ValueError(f"{branch!r} has no deliveries")
+    agent_dir = core.resolve_agent_dir(repo_root, branch)
+    with issue_lock(issue):
+        deliveries = read_deliveries(issue)
+        check_number(issue, deliveries, number, opens=False)
+        added = Added(_next_authorization(deliveries), rounds, _utc_now())
+        extended = replace(deliveries[-1], added=(*deliveries[-1].added, added))
+        _write(issue, (*deliveries[:-1], extended))
+        return extended, _review.round_counts(agent_dir, issue.folder)
+
+
+def open_delivery(repo_root: Path, branch: str, number: int) -> Delivery:
+    """Open delivery `number` of the issue `branch` names, starting at each
     group's count now, and ending the rounds it ran under earlier names.
 
     The tally is brought up to those counts first. A branch reviewed before the
@@ -446,12 +484,13 @@ def open_delivery(repo_root: Path, branch: str) -> Delivery:
     names = earlier_name_runs(repo_root, branch)
     with issue_lock(issue):
         deliveries = read_deliveries(issue)
+        check_number(issue, deliveries, number, opens=True)
         counts = _review.round_counts(agent_dir, issue.folder)
         for group, count in counts.items():
             _review.bring_tally_up(issue.folder, group, count)
         opened = Delivery(
-            deliveries[-1].number + 1, _utc_now(), counts,
-            authorization=max(d.last_authorization for d in deliveries) + 1, branch=branch,
+            number, _utc_now(), counts,
+            authorization=_next_authorization(deliveries), branch=branch,
             earlier=runs_by_name(names),
         )
         _write(issue, (*deliveries, opened))

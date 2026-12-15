@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -53,7 +53,9 @@ if TYPE_CHECKING:
     from wfctl import session as _session
     from wfctl.arch import Record
     from wfctl._pipeline import PipelineReport, StepWarning
+    from wfctl._review import RoundLedger as _RoundLedger
     from wfctl._review_config import Group as _ReviewGroup
+    from wfctl.evidence import Issue as _Issue
     from wfctl._review_notes import Rerun as _ReviewRerun
     from wfctl.evidence import Request as _Request
     from wfctl.tracker import AttachResult as _AttachResult
@@ -9557,7 +9559,39 @@ def review_authorize_delivery_cmd(
     number: int = typer.Argument(..., help="The delivery to open, one past the open one."),
     reason: str = typer.Option("", "--reason", help="Why the issue needs another delivery."),
 ) -> None:
-    """Open the issue's next delivery."""
+    """Open the issue's next delivery, so every review group starts again at
+    round 1.
+
+    Run it once the user says the next change on this issue is a delivery of its
+    own, such as after the last one merged. It marks no commit as reviewed.
+    Under Claude Code, the prompt is the approval. At a terminal, the command
+    asks you to type the delivery's number.
+    """
+    from wfctl import _review
+    from wfctl.evidence import DeliveryError, open_delivery
+
+    asked = _authorization_or_exit(number, reason, opens=True)
+    before = asked.ledger.delivery
+    closing = before.number if before else number - 1
+    started = before.started if before else {}
+    if not asked.prompted:
+        _say(f"This opens delivery {number} of {asked.issue.name} and closes delivery {closing}.")
+        _typed_delivery_or_exit(number)
+    try:
+        opened = open_delivery(asked.repo_root, asked.branch, number)
+    except (DeliveryError, _review.ReviewError) as e:
+        _say_review_error(e)
+        raise typer.Exit(1)
+    append_event(
+        asked.agent_dir, "review-authorize", authorization=opened.authorization,
+        delivery=number, added=0, counts=dict(opened.started), earlier=dict(opened.earlier),
+        reason=reason.strip(), approved=asked.approved, branch=asked.branch,
+    )
+    used = {g: n - started.get(g, 0) for g, n in opened.started.items()}
+    said = ", ".join(f"{g} {n}" for g, n in asked.in_run_order(used).items() if n > 0)
+    _say(f"✓ opened delivery {number} of {asked.issue.name}; each group has {_rounds_of(asked.cap)}")
+    _say(f"  delivery {closing} used: {said or 'no rounds'}")
+    _say("  No commit is marked as reviewed.")
 
 
 @authorize_app.command("rounds", context_settings={"ignore_unknown_options": True})
@@ -9566,7 +9600,120 @@ def review_authorize_rounds_cmd(
     delivery: int = typer.Option(..., "--delivery", help="The open delivery's number."),
     reason: str = typer.Option("", "--reason", help="Why this work needs more rounds."),
 ) -> None:
-    """Add rounds to the issue's open delivery."""
+    """Add rounds for every review group to the issue's open delivery.
+
+    Run it once the user wants the same work reviewed further. A sign-off that
+    covers every group, or the next delivery, ends the added rounds. It marks no
+    commit as reviewed. Under Claude Code, the prompt is the approval. At a
+    terminal, the command asks you to type the delivery's number.
+    """
+    from wfctl import _review
+    from wfctl.evidence import DeliveryError, add_rounds
+
+    rounds = int(count) if re.fullmatch(r"[0-9]+", count) else 0
+    asked = _authorization_or_exit(delivery, reason, opens=False, rounds=rounds)
+    if not asked.prompted:
+        _say(f"This adds {_rounds_of(rounds)} to delivery {delivery} of {asked.issue.name}.")
+        _typed_delivery_or_exit(delivery)
+    try:
+        extended, counts = add_rounds(asked.repo_root, asked.branch, delivery, rounds)
+    except (DeliveryError, _review.ReviewError) as e:
+        _say_review_error(e)
+        raise typer.Exit(1)
+    append_event(
+        asked.agent_dir, "review-authorize", authorization=extended.last_authorization,
+        delivery=delivery, added=rounds, counts=counts,
+        reason=reason.strip(), approved=asked.approved, branch=asked.branch,
+    )
+    _say(f"✓ added {_rounds_of(rounds)} to delivery {delivery} of {asked.issue.name}")
+    ledger = replace(asked.ledger, deliveries=(*asked.ledger.deliveries[:-1], extended))
+    stands = {g.name: ledger.standing(g.name, asked.cap) for g in asked.groups}
+    _say("  " + ", ".join(f"{g} {s.used} of {s.limit}" for g, s in stands.items()))
+    _say("  No commit is marked as reviewed.")
+
+
+def _rounds_of(n: int) -> str:
+    return f"{n} round" if n == 1 else f"{n} rounds"
+
+
+@dataclass(frozen=True)
+class _Authorization:
+    """What `review authorize` read before it asked anyone."""
+
+    repo_root: Path
+    branch: str
+    agent_dir: Path
+    issue: _Issue
+    groups: list[_ReviewGroup]
+    cap: int
+    ledger: _RoundLedger
+    prompted: bool
+
+    @property
+    def approved(self) -> str:
+        return "prompt" if self.prompted else "terminal"
+
+    def in_run_order(self, counts: Mapping[str, int]) -> dict[str, int]:
+        """`counts` with the groups the branch runs first, then any other."""
+        names = [g.name for g in self.groups if g.name in counts]
+        return {g: counts[g] for g in (*names, *(g for g in counts if g not in names))}
+
+
+def _authorization_or_exit(
+    number: int, reason: str, *, opens: bool, rounds: int | None = None,
+) -> _Authorization:
+    """Everything that refuses an authorization, checked before anyone is asked.
+
+    A state that changes while the person reads is caught by the write, which
+    checks the delivery again under the issue's lock.
+    """
+    from wfctl import _review
+    from wfctl.evidence import DeliveryError, check_number, issue_of, prompted_host
+
+    def refuse(line: str) -> NoReturn:
+        _say(line)
+        raise typer.Exit(1)
+
+    # The sign-off's own check, and no more enforcement than it is there.
+    prompted = not _at_terminal() and prompted_host()
+    if not _at_terminal() and not prompted:
+        refuse("✗ wfctl review authorize needs a person at an interactive terminal")
+    _refuse_unprotected("wfctl review authorize")
+    repo_root = _get_repo_root_or_exit()
+    branch = resolve_branch(repo_root)
+    if state_dir_pinned():
+        refuse("✗ WFCTL_STATE_DIR is set, so issues may share this state folder (#1212)")
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        refuse(f"✗ '{branch}' names no issue, so it has no delivery")
+    groups, _ = _required_groups_or_exit(repo_root, branch)
+    agent_dir = resolve_agent_dir(repo_root, branch)
+    try:
+        cap = _review.trunk_rounds(repo_root, branch=branch).cap
+        if cap == 0:
+            refuse("✗ review.rounds is 0, so no review runs. Change it on the trunk first")
+        ledger = _review.round_ledger(repo_root, branch, agent_dir, issue.folder, issue)
+        check_number(issue, ledger.deliveries, number, opens=opens)
+    except (DeliveryError, _review.ReviewError) as e:
+        _say_review_error(e)
+        raise typer.Exit(1)
+    if rounds is not None and rounds < 1:
+        refuse("✗ the number of rounds is a whole number of 1 or more")
+    if not reason.strip() or re.fullmatch(r"<[^>]*>", reason.strip()):
+        refuse("✗ --reason has to say why")
+    return _Authorization(repo_root, branch, agent_dir, issue, groups, cap, ledger, prompted)
+
+
+def _typed_delivery_or_exit(number: int) -> None:
+    """Ask the person at the terminal to type the delivery's number, and exit
+    with nothing written unless they do."""
+    try:
+        typed = input(f"Type {number} to authorize it: ")
+    except EOFError:
+        typed = ""
+    if typed.strip() != str(number):
+        _say("✗ not authorized; nothing written")
+        raise typer.Exit(1)
 
 
 def _ended_by_sign_off(
