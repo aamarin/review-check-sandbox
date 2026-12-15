@@ -78,6 +78,16 @@ after the code and why, and escalates the case to the maintainer, who decides
 whether the evidence is enough. Don't claim an exemption the policy doesn't
 grant.
 
+**Show the failure before you escalate the order.** The maintainer needs to see
+that the test can fail, so show its assertion failing without the behavior. Use
+the replay above, or commit your work and remove the behavior with `wfctl fault
+run`, which applies a patch to a copy of `HEAD` and runs the tests there. Put
+the result in the row, and then ask the maintainer for the exception. If
+neither way works, such as a replay that stops on a missing import in a
+repository that declares no fault command, say why in the row and ask without
+it. Don't rewrite commits or ask for a full review because of the test's order.
+The exception isn't granted until the maintainer answers.
+
 In either situation, write the escalation in the row's evidence as
 `escalated: <why>. Decides: maintainer`, before `passes at`, and name the case
 in the PR body so the maintainer sees it before the merge. Don't add an
