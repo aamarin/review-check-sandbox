@@ -505,6 +505,32 @@ def test_the_verify_event_names_its_branch(verify_repo: Path, repo_root: Path) -
     assert verify["branch"] == "69-machine-checked-done"
 
 
+@pytest.mark.parametrize("dirty", [True, False], ids=["dirty", "clean"])
+def test_the_verify_event_says_whether_the_tree_was_dirty(
+    dirty: bool, verify_repo: Path, repo_root: Path,
+) -> None:
+    """`wfctl measure` reads the event, not `verify.json`. Without the flag there,
+    a run on uncommitted changes confirmed a fix (#1199)."""
+    _write_config(repo_root, json.dumps({"verify": [["true"]]}))
+    (repo_root / ".gitignore").write_text(".wfctl-state/\n")
+    subprocess.run(["git", "-C", str(repo_root), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-m", "config"], check=True, capture_output=True,
+    )
+    if dirty:
+        (repo_root / "uncommitted.txt").write_text("x")
+
+    assert _verify.perform(verify_repo, repo_root, "69-machine-checked-done") == 0
+
+    (verify,) = [
+        e for e in map(json.loads, (verify_repo / "events.jsonl").read_text().splitlines())
+        if e["event"] == "verify"
+    ]
+    rec = _verify.load_record(verify_repo)
+    assert rec is not None and rec["dirty"] is dirty
+    assert verify.get("dirty") is dirty
+
+
 def test_every_run_reruns_every_command(verify_repo: Path, repo_root: Path) -> None:
     """FR-018: no resume. A prior pass is never reused to skip work."""
     counter = _script(
