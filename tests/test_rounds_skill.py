@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import typer
 
-from wfctl import arch as _arch
+from wfctl.arch import _records as _arch
 from wfctl.cli import app
 from wfctl.evidence import REVIEWS
 
@@ -64,7 +64,7 @@ def test_the_recording_command_is_granted(path: Path) -> None:
 def test_the_revise_mode_points_to_the_recording_step() -> None:
     """C29. A revise run never reads past the sections its mode names."""
     text = COMMAND.read_text()
-    revise = text[text.index("## 3. The revise mode"):text.index("## 4. ")]
+    revise = " ".join(text[text.index("## 3. The revise mode"):text.index("## 4. ")].split())
 
     assert "## Record each round's findings" in text
     assert "*Record each round's findings*" in revise

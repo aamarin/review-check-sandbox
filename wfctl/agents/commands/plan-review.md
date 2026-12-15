@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER findings the last review left open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(wfctl review findings*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -281,7 +281,11 @@ Reached only when section 1 chose it.
    input changed.
 6. Do not review the edit. The pass now reads stale, and the next run reviews it
    with the method, in a fresh context where the host allows one (section 6).
-7. Go to section 8.
+7. Record what this run decided about each finding, as *Record each round's
+   findings* says. Do this even when the run rejected every BLOCKER and edited
+   nothing. The record is a file of its own, so writing it isn't an edit item 3
+   rules out.
+8. Go to section 8.
 
 A revise run that could not change `plan.md` at all still hands back. The pass
 then reads the same BLOCKER count, and the pipeline's stall count is what stops
@@ -412,6 +416,9 @@ hook started that can't start a subagent, as the testing review skill's
 `### Independence` says.
 
 The two reviewers run in this order:
+
+Both overwrite a report, so first record what was decided about the findings
+in the current ones, as *Record each round's findings* says.
 
 1. Start the testing reviewer first. After any `/test-planning` run section 4
    calls for has refined the plan, give it
@@ -567,6 +574,67 @@ the findings before them, as a whole number. Leave the line out on a first
 review, or when you can't tell, since a guessed 0 reads as a measured one.
 
 Don't commit it. Check that wfctl read it as `writing-a-scan-file` says.
+
+## Record each round's findings
+
+Each review overwrites its report, so wfctl keeps one record per round in
+`FEATURE_DIR/findings/`. wfctl reads the report and writes an entry for every
+finding in it. You give only the findings you decided, and the rest are
+recorded as undecided. The reviewer doesn't record, since it doesn't decide
+what happens to a finding.
+
+Record at two points:
+
+1. **Once the review finishes** and its scan file section is written, record
+   both reports. The table is `[]` when nothing is decided yet. Skip a report
+   whose review didn't run.
+2. **Before a reviewer overwrites a report**, record what was decided about
+   its findings. That covers a revise run, whether it edited the plan or
+   rejected every BLOCKER. It also covers a `/test-planning` run that fixed
+   `TR` findings, which you record before the testing reviewer starts. Skip a
+   report that doesn't exist yet.
+
+Write the table to `round-table.json` in the folder `wfctl state-dir` prints,
+then run the command for the report it's about:
+
+```bash
+wfctl review findings --report testing-review --file <state dir>/round-table.json
+wfctl review findings --report plan-review --file <state dir>/round-table.json
+```
+
+Each entry names the finding by its ID in that report:
+
+```json
+[
+  {"id": "PR-001", "disposition": "applied",
+   "evidence": {"kind": "doc", "ref": "plan.md 9f2c1e0d4b6a8c2e1f3a5b7d9e0c2a4f6b8d0e1c"}},
+  {"id": "PR-002", "disposition": "deferred", "evidence": {"kind": "issue", "ref": "#1234"}}
+]
+```
+
+The dispositions are the ones
+`.agents/skills/resolving-engineering-findings/SKILL.md` defines. Give one only
+to a finding you checked. A finding nobody looked at stays out of the table, so
+its record shows that nobody decided it.
+
+A finding fixed by editing a planning file has no commit, so it cites the file
+and its identity after the edit, from `cat plan.md | git hash-object --stdin`.
+`test-plan.md` is identified by its planned part, with the command section 1
+gives. wfctl refuses an identity the review already read, since the file didn't
+change.
+
+Mark a security finding with `"security": true`. Unless the trunk lets wfctl
+file security findings, its entry can't carry a `summary`, a `rule`, or any
+`ref` except the identity of the file that fixed it, which wfctl checks and
+doesn't store.
+
+Recording the same report again updates its round and keeps the decisions the
+new table leaves out. A finding that comes back in a later round starts
+undecided there, so decide it again. If wfctl refuses the report, it names the
+line it can't read. Have the reviewer correct the format, then record again.
+
+`wfctl status` lists the open MAJOR findings nobody decided beside `plan
+findings decided`. The line holds nothing.
 
 ## 8. Hand back
 

@@ -1,7 +1,7 @@
 ---
 name: design-passes
 description: 'Run the design passes on a change that bypasses Spec Kit, such as a bug fix or a copy edit, before any code is written. Asks whether the change needs a spec, reads the accepted records and the domain model, writes a failing test first, and ends with a refactor pass. Use when a handoff says the change does not go through the spec pipeline.'
-allowed-tools: Read Glob Bash(cat *) Bash(git hash-object*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d') Bash(wfctl feature-paths*)
+allowed-tools: Read Glob Bash(cat *) Bash(git hash-object*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d') Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl review findings*)
 ---
 
 # Design passes
@@ -198,8 +198,18 @@ them to start a new session that runs the testing review. A session that
 didn't write or refine the plan runs the review in place, once a person in it
 asks for it, as the testing review skill's `### Independence` says. Auto-approve doesn't lift this stop, and the same
 holds wherever this step or step 5 runs the reviewer again, where the stop
-comes before the refactor instead. What happens next depends on its open
-BLOCKER findings:
+comes before the refactor instead.
+
+Record each round's findings, here and wherever this step or step 5 runs the
+reviewer again, as the testing review skill's `### Recording the round` says:
+
+1. Once the review finishes, run
+   `wfctl review findings --report testing-review --file <table>`, with the
+   table `[]` when nothing is decided yet.
+2. Before a reviewer overwrites the report, run it again with what was decided
+   about each finding, such as the ones `/test-planning` fixed.
+
+What happens next depends on the review's open BLOCKER findings:
 
 1. With no open BLOCKER, the change goes on to the failing test. MAJOR and
    MINOR findings stay open in the report and the PR body names them. Tell

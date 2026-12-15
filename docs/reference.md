@@ -366,6 +366,32 @@ A run has four steps, and `/fanning-out-code-review` drives them:
    decided about each finding, with its evidence, in `findings.json` beside the
    reports. `wfctl measure` reads it, and a run without it shows as unavailable.
 
+The plan review and the testing review each overwrite one report per round, so
+`wfctl review findings --report plan-review --file <table.json>` records a
+round before the next one replaces it. `--report testing-review` does the same
+for `testing-review.md`. wfctl reads the report in the spec folder and writes
+one entry for each finding to `findings/<review>/<round>.json` there:
+
+1. The table holds only the findings the agent decided, such as
+   `[{"id": "PR-002", "disposition": "deferred", "evidence": {"kind": "issue",
+   "ref": "#1234"}}]`. `[]` is valid. Every other finding is recorded with no
+   disposition, which means nobody decided it.
+2. Recording the same report again updates its round and keeps the decisions the
+   new table leaves out. A changed report starts the next round. A finding that
+   comes back links to its entry in the earlier round and starts undecided.
+3. A finding fixed by editing a planning file has no commit, so its evidence is
+   `{"kind": "doc", "ref": "plan.md <identity>"}`, with the identity from
+   `cat plan.md | git hash-object --stdin` after the edit. `test-plan.md` is
+   identified by its planned part. wfctl refuses an identity that isn't the
+   file's current one, or that the review already read.
+4. wfctl refuses a report that holds a finding it can't read, and names the
+   line.
+
+`wfctl measure` counts each round's findings raised, repeated, fixed, and
+undecided, and shows a round nobody recorded as unavailable. The `plan findings
+decided` line of `wfctl status` names each open MAJOR finding in the current
+plan review that has no disposition. It reports only, and holds no step.
+
 wfctl reads `trunk` from `wfctl.json` on the default branch, not the branch
 under review, since the agent can edit the branch. It then reads
 `review.commands` and `review.rounds` from `wfctl.json` on that trunk. A

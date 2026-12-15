@@ -310,6 +310,10 @@ Summarize these for whoever invoked the review:
 4. Whether any reviewer disagreement remains.
 5. That no reviewed artifact was changed.
 
+The next review replaces this report, so whoever invoked the review records
+what was decided about each finding first, as the invoking command says. The
+review doesn't record, since it doesn't decide what happens to a finding.
+
 Then stop. Do not run the next step of any workflow from inside the review.
 
 ## What to challenge explicitly
