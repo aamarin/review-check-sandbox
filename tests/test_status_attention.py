@@ -17,6 +17,7 @@ import pytest
 from typer.testing import CliRunner
 
 from wfctl._pipeline import _derive_attention, build_report
+from wfctl.core import append_event
 from wfctl.evidence import grant_auto_approve, record_blocked
 from wfctl.cli import app
 
@@ -561,3 +562,205 @@ def test_records_kept_outside_the_repository_report_no_approval(
     grant_auto_approve(storyctl_dir.agent_dir, True)
 
     assert _report(storyctl_dir).attention is None
+
+
+# --- #1104: a question the user hasn't answered --------------------------------
+#
+# The auto-continue hook logs a question the agent asked, and the prompt hook
+# logs the user's reply. Status reads both, so the hold lives in the one
+# payload every reader shares. The branch is `418-storyctl`, from the fixture.
+
+BRANCH = "418-storyctl"
+QUESTION = "Should I push `7-farewell`?"
+WAITING = f'waiting for a reply: "{QUESTION}"'
+
+
+@pytest.fixture
+def unattended(storyctl_dir: types.SimpleNamespace) -> types.SimpleNamespace:
+    storyctl_dir.stage_upstream_of("tasks")
+    grant_auto_approve(storyctl_dir.agent_dir, True)
+    return storyctl_dir
+
+
+def _ask(d: types.SimpleNamespace, text: object = QUESTION, branch: str = BRANCH) -> None:
+    append_event(d.agent_dir, "question", session="s1", branch=branch, text=text)
+
+
+def _reply(d: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    append_event(
+        d.agent_dir, "prompt", session="s1", kind="user", reply=True, branch=branch,
+    )
+
+
+def _held(d: types.SimpleNamespace) -> tuple[str, str] | None:
+    attention = _report(d).attention
+    return None if attention is None else (attention.kind, attention.detail)
+
+
+def test_branches_sharing_a_state_folder_keep_their_questions_apart(
+    unattended: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C11 [O10]. `WFCTL_STATE_DIR` can put every branch in one log. Without
+    the branch on both events, a reply in one worktree would release an agent
+    waiting in another."""
+    _ask(unattended)
+    _reply(unattended, branch="500-other")
+    assert _held(unattended) == ("approval", WAITING)
+
+    monkeypatch.setenv("WFCTL_BRANCH", "500-other")
+    assert _held(unattended) is None
+
+
+@pytest.mark.parametrize("args", [["status"], ["status", "--session"]])
+def test_status_prints_the_open_question_on_one_line(
+    unattended: types.SimpleNamespace, args: list[str],
+) -> None:
+    """C12 [O11]. A new session reads `status --session`, so the question has
+    to be there too. Rich wraps at 80 columns and reads `[/b]` as markup, which
+    would break the line or crash the command."""
+    text = (
+        "Should I keep `list[bar]` in the signature and drop the [/b] tag from the "
+        "template, or leave both of them exactly as they are?"
+    )
+    _ask(unattended, text)
+
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert f'waiting for a reply: "{text}"' in lines
+    following = next(i for i, line in enumerate(lines) if line.startswith("next:"))
+    assert lines.index(f'waiting for a reply: "{text}"') < following
+
+
+@pytest.mark.parametrize("args", [["status"], ["status", "--session"]])
+def test_status_prints_no_waiting_line_without_a_question(
+    unattended: types.SimpleNamespace, args: list[str],
+) -> None:
+    """C12 [O11]."""
+    assert "waiting for a reply" not in runner.invoke(app, args).output
+
+
+@pytest.mark.parametrize("text", [None, 3, ["Should I?"], ""])
+def test_a_malformed_question_event_holds_nothing(
+    unattended: types.SimpleNamespace, text: object,
+) -> None:
+    """C13 [O12]. The log is a file anyone can edit, and status runs at every
+    session start, so a bad line is skipped."""
+    _ask(unattended, text)
+
+    assert _held(unattended) is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {}, {"reply": True}, {"branch": BRANCH}, {"reply": "yes", "branch": BRANCH},
+        {"reply": 1, "branch": BRANCH}, {"reply": True, "branch": 418},
+        {"reply": False, "branch": BRANCH},
+    ],
+)
+def test_a_prompt_event_that_isnt_a_clear_reply_leaves_the_question_open(
+    unattended: types.SimpleNamespace, fields: dict,
+) -> None:
+    """C13 [O12]. An older wfctl writes `prompt` with neither field. Reading
+    that as a reply would release the agent on its own restart."""
+    _ask(unattended)
+    append_event(unattended.agent_dir, "prompt", session="s1", kind="user", **fields)
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_turning_auto_approve_off_stops_reporting_the_question(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C14 [O13]. In an attended session the user reads the question where the
+    agent asked it."""
+    _ask(unattended)
+    assert _held(unattended) == ("approval", WAITING)
+
+    grant_auto_approve(unattended.agent_dir, False)
+
+    assert _held(unattended) is None
+
+
+def test_a_block_outranks_the_question_which_returns_after_it(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C15 [O14]."""
+    _ask(unattended)
+    record_blocked(unattended.agent_dir, BRANCH, "push", "org policy", "decompose")
+    assert _held(unattended) == ("blocked", "push")
+
+    assert runner.invoke(app, ["report-action", "push"]).exit_code == 0
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_the_newest_question_shows_and_one_reply_closes_both(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C18 [O17]. The user answers what they can see, so a reply can't leave
+    an older question holding the run with nothing on screen to explain it."""
+    _ask(unattended, "Which branch?")
+    _ask(unattended)
+    assert _held(unattended) == ("approval", WAITING)
+
+    _reply(unattended)
+
+    assert _held(unattended) is None
+
+
+def test_the_json_payload_reports_the_question_in_its_current_shape(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C22 [O21]. The hook and the orchestrate skill already stop on
+    `attention`, so the question needs no key of its own and no new version."""
+    before = json.loads(runner.invoke(app, ["status", "--json"]).output)
+    _ask(unattended)
+
+    after = json.loads(runner.invoke(app, ["status", "--json"]).output)
+
+    assert after["attention"] == {
+        "kind": "approval", "step": after["current"], "detail": WAITING,
+    }
+    assert after["version"] == before["version"]
+    assert after.keys() == before.keys()
+
+
+def test_a_question_holds_a_branch_with_no_spec_folder(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C26 [O25]. A new branch has no spec folder until brainstorm writes one,
+    and an agent can ask before that."""
+    grant_auto_approve(storyctl_dir.agent_dir, True)
+    _ask(storyctl_dir)
+
+    attention = build_report(None, storyctl_dir.repo_root, storyctl_dir.agent_dir).attention
+
+    assert attention is not None
+    assert (attention.kind, attention.detail) == ("approval", WAITING)
+
+
+def test_a_review_cap_outranks_the_question(storyctl_dir: types.SimpleNamespace) -> None:
+    """C29 [O14]. A sign-off is an approval the user has to give, and answering
+    the question wouldn't give it."""
+    _commit(storyctl_dir.repo_root, "wfctl.json", '{"review": {"rounds": 0}}\n')
+    _on_a_feature_branch(storyctl_dir)
+    grant_auto_approve(storyctl_dir.agent_dir, True)
+    _ask(storyctl_dir)
+
+    assert _held(storyctl_dir) == ("approval", SIGN_OFF)
+
+
+def test_the_log_prints_a_question_holding_markup(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C30 [O28]. Rich reads `[/b]` as a closing tag with nothing open and
+    raises, so one question would stop `wfctl log` for the branch."""
+    _ask(unattended, "Drop [/b]?")
+
+    result = runner.invoke(app, ["log"])
+
+    assert result.exit_code == 0, result.output
+    assert "Drop [/b]?" in " ".join(result.output.split())

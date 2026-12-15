@@ -312,6 +312,37 @@ def test_each_prompt_is_recorded_as_pipeline_or_user(
     assert [(e["session"], e["kind"]) for e in events] == [("s1", kind)]
 
 
+@pytest.mark.parametrize(
+    ("prompt", "reply"),
+    [
+        ("yes, push it", True),
+        ("", True),
+        ("/speckit.plan", True),
+        ("/fanning-out-code-review", True),
+        ("see /start-session", True),
+        ("/start-sessions", True),
+        ("/start-session", False),
+        ("  /start-session now", False),
+        ("/end-session", False),
+        ("/end-session --continued", False),
+        ("<task-notification>\n<task-id>a1</task-id>", False),
+        ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nAgent finished", False),
+        ("why did I get a <task-notification>?", True),
+    ],
+)
+def test_each_prompt_says_whether_it_answers_a_question(
+    storyctl_dir: types.SimpleNamespace, prompt: str, reply: bool,
+) -> None:
+    """C8 [O5]. A question the agent asked stays open until the user replies
+    (#1104). The restart worker types `/start-session` and `/end-session`, and
+    Claude Code submits a subagent's report as a prompt, so none of those is
+    the user answering."""
+    _submit(storyctl_dir.repo_root, _stdin(storyctl_dir.repo_root, prompt))
+
+    (event,) = _prompts(storyctl_dir.agent_dir)
+    assert (event.get("reply"), event.get("branch")) == (reply, "418-storyctl")
+
+
 @pytest.mark.parametrize("prompt", ["/ui-design", "/ui-design with args"])
 def test_a_pass_declared_without_a_slash_is_still_a_pipeline_command(
     storyctl_dir: types.SimpleNamespace, prompt: str,
