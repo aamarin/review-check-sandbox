@@ -641,6 +641,11 @@ def test_a_question_mark_from_another_script_counts(
         ("**Should I push?** Say yes or no.", "Should I push?"),
         ("- **Next step.** Want me to commit?", "Want me to commit?"),
         ("1. Which branch?", "Which branch?"),
+        ("Tests pass. Should I use a linter, e.g. ruff?", "Should I use a linter, e.g. ruff?"),
+        ("Tests pass. Should I use a flag, e.g. --force?", "Should I use a flag, e.g. --force?"),
+        ("Tests pass. Should I use a linter, e.g. `ruff`?",
+         "Should I use a linter, e.g. `ruff`?"),
+        ("Tests pass.\n- Want me to commit?", "Want me to commit?"),
     ],
 )
 def test_a_message_that_asks_is_read_as_its_question(
@@ -667,6 +672,10 @@ def test_a_message_that_asks_is_read_as_its_question(
         "I followed [Why a hold?](docs/hold.md) for this.",
         "I followed [the docs](https://example.com/a?b) for this.",
         "The results are at https://example.com/?q=1 now.",
+        "The results are at www.example.com/a?b=1 now.",
+        "It printed:\n\n> ```\n> Continue?\n> ```\n",
+        "1. ```text\n   Continue?\n   ```\n2. Done.",
+        "It printed:\n\n````md\n```bash\nContinue?\n```\n````\n",
     ],
 )
 def test_a_question_mark_in_code_or_a_link_isnt_a_question(
@@ -720,6 +729,14 @@ def test_the_last_of_several_questions_is_the_one_shown() -> None:
         ("The ` key is broken, so should I drop it?",
          "The ` key is broken, so should I drop it?"),
         ("A stray ` here.\n\nShould I push?\n\nAnother ` here.", "Should I push?"),
+        ("1. ```bash\n   git push\n   ```\n\nShould I push?\n\n```text\nlog\n```",
+         "Should I push?"),
+        ("```python\nx = 1\n\nShould I commit this?\n\n```bash\ngit commit\n```",
+         "Should I commit this?"),
+        ("https://example.com/pull/5をマージしますか？お知らせください。",
+         "https://example.com/pull/5をマージしますか？"),
+        ("Should I merge https://example.com/pull/5?**Yes** or no",
+         "Should I merge https://example.com/pull/5?"),
     ],
 )
 def test_a_question_beside_stray_markup_still_counts(message: str, question: str) -> None:
