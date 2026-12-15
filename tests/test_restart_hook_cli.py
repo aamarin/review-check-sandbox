@@ -172,6 +172,26 @@ def test_a_spawn_that_raises_is_recorded_as_a_send_that_never_ran(
     }
 
 
+def test_the_branch_reaches_the_worker_and_the_send_the_hook_records_itself(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker runs outside the repository and can't resolve the branch, and
+    `wfctl measure` counts a restart in a shared folder only when its send
+    names the branch (#1196)."""
+    state = _state(tmp_path, monkeypatch)
+    t = _transcript(tmp_path / "t.jsonl", DEFAULT_THRESHOLD + 5)
+    plans: list[dict] = []
+
+    def boom(plan: dict) -> None:
+        plans.append(plan)
+        raise OSError("could not fork")
+
+    run_hook(_payload(repo, t), os.environ, boom, lambda root: "371-x")
+
+    assert [p.get("branch") for p in plans] == ["371-x"]
+    assert [e.get("branch") for e in _events(state) if e["event"] == "session-restart-send"] == ["371-x"]
+
+
 def test_a_landed_handoff_starts_the_clear_and_start_session(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

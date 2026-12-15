@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from tests.conftest import git_repo
 from tests.fixtures.measure import builders as b
 from wfctl.cli import app
+from wfctl.evidence._measure import _sources
 
 runner = CliRunner()
 FILES = ("measurement.json", "measurement-records.jsonl", "measurement.md")
@@ -200,3 +201,72 @@ def test_a_bad_range_is_refused_and_writes_nothing(start: str, end: str, said: s
 
     assert said in out
     assert not (measured.folder / "measurement.json").exists()
+
+
+# --- one state folder for several branches ------------------------------------
+
+
+def _event(minute: int, name: str, branch: object, **fields: object) -> dict:
+    return {"ts": T.format(minute), "event": name, "branch": branch, **fields}
+
+
+def test_a_shared_state_folder_counts_only_the_measured_branchs_installs_and_verifies(
+        measured: Measured) -> None:
+    """With `WFCTL_STATE_DIR` set, every branch appends to one log, so a
+    measurement named another branch's skill bundle and counted its verify
+    runs (#1196)."""
+    b.write_events(measured.state, [
+        _event(2, "install", b.BRANCH, layer="base", wfctl_version="1.0", content_hash="own"),
+        _event(3, "install", "8-other", layer="base", wfctl_version="1.0", content_hash="other"),
+        _event(4, "verify", b.BRANCH, kind="full", exit=0, sha="a" * 40),
+        _event(5, "verify", "8-other", kind="full", exit=1, sha="b" * 40)])
+
+    measured.run()
+
+    summary = measured.summary()
+    assert [i["hash"] for i in summary["identity"]["installs"]] == ["own"]
+    published = (measured.folder / "measurement-records.jsonl").read_text()
+    assert "a" * 40 in published
+    assert "b" * 40 not in published
+
+
+def test_a_shared_state_folder_keeps_every_kind_of_event_the_summary_reads(
+        measured: Measured) -> None:
+    """Leaving out other branches' events must not cost the branch its own
+    step, stop, and sign-off events, nor its PR, which the tracker names and
+    no log does."""
+    own = ("start", "resume", "end", "sign-off", "review-start", "review-sign-off",
+           "review-first-sign-off", "review-agent-sign-off", "session-restart-send")
+    b.write_events(measured.state, [_event(i + 2, name, b.BRANCH) for i, name in enumerate(own)])
+
+    measured.run()
+
+    rows = [json.loads(line) for line in
+            (measured.folder / "measurement-records.jsonl").read_text().splitlines()[1:]]
+    assert sorted(r["event"] for r in rows if r["kind"] == "event") == sorted(own)
+
+
+@pytest.mark.parametrize("unnamed", [{}, {"branch": None}, {"branch": 7}], ids=["absent", "null", "number"])
+def test_a_shared_folder_leaves_out_an_event_that_names_no_branch(unnamed: dict) -> None:
+    """Nothing shows which branch wrote it, and counting it on every branch
+    would give each one the others' events from before the field existed."""
+    own = _event(1, "install", b.BRANCH)
+    event = {"ts": T.format(2), "event": "install", **unnamed}
+
+    assert _sources.branch_events([own, event], b.BRANCH, shared=True) == [own]
+
+
+def test_a_per_branch_folder_counts_every_event() -> None:
+    """The folder says whose events they are. A branch renamed partway through
+    has its earlier name on the events it wrote before the rename."""
+    events = [{"ts": T.format(1), "event": "install"}, _event(2, "verify", "7-earlier-name")]
+
+    assert _sources.branch_events(events, b.BRANCH, shared=False) == events
+
+
+def test_naming_the_branch_on_an_event_keeps_its_record_id() -> None:
+    """The records file keeps every event it has read, so a new id would count
+    a stored event and its next reading as two."""
+    event = {"ts": T.format(1), "event": "verify", "kind": "full", "exit": 0}
+
+    assert _sources.event_records([{**event, "branch": b.BRANCH}]) == _sources.event_records([event])

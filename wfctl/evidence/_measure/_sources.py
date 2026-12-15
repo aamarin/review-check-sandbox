@@ -31,6 +31,10 @@ _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "aut
                  "inconclusive")
 
 
+def branch_events(events: list[dict], branch: str, *, shared: bool) -> list[dict]:
+    return events
+
+
 def event_records(events: list[dict]) -> list[dict]:
     records = []
     for event in events:

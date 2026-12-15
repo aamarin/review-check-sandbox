@@ -131,6 +131,16 @@ def test_each_layer_gets_an_event_with_the_one_bundle_hash(agent_dir: Path) -> N
     assert len({e["content_hash"] for e in found}) == 1
 
 
+def test_an_install_in_a_shared_folder_is_counted_on_the_branch_it_ran_on(agent_dir: Path) -> None:
+    """Every branch logs its installs to one folder when `WFCTL_STATE_DIR` is
+    set, so an event that names no branch is nobody's (#1196)."""
+    installed("--agent", "claude")
+
+    found = events(agent_dir)
+    assert [e.get("branch") for e in found] == ["342-state-workflow"] * 2
+    assert _sources.branch_events(found, "342-state-workflow", shared=True) == found
+
+
 def test_a_detached_head_writes_no_event_and_says_so(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
