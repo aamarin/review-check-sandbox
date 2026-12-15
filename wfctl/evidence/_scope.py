@@ -66,6 +66,9 @@ _SETTLE = "settle it: resolving-engineering-findings, references/agreed-scope.md
 _REPLACE = 'wfctl scope save --by <name> --where "<place>" --reason "<what was lost>"'
 
 
+RECORD_REFUSALS: tuple[str, ...] = ()
+
+
 class Row(NamedTuple):
     """One settled issue text."""
 
@@ -453,3 +456,10 @@ def save_scope(
     _write(folder / JUDGED, text)
     _write(folder / CHANGES, _HEADER + _line(row))
     return Result(0, [f"✓ scope: saved issue #{issue} as the agreed scope", f"  {folder / AGREED}"])
+
+
+def record_scope(
+    repo_root: Path, branch: str, outcome: str, *, issue_text: str, reason: str,
+    by: str | None = None, where: str | None = None,
+) -> Result:
+    return Result(0, [])

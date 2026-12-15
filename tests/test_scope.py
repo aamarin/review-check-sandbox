@@ -473,3 +473,411 @@ def test_a_save_from_an_unread_issue_writes_nothing(
         assert code == 2
         assert f"couldn't read issue #42 ({how})" in flat(out)
     assert branch.saved() == {}
+
+
+# --- recording an outcome ---
+
+LIVE = ISSUE + "- [ ] The bundle is encrypted\n"
+TYPO = LIVE.replace("offline", "off-line")
+DECIDED = {"by": "Andre", "where": "issue #42"}
+
+
+@pytest.fixture
+def edited(branch: Branch) -> Branch:
+    """A branch with a saved scope whose issue then gained a criterion."""
+    branch.recorded()
+    branch.rows(("2026-12-14", ISSUE, "agreed"))
+    branch.issue(LIVE)
+    return branch
+
+
+def record(branch: Branch, outcome: str, text: str = LIVE, **given: str) -> _scope.Result:
+    """Record `outcome` the way an agent following the check would."""
+    options = {**({} if outcome == "editorial" else DECIDED), "reason": "because", **given}
+    return _scope.record_scope(
+        branch.root, "42-keep-commits", outcome, issue_text=blob(text), **options)
+
+
+def test_a_row_holds_every_field_and_survives_a_pipe_and_a_newline(edited: Branch) -> None:
+    """C3. A reason that broke the table would make the whole record unreadable."""
+    code, _ = edited.run(
+        "record", "declined", "--issue-text", blob(LIVE), "--reason", "a | b\nand \\| c",
+        "--by", "Andre", "--where", "PR #9 | thread")
+    assert code == 0
+
+    record_ = _scope._record(edited.folder)
+    assert record_ is not None
+    row = record_.rows[-1]
+    assert row.date.count("-") == 2
+    assert row[1:] == (blob(LIVE), "declined", "Andre", "PR #9 | thread", "a | b and \\| c")
+
+
+def test_an_amendment_takes_the_issue_into_the_scope(edited: Branch) -> None:
+    """C16. The plan lists the scope by its id, so the id changing is what makes
+    the plan read as out of date."""
+    code, out = edited.run(
+        "record", "amended", "--issue-text", blob(LIVE), "--reason", "wanted", "--by", "Andre",
+        "--where", "session")
+    assert code == 0
+    assert "the agreed scope changed" in flat(out)
+    assert blob((edited.folder / _scope.AGREED).read_text()) == blob(LIVE)
+    assert edited.run("check") == (0, "✓ scope: issue #42 matches the agreed scope\n")
+
+
+def test_a_declined_edit_stays_out_and_is_not_raised_again(edited: Branch) -> None:
+    """C22. The issue still holds the text, so the check would otherwise ask
+    about it before every step."""
+    assert record(edited, "declined").exit_code == 0
+    assert (edited.folder / _scope.AGREED).read_text() == ISSUE
+    assert edited.run("check")[1].startswith("✓ scope: issue #42 changed, recorded as declined")
+
+    edited.issue(LIVE + "- [ ] Another\n")
+    assert edited.run("check")[0] == 1
+
+
+def test_an_editorial_edit_leaves_the_scopes_id_alone(edited: Branch) -> None:
+    """C13. Changing it would make a reviewed test plan stale for a typo."""
+    before = (edited.folder / _scope.AGREED).read_bytes()
+    code, _ = edited.run(
+        "record", "editorial", "--issue-text", blob(LIVE), "--reason", "only wording")
+    assert code == 0
+    assert (edited.folder / _scope.AGREED).read_bytes() == before
+    assert edited.run("check")[0] == 0
+    assert "| editorial | agent | session | only wording |" in (
+        edited.folder / _scope.CHANGES).read_text()
+
+
+def test_an_issue_edited_after_the_check_is_not_settled(edited: Branch) -> None:
+    """C15. The decision was about the text the agent read, and the new text may
+    hold a requirement nobody saw."""
+    edited.issue(LIVE + "- [ ] Slipped in\n")
+    before = edited.saved()
+    for outcome in ("editorial", "amended", "declined"):
+        result = record(edited, outcome)
+        assert (result.exit_code, result.refusal) == (1, "issue-text-changed")
+        assert "wfctl scope check" in " ".join(result.lines)
+    assert edited.saved() == before
+
+
+def test_a_settled_text_stays_settled_until_the_next_amendment(edited: Branch) -> None:
+    """C32. Once the scope moves, an earlier judgment was made against a scope
+    the branch no longer has."""
+    record(edited, "declined")
+    edited.issue(TYPO)
+    record(edited, "declined", TYPO)
+    edited.issue(LIVE)
+    assert edited.run("check")[0] == 0
+
+    edited.issue(TYPO)
+    record(edited, "amended", TYPO)
+    edited.issue(LIVE)
+    assert edited.run("check")[0] == 1
+
+
+def test_a_later_decision_on_the_same_text_replaces_the_earlier_one(edited: Branch) -> None:
+    """C33. The maintainer can overrule an edit the agent called editorial, and
+    both rows stay so a reviewer sees that it happened."""
+    record(edited, "editorial")
+    assert record(edited, "declined").exit_code == 0
+    record_ = _scope._record(edited.folder)
+    assert record_ is not None
+    assert [row.outcome for row in record_.rows] == ["agreed", "editorial", "declined"]
+    assert "recorded as declined" in edited.run("check")[1]
+
+
+def test_a_declined_edit_cannot_be_called_editorial(edited: Branch) -> None:
+    """C53. The agent would otherwise overrule the maintainer on its own."""
+    record(edited, "declined")
+    result = record(edited, "editorial")
+    assert (result.exit_code, result.refusal) == (1, "already-declined")
+
+    assert record(edited, "amended").exit_code == 0
+    assert (edited.folder / _scope.AGREED).read_text() == LIVE
+
+
+@pytest.mark.parametrize("outcome", ["declined", "editorial"])
+def test_a_later_edit_shows_whats_new_and_what_an_amendment_takes_in(
+    edited: Branch, outcome: str,
+) -> None:
+    """C37, C48. The typo is all that's new, and amending for it would also take
+    in the criterion that was kept out."""
+    record(edited, outcome)
+    edited.issue(TYPO)
+
+    lines = edited.run("check")[1].splitlines()
+
+    assert "  an amendment takes in all of this:" in lines
+    at = lines.index("  an amendment takes in all of this:")
+    assert lines[1:at] == [
+        "    - - [ ] A restore works offline", "    + - [ ] A restore works off-line"]
+    assert lines[at + 1:-2] == [
+        "    - - [ ] A restore works offline",
+        "    + - [ ] A restore works off-line",
+        "    + - [ ] The bundle is encrypted",
+    ]
+
+
+def test_the_difference_prints_once_when_the_agreed_text_was_judged_last(edited: Branch) -> None:
+    """C48."""
+    assert record(edited, "amended").exit_code == 0
+    assert (edited.folder / _scope.AGREED).read_text() == LIVE
+    edited.issue(TYPO)
+    out = edited.run("check")[1]
+    assert "takes in" not in out
+    assert out.count("off-line") == 1
+
+
+@pytest.mark.parametrize("state", ["changed", "settled", "mismatched"])
+def test_an_amendment_works_with_the_id_the_check_prints(edited: Branch, state: str) -> None:
+    """C57."""
+    if state == "settled":
+        record(edited, "declined")
+    elif state == "mismatched":
+        (edited.folder / _scope.AGREED).write_text(ISSUE + "by hand\n")
+    out = edited.run("check")[1]
+    printed = out.split("issue text: ")[1].split()[0]
+
+    code, _ = edited.run("record", "amended", "--issue-text", printed, "--reason", "wanted",
+                         "--by", "Andre", "--where", "session")
+    assert code == 0
+    assert edited.run("check")[0] == 0
+
+
+# Each refusal contracts/scope-command.md gives for `record`, for the same
+# reason as `SAVE_REFUSALS`.
+RECORD_REFUSALS = {
+    "unknown-outcome", "decision-incomplete", "decision-placeholder", "decided-by-agent",
+    "editorial-names-a-decision", "issue-text-changed", "nothing-changed", "nothing-recorded",
+    "scope-mismatched", "record-damaged", "already-declined",
+}
+
+
+def test_every_refusal_of_record_has_a_case() -> None:
+    """C14."""
+    assert set(_scope.RECORD_REFUSALS) == RECORD_REFUSALS
+
+
+@pytest.mark.parametrize(("outcome", "given", "name"), [
+    ("approved", {}, "unknown-outcome"),
+    ("agreed", {}, "unknown-outcome"),
+    *[(outcome, {"reason": value}, name)
+      for outcome in ("editorial", "amended", "declined")
+      for value, name in ((" ", "decision-incomplete"), ("<why>", "decision-placeholder"))],
+    *[(outcome, {option: value}, name)
+      for outcome in ("amended", "declined") for option in ("by", "where")
+      for value, name in (("", "decision-incomplete"), ("<name>", "decision-placeholder"))],
+    ("amended", {"by": "agent"}, "decided-by-agent"),
+    ("declined", {"by": "AGENT"}, "decided-by-agent"),
+    ("editorial", {"by": "Andre"}, "editorial-names-a-decision"),
+    ("editorial", {"where": "session"}, "editorial-names-a-decision"),
+])
+def test_an_outcome_that_does_not_say_who_decided_what_is_refused(
+    edited: Branch, outcome: str, given: dict, name: str,
+) -> None:
+    """C14. The PR body repeats these rows to a reviewer who can't see the spec
+    folder."""
+    before = edited.saved()
+    result = record(edited, outcome, **given)
+    assert (result.exit_code, result.refusal) == (1, name)
+    assert edited.saved() == before
+
+
+def test_leaving_an_option_out_is_refused_like_an_empty_one(edited: Branch) -> None:
+    """C14."""
+    before = edited.saved()
+    code, out = edited.run("record", "amended", "--issue-text", blob(LIVE), "--reason", "wanted")
+    assert code == 1
+    assert "--by, --where are missing" in flat(out)
+    assert edited.saved() == before
+
+
+@pytest.mark.parametrize("outcome", ["editorial", "amended", "declined"])
+def test_an_outcome_with_nothing_to_settle_is_refused(branch: Branch, outcome: str) -> None:
+    """C14."""
+    result = record(branch, outcome, ISSUE)
+    assert (result.exit_code, result.refusal) == (1, "nothing-recorded")
+    assert "wfctl scope save" in " ".join(result.lines)
+    assert branch.saved() == {}
+
+    branch.recorded()
+    branch.rows(("2026-12-14", ISSUE, "agreed"))
+    before = branch.saved()
+    result = record(branch, outcome, ISSUE)
+    assert (result.exit_code, result.refusal) == (1, "nothing-changed")
+    assert branch.saved() == before
+
+
+@pytest.mark.parametrize("outcome", ["editorial", "declined"])
+def test_only_an_amendment_clears_a_scope_edited_by_hand(edited: Branch, outcome: str) -> None:
+    """C14. Neither of the others rewrites the file, so the mismatch would stay."""
+    (edited.folder / _scope.AGREED).write_text(ISSUE + "by hand\n")
+    before = edited.saved()
+    result = record(edited, outcome)
+    assert (result.exit_code, result.refusal) == (1, "scope-mismatched")
+    assert edited.saved() == before
+
+
+@pytest.mark.parametrize("damage", [_scope.AGREED, _scope.CHANGES, "row"])
+@pytest.mark.parametrize("outcome", ["editorial", "amended", "declined"])
+def test_no_outcome_is_recorded_over_a_damaged_record(
+    edited: Branch, outcome: str, damage: str,
+) -> None:
+    """C14, C36. An amendment would hide that the earlier rows are gone."""
+    changes = edited.folder / _scope.CHANGES
+    if damage == "row":
+        changes.write_text(changes.read_text() + "| broken |\n")
+    else:
+        (edited.folder / damage).unlink()
+    before = edited.saved()
+    result = record(edited, outcome)
+    assert (result.exit_code, result.refusal) == (1, "record-damaged")
+    assert "the maintainer decides" in flat(" ".join(result.lines))
+    assert edited.saved() == before
+
+
+def test_an_outcome_can_be_recorded_without_the_last_judged_text(edited: Branch) -> None:
+    """C36."""
+    (edited.folder / _scope.JUDGED).unlink()
+    assert record(edited, "declined").exit_code == 0
+    assert edited.saved().get(_scope.JUDGED) == LIVE.encode()
+
+
+@pytest.mark.parametrize("how", ["timeout", "failed", "none"])
+@pytest.mark.parametrize("outcome", ["editorial", "amended", "declined"])
+def test_an_outcome_for_an_unread_issue_writes_nothing(
+    edited: Branch, monkeypatch: pytest.MonkeyPatch, outcome: str, how: str,
+) -> None:
+    """C55. Exit 2 tells the agent the decision still has to be recorded."""
+    edited.unread(how, monkeypatch)
+    before = edited.saved()
+    result = record(edited, outcome)
+    assert (result.exit_code, result.refusal) == (2, None)
+    assert f"couldn't read issue #42 ({how})" in " ".join(result.lines)
+    assert edited.saved() == before
+
+
+def test_an_outcome_on_a_branch_with_no_issue_is_not_a_success(
+    branch: Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C19."""
+    monkeypatch.setenv("WFCTL_BRANCH", "tidy-readme")
+    code, out = branch.run("record", "editorial", "--issue-text", blob(ISSUE), "--reason", "typo")
+    assert code == 2
+    assert "nothing to compare" in out
+
+
+# --- a command that stops partway ---
+
+
+def stop_after(writes: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let `writes` files through, and then fail as a full disk would."""
+    real, done = _scope._write, []
+
+    def write(path: Path, text: str) -> None:
+        if len(done) == writes:
+            raise OSError("disk full")
+        done.append(path)
+        real(path, text)
+
+    monkeypatch.setattr(_scope, "_write", write)
+
+
+@pytest.mark.parametrize("writes", [1, 2])
+def test_a_save_that_stops_partway_is_reported(
+    branch: Branch, monkeypatch: pytest.MonkeyPatch, writes: int,
+) -> None:
+    """C50. Read as saved, it would hide that no row was ever written."""
+    with monkeypatch.context() as m:
+        stop_after(writes, m)
+        with pytest.raises(OSError, match="disk full"):
+            _scope.save_scope(branch.root, "42-keep-commits")
+
+    code, out = branch.run("check")
+    assert code == 2
+    assert "scope-changes.md is missing" in flat(out)
+    assert branch.run("save")[0] == 1
+    assert branch.run("save", *DECISION)[0] == 0
+    assert branch.run("check")[0] == 0
+
+
+@pytest.mark.parametrize(("outcome", "writes"), [
+    ("amended", 1), ("amended", 2), ("editorial", 1), ("declined", 1),
+])
+def test_an_outcome_that_stops_partway_is_reported_and_runs_again(
+    edited: Branch, monkeypatch: pytest.MonkeyPatch, outcome: str, writes: int,
+) -> None:
+    """C50. The row is written last, so a stop never leaves a change that reads
+    as settled."""
+    with monkeypatch.context() as m:
+        stop_after(writes, m)
+        with pytest.raises(OSError, match="disk full"):
+            record(edited, outcome)
+
+    code, out = edited.run("check")
+    if outcome == "amended":
+        assert (code, "doesn't match its record" in flat(out)) == (2, True)
+    else:
+        assert code == 1
+        assert "+ - [ ] The bundle is encrypted" in out
+
+    assert record(edited, outcome).exit_code == 0
+    assert edited.run("check")[0] == 0
+
+
+# --- what `wfctl resume` prints ---
+
+
+def resume(branch: Branch) -> tuple[int, str, list[dict]]:
+    result = CliRunner().invoke(cli.app, ["resume"])
+    log = branch.root.parent / "state" / "events.jsonl"
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    return result.exit_code, result.output, [e for e in events if e["event"] == "resume"]
+
+
+def test_resume_stops_an_agent_at_a_change_nobody_settled(
+    edited: Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C40, C21. `resume` runs before every pipeline step, which is how #1039's
+    criterion would have been seen before the reviewer started. It still exits 0
+    and logs the same event, since callers read both."""
+    CliRunner().invoke(cli.app, ["start"])
+    edited.issue(ISSUE)
+    quiet_code, quiet, _ = resume(edited)
+    assert "scope" not in quiet
+
+    edited.issue(LIVE + "[red]x[/red] [/red] \x1b[2J\n")
+    code, out, events = resume(edited)
+    assert code == quiet_code == 0
+    assert "✗ scope: issue #42 changed since 2026-12-14" in out
+    assert "+ [red]x[/red] [/red] \\x1b[2J" in out
+    assert "settle this before /" in out
+    assert "\x1b" not in out
+
+    edited.unread("failed", monkeypatch)
+    code, out, events = resume(edited)
+    assert code == 0
+    assert "couldn't read issue #42 (failed)" in flat(out)
+    assert "settle this" not in out
+    first, *rest = [{k: v for k, v in e.items() if k != "ts"} for e in events]
+    assert len(rest) == 2
+    assert all(set(e) == set(first) for e in rest)
+
+
+@pytest.mark.parametrize("missing", [_scope.AGREED, _scope.CHANGES])
+def test_resume_names_a_lost_file(edited: Branch, missing: str) -> None:
+    """C36."""
+    CliRunner().invoke(cli.app, ["start"])
+    (edited.folder / missing).unlink()
+    code, out, _ = resume(edited)
+    assert code == 0
+    assert f"{missing} is missing" in flat(out)
+
+
+def test_resume_reads_no_issue_when_nothing_is_saved(branch: Branch) -> None:
+    """C40. A branch from before this command would wait on the tracker at
+    every step for an answer that says nothing."""
+    CliRunner().invoke(cli.app, ["start"])
+    branch.asked.unlink(missing_ok=True)
+    _, out, _ = resume(branch)
+    assert "scope" not in out
+    assert not branch.asked.exists()

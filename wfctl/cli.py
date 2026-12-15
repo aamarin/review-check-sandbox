@@ -10276,6 +10276,34 @@ def scope_save_cmd(
     raise typer.Exit(result.exit_code)
 
 
+@scope_app.command("record")
+def scope_record_cmd(
+    outcome: str = typer.Argument(..., help="editorial, amended, or declined."),
+    issue_text: str = typer.Option(
+        "", "--issue-text", help="The id `wfctl scope check` printed for the text you judged.",
+    ),
+    reason: str = typer.Option("", "--reason", help="Why this outcome is right."),
+    by: str | None = typer.Option(None, "--by", help="Who decided. Not for editorial."),
+    where: str | None = typer.Option(
+        None, "--where", help="Where they said it. Not for editorial.",
+    ),
+) -> None:
+    """Record what was decided about a change to the issue.
+
+    An editorial edit changes no requirement, and the agent records it alone.
+    The maintainer decides the other two: amended takes the whole issue text
+    into the scope, and declined leaves the scope as it was.
+    """
+    from wfctl.evidence import record_scope
+
+    _, repo_root, branch, _ = _resolve_context()
+    result = record_scope(
+        repo_root, branch, outcome, issue_text=issue_text, reason=reason, by=by, where=where,
+    )
+    _print_plain(result.lines)
+    raise typer.Exit(result.exit_code)
+
+
 fault_app = typer.Typer(
     no_args_is_help=True,
     help="Run a patch against the tests in a copy of HEAD, and record what the tests did.",
