@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -424,6 +425,74 @@ def test_a_damaged_round_file_is_refused_and_left_alone(text: str, repo: Path, s
     assert path.read_text() == text and files(spec) == ["001.json"]
 
 
+@pytest.mark.parametrize("change", [
+    {"entries": {}}, {"evidence": {}}, {"evidence": {"kind": "unheard-of"}}, "doubled",
+], ids=["entries in no list", "no evidence kind", "an unknown evidence kind", "a doubled finding"])
+def test_a_stored_decision_wfctl_cant_trust_is_refused(
+    change: dict | str, repo: Path, spec: Path,
+) -> None:
+    """C66. Status counted a rejection with no evidence as decided, and recording
+    the round again kept it."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-002")])
+    assert _rounds.undecided_majors(spec) == []
+    path, table = spec / "findings" / "plan-review" / "001.json", stored(spec)
+    if change == "doubled":
+        table["entries"].append({**table["entries"][1], "status": "fixed"})
+    elif "entries" in change:
+        table |= change
+    else:
+        table["entries"][1] |= change
+    path.write_text(json.dumps(table))
+    before = path.read_text()
+
+    assert "001.json" in refused(repo, spec, [])
+    with pytest.raises(FindingsRefused):
+        _rounds.undecided_majors(spec)
+    assert path.read_text() == before
+
+
+def test_two_recordings_at_once_keep_both_decisions(
+    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C67. Both read the round before either wrote it, and the second write
+    dropped the first one's decision with no error."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    tables = {name: repo.parent / f"{name}.json" for name in ("PR-001", "PR-002")}
+    for name, path in tables.items():
+        path.write_text(json.dumps([decided(name)]))
+    first_has_read, second_is_done = threading.Event(), threading.Event()
+    read_table = _rounds.read_table
+
+    def paused(path: Path) -> list[object]:
+        if path == tables["PR-001"]:
+            first_has_read.set()
+            # Times out when the second recording waits for this one, as it should.
+            second_is_done.wait(1)
+        return read_table(path)
+
+    monkeypatch.setattr(_rounds, "read_table", paused)
+    first = threading.Thread(
+        target=_rounds.record_round, args=(repo, spec, "plan-review", tables["PR-001"]))
+    first.start()
+    assert first_has_read.wait(10)
+
+    def second() -> None:
+        _rounds.record_round(repo, spec, "plan-review", tables["PR-002"])
+        second_is_done.set()
+
+    other = threading.Thread(target=second)
+    other.start()
+    first.join(30)
+    other.join(30)
+
+    assert second_is_done.is_set()
+    assert [n for n, e in entries(spec).items() if "disposition" in e] == ["PR-001", "PR-002"]
+    # `wfctl store specs` pushes whatever is in the spec folder.
+    assert files(spec) == ["001.json"]
+
+
 # --- repeats and links --------------------------------------------------------------
 
 
@@ -495,6 +564,26 @@ def test_a_loop_through_a_kept_decision_is_refused(repo: Path, spec: Path) -> No
     record(repo, spec, [decided("PR-001", same_as="PR-002")])
 
     assert "loop" in refused(repo, spec, [decided("PR-002", same_as="PR-001")])
+
+
+@pytest.mark.parametrize("status", ["fixed/pending", "fixed / pending", "fixed, pending"])
+@pytest.mark.parametrize("review", ["plan-review", "testing-review"])
+def test_a_status_with_more_than_its_word_isnt_read_as_fixed(review: str, status: str) -> None:
+    """C68. The word before the slash was read, so the finding left the
+    undecided list. Only a hyphen had been ruled out."""
+    text = (plan_report(("PR-001", "MAJOR", status)) if review == "plan-review"
+            else tr_report(("TR-001", "MAJOR", status)))
+
+    assert any("001" in p for p in problems(text, review))
+
+
+def test_a_status_can_still_be_followed_by_words_or_space() -> None:
+    """C68. The other outcome: the report format allows both."""
+    plan = plan_report(("PR-001", "MAJOR", "fixed in 6c67500"), ("PR-002", "MAJOR", "fixed (6c67500)"))
+    testing = tr_report(("TR-001", "MAJOR", "fixed  "))
+
+    assert [f.status for f in _rounds.read_findings("plan-review", plan)] == ["fixed", "fixed"]
+    assert [f.status for f in _rounds.read_findings("testing-review", testing)] == ["fixed"]
 
 
 # --- what a fix cites ----------------------------------------------------------------
@@ -602,7 +691,8 @@ def test_a_test_plan_with_no_later_section_is_all_planned(repo: Path, spec: Path
     """C35. A plan written before the testing review has no `Assessment`."""
     path = spec / "test-plan.md"
     path.write_text("# Test plan\n\nC1\n")
-    reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open"),
+                             inputs={"test-plan.md (planned part)": "a" * 40}), "testing-review")
 
     record(repo, spec, [fix("TR-001", "test-plan.md", identity(path))], "testing-review")
 
@@ -619,6 +709,47 @@ def test_a_plan_review_fix_cant_cite_an_unchanged_test_plan(repo: Path, spec: Pa
     reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
 
     assert "the review read" in refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+
+@pytest.mark.parametrize("by", ["no testing report", "a testing report with no row", "an edited assessment"])
+def test_a_test_plan_fix_needs_the_identity_a_review_read(by: str, repo: Path, spec: Path) -> None:
+    """C65. A plan review can run when the testing reviewer can't. wfctl had
+    nothing to compare the planned part with, and took the file as fixed. The
+    plan review's whole-file hash can't stand in, since a new assessment changes
+    it and leaves the planned part as it was."""
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+    if by == "a testing report with no row":
+        reviewed(spec, tr_report(), "testing-review")
+    elif by == "an edited assessment":
+        path.write_text(TEST_PLAN.format(cases="C1", assessment="none"))
+
+    said = refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+    assert "can't tell whether test-plan.md changed" in said and "leave PR-001 out" in said
+    assert files(spec) == []
+    record(repo, spec, [])
+    assert "disposition" not in entries(spec)["PR-001"]
+
+
+def test_a_plan_fix_needs_the_identity_the_review_read(repo: Path, spec: Path) -> None:
+    """C65. The plan review is about `plan.md`, so a report with no row for it
+    can't show that the file changed."""
+    reviewed(spec, plan_report(*THREE))
+
+    assert "can't tell whether plan.md changed" in refused(
+        repo, spec, [fix("PR-001", "plan.md", identity(spec / "plan.md"))])
+
+
+def test_a_test_plan_the_review_found_absent_can_be_the_fix(repo: Path, spec: Path) -> None:
+    """C65. The other outcome: the file didn't exist, so writing it is a change."""
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": "absent"}))
+    (spec / "test-plan.md").write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+
+    record(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+    assert entries(spec)["PR-001"]["disposition"] == "applied"
 
 
 def test_a_stored_test_plan_fix_survives_the_next_testing_review(repo: Path, spec: Path) -> None:
@@ -667,6 +798,8 @@ def test_a_withheld_fix_recorded_again_says_to_leave_it_out(
     withheld_off(tmp_path, repo)
     path = spec / "test-plan.md"
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
+             "testing-review")
     reviewed(spec, plan_report(*THREE))
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
     fixed = fix("PR-001", "test-plan.md", planned_part(spec), security=True)

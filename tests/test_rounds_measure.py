@@ -103,6 +103,10 @@ def damage(path: Path, how: str) -> None:
             table["entries"][0][how] = "unheard-of"
         elif how == "no status":
             del table["entries"][0]["status"]
+        elif how == "no format":
+            del table["format"]
+        elif how == "doubled":
+            table["entries"].append({**table["entries"][0], "status": "fixed"})
         elif how == "format":
             table["format"] = "findings 9"
         path.write_text(json.dumps(table))
@@ -114,6 +118,7 @@ def damage(path: Path, how: str) -> None:
     ("empty", "unparsable"), ("truncated", "unparsable"), ("wrong type", "unparsable"),
     ("format", "unknown-format"), ("status", "invalid-entry"), ("no status", "invalid-entry"),
     ("disposition", "invalid-entry"), ("severity", "invalid-entry"),
+    ("no format", "unparsable"), ("doubled", "invalid-entry"),
 ])
 def test_a_round_file_that_cant_be_read_is_unavailable(
     how: str, reason: str, state: Path, tmp_path: Path,
