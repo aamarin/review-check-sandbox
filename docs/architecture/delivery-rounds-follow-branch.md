@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 diagram: data-flow
 governs: evidence-and-derivation, worktree-guard, agent-host
 supersedes: review-rounds-per-delivery
@@ -231,3 +231,4 @@ by accepting this record.
 
 - 2026-12-15  proposed    — #1207: the maintainer decided that renaming a branch to another issue's number never restores a used round. That changes the threat model, so this record replaces `review-rounds-per-delivery`.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-follow-branch-data-flow.svg sha256:2f0aedf43baf
+- 2026-12-15  superseded  — by delivery-rounds-limit-agent-sign-off

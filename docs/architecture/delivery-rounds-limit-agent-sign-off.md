@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, worktree-guard, agent-host
 supersedes: delivery-rounds-follow-branch
@@ -251,3 +251,4 @@ by accepting this record.
 ## Log
 
 - 2026-12-15  proposed    — #1207: the security and code reviews found that a new branch on the same issue let the agent sign off past a blocker. The maintainer chose to add that case, which changes the threat model, so this record replaces `delivery-rounds-follow-branch`.
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
