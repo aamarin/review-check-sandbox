@@ -759,7 +759,48 @@ def test_a_test_plan_only_major_still_puts_its_maintainer_decision_in_the_plan()
     assert "before running `/test-planning`" in route
     assert "even when the finding cites only `test-plan.md`" in step
     assert "points to the test plan's entry instead of repeating it" in step
-    assert "A security finding is the exception: its item and its `Escalations` entry both name only the ID" in step
+    assert "A security finding is the exception: its item names only the ID, and its `Escalations` entry gives the ID in place of the question" in step
+
+
+def test_every_open_escalation_gets_an_item_whichever_run_wrote_it() -> None:
+    """Code review c1, run 004. A BLOCKER citing only `test-plan.md` goes to
+    review mode, where `/test-planning` escalates it and the testing reviewer
+    accepts that, so the revise mode's rule never ran and nothing held the
+    decision. Seven commands run `/test-planning`, so the rule reads the test
+    plan's entries instead of following each route."""
+    step = _revise()
+    step = step[step.index("### A decision only the maintainer makes") :]
+    names = _flat("## 4. What this pipeline names", "## 5. Where the review writes")
+
+    assert "Read the test plan's `Escalations` after every `/test-planning` run this command makes, and in a review before the testing reviewer starts" in step
+    assert "whose `Decides` names the maintainer, with no `answered:` line and no item, needs an item, whichever run wrote it" in step
+    assert "update the `plan.md` row of the test plan's `Inputs` table" in step
+    assert "add an item for each open maintainer escalation, as section 3's step on maintainer decisions says" in names
+
+
+def test_a_security_escalation_keeps_the_parts_its_readers_need() -> None:
+    """Code review c1, run 004. The testing rubric accepts an escalation only
+    when it says who decides and what holds until then, so an entry holding
+    just an ID read as a gap. The maintainer's answer is pushed with the plan
+    too, so it can't carry what the question left out."""
+    step = _revise()
+    step = step[step.index("### A decision only the maintainer makes") :]
+
+    assert "Keep its `Decides: maintainer`, and a `Held` that doesn't describe the weakness" in step
+    assert "For a security item, record only that it was answered, by whom, and where" in step
+
+
+def test_tasks_stop_on_an_open_maintainer_escalation() -> None:
+    """Code review c1, run 004. The tasks step runs `/test-planning` itself
+    when an input changed, after the last plan review, so it checks the test
+    plan's entries as well as `plan.md`."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    gate = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+    carry = tasks[tasks.index("## Carry the test plan's obligations") :]
+
+    assert "An `Escalations` entry in `test-plan.md` whose `Decides` names the maintainer stops this step the same way while it has no `answered:` line and no answered item" in gate
+    assert "A plan sign-off answers neither" in gate
+    assert "After that run, check its `Escalations` again" in carry
 
 
 def test_a_done_pass_with_an_undecided_major_revises_only_when_nothing_is_owed() -> None:
