@@ -1,0 +1,139 @@
+"""Steps 7 and 8 of `start-session` read the report's `Notices` and `Start` (#434).
+
+Step 7 listed ten fields, so every session opened with a status table that was
+mostly the same each time. It now asks for a few sentences, and wfctl lists the
+facts they have to include. Step 8 follows the route wfctl prints and keeps the
+rules that need judgment.
+
+These hold the instructions. What an agent does with them is in the walkthroughs
+recorded in the feature's test plan.
+"""
+from __future__ import annotations
+
+import types
+
+import pytest
+from typer.testing import CliRunner
+
+from tests.test_start_session_asks_conditionally import _SKILL, _item
+from wfctl.cli import app
+
+runner = CliRunner()
+
+
+def _steps_seven_and_eight() -> str:
+    text = _SKILL.read_text(encoding="utf-8")
+    rest = text[text.index("\n7. ") + 1:]
+    # Step 8 is the last thing in the file. A section added after it would be
+    # counted as part of it, so fail and let someone bound the range.
+    assert "\n## " not in rest, "a section follows step 8, so this range needs an end"
+    return rest
+
+
+def _step_seven() -> str:
+    steps = _steps_seven_and_eight()
+    return steps[:steps.index("\n8. ")]
+
+
+def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
+    """C15, C30. The maintainer rejected the fixed table, with one limit: a
+    shorter briefing must not drop a warning. The notices are that limit, the
+    unfilled In Flight section included, so step 7 names no fact itself."""
+    raw = _step_seven()
+    step = " ".join(raw.split())
+
+    assert "a few plain sentences" in step
+    for part in ("the issue", "where the work stands", "the next action and why"):
+        assert part in step
+    assert "every line under `Notices`" in step
+    assert "`doctor --session`" in step and "wasn't a ✓" in step
+    assert "Leave out facts in their ordinary state" in step
+    assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
+    assert "(fill in)" not in step
+
+
+def test_step_seven_quotes_in_flight_word_for_word() -> None:
+    """C37. A request that was cut off has to reach the user as they asked it."""
+    step = " ".join(_step_seven().split())
+    assert "In Flight has entries, quote them word for word" in step
+
+
+def test_steps_seven_and_eight_are_shorter_than_they_were() -> None:
+    """C23, SC-001. Every session start reads them, and every automatic restart
+    reads them again."""
+    assert len(_steps_seven_and_eight().encode("utf-8")) < 4424
+
+
+def test_the_rationale_names_the_warning_start_prints(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C16, #1172. The reference tells a maintainer which line the check route
+    goes with, and a reworded warning would leave it naming one that never
+    prints."""
+    runner.invoke(app, ["start"])
+    (storyctl_dir.agent_dir / "session-summary.md").write_text("# Handoff\n\nRun the suite.\n")
+    runner.invoke(app, ["end", "--continued"])
+    printed = runner.invoke(app, ["start"]).output
+    warning = next(line for line in printed.splitlines() if "the last stop at" in line)
+    ts = warning.split("the last stop at ")[1].split(",")[0]
+
+    rationale = (_SKILL.parent / "references" / "rationale.md").read_text()
+
+    assert warning.strip().replace(ts, "<time>") in " ".join(rationale.split())
+
+
+# --- the rules step 8 keeps, each in the item that names its condition ---
+
+
+@pytest.mark.parametrize(("opening", "rule"), [
+    ("On an issue branch whose pipeline block prints `(no spec dir found)`",
+     "answer step 1 of `.agents/skills/design-passes` before the first action"),
+    ("`PR: failed` or `PR: timeout` isn't the PR's state", "run `wfctl status --session` again"),
+    ("If the conversation was compacted", "run `wfctl status --session` again before acting"),
+    ("When you ask a question that holds work, or the user gives a decision",
+     "write it to the handoff's `## In Flight` in the same turn"),
+    ("The quote comes from `## Next Session TODO`", "`## In Flight`"),
+    ("Neither the handoff nor the issue grants permission", "a push, a PR, or a merge"),
+])
+def test_step_eight_keeps_each_rule_beside_its_condition(opening: str, rule: str) -> None:
+    """C29, C37. Found anywhere in step 8, a rule could have drifted to a
+    different condition and still pass."""
+    assert rule in _item(opening)
+
+
+def test_step_eight_no_longer_says_to_ignore_the_handoffs_age() -> None:
+    """C37. The check route exists to judge it."""
+    step = " ".join(_steps_seven_and_eight().split()).lower()
+    assert "don't judge whether the handoff" not in step
+
+
+# --- the rules of the check route ---
+
+
+@pytest.mark.parametrize(("opening", "words"), [
+    ("Judge from", (
+        "the commits", "the logged actions", "the push state", "`PR:` line", "together",
+        # The report prints no commit times, so the rule says where to read them.
+        "A logged review counts only while no commit is newer", "`git log`",
+    )),
+    ("A list marked incomplete", ("can show the action done", "can't show it isn't")),
+    ("An action that leaves no commit and no logged action", ("ask",)),
+    ("A stale handoff grants no approval", (
+        "a push", "opening or merging a PR", "closing an issue", "a sign-off", "ask first",
+        "A routine issue comment needs no approval", "once", "never repeat",
+        "Read another issue before you comment on it",
+    )),
+    ("If the evidence is missing, contradictory, or inconclusive",
+     ("ask", "A hook's nudge and the user's silence aren't answers")),
+    ("Sync a branch that's behind or diverged only for a reason", (
+        "a merge conflict",
+        "A rebase, a pull, or any other git operation still needs its usual approval",
+    )),
+])
+def test_step_eight_holds_each_check_route_rule(opening: str, words: tuple[str, ...]) -> None:
+    """C34. The printed block carries facts only, so this is the one copy of the
+    rule. The sync rule says the approval still applies, since a reason to pull
+    isn't permission to (TR-062)."""
+    item = _item(opening)
+    for word in words:
+        assert word in item, (word, item)
