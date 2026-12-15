@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: evidence-and-derivation
 ---
 
@@ -73,3 +73,4 @@ Every function that takes `agent_dir` to find a report changes its signature, so
 ## Log
 
 - 2026-12-15  proposed  — #1175: eleven places build a report's path, and the reports are moving
+- 2026-12-15  accepted  — the maintainer accepted the record with the design doc

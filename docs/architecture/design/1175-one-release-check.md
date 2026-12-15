@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: session-continuity
 ---
 
@@ -78,3 +78,4 @@ A store that sends reports makes two GitHub calls. A store with no reports to se
 ## Log
 
 - 2026-12-15  proposed  — #1175: the store needs the same answer before the copy and before the push
+- 2026-12-15  accepted  — the maintainer accepted the record with the design doc
