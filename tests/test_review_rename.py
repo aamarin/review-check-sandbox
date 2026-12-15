@@ -752,6 +752,96 @@ def test_rounds_that_name_no_branch_stop_the_agent(
     assert sign(fix(repo)).exit_code == 0
 
 
+def second_signs_off_on_runs_no_tally_counted(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, *, older: bool,
+) -> None:
+    """The second branch has 4 runs from before the tally existed, and a person signs
+    off on them, with an older wfctl if `older`. The first branch then runs 4 rounds
+    and finds a blocker, and the second one merges it."""
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    rounds(repo, 4)
+    shutil.rmtree(_paths.resolve_round_dir(repo, SECOND) / "rounds")
+    for p in state(repo, SECOND).parent.rglob("*.json"):
+        if p.name in ("delivery.json", "deliveries.json"):
+            p.unlink()
+    fix(repo)
+    if older:
+        _review.sign_off(
+            state(repo, SECOND), git(repo, "rev-parse", "HEAD"), {"security": 4, "code": 4},
+        )
+    else:
+        person_signs_off(repo, monkeypatch)
+    git(repo, "checkout", "-q", OLD)
+    fix(repo)
+    if not older:
+        person_signs_off(repo, monkeypatch)
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "checkout", "-q", SECOND)
+    git(repo, "merge", "-q", "--no-edit", OLD)
+
+
+def test_a_sign_off_on_runs_no_tally_counted_still_counts_another_branchs_rounds(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Security review s1, run 003. The sign-off recorded 4 rounds while the tally held
+    none, so the first branch's next 4 rounds took numbers the sign-off already
+    covered. The second branch got 4 more rounds, and the agent signed off past the
+    blocker."""
+    second_signs_off_on_runs_no_tally_counted(repo, monkeypatch, older=False)
+
+    agent_is_refused_with_rounds_elsewhere(repo, 0)
+    assert run("review", "start", "security").exit_code == 1
+
+
+def test_the_agent_does_not_build_on_an_older_wfctls_sign_off(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An older wfctl's sign-off can hold the same gap, and nothing on disk shows
+    whether it does. The first branch's rounds aren't in the count, so the message
+    says some may be missing, and the agent stops until a person signs off again."""
+    second_signs_off_on_runs_no_tally_counted(repo, monkeypatch, older=True)
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    said = (
+        "and 4 of them ran on this branch, but the last sign-off is from an older wfctl, so "
+        "rounds another branch ran may be missing"
+    )
+    assert result.exit_code == 1, result.output
+    assert f"{said}. A person has to sign off" in " ".join(result.output.split())
+    assert said in " ".join(run("review", "start", "security").output.split())
+    found = _review.pending_at_head(repo, SECOND, for_status=True)
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_a_new_delivery_ends_the_doubt_about_an_older_sign_off(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The delivery starts at a count the tally holds, so the older sign-off no longer
+    decides which rounds count."""
+    second_signs_off_on_runs_no_tally_counted(repo, monkeypatch, older=True)
+    evidence.open_delivery(repo, SECOND, 2)
+    rounds(repo, 4)
+
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_an_older_sign_off_that_covered_no_round_does_not_stop_the_agent(repo: Path) -> None:
+    """It left no round out of the count, so every round is checked."""
+    grant(repo, OLD)
+    _review.sign_off(state(repo, OLD), git(repo, "rev-parse", "HEAD"), {})
+    fix(repo)
+    rounds(repo, 4)
+
+    assert sign(fix(repo)).exit_code == 0
+
+
 def test_rounds_another_branch_ran_in_an_earlier_delivery_do_not_stop_the_agent(
     repo: Path,
 ) -> None:
