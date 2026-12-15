@@ -179,6 +179,32 @@ def test_the_total_counts_a_finding_once_by_its_latest_round(state: Path, tmp_pa
     assert (group["fixed"], group["undecided"]) == (1, 1)
 
 
+@pytest.mark.parametrize("second, fixed, undecided", [
+    (held("PR-007", disposition="rejected", kind="code"), 0, 0),
+    (held("PR-007"), 0, 1),
+    (held("PR-007", status="fixed"), 1, 0),
+], ids=["decided", "undecided", "fixed"])
+def test_a_finding_raised_again_under_a_new_id_counts_once(
+    second: dict, fixed: int, undecided: int, state: Path, tmp_path: Path,
+) -> None:
+    """C56. `same_as` links the two, so the later round says what became of
+    the defect. Counting by ID left the first one undecided for good."""
+    a_round(tmp_path, 1, held("PR-002"), minute=2)
+    a_round(tmp_path, 2, {**second, "same_as": f"{PLAN}/001/PR-002"}, minute=12)
+
+    group = measured(state, tmp_path)["findings"]["groups"][PLAN]
+
+    assert (group["distinct"], group["fixed"], group["undecided"]) == (1, fixed, undecided)
+
+
+def test_a_rejected_duplicate_leaves_the_original_undecided(state: Path, tmp_path: Path) -> None:
+    """C56. Both are in one round, so neither is later than the other."""
+    a_round(tmp_path, 1, held("PR-004"), held("PR-009", disposition="rejected", kind="code",
+                                              same_as=f"{PLAN}/001/PR-004"), minute=2)
+
+    assert measured(state, tmp_path)["findings"]["groups"][PLAN]["undecided"] == 1
+
+
 def test_a_readable_round_wins_over_a_damaged_one_in_the_same_window(state: Path, tmp_path: Path) -> None:
     """C44. The damaged file is the later of the two, so taking the latest
     file would lose the recorded round."""
@@ -197,6 +223,20 @@ def test_a_security_finding_in_a_round_counts_under_no_slot(state: Path, tmp_pat
     raised = measured(state, tmp_path)["findings"]["security"]["raised"]
 
     assert raised == {"per_run": {f"{PLAN}/1": 1}, "per_slot": {}}
+
+
+def test_a_fixed_security_finding_isnt_raised_again(state: Path, tmp_path: Path) -> None:
+    """C57. A report carries each fixed finding forward, and every round it was
+    carried through counted it as raised and as unclassified."""
+    a_round(tmp_path, 1, held("PR-001", "blocker", security=True), minute=2)
+    for number in (2, 3):
+        a_round(tmp_path, number, held("PR-001", "blocker", "fixed", security=True,
+                                       same_as=f"{PLAN}/{number - 1:03d}/PR-001"), minute=number * 10)
+
+    security = measured(state, tmp_path)["findings"]["security"]
+
+    assert security["raised"]["per_run"] == {f"{PLAN}/1": 1}
+    assert security["unknown_classification"] == 1
 
 
 def test_a_round_with_no_findings_measures_as_none_raised(state: Path, tmp_path: Path) -> None:

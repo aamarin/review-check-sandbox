@@ -3,6 +3,7 @@ entry, decided or not (#1182)."""
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -145,7 +146,8 @@ def test_only_a_testing_finding_can_be_escalated(repo: Path, spec: Path) -> None
     assert entries(spec, 1, "testing-review")["TR-001"]["disposition"] == "escalated"
 
     reviewed(spec, plan_report(("PR-001", "MAJOR", "open")))
-    assert "escalated" in refused(repo, spec, [decided("PR-001", "escalated", ISSUE)])
+    said = refused(repo, spec, [decided("PR-001", "escalated", ISSUE)])
+    assert "escalated is only for a testing review finding" in said
 
 
 def test_an_empty_table_gives_no_finding_a_disposition(repo: Path, spec: Path) -> None:
@@ -225,6 +227,94 @@ def test_a_report_that_holds_no_whole_review_is_refused() -> None:
     assert "didn't run" in problems(plan_report(state="not run"))[0]
     found = problems(plan_report(*THREE, counts={"MINOR": 4}))
     assert "MINOR: 4" in found[0] and "1" in found[0]
+
+
+@pytest.mark.parametrize("line", [
+    "MAJOR: 1 (one carried)", "**MAJOR:** 1", "- MAJOR: 1", "", "MAJOR: 1\nMAJOR: 1",
+], ids=["a note", "bold", "a list item", "no line", "two lines"])
+def test_a_plan_report_without_one_readable_count_is_refused(line: str) -> None:
+    """C50. The counts are the only sign of a finding written as a paragraph.
+    A count line wfctl skipped let an open MAJOR go missing while `status` said
+    that every one had a disposition."""
+    text = plan_report(("PR-001", "MAJOR", "open")).replace("MAJOR: 1", line, 1)
+
+    assert any("MAJOR: <n>" in p and "## Summary" in p for p in problems(text))
+
+
+def test_a_plan_report_with_no_summary_is_refused() -> None:
+    """C50."""
+    found = problems(plan_report(*THREE).replace("## Summary", "## Totals"))
+
+    assert [p for p in found if "BLOCKER: <n>" in p] and [p for p in found if "MINOR: <n>" in p]
+
+
+@pytest.mark.parametrize("heading", [
+    "###TR-002 · BLOCKER · open", " ### TR-002 · BLOCKER · open", "**TR-002 · BLOCKER · open**",
+    "- **TR-002** (BLOCKER, open)", "    - TR-002 · BLOCKER · open", "### TR-002 · BLOCKER · fixed-in-part",
+])
+def test_a_testing_finding_in_another_form_is_refused_by_line(heading: str) -> None:
+    """C51. A testing review states no counts, so a finding dropped here would
+    leave no sign of it."""
+    text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "BLOCKER", "open")).replace(
+        "### TR-002 · BLOCKER · open", heading)
+    line = next(i for i, found in enumerate(text.splitlines(), 1) if "TR-002" in found)
+
+    assert any(f"testing-review.md line {line}" in p for p in problems(text, "testing-review"))
+
+
+def test_a_finding_that_mentions_another_is_still_read() -> None:
+    """C51. The other outcome: naming a finding in prose isn't raising one."""
+    text = tr_report(("TR-001", "MAJOR", "open")).replace(
+        "- About: O1\n", "- About: O1\n- Response: as TR-004 says.\n  TR-004 has the case.\n")
+
+    assert [f.id for f in _rounds.read_findings("testing-review", text)] == ["TR-001"]
+
+
+@pytest.mark.parametrize("review, text", [
+    ("testing-review", tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "BLOCKER", "open"))),
+    ("plan-review", plan_report(("PR-001", "MAJOR", "open"), ("PR-002", "MINOR", "fixed"))),
+], ids=["testing", "plan"])
+def test_a_finding_below_another_section_is_refused(review: str, text: str) -> None:
+    """C51. The section ends at the next heading, so the finding was dropped."""
+    second = next(line for line in text.splitlines() if re.match(r"### [PT]R-002", line))
+
+    found = problems(text.replace(second, f"## Notes\n\n{second}"), review)
+
+    assert any("outside `## Findings`" in p and second in p for p in found), found
+
+
+def test_a_fence_that_never_closes_is_refused() -> None:
+    """C52. It hides every finding after it."""
+    text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "BLOCKER", "open")).replace(
+        "- About: O1\n", "- About: O1\n\n```text\n", 1)
+
+    assert any("never closes" in p and "line 14" in p for p in problems(text, "testing-review"))
+
+
+def test_a_fence_line_with_an_info_string_closes_nothing() -> None:
+    """C52. Read as a close, the quoted line turned the block's real end into
+    an opening, which hid the next finding."""
+    text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "BLOCKER", "open")).replace(
+        "- About: O1\n", "- About: O1\n\n```markdown\n```json\n```\n", 1)
+
+    assert [f.id for f in _rounds.read_findings("testing-review", text)] == ["TR-001", "TR-002"]
+
+
+def test_a_hyphenated_status_isnt_read_as_its_first_word() -> None:
+    """C53. `fixed-in-part` read as `fixed` and left the undecided list."""
+    assert any("PR-001 needs a Status" in p for p in problems(
+        plan_report(("PR-001", "MINOR", "fixed-in-part"))))
+
+
+@pytest.mark.parametrize("review, count", [("plan-review", 2), ("testing-review", 2)])
+def test_the_shipped_example_report_can_be_recorded(review: str, count: int) -> None:
+    """C54. A reviewer copies the example, and wfctl refused the plan review's
+    own because its counts didn't match the findings it showed."""
+    path = Path(__file__).parents[1] / f"wfctl/agents/skills/{review}/references/report-format.md"
+    blocks = re.findall(r"^(`{3,})markdown\n(# .*?)^\1$", path.read_text(), re.DOTALL | re.MULTILINE)
+    example = next(body for _, body in blocks if "## Findings" in body)
+
+    assert len(_rounds.read_findings(review, example)) == count
 
 
 def test_a_fenced_heading_is_an_example_and_status_is_its_first_word() -> None:
@@ -478,6 +568,27 @@ def test_a_plan_review_fix_cant_cite_an_unchanged_test_plan(repo: Path, spec: Pa
     reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
 
     assert "the review read" in refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+
+def test_a_stored_test_plan_fix_survives_the_next_testing_review(repo: Path, spec: Path) -> None:
+    """C55. The testing reviewer reads the fixed plan and lists its identity
+    before the plan review's round is recorded again. wfctl then refused the
+    whole table, saying the fix showed no change."""
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
+             "testing-review")
+    reviewed(spec, plan_report(*THREE))
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
+    fixed = fix("PR-001", "test-plan.md", planned_part(spec))
+    record(repo, spec, [fixed])
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
+             "testing-review")
+
+    record(repo, spec, [fixed, decided("PR-002")])
+
+    assert entries(spec)["PR-001"]["evidence"] == fixed["evidence"]
+    assert "testing-review.md" in refused(repo, spec, [{**fixed, "id": "PR-003"}])
 
 
 def test_a_fix_to_a_file_no_row_names_needs_only_its_current_identity(repo: Path, spec: Path) -> None:
