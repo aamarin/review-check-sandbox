@@ -24,7 +24,7 @@ from wfctl.core import PrivateFolderRefused, open_private_folder, private_dir, p
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
-COMMANDS = ("start", "relay", "findings")
+COMMANDS = ("start", "relay", "findings", "hold")
 
 
 def git(folder: Path, *args: str) -> str:
@@ -202,6 +202,10 @@ def command(name: str, repo: Path, tmp_path: Path) -> Callable[[], Result]:
         recorded(repo, state, complete=False)
         source.write_text(report(git(repo, "rev-parse", "HEAD").strip()))
         args = ["relay", "s1", "--reason", "blocked", "--from", str(source)]
+    elif name == "hold":
+        return lambda: CliRunner().invoke(
+            app, ["review", "hold", "--title", "A token is logged"], input="details\n",
+        )
     else:
         recorded(repo, state, complete=True)
         source.write_text(json.dumps([]))
@@ -211,6 +215,8 @@ def command(name: str, repo: Path, tmp_path: Path) -> Callable[[], Result]:
 
 def written_to(name: str, repo: Path) -> Path:
     """The folder `name` writes its file in."""
+    if name == "hold":
+        return branch_folder(repo) / "held-findings"
     return branch_folder(repo) / "reviews" / "security" / "runs" / ("002" if name == "start" else "001")
 
 
@@ -249,12 +255,13 @@ def test_the_exact_folder_is_checked_and_not_only_the_branchs(
     """A state repository or a link below the branch's folder passed a check of
     the branch's folder alone, and the report was written into it (C70)."""
     branch = branch_folder(repo)
+    top = "held-findings" if name == "hold" else "reviews"
     if setup == "state below":
-        state = init(branch / "reviews")
+        state = init(branch / top)
     else:
         state = init(tmp_path / "state")
         (state / "elsewhere").mkdir()
-        link = branch / "reviews" if setup == "link below" else private_root()
+        link = branch / top if setup == "link below" else private_root()
         link.parent.mkdir(parents=True)
         link.symlink_to(state / "elsewhere")
     monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
@@ -281,9 +288,12 @@ def test_a_repository_that_wouldnt_ignore_the_report_is_refused(
         init(home)
         folder = written_to(name, repo)
         folder.mkdir(parents=True)
-        (folder / "s1.md").write_text("an earlier report\n")
-        git(home, "add", "-f", str(folder / "s1.md"))
-        (folder / "s1.md").unlink()
+        # The name a held finding gets, which is random otherwise.
+        monkeypatch.setattr("secrets.token_hex", lambda _n: "3fa9c2")
+        tracked = folder / ("001-3fa9c2.md" if name == "hold" else "s1.md")
+        tracked.write_text("an earlier report\n")
+        git(home, "add", "-f", str(tracked))
+        tracked.unlink()
         if setup == "repository is broken":
             (home / ".git" / "HEAD").write_text("not a ref\n")
 
