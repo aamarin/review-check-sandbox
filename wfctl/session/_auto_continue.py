@@ -22,7 +22,7 @@ it through (`stop-hook-continues-autonomous-run`). The checks run in the order
    orchestrate skill refuses to run there.
 9. The story is complete: let through.
 10. Status reports a reason a person is needed: let through, naming it. An
-    open question is named only at the stop that first asked it.
+    open question is named only at the first stop after it was asked.
 11. The agent was sent back 3 times and the pipeline didn't move: let through,
     saying so.
 12. Otherwise block, and log the send.
@@ -240,56 +240,59 @@ def asked_question(message: object) -> str | None:
         return None
     end = marks[-1]
     start = max((m.end() for m in _SENTENCE_END.finditer(visible, 0, end)), default=0)
-    return question_line(message[start:end + 1])
-
-
-def question_line(text: str) -> str:
-    """`text` as one printable line of at most `QUESTION_MAX` characters."""
-    printable = "".join(c if c.isprintable() else " " for c in text)
-    question = _LEADING_MARKS.sub("", " ".join(printable.split()))
+    question = _LEADING_MARKS.sub("", question_line(message[start:end + 1]))
     if len(question) > QUESTION_MAX:
-        # What is asked is usually at the end, so the start is what to cut.
+        # The question mark is at the end, so the start is what to cut.
         question = "…" + question[-(QUESTION_MAX - 1):]
     return question
 
 
-def record_question(state_dir: Path, branch: str, session: str, asked: str) -> bool:
-    """Log a question the agent asked, and say whether it's the first one open.
+def question_line(text: str) -> str:
+    """`text` as one line of printable characters."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
 
-    The same question again logs nothing. Any other one is logged, so status
-    shows the newest, but it isn't the first.
+
+def record_question(state_dir: Path, branch: str, session: str, asked: str) -> None:
+    """Log a question the agent gives `wfctl ask`, unless it's the open one.
+
+    `shown` is false because the command's output goes to the agent. The next
+    stop logs the question again without the field, and prints it for the user.
     """
     from wfctl.core import append_event
     from wfctl.evidence import open_question
 
-    already = open_question(state_dir, branch)
-    if already == asked:
-        return False
-    append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
-    return already is None
+    if open_question(state_dir, branch) != asked:
+        append_event(
+            state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked, shown=False,
+        )
 
 
 def _record_from_message(
     payload: dict, session: str, repo_root: Path, state_dir: Path,
 ) -> bool:
-    """Log the question this stop's message asks, and say whether it's the first
-    one open.
+    """Log the question this stop asks, and say whether to print it.
 
     A message that repeats or quotes the open question, or only the end of it,
     logs nothing. `asked_question` keeps just the last sentence, which would
-    otherwise replace a fuller question `wfctl ask` recorded.
+    otherwise replace a fuller question `wfctl ask` recorded. A reworded one is
+    logged, so status shows the newest wording, but isn't printed again.
     """
-    from wfctl.core import resolve_branch
-    from wfctl.evidence import open_question
+    from wfctl.core import append_event, resolve_branch
+    from wfctl.evidence import open_question_event
 
+    branch = resolve_branch(repo_root)
+    opened = open_question_event(state_dir, branch)
+    already = None if opened is None else opened["text"]
+    unshown = opened is not None and opened.get("shown") is False
     asked = asked_question(payload.get("last_assistant_message"))
+    if already is not None and (
+        asked is None or already.removeprefix("…") in asked or asked in already
+    ):
+        asked = already if unshown else None
     if asked is None:
         return False
-    branch = resolve_branch(repo_root)
-    already = open_question(state_dir, branch)
-    if already is not None and (already.removeprefix("…") in asked or asked in already):
-        return False
-    return record_question(state_dir, branch, session, asked)
+    append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
+    return already is None or unshown
 
 
 def _malformed(payload: object) -> bool:

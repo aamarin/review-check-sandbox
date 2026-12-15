@@ -386,6 +386,12 @@ WAITING = "waiting for a reply: "
 
 
 def open_question(agent_dir: Path, branch: str) -> str | None:
+    """The text of the question `open_question_event` finds, or None."""
+    event = open_question_event(agent_dir, branch)
+    return None if event is None else event["text"]
+
+
+def open_question_event(agent_dir: Path, branch: str) -> dict | None:
     """The newest question the agent asked on `branch` that the user hasn't
     answered, or None (`question-holds-unattended-run`).
 
@@ -395,7 +401,7 @@ def open_question(agent_dir: Path, branch: str) -> str | None:
     every one. `question` events have always carried it, and a `prompt` event
     without it comes from a wfctl that didn't record replies.
     """
-    text: str | None = None
+    opened: dict | None = None
     for event in read_events(agent_dir):
         if event.get("branch") != branch:
             continue
@@ -403,10 +409,10 @@ def open_question(agent_dir: Path, branch: str) -> str | None:
         if kind == "question":
             asked = event.get("text")
             if isinstance(asked, str) and asked:
-                text = asked
+                opened = event
         elif kind == "prompt" and event.get("reply") is True:
-            text = None
-    return text
+            opened = None
+    return opened
 
 
 def logs_replies(agent_dir: Path, branch: str) -> bool:
@@ -414,6 +420,12 @@ def logs_replies(agent_dir: Path, branch: str) -> bool:
 
     Without one, nothing would ever close a question. Read from the log rather
     than an agent's settings file, since the event shows the hook ran.
+
+    It can't tell which agent logged the prompt. If one with the hook worked on
+    the branch earlier and one without it works there now, this still says yes,
+    and the question stays open until a prompt in the first agent. Comparing
+    sessions would refuse the usual case, since the prompt that runs
+    `wfctl start` comes before the session it starts.
     """
     return any(
         event.get("event") == "prompt" and event.get("branch") == branch

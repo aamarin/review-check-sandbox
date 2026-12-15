@@ -861,7 +861,7 @@ def ask_cmd(
     from rich.markup import escape
 
     from wfctl.evidence import WAITING, auto_approve, logs_replies
-    from wfctl.session import question_line, record_question
+    from wfctl.session import QUESTION_MAX, question_line, record_question
 
     agent_dir, _, branch, _ = _resolve_context()
     try:
@@ -871,6 +871,14 @@ def ask_cmd(
         raise typer.Exit(1)
     if not asked:
         console.print("[red]✗ the question is empty, so nothing holds the run[/red]")
+        raise typer.Exit(1)
+    if len(asked) > QUESTION_MAX:
+        # Refused rather than cut, since the question can be at either end.
+        console.print(
+            f"[red]✗ the question is {len(asked)} characters, and status shows at most "
+            f"{QUESTION_MAX}[/red]"
+        )
+        console.print("  Nothing was recorded. Keep the question, and put its options in your reply.")
         raise typer.Exit(1)
     if not auto_approve(agent_dir):
         console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")
