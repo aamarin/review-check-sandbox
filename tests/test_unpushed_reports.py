@@ -327,12 +327,13 @@ def test_a_branch_named_like_a_save_keeps_its_review_files(
     """The store took `feat/unsaved` for files saved from a worktree of `feat`,
     where a `reviews` folder is usually source code, and pushed the branch's
     reports with sync off."""
-    env.write(f"{PROJECT}/{branch}/events.jsonl", "{}\n")
+    events = f"{PROJECT}/{branch}/events.jsonl"
     path = f"{PROJECT}/{branch}/{file}"
     if unpushed:
-        env.committed(path)
+        env.committed(events, path)
         assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
         return
+    env.write(events, "{}\n")
     env.write(path)
     handoff = env.handoff()
 
@@ -355,7 +356,7 @@ def test_a_save_that_no_branch_is_beside_stays_and_is_listed(env: Env) -> None:
     assert any(x.startswith("ℹ 1 file stayed on this machine") and path in x for x in stored.lines)
 
 
-@pytest.mark.parametrize("name", ["a/reviews/b", "a/held-findings/b", "a/reviews", "a/held-findings"])
+@pytest.mark.parametrize("name", ["a/reviews/b", "a/held-findings/b", "a/reviews"])
 def test_a_branch_with_the_folders_name_in_it_still_syncs(env: Env, name: str) -> None:
     """A branch called `a/reviews/b` was taken for a review of branch `a`, so
     its handoff was never backed up (FR-013). The first fix missed a name that
@@ -372,6 +373,19 @@ def test_a_branch_with_the_folders_name_in_it_still_syncs(env: Env, name: str) -
     there = files_at(env.remote)
     assert {f"{branch}/session-summary.md", f"{branch}/unsaved/src/x.py"} <= there
     assert str(report.relative_to(env.state)) not in there
+
+
+def test_a_branch_that_ends_in_held_findings_stays_and_is_listed(env: Env) -> None:
+    """A file directly in `held-findings/` is a finding whatever is on disk,
+    so this branch's handoff stays. The line is how the user finds out."""
+    branch = f"{PROJECT}/a/held-findings"
+    env.write(f"{branch}/events.jsonl", "{}\n")
+    env.write(f"{branch}/session-summary.md")
+
+    stored = env.store()
+
+    assert f"{branch}/session-summary.md" not in files_at(env.remote)
+    assert any(x.startswith("ℹ 2 files stayed on this machine") for x in stored.lines), stored.text
 
 
 @pytest.mark.parametrize("also", [
