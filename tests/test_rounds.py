@@ -262,12 +262,44 @@ def test_a_testing_finding_in_another_form_is_refused_by_line(heading: str) -> N
     assert any(f"testing-review.md line {line}" in p for p in problems(text, "testing-review"))
 
 
-def test_a_finding_that_mentions_another_is_still_read() -> None:
-    """C51. The other outcome: naming a finding in prose isn't raising one."""
-    text = tr_report(("TR-001", "MAJOR", "open")).replace(
-        "- About: O1\n", "- About: O1\n- Response: as TR-004 says.\n  TR-004 has the case.\n")
+@pytest.mark.parametrize("lost", [
+    "1. {id} · BLOCKER · open", "2) **{id}** · BLOCKER · open", "**{id}: no test (BLOCKER, open)**",
+    "**{id}** · open · BLOCKER", "**{id}**\n\n- Priority: BLOCKER\n- Status: open",
+    "| {id} | BLOCKER | open |", "{id} (BLOCKER, open): no test", "## Notes\n\n**{id} · BLOCKER · open**",
+], ids=["numbered", "numbered bold", "a title between", "status first", "fields below", "a table row",
+        "a plain line", "another section"])
+def test_a_finding_wfctl_has_no_entry_for_is_refused_in_any_form(lost: str) -> None:
+    """C60. Each form a pattern missed was dropped with no message, so wfctl
+    looks for an ID that no heading gives and not for the form."""
+    text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "BLOCKER", "open")).replace(
+        "### TR-002 · BLOCKER · open", lost.format(id="TR-002"))
 
-    assert [f.id for f in _rounds.read_findings("testing-review", text)] == ["TR-001"]
+    assert any("TR-002" in p and "line" in p for p in problems(text, "testing-review"))
+
+
+@pytest.mark.parametrize("heading", [
+    "###PR-002: A gap", " ### PR-002: A gap", "**PR-002: A gap**", "- PR-002: A gap",
+])
+def test_a_fixed_plan_finding_in_another_form_is_refused(heading: str) -> None:
+    """C61. The counts cover open findings only, so a fixed one was dropped and
+    the round before it left the finding undecided."""
+    text = plan_report(("PR-001", "MAJOR", "open"), ("PR-002", "MAJOR", "fixed")).replace(
+        "### PR-002: A gap", heading)
+
+    assert any("PR-002" in p and "line" in p for p in problems(text))
+
+
+@pytest.mark.parametrize("prose", [
+    "- Response: as TR-004 says.\n  TR-004 has the case.\n",
+    "- Response: same cause as\n  TR-002 (MAJOR, fixed), which added it.\n",
+    "1. TR-002 asked for the maintainer's answer.\n",
+], ids=["an unlisted ID in a wrapped line", "a listed ID with its priority", "a listed ID in a list"])
+def test_a_finding_that_mentions_another_is_still_read(prose: str) -> None:
+    """C51. The other outcome: naming a finding in prose isn't raising one."""
+    text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "MAJOR", "fixed")).replace(
+        "- About: O1\n", f"- About: O1\n{prose}", 1)
+
+    assert [f.id for f in _rounds.read_findings("testing-review", text)] == ["TR-001", "TR-002"]
 
 
 @pytest.mark.parametrize("review, text", [

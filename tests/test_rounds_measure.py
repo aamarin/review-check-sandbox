@@ -197,6 +197,33 @@ def test_a_finding_raised_again_under_a_new_id_counts_once(
     assert (group["distinct"], group["fixed"], group["undecided"]) == (1, fixed, undecided)
 
 
+@pytest.mark.parametrize("last, fixed", [
+    (held("PR-002", disposition="rejected", kind="code"), 0), (held("PR-002", status="fixed"), 1),
+], ids=["decided", "fixed"])
+def test_a_damaged_round_doesnt_split_a_finding_in_two(
+    last: dict, fixed: int, state: Path, tmp_path: Path,
+) -> None:
+    """C62. The last round links to the damaged one, so following `same_as`
+    alone left the first round's entry undecided for good."""
+    a_round(tmp_path, 1, held("PR-002"), minute=2)
+    damage(a_round(tmp_path, 2, held("PR-002", same_as=f"{PLAN}/001/PR-002"), minute=12), "truncated")
+    a_round(tmp_path, 3, {**last, "same_as": f"{PLAN}/002/PR-002"}, minute=22)
+
+    group = measured(state, tmp_path)["findings"]["groups"][PLAN]
+
+    assert (group["fixed"], group["undecided"]) == (fixed, 0)
+
+
+def test_a_confirmed_finding_counts_once_across_a_damaged_round(state: Path, tmp_path: Path) -> None:
+    """C62. The security counts follow the same links."""
+    confirmed = held("PR-002", security=True, vulnerability="confirmed")
+    a_round(tmp_path, 1, confirmed, minute=2)
+    damage(a_round(tmp_path, 2, held("PR-002"), minute=12), "truncated")
+    a_round(tmp_path, 3, {**confirmed, "same_as": f"{PLAN}/002/PR-002"}, minute=22)
+
+    assert measured(state, tmp_path)["findings"]["security"]["confirmed"] == 1
+
+
 def test_a_rejected_duplicate_leaves_the_original_undecided(state: Path, tmp_path: Path) -> None:
     """C56. Both are in one round, so neither is later than the other."""
     a_round(tmp_path, 1, held("PR-004"), held("PR-009", disposition="rejected", kind="code",
