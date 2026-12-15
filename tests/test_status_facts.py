@@ -31,6 +31,7 @@ FACT_NAMES = (
     "definition of done",
     "architecture accepted",
     "records committed",
+    "plan findings decided",
 )
 
 RECORD = """---

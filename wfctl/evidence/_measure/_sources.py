@@ -411,7 +411,7 @@ def trunk_config_at(repo_root: Path, trunk_ref: str | None, ts: str) -> str | No
     return _git(repo_root, "rev-parse", "--verify", "--quiet", f"{commit}:wfctl.json") if commit else None
 
 
-def finding_records(agent_dir: Path) -> list[dict]:
+def finding_records(agent_dir: Path, spec_dir: Path | None = None) -> list[dict]:
     """Each run's finding table, as one `finding-table` record and one `finding`
     record per entry.
 
