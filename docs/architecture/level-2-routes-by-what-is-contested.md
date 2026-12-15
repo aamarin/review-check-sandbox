@@ -214,3 +214,4 @@ gate, so an edit that drops either pointer fails.
 - 2026-12-15  amended     — #1096 review: the lifecycle sub-step option says no
   pipeline step needs the model, instead of listing what reads it. The decision
   is unchanged
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/level-2-routes-by-what-is-contested-component.svg sha256:1b9204309f60
