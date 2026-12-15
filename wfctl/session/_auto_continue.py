@@ -74,8 +74,12 @@ _URL = re.compile(r"(?:https?://|www\.)(?:[!->@-~]|\?(?=[A-Za-z0-9_%]))*[A-Za-z0
 # Chinese and Japanese use the full-width mark, and Arabic has its own.
 _QUESTION_MARK = re.compile("[?？؟]")
 # A sentence can close its emphasis, quote, or bracket after the full stop.
-# Chinese and Japanese put no space between sentences.
-_SENTENCE_END = re.compile(r"[.!?؟][*\"')\]]*\s|[。！？][*\"')\]」』）]*|\n[ \t]*\n")
+# Chinese and Japanese put no space between sentences. A full stop before a
+# lowercase word or a flag, or after "e.g." or "i.e.", belongs to the sentence.
+_SENTENCE_END = re.compile(
+    r"(?<!\be\.g)(?<!\bi\.e)[.!?؟][*\"')\]]*\s+(?![\sa-z]|-\S)"
+    r"|[。！？][*\"')\]」』）]*|\n[ \t]*\n"
+)
 _LEADING_MARKS = re.compile(r"^(?:[-*+>#]+ |\d+[.)] |[*_]+)+")
 
 _USAGE = (
