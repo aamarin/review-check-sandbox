@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, design-method
 ---
@@ -76,3 +76,4 @@ The count still depends on the reviewer linking a repeat. If the reviewer misses
 
 - 2026-12-15  proposed    — #1190 gap 10: a reopened finding lowered the count, so a third fix could go ahead with no reassessment
 - 2026-12-15  proposed    — #1190: an unknown count is recovered or escalated, as the issue now requires
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:365f9a50f089
