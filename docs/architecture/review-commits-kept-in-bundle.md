@@ -49,15 +49,19 @@ stop someone who adds the bundle on purpose, or a process that runs as the user.
 2. (I2) The removal hook storing the state folder right after it writes the bundle: `wfctl hook worktree-remove`
 3. (I3) A user's script that stages the whole state repository: `git add --all`
 4. (I4) Another account on the machine reading the bundle: `cat kept-review-heads/heads.bundle`
+5. (I7) The folder's ignore file is missing when wfctl writes a bundle: `rm kept-review-heads/.gitignore`
 
 ### Accepts
 
 1. (I5) Someone adds the bundle on purpose: `git add --force kept-review-heads`
 2. (I6) Another process running as the same user reads it: `git bundle unbundle heads.bundle`
+3. (I8) Someone deletes the ignore file after the last removal, and a sync runs: `git add --all`
 
 Someone has to choose I5 deliberately. In I6, that process can already read the
 clone the commits came from, so the bundle gives it nothing new until Git prunes
-them.
+them. In I8, wfctl isn't running, so it can't put the file back. Moving bundles to
+the private folder #1175 adds, which is outside the state repository, would close
+this.
 
 ### Must let through
 
@@ -88,6 +92,10 @@ sets the policy for where sensitive files can go.
   stops Git from pruning the commits. We didn't choose it because it keeps them
   only in that clone, with nothing to copy elsewhere, and the refs add up in the
   clone that every worktree shares.
+- Save bundles outside the state repository, in the private folder #1175 adds. It
+  protects them better, since it doesn't depend on an ignore file. We didn't
+  choose it yet because the maintainer asked for the state folder and #1175
+  hasn't merged. Moving them there is later work.
 - Put the full history in each bundle, so a restore needs nothing else. We didn't
   choose this because one bundle is then 10 MB, compared with 1.3 - 97 KB without
   `main`'s commits.
@@ -105,11 +113,19 @@ sets the policy for where sensitive files can go.
    first one's heads. If wfctl can't read the first bundle, it leaves it in place
    and reports the new heads as not kept.
 4. The list gives each head one of four states: kept, already missing, not kept
-   with the reason, or already on `main`.
-5. If wfctl can't find `main` on the remote, it can't name commits that another
+   with a reason, or already on `main`. The reason is one of a fixed set of codes,
+   since text from Git can carry a path or a detail that shouldn't sync.
+5. The list names each head but not its review group, so it never puts a commit
+   beside the word "security". It leaves no SHA out, because each run's `run.json`
+   already syncs the same one.
+6. wfctl writes the ignore file again before every bundle, and checks that Git
+   ignores the bundle's path. If either fails, it writes no bundle and reports
+   the heads as not kept.
+7. If wfctl can't find `main` on the remote, it can't name commits that another
    clone would have. It writes no bundle and reports the heads as not kept.
-6. No failure here stops a removal. wfctl prints a warning and goes on.
+8. No failure here stops a removal. wfctl prints a warning and goes on.
 
 ## Log
 
 - 2026-12-15  proposed    — #1121: the maintainer chose a local bundle for each branch, left out `main`'s history, and asked for bundles to be treated as sensitive
+- 2026-12-15  proposed    — #1121: adds I7, I8, and the limits on the list, after the #1175 session's comments

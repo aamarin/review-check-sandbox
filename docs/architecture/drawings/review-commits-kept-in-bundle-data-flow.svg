@@ -84,8 +84,12 @@
   <text x="530" y="261" text-anchor="middle" class="threat-code">I2</text>
   <circle cx="560" cy="257" r="11" class="threat-caught"/>
   <text x="560" y="261" text-anchor="middle" class="threat-code">I3</text>
+  <circle cx="590" cy="257" r="11" class="threat-caught"/>
+  <text x="590" y="261" text-anchor="middle" class="threat-code">I7</text>
   <circle cx="700" cy="257" r="11" class="threat-accepted"/>
   <text x="700" y="261" text-anchor="middle" class="threat-code">I5</text>
+  <circle cx="730" cy="257" r="11" class="threat-accepted"/>
+  <text x="730" y="261" text-anchor="middle" class="threat-code">I8</text>
   <line x1="440" y1="397" x2="783" y2="397" class="edge" marker-end="url(#arrow)"/>
   <text x="600" y="388" text-anchor="middle" class="label">list syncs</text>
   <rect x="489" y="386" width="22" height="22" class="threat-let-through"/>
