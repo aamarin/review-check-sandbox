@@ -280,9 +280,11 @@ def _entries(
     others = {e["id"]: e for _, _, record in rounds for e in record["entries"]}
     linked = {}
     for finding in reported:
-        name = f"{prefix}/{finding.id}"
-        linked[name] = {k: v for k, v in {**(rows.get(finding.id) or before.get(finding.id, {})),
-                                          "same_as": links.get(finding.id)}.items() if v is not None}
+        decision = dict(rows.get(finding.id) or before.get(finding.id, {}))
+        decision.pop("same_as", None)
+        if finding.id in links:
+            decision["same_as"] = links[finding.id]
+        linked[f"{prefix}/{finding.id}"] = decision
     # A mark given once holds, whatever a later table leaves out.
     marked = {e["id"] for e in before.values() if e.get("security") or e.get("withheld")}
     # Only a testing finding can need an answer from a person (FR-012).
