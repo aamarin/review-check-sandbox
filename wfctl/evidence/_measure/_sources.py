@@ -482,12 +482,14 @@ def _round_records(spec_dir: Path) -> list[dict]:
             if table.get("format", FORMAT) != FORMAT:
                 reason = "unknown-format"
             elif not isinstance(table.get("entries"), list) or (
-                    table.get("group"), table.get("run")) != (group, number):
+                    table.get("format"), table.get("group"), table.get("run")) != (FORMAT, group, number):
                 reason = "unparsable"
             else:
                 findings = [_round_finding(entry, group, number) for entry in table["entries"]]
-                if None in findings:
-                    # Every count of the round would be wrong by the entry left out.
+                ids = {finding["id"] for finding in findings if finding is not None}
+                if len(ids) != len(findings):
+                    # An entry that can't be read, or a second one for a finding,
+                    # makes every count of the round wrong.
                     reason = "invalid-entry"
             if reason:
                 records.append({**record, "availability": "unavailable", "reason": reason})

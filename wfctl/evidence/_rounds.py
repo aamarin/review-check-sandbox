@@ -23,7 +23,7 @@ from pathlib import Path
 from wfctl import _plan_review, _review, core
 
 from ._findings import (
-    DISPOSITIONS, FORMAT, FindingsRefused, GroupRules, branch_commits, decision_fields,
+    DISPOSITIONS, FORMAT, KINDS, FindingsRefused, GroupRules, branch_commits, decision_fields,
     read_table, resolve_commits, rule_problems, security_findings, shape_problems,
     withheld_fields, withhold, withhold_elsewhere,
 )
@@ -223,8 +223,12 @@ def _read_round(review: str, number: int, path: Path) -> dict:
             raise ValueError(f"it isn't {review} round {number:03d} in format {FORMAT}")
         if not isinstance(record["recorded_at"], str) or not isinstance(record["reports"], dict):
             raise ValueError("recorded_at or reports has the wrong type")
+        if not isinstance(record["entries"], list):
+            raise ValueError("entries isn't a list")
         for entry in record["entries"]:
             _check_stored(entry, f"{review}.md/{number:03d}")
+        if len({entry["id"] for entry in record["entries"]}) != len(record["entries"]):
+            raise ValueError("a finding has two entries")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise FindingsRefused([f"can't read {path}: {e}"], _ROUND_HINT) from e
     return record
@@ -236,7 +240,7 @@ def _check_stored(entry: dict, round_id: str) -> None:
         and entry["severity"] in PRIORITIES and entry["status"] in STATUSES
         and ("disposition" in entry) == ("evidence" in entry)
         and entry.get("disposition", DISPOSITIONS[0]) in DISPOSITIONS
-        and isinstance(entry.get("evidence", {}), dict)
+        and ("evidence" not in entry or entry["evidence"]["kind"] in KINDS)
         and isinstance(entry.get("same_as", ""), str)
     ):
         raise ValueError(f"the entry for {entry['id']} isn't one wfctl writes")
