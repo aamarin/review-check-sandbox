@@ -32,6 +32,16 @@ Run it from the repository root. It downloads into a new temporary folder, outsi
 
 The `v1.8.0` release is a rolling release that GitHub rebuilds. The digest above matches the jar built on 2026-12-06, so the check fails after the next rebuild. To pin a jar, use the asset of a fixed tagged release and its digest.
 
+On 2026-12-15 we ran all 46 configurations on TLC 1.7.4, the last tagged release before `v1.8.0`, and every result matched the tables below. Its jar hasn't changed since August 2024. The `tlc.sh` runner can't use it, because 1.7.4 has no `-dumpTrace` option, so run TLC directly:
+
+```bash
+java -cp /path/to/tla2tools-1.7.4.jar tlc2.TLC -workers 4 -metadir "$(mktemp -d)" \
+  -config docs/architecture/scans/1079-experiment/cfg/RR_asis_P1.cfg \
+  docs/architecture/scans/1079-experiment/ReviewRouting.tla
+```
+
+`docs/architecture/scans/1079-walkthrough/README.md` gives the download and its SHA-256.
+
 ## Properties
 
 The properties about what a person accepted read ghost variables. In `ReviewRouting`, `pAuth`, `personSigned` and `lastPS` record what a person signed off on, and no rule reads them, so a variant can't satisfy P3, P4 or P4b by changing what counts as a sign-off. The other properties also read state that the variants' rules write. P2 and P5 read the pass state and the mode table, which differ by variant. S2's answer half reads the `answered:` line the agent writes, so a variant whose agent writes an answer nobody gave would still pass S2, and `mut_self` checks only a direction nobody gave.

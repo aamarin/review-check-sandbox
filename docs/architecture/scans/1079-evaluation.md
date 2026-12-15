@@ -1,6 +1,6 @@
 # Evaluation scan for #1079
 
-This is an `evaluation`, the kind of scan file written when a branch runs no pipeline step. It is #1079's first prospective experiment. It models the review states that #1065 changes, once as a decision table and once in TLA+ checked by TLC, and gives #1065 the properties, results, and counterexamples. The coverage rows below come from the handoff this branch started from, which listed what the round had to do before any model existed.
+This is an `evaluation`, the kind of scan file written when a branch runs no pipeline step. Session 2026-12-09 is #1079's first prospective experiment, and Session 2026-12-15 researches the methods and the upstream skills. The experiment models the review states that #1065 changes, once as a decision table and once in TLA+ checked by TLC, and gives #1065 the properties, results, and counterexamples. The experiment's coverage rows come from the handoff its branch started from, which listed what the round had to do before any model existed.
 
 Nothing here changes a skill, `wfctl.json`, or who approves what. The corrections named below are proposals for #1065, and whether to adopt a verification skill or method is the maintainer's decision.
 
@@ -158,21 +158,287 @@ proof-skills' `tlaplus-model` runner is the candidate worth evaluating for selec
 ## Session 2026-12-15
 
 - Verdict: inconclusive
-- Scope: sections 1 and 2 of #1079. The rows below were committed before the research and the walkthrough produced any result.
+- Scope: sections 1 and 2 of #1079, the research into methods and the review of existing agent skills. Sections 3 to 5 haven't started. The rows below were committed at de6fa197, before the research and the walkthrough produced any result.
+- Ran against: Lean 4.37.0 (commit 8ace68f1). TLC 1.7.4 (rev 5a47802), and the `v1.8.0` jar built on 2026-12-15 (rev 5e4bb0c). OpenJDK 21.0.13.1, Hypothesis 6.173.3, and pytest 9.0.2. The upstream skills at the commits in finding 8.
+- Detail: `docs/architecture/scans/1079-walkthrough/`, holding the models, the proofs, the tests, `run.sh`, and its output.
+
+The verdict is `inconclusive` for two reasons. The maintainer hasn't decided on the recommendation, and we have no measurement showing that any of these methods reduces rework in wfctl.
+
+**We recommend starting with the lightest method that can express the property, and using TLA+ or Lean only when that method falls short.** For most wfctl rules, that's a decision table, or a short exhaustive search in plain Python. Once production code exists, comparing it with a small reference model is the only method here that checks the code. TLA+ is worth its cost when a failure needs a particular order of steps. Lean is worth its cost when a small, stable rule has to hold for every size of input, and we found no wfctl rule that needs it today.
+
+**We recommend writing a small wfctl-owned method rather than adopting any of the five upstream skills.** None meets the requirements as shipped. The closest one, proof-skills, reports "no violation" in two cases where nothing was established, and its parse check passes a broken model. The method can reuse text from proof-skills and Quint with attribution.
 
 ### Coverage
 
 | Row | What was checked | Status |
 | --- | --- | --- |
-| A | TLA+, TLC, and Apalache: what they establish, limits, and AWS's experience | Outstanding (not started) |
-| B | Lean 4: what it establishes, what a proof trusts, proof automation, and Cedar's experience | Outstanding (not started) |
-| C | Lighter methods: state machines, decision tables, executable contracts, and property-based, model-based, and differential testing | Outstanding (not started) |
-| D | Implementation-level verification and refinement | Outstanding (not started) |
-| E | Functional core, hexagonal architecture, and small verified kernels, as ways to make a critical rule easier to verify | Outstanding (not started) |
-| F | A rerunnable comparison of Lean, TLA+, and plain Python on the same rule, each with a broken variant | Outstanding (not started) |
-| G | What each tool reports for an unfinished proof, an unreachable rule, and a run that was stopped | Outstanding (not started) |
-| H | The first experiment's 46 configurations, rerun on a fixed TLC release | Outstanding (not started) |
-| I | The five upstream projects: contents, license, maintenance, provenance, hosts, dependencies, and verification behavior | Outstanding (not started) |
-| J | Adopt unchanged, vendor, adapt, or write a small wfctl-owned method, for each project | Outstanding (not started) |
-| K | Maintenance cost and adoption criteria | Outstanding (not started) |
-| L | The maintainer's decision on the recommendation | Outstanding (not started) |
+| A | TLA+, TLC, and Apalache: what they establish, limits, and AWS's experience | Resolved (finding 2), except AWS's 2025 paper, which we couldn't open |
+| B | Lean 4: what it establishes, what a proof trusts, proof automation, and Cedar's experience | Resolved (finding 3) |
+| C | Lighter methods: state machines, decision tables, executable contracts, and property-based, model-based, and differential testing | Resolved (finding 4), except statecharts, where we couldn't open a primary source |
+| D | Implementation-level verification and refinement | Resolved (finding 5) |
+| E | Functional core, hexagonal architecture, and small verified kernels, as ways to make a critical rule easier to verify | Resolved (finding 6): we found no measured evidence |
+| F | A rerunnable comparison of Lean, TLA+, and plain Python on the same rule, each with a broken variant | Resolved (finding 1) |
+| G | What each tool reports for an unfinished proof, an unreachable rule, and a run that was stopped | Resolved (finding 7) |
+| H | The first experiment's 46 configurations, rerun on a fixed TLC release | Resolved (finding 10): every result matches |
+| I | The five upstream projects: contents, license, maintenance, provenance, hosts, dependencies, and verification behavior | Resolved (findings 8 and 9). Specular's full pipeline was read only in part |
+| J | Adopt unchanged, vendor, adapt, or write a small wfctl-owned method, for each project | Resolved (finding 9) |
+| K | Maintenance cost and adoption criteria | Resolved (finding 11), with wfctl's own cost not measured |
+| L | The maintainer's decision on the recommendation | Outstanding |
+
+### How claims are marked
+
+Each claim in the tables has one of three labels. Every source was read on 2026-12-15, and every run was made that day. The links are under Sources.
+
+1. **Verified**: we read it in the source named, or ran it ourselves.
+2. **Assumed**: our judgment, which follows from the evidence but isn't stated by a source or shown by a run.
+3. **Unverified**: we looked for support and couldn't open or find it.
+
+### Findings
+
+#### 1. On the same rule, plain Python found what TLC found, and Lean removed the size limit at a higher cost
+
+The first example is an approval rule: a person signs off on one revision, and work may start only on that revision. The broken version accepts any earlier sign-off, which is the kind of mistake the first experiment found on `main`.
+
+| Question | Plain Python search | TLA+ with TLC | Lean 4 |
+| --- | --- | --- | --- |
+| Is the correct rule safe? | Yes, up to 5 revisions (25 states) | Yes, up to 5 revisions (the same 25 states) | Yes, for any number of revisions |
+| Is the broken rule caught? | Yes, with the steps: sign, edit, start | Yes, with the same steps | The proof fails with a type error. The author has to find the steps. |
+| Length | 35 lines | 25 lines and a configuration file | 63 lines, including the counterexample and two checks for empty results |
+
+The second example is a ledger import that posts each balanced transaction once. Its broken version looks IDs up once, before the batch, so a transaction repeated inside the batch posts twice. It showed three things:
+
+1. **The choice of property matters more than the choice of tool.** The broken import still balances, and importing the same batch twice still changes nothing. TLC confirmed both for all 7,381 batches of up to 4 transactions. Only a third property, that each ID posts once, catches the error. We first wrote the Lean model with the two weaker properties, and added the third after the Python test failed.
+2. **Only the test against the code checks the code.** The Hypothesis test ran two separate Python imports against the reference model. It failed on the broken one with a two-transaction batch, `[(0, [0, 0]), (0, [0, 0])]`. The TLA+ and Lean models say nothing about either Python function.
+3. **Lean's proofs were longer than its model.** The ledger's definitions take about 20 lines, and the proofs take about 70.
+
+Both rules are small and were chosen by us, so they show what each method can say, not how often it finds defects in practice.
+
+#### 2. TLA+ finds ordering mistakes in a design, and says nothing about the code
+
+| Claim | Label | Source |
+| --- | --- | --- |
+| AWS used TLA+ on 10 large systems. Its paper's table credits it with finding bugs in S3, DynamoDB, EBS, and a lock manager, some needing 35 steps to reach. | Verified | AWS 2014 |
+| AWS engineers got useful results in 2 to 3 weeks of learning. | Verified | AWS 2014 |
+| Asked how they know the code implements the verified design, the AWS authors answer "that we don't". | Verified | AWS 2014 |
+| AWS had no feasible way to model emergent behavior, such as a slowdown caused by retries. | Verified | AWS 2014 |
+| AWS missed a liveness bug because nobody checked liveness. | Verified | AWS 2014 |
+| TLC checks one finite model at a time. A finite model can hide a liveness violation, and symmetry reduction can make liveness checking wrong. | Verified | Lamport, *Specifying Systems*, sections 14.3.4 and 14.3.5 |
+| Apalache checks executions up to a length, 10 steps by default, or an inductive invariant. It needs Java 21, and it doesn't support recursive operators, which our ledger model uses. | Verified from its docs, not run | Apalache |
+| AWS's 2025 account of P, trace checking, and simulation changes this picture. | Unverified | ACM refused the download |
+
+Connecting a model to code afterwards is where the cost varies most. MongoDB spent 10 weeks trying to check server traces against a specification and abandoned it. In the same paper, MongoDB generated 4,913 tests from a small specification of array merges. Those tests covered all 86 branches, where 36 handwritten tests had covered 18. The specification took about 40 hours to write, and the work found an infinite loop. Microsoft's CCF team made trace checking work in about two engineer-months, and its verification work as a whole found six bugs.
+
+We take from this that a model should stay small, and that tests derived from it are a cheaper link to the code than trace checking (assumed). For wfctl, this matches finding 8 of the first session: the model found the stale sign-off, and no test checks that the code follows the model.
+
+#### 3. Lean proves a rule for every input, and Cedar still relies on testing to check its code
+
+| Claim | Label | Source |
+| --- | --- | --- |
+| Cedar's proofs found 4 bugs, all in the validator. Testing found 21 more. | Verified | Cedar 2024 |
+| Of the 21, 10 came from comparing the Rust code with the Lean model, and 11 from other properties, such as parsing what was printed. | Verified | Cedar 2024, Table 2 |
+| Cedar's parser has no Lean model. The team chose not to prove the Rust code, because those tools were "not (yet) up to the task". | Verified | Cedar 2024 |
+| The comparison missed a non-termination bug, because its generators were very unlikely to produce the input. The proof work found it. | Verified | Cedar 2024 |
+| Cedar had 3.4 lines of proof for each line of model in 2024. The repository now has 104,033 lines under `Cedar/Thm` and 2,250 under `Cedar/Spec`. | Verified, counted at commit b182068 | Cedar 2024, cedar-spec |
+| Lean releases about once a month, and Mathlib says its declarations "get moved or renamed". | Verified | Lean and Mathlib |
+| Lean publishes no compatibility promise between versions. | Unverified, since we found no statement either way | Lean |
+| Why Cedar moved from Dafny to Lean. | Unverified. AWS says why it chose Lean, but not why it left Dafny. | AWS blog, 2024 |
+
+A Lean proof trusts a small kernel, so a mistake in proof automation can't make a false theorem pass. It still depends on three things a reader has to check. The theorem has to state the intended property. `#print axioms` has to list only the standard axioms, since `sorry` adds `sorryAx` and `native_decide` adds trust in the compiler. And the production code has to match the model.
+
+Lean's automation covers narrow kinds of goals. `omega` handles linear arithmetic, `decide` evaluates a finite check, `bv_decide` handles fixed-width numbers, and `simp` and `grind` search more generally. Our ledger proofs needed induction written by hand.
+
+#### 4. Lighter methods cover most needs, and the best evidence is for comparing code with a small model
+
+| Method | What it establishes | What it doesn't | Evidence |
+| --- | --- | --- | --- |
+| Decision table | Every combination of conditions has one outcome | Whether a sequence of steps reaches a row | Verified in the first session: four known defects found, and three sequence defects missed |
+| Explicit state machine, searched exhaustively | Every reachable state up to a bound is safe | Larger sizes, and whether the code matches | Verified for our example in finding 1. We found no measured evidence for statecharts (unverified). |
+| Executable contracts | A condition holds on each run that executes it | Runs that never happen | Verified that they're used and stable (21 projects). We found no study showing fewer defects (unverified). |
+| Property-based testing | A property holds on the generated inputs | Inputs the generator rarely produces | Verified in a Jane Street study of 30 interviews, which measured opinions and not defects |
+| Model-based and differential testing | The code matches a reference on the generated inputs | The same limit, and whether the reference is right | Verified: the strongest record of the lighter methods, below |
+
+Amazon's S3 ShardStore team compared production Rust code with small reference models written in the same language. Their paper reports 16 issues kept out of production. The checks came to about 13% of the code base, and two experts spent nine months building them. Engineers with no formal methods background later took over most of the work. The authors state the limit plainly: success "does not mean the code is correct, only that they could not find a bug".
+
+Compiler testing shows that proof and testing find different things. Csmith reported more than 325 compiler bugs. CompCert, the verified compiler, was the only one where it found no wrong-code errors, and the bugs it did find there were in the unverified part.
+
+#### 5. Verifying the implementation is out of proportion for wfctl
+
+The tools that prove production code correct mostly need another language, or a supported subset of one. wfctl is written in Python, and the repositories that use it can be in any language.
+
+| Tool | What it checks | Limit | License and latest release |
+| --- | --- | --- | --- |
+| Dafny | Code written in Dafny, which compiles to Python, Java, Go, C#, and JavaScript | Doesn't check existing Python | MIT, 4.11.0 (2025-08-25) |
+| Verus | A subset of Rust | Its README warns that features may be broken or missing | MIT, 2026-12-13 build |
+| Kani | Rust harnesses, up to bounds | Some Rust features aren't supported | Apache-2.0, 0.68.0 (2026-09-16) |
+| Aeneas | Translates safe Rust to Lean and other provers | Its front end is beta, and it has no stable release | Apache-2.0, nightly tags |
+| CrossHair | Searches Python for inputs that break a contract, using a solver | Finding nothing proves nothing | Mostly MIT, 0.0.118 (2026-12-11) |
+| Nagini | Statically typed Python | We found no stated limit (unverified) | MPL-2.0, 1.3.1 (2026-07-06) |
+| deal | Python contracts at run time, with an experimental prover | Its docs say the prover "will work for only 1% of your code" | MIT, 4.24.6 (2025-11-30) |
+
+These facts are verified from each project's own pages, and we ran none of the tools.
+
+The cost of full verification is high even for small systems. seL4's proof took about 20 person-years for a kernel that took 2.2 to build, and it has 480,000 lines of proof for about 10,000 lines of code. A 2017 study found 16 bugs in three verified distributed systems. None was in the verified protocols. They were in the specifications, the verification tools, and the code connecting each system to the outside world. This means a proof moves the risk to the edges, which for wfctl are Git, the filesystem, and the agent host.
+
+If a Python rule needs more than testing, CrossHair is the one to try first, since it works on existing functions and Hypothesis can use it as a backend (assumed).
+
+#### 6. The architecture approaches help testing, and nobody has measured whether they make verification cheaper
+
+| Approach | What its author claims | What it doesn't provide |
+| --- | --- | --- |
+| Functional core, imperative shell | The functional parts are easy to test without test doubles | Any check of the shell |
+| Hexagonal architecture | An application can be developed and tested apart from its devices and databases | Any claim of correctness |
+| Small verified kernel | A small part can be verified alone, as in seL4, Lean's kernel, and Cedar's authorizer | Any assurance about the code around it |
+
+The claims are verified in the authors' own pages and papers, though for functional core we read only the public description and not the paid screencast. We found no study comparing verification cost with and without one of these designs (unverified). ShardStore, seL4, and Cedar each say their design made checking practical, but none has a baseline.
+
+What the three share is narrower than an architecture: the critical rule is a deterministic function with no input or output. That's enough to use a table, a search, a property test, or a proof on it. We recommend asking for that one condition, only for rules that justify a check, and not for any architectural pattern. #1096 owns the guidance on Ports and Adapters and on kernels, so this finding is input to that work and changes none of it.
+
+#### 7. A zero exit code doesn't mean the property holds
+
+Each row is a run we made, except the cells marked "Not run". In the first four, a tool exits 0 even though the property isn't established or the result is empty.
+
+| Case | Lean | TLC |
+| --- | --- | --- |
+| The proof is unfinished | Exits 0 with a warning, for a theorem that is false. `-DwarningAsError=true` makes it exit 1. | Doesn't apply |
+| The rule never lets anything happen | Exits 0, with only a standard axiom listed | Exits 0. `-coverage 1` shows the action ran 0 times. |
+| The theorem assumes something impossible | Exits 0, with no axioms listed | Not run |
+| Only random samples were checked | Doesn't apply | Exits 0 on a broken model |
+| The run was stopped | Not run | `timeout` exits 124. The log shows progress and no verdict. |
+| The configuration can't be read | Doesn't apply | Exits 255 on 1.7.4 and 151 on the `v1.8.0` jar |
+
+The second and third rows matter most, since no exit code or axiom list catches them. The check that does is a property that should fail, such as "work never starts". In the walkthrough it fails for the correct rule and holds for the empty one.
+
+As a result, any method we write has to record four things beside the exit code: the bounds, whether the search finished, a property that failed as expected, and a broken variant the check caught. How wfctl would record that belongs to section 5.
+
+#### 8. Four of the five upstream projects haven't changed since the last session
+
+| Project | Commit read | License | Maintenance and owner | Hosts | Verifier |
+| --- | --- | --- | --- | --- | --- |
+| leanprover/skills | `7d3da0282e7b` (2026-02-21) | Apache-2.0. The copyright line is the unfilled template. | 1 contributor, no releases. The official Lean organization. | Claude Code, Codex CLI, and Gemini CLI claimed. Plain skill files. | None. One of nine skills is about proving, and it has no check for `sorry` or axioms. |
+| tlaplus/AgentSkills | `f2adb5e4e2c6` (2026-02-03) | MIT, "TLA+" | 3 contributors, no releases. The `tlaplus` organization. | Any host with the TLA+ MCP server | Only through that server, "if available" |
+| opum-ai/proof-skills | `578749fd8baa` (2026-09-25) | MIT, Opum AI | 1 contributor, 2 tags. Created and last changed on the same day. | Claude Code only. Paths use `${CLAUDE_SKILL_DIR}`. | Yes, scripts for TLC and Lean |
+| specular-org/Specular, formerly Specula | `24a2a1d1e4a0` (2026-12-14) | Apache-2.0, "The Specular Authors" | 14 contributors, 7 releases, 17 commits since the last session | 8 agents through adapters. `specular-lite` works on any host. | Yes, for finding concurrency bugs in existing code |
+| quint-co/quint | `18a709556058` (2026-12-05) | Apache-2.0 | 92 contributors, frequent releases. Quint Co, formerly part of Informal Systems. | Claude Code, Cursor, Codex CLI, and Gemini CLI claimed. Plain skill files. | Through the `quint` command, Apalache, or Lean |
+
+Everything in the table is verified from the files and GitHub's API. None of the five names Bob Shell, which wfctl also supports. A host that isn't named may still read plain skill files (assumed), and we tested none.
+
+No project has a NOTICE file, and no skill needs an API key of its own. Specular's full pipeline starts coding agents, so it uses a model provider through them. These dependencies would need care:
+
+1. **proof-skills** installs Lean by piping a script from a `master` branch into a shell, and downloads TLC, Java, and the TLA+ community modules without checking a hash.
+2. **Specular** writes to the home folder configuration of several agents during setup. `specular-lite` doesn't, and it checks the hash of everything it downloads except the TLC jar.
+3. **Quint**'s installer copies skills from an unpinned `main` branch.
+
+#### 9. A small wfctl-owned method is a better fit than any of the five
+
+The first session named proof-skills' `tlc.sh` as the candidate to vendor. We read both of its runners, ran them on failing cases, and no longer recommend that. The table shows what we found.
+
+| Script | Case | Result |
+| --- | --- | --- |
+| `tlc.sh --sany-only` | A model that uses an undefined name | Prints "SANY ok" and exits 0. The script relies on the parser's exit code, which is 0 for this error on both TLC versions. A full run does catch it, with exit 150. |
+| `tlc.sh -- -simulate` | The broken approval rule, one random trace of 2 steps | Prints "no violation" and exits 0 |
+| `tlc.sh` | A rule that never lets work start | Prints "no violation" and exits 0. The log's coverage shows the action never ran, and the summary doesn't. |
+| `tlc.sh` under `timeout` | A model too large to finish | Exits 124, and the Java process keeps running |
+| `tlc.sh` | TLC 1.7.4 | Can't run, since that release has no `-dumpTrace` option |
+| `check_trust.sh` | A clean proof, `sorry`, an added axiom, and `native_decide` | Correct in all four cases |
+| `check_trust.sh` | A theorem that assumes something impossible | Reports "ok", since the axioms are clean |
+
+The proof-skills instructions do tell the agent to check for empty results and to state the bounds, so these are gaps between the instructions and the scripts. Running TLC directly takes one command and returns its own exit code, so the wrapper adds little.
+
+| Project | Recommendation | Reason |
+| --- | --- | --- |
+| opum-ai/proof-skills | Adapt its text, not `tlc.sh` | Its honesty rules, its three checks that a model can fail, and `check_trust.sh` are the best of the five. It supports one host and depends on one contributor. |
+| quint-co/quint | Adapt its result words | It defines separate words for proved, checked, bounded, tested, undecided, and not finished. The language itself would add another toolchain. |
+| specular-org/Specular | Don't use | It finds concurrency bugs in existing code, which isn't this need. Its rule that a run record isn't a verdict is worth keeping in mind. |
+| leanprover/skills | Don't use now | It helps write Lean, and we don't recommend Lean for a wfctl rule yet. If that changes, look at `lean-proof` again. |
+| tlaplus/AgentSkills | Don't use | It needs a separate MCP server and runs no check itself. |
+
+We weighed four options:
+
+1. **Adopt unchanged.** We don't recommend this, since no project supports every host wfctl supports and reports every outcome correctly.
+2. **Vendor at a pinned commit.** We don't recommend this, because `vendor-upstream-skills` prefers a layer over editing an upstream file, and `tlc.sh` needs edits. `check_trust.sh` could be vendored later if a Lean case comes up.
+3. **Adapt the whole skill.** We don't recommend this, since the two proof-skills method skills bring Claude-only paths, installers, and a report format that wfctl would have to remove.
+4. **Write a small wfctl-owned method.** We recommend this. It runs the tool the repository already has, reuses the text named above with attribution, and ships no installer.
+
+MIT and Apache-2.0 both allow the reuse. MIT asks us to keep the copyright notice. Apache-2.0 asks us to include the license, keep notices, and mark changed files. wfctl already does both in `wfctl/agents/skills/NOTICES.md`. We copied no upstream text into this repository.
+
+Where the method belongs and what it produces are sections 4 and 5, which wait for the maintainer.
+
+#### 10. The first experiment now has a fixed tool version, and its results hold
+
+The first session warned that the `v1.8.0` jar would change, and it has. Its digest was `28db9aef…` on 2026-12-09 and is `23fd7a13…` after a rebuild on 2026-12-15, so the rerun steps in the experiment's README stop at the hash check.
+
+The same day, TLA+ published `v1.8.0` as its latest release, no longer a pre-release. Whether the jar will still be rebuilt under that tag is unverified. GitHub doesn't mark the release as immutable.
+
+We reran all 46 configurations on TLC 1.7.4, whose jar hasn't changed since August 2024. Every verdict matches: 17 violations and 29 that hold. Each of the 29 visited the same number of distinct states as before. The experiment's README now gives a command that works with 1.7.4.
+
+This closes the portability gap in the epic. It doesn't check the code, so row G of the first session, conformance for #1065, is still outstanding.
+
+#### 11. Maintenance cost and adoption criteria
+
+| Cost | TLA+ with TLC | Lean 4 |
+| --- | --- | --- |
+| Install | A 2.3 MB jar and Java 11 or later | A 661 MB download, 3.3 GB unpacked |
+| Upgrades | 1.7.3 and 1.7.4 in August 2024, then no release marked latest until 2026-12-15 | About one release a month. Cedar pins a version and was one behind on 2026-12-15. |
+| When the rule changes | Edit the model and rerun | Edit the model and repair each proof that breaks |
+| Learning | 2 to 3 weeks at AWS | No figure found (unverified) |
+
+These figures are verified except where marked. The larger cost is keeping a model in step with the code. Nothing in wfctl detects that drift today, and a stale model is worse than none if someone trusts it (assumed).
+
+The evidence supports the order below. Each step is used only when the one before it can't express the property. Section 3 would turn this into criteria.
+
+| Use | When | Don't use when |
+| --- | --- | --- |
+| A decision table | A rule depends on a combination of conditions | The failure needs a sequence of steps |
+| An exhaustive search in the repository's language | The rule has steps and few states | The steps run concurrently, or a property is about something eventually happening |
+| Tests against a reference model | Production code exists and a simpler version of it can be written | No simpler version exists |
+| TLA+ with TLC | The order of steps, a restart, concurrency, or who holds authority decides the outcome, and a mistake is costly | The rule is a routing table, or nobody will maintain the model |
+| Lean | A small, stable, pure rule has to hold for every size, and a mistake is costly enough to pay for proofs | The rule still changes often, or a bounded check is enough |
+
+A change that meets none of these gets ordinary tests and review. Whatever the method, production code still needs its own tests.
+
+This research used four subagents, which reported about 607,000 tokens in total. This session's own use isn't visible from inside it.
+
+### Assumptions and limits
+
+1. Subagents read most sources and the upstream files. The main session checked the quotes and figures from the AWS 2014, Cedar, ShardStore, MongoDB, CCF, seL4, and EuroSys 2017 papers against the text, and read the runners, licenses, and skill files behind finding 9. It didn't repeat the rest.
+2. AWS, Cedar, ShardStore, and CCF are reports by the teams that did the work, with no comparison group. They show that a method can work, not how often it does.
+3. The walkthrough is small and synthetic. It isn't the pilot in section 6, and it doesn't cover the #1030 and #1048 cases.
+4. We didn't run Apalache, Quint, the tools in finding 5, or any upstream skill end to end through an agent.
+5. We found nothing that shows formal verification would have prevented the rework in #1030 and #1048. It's still a candidate. #1038 and #1062 measure results, and this scan adds no measurement of its own.
+
+### What waits on the maintainer
+
+1. Whether the order in finding 11 is the starting point for section 3. We recommend yes.
+2. Whether to write a small wfctl-owned method instead of vendoring an upstream skill. We recommend yes.
+3. Whether to report the `tlc.sh` problems in finding 9 to opum-ai/proof-skills. We recommend yes, and nothing has been sent.
+
+### Sources
+
+Every page was read on 2026-12-15.
+
+1. TLA+
+   - AWS 2014: https://lamport.azurewebsites.net/tla/formal-methods-amazon.pdf
+   - *Specifying Systems*: https://lamport.azurewebsites.net/tla/book-02-08-08.pdf
+   - MongoDB 2020: https://arxiv.org/pdf/2006.00915
+   - CCF 2025: https://www.usenix.org/system/files/nsdi25-howard.pdf
+   - Releases: https://github.com/tlaplus/tlaplus/releases and https://github.com/apalache-mc/apalache
+   - AWS 2025, not opened: https://queue.acm.org/detail.cfm?id=3712057
+2. Lean and Cedar
+   - Cedar 2024: https://arxiv.org/pdf/2407.01688
+   - cedar-spec: https://github.com/cedar-policy/cedar-spec
+   - AWS blog, 2024: https://aws.amazon.com/blogs/opensource/lean-into-verified-software-development/
+   - Validating a proof: https://lean-lang.org/doc/reference/latest/ValidatingProofs/
+   - Tactics: https://lean-lang.org/doc/reference/latest/Tactic-Proofs/Tactic-Reference/
+   - Mathlib as a dependency: https://github.com/leanprover-community/mathlib4/wiki/Using-mathlib4-as-a-dependency
+3. Lighter methods
+   - ShardStore 2021: https://www.cs.utexas.edu/~bornholt/papers/shardstore-sosp21.pdf
+   - Property-based testing at Jane Street, 2024: https://harrisongoldste.in/papers/icse24-pbt-in-practice.pdf
+   - Csmith 2011: https://www.cs.utah.edu/~regehr/papers/pldi11-preprint.pdf
+   - Contracts in practice: https://arxiv.org/pdf/1211.4775
+4. Implementation-level verification
+   - seL4 2014: https://sel4.systems/Research/pdfs/comprehensive-formal-verification-os-microkernel.pdf
+   - EuroSys 2017: https://unsat.cs.washington.edu/papers/fonseca-dsbugs.pdf
+   - Tools: https://github.com/dafny-lang/dafny, https://github.com/verus-lang/verus, https://github.com/model-checking/kani, https://github.com/AeneasVerif/aeneas, https://github.com/pschanely/CrossHair, https://github.com/marcoeilers/nagini, and https://github.com/life4/deal
+5. Architecture
+   - Functional core: https://www.destroyallsoftware.com/screencasts/catalog/functional-core-imperative-shell
+   - Hexagonal architecture: https://alistair.cockburn.us/hexagonal-architecture/
