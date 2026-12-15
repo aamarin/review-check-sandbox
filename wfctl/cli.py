@@ -9545,6 +9545,30 @@ def review_sign_off_cmd(
         _send_review_notes(repo_root, agent_dir, branch)
 
 
+authorize_app = typer.Typer(
+    no_args_is_help=True,
+    help="Give this branch's issue more review rounds, once the user agrees to it.",
+)
+review_app.add_typer(authorize_app, name="authorize")
+
+
+@authorize_app.command("delivery")
+def review_authorize_delivery_cmd(
+    number: int = typer.Argument(..., help="The delivery to open, one past the open one."),
+    reason: str = typer.Option("", "--reason", help="Why the issue needs another delivery."),
+) -> None:
+    """Open the issue's next delivery."""
+
+
+@authorize_app.command("rounds", context_settings={"ignore_unknown_options": True})
+def review_authorize_rounds_cmd(
+    count: str = typer.Argument("", help="How many rounds to add, 1 or more."),
+    delivery: int = typer.Option(..., "--delivery", help="The open delivery's number."),
+    reason: str = typer.Option("", "--reason", help="Why this work needs more rounds."),
+) -> None:
+    """Add rounds to the issue's open delivery."""
+
+
 def _ended_by_sign_off(
     repo_root: Path, branch: str,
 ) -> tuple[int | None, dict[str, dict[str, int]] | None]:

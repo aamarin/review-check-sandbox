@@ -19,8 +19,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from wfctl import _review, _review_config, _review_gate
+from wfctl.cli import app
 from wfctl.guard import _hook
 from wfctl.core._paths import resolve_agent_dir
 
@@ -3375,6 +3377,27 @@ def test_a_plain_authorize_reaches_the_prompt_while_auto_approve_is_on(prompted_
 
     for command in AUTHORIZE:
         assert prompted_repo.run(command) == (0, "")
+
+
+@pytest.mark.parametrize(("form", "said"), [
+    (["delivery", "2"], "opened delivery 2 of #604"),
+    (["rounds", "2", "--delivery", "1"], "added 2 rounds to delivery 1 of #604"),
+])
+def test_an_authorization_reviews_no_commit(
+    repos: Repos, guard: Guard, monkeypatch: pytest.MonkeyPatch, form: list[str], said: str,
+) -> None:
+    """C18. It gives more rounds, so the pull request still waits for a review."""
+    monkeypatch.chdir(repos.feature)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr("wfctl.cli._protection_gaps", lambda *_: [])
+    result = CliRunner().invoke(app, ["review", "authorize", *form, "--reason", "x"])
+    assert result.exit_code == 0, result.output
+    assert said in result.output
+
+    code, err = guard("gh pr create --fill", repos.feature)
+
+    assert code == 2
+    assert "604-x has commits no review covered" in err
 
 
 @pytest.mark.parametrize("command", [
