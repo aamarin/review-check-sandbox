@@ -14,8 +14,9 @@ prompt from the user answers it.
 
 A question is recorded in two ways:
 
-1. The agent runs `wfctl ask "<question>"` when it needs a decision. This holds
-   the run whatever the agent's message says.
+1. When the agent needs a decision, it writes the question to a file and runs
+   `wfctl ask --from <file>`. This holds the run whatever the agent's message
+   says.
 2. The auto-continue Stop hook reads the agent's last message and logs a question
    when it finds a question mark outside code and links. This covers an agent
    that didn't run the command. When this check is wrong, it should stop the run
@@ -76,6 +77,9 @@ reads the answer from `wfctl status --json` like every other hold.
   We changed it because the check was then the only thing holding the run for an
   ordinary decision, such as whether to push, and it misses a request worded as
   a statement.
+- **Pass the question to `wfctl ask` as an argument.** We didn't choose it
+  because the shell runs a command in backticks before wfctl starts. An agent
+  asking "Should I run `git push`?" would push.
 - **`wfctl report-block`.** It already holds the run, but it records an action
   the host refused. The user's reply doesn't lift that hold, and the agent can
   lift it with `wfctl report-action`.

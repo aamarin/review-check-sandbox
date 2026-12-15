@@ -146,9 +146,11 @@ allowed-tools: Read Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bas
 
 5. Branch on the result:
 
-   **On every branch, when you need something from the user, first run
-   `wfctl ask "<question>"`.** Then end your message with the same question,
-   ending in a question mark. The command holds the run until the user replies. If you
+   **On every branch, when you need something from the user, write the question
+   to a file in your scratch folder and run `wfctl ask --from <file>`.** Never
+   type the question into a command, since the shell runs any command in
+   backticks inside it. Then end your message with the same question, ending in
+   a question mark. The command holds the run until the user replies. If you
    skip it, wfctl only has your last message to go by. It misses a request with
    no question mark, such as "Let me know which one you want", and under
    auto-approve it then sends you on without an answer. Don't ask whether to run

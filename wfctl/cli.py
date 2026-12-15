@@ -844,9 +844,15 @@ def report_block_cmd(
 
 @app.command("ask")
 def ask_cmd(
-    question: str = typer.Argument(..., help="What you need the user to decide, in one sentence."),
+    source: Path = typer.Option(
+        ..., "--from", help="A file holding what you need the user to decide, in one sentence."
+    ),
 ) -> None:
     """Record a question for the user, which holds an unattended run until they reply.
+
+    The question comes only from a file. Typed into the command, the shell would
+    run any command in backticks inside it, and the worktree guard would refuse
+    one that names `gh pr create`.
 
     The auto-continue hook also finds a question by its question mark, but it
     misses a request worded as a statement. Nothing here closes a question: only
@@ -858,7 +864,11 @@ def ask_cmd(
     from wfctl.session import question_line, record_question
 
     agent_dir, _, branch, _ = _resolve_context()
-    asked = question_line(question)
+    try:
+        asked = question_line(source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:
+        console.print(f"[red]✗ can't read {escape(str(source))}: {escape(str(e))}[/red]")
+        raise typer.Exit(1)
     if not asked:
         console.print("[red]✗ the question is empty, so nothing holds the run[/red]")
         raise typer.Exit(1)

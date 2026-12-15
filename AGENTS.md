@@ -131,10 +131,10 @@ running `wfctl status`. Under auto-approve it still lets the stop through when:
 
 For items 2, 6, and 7, and when the hook itself fails, it prints a line saying why
 it let the stop through. It prints an unanswered question only once, at the stop
-that asked it. An agent that needs something from you runs `wfctl ask
-"<question>"`, which holds the run whatever its message says. As a backup, the
-hook also finds a question by its question mark, outside fenced or inline code
-and links.
+that asked it. An agent that needs something from you writes the question to a
+file and runs `wfctl ask --from <file>`, which holds the run whatever its message
+says. As a backup, the hook also finds a question by its question mark, outside
+fenced or inline code and links.
 `/start-session`, `/end-session`, and a subagent's report don't count as your
 reply. The checks run in the order the docstring of
 `wfctl/session/_auto_continue.py` gives.
