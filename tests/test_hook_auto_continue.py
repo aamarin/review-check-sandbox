@@ -612,6 +612,25 @@ REVIEW_FIRST = (
 @pytest.mark.parametrize(
     ("message", "question"),
     [
+        ("テストは通りました。`main`にプッシュしますか？", "`main`にプッシュしますか？"),
+        ("اكتملت الخطوة. هل أدفع الفرع؟", "هل أدفع الفرع؟"),
+        ("Done. Should I push?\n\n正規表現は`a？b`です。", "Should I push?"),
+        ("正規表現は`a？b`です。", None),
+        ("テストは通りました。", None),
+    ],
+)
+def test_a_question_mark_from_another_script_counts(
+    message: str, question: str | None,
+) -> None:
+    """C31 [O1, O8]. An agent working in Japanese, Chinese, or Arabic doesn't end
+    a question with `?`, so the hook sent it past its own question. The same
+    marks inside code still don't count."""
+    assert hook.asked_question(message) == question
+
+
+@pytest.mark.parametrize(
+    ("message", "question"),
+    [
         (PUSH_OR_REVIEW,
          "Should I push `7-farewell`, or would you rather skip that and start the review?"),
         (REVIEW_FIRST,
