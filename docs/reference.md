@@ -383,7 +383,11 @@ one entry for each finding to `findings/<review>/<round>.json` there:
    `{"kind": "doc", "ref": "plan.md <identity>"}`, with the identity from
    `cat plan.md | git hash-object --stdin` after the edit. `test-plan.md` is
    identified by its planned part. wfctl refuses an identity that isn't the
-   file's current one, or that the review already read.
+   file's current one, or that the review already read. For `test-plan.md`, and
+   for `plan.md` in a plan review, it also refuses the fix when the review's
+   report has no row for the file, since nothing shows what changed. Cite the
+   commit that fixed it, or leave the finding undecided. A file the plan review
+   listed as `absent` needs no earlier identity.
 4. wfctl refuses a report that holds a finding it can't read, and names the
    line. It also refuses a report that names a finding ID, such as `TR-004`,
    when no heading in the report gives that ID, since that can be a finding

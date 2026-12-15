@@ -304,11 +304,12 @@ undecided:
 
 A finding fixed in the test plan cites `test-plan.md` and the identity of its
 planned part after the edit, from the command `### Inputs and their identities`
-gives. wfctl refuses the identity the review read, since nothing changed. A
-finding fixed in another planning file cites that file and `cat <file> | git
-hash-object --stdin`. Mark a security finding with `"security": true`, and
-leave out its `summary`, its `rule`, and any other `ref` unless the trunk lets
-wfctl file security findings.
+gives. wfctl refuses the identity the review read, since nothing changed, and
+refuses the fix when the report has no planned part row. Cite the commit that
+fixed it, or leave the finding out of the table. A finding fixed in another
+planning file cites that file and `cat <file> | git hash-object --stdin`. Mark
+a security finding with `"security": true`, and leave out its `summary`, its
+`rule`, and any other `ref` unless the trunk lets wfctl file security findings.
 
 ### What it doesn't do
 

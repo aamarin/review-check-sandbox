@@ -846,7 +846,9 @@ A finding fixed by editing a planning file has no commit, so it cites the file
 and its identity after the edit, from `cat plan.md | git hash-object --stdin`.
 `test-plan.md` is identified by its planned part, with the command section 1
 gives. wfctl refuses an identity the review already read, since the file didn't
-change.
+change. It also refuses a `plan.md` or `test-plan.md` fix when the report has no
+row for that file under `## Reviewed inputs`. Cite the commit that fixed it, or
+leave the finding out of the table.
 
 Mark a security finding with `"security": true`. Unless the trunk lets wfctl
 file security findings, its entry can't carry a `summary`, a `rule`, or any
