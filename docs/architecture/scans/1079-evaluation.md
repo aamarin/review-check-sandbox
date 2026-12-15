@@ -162,7 +162,7 @@ proof-skills' `tlaplus-model` runner is the candidate worth evaluating for selec
 - Ran against: Lean 4.37.0 (commit 8ace68f1). TLC 1.7.4 (rev 5a47802), and the `v1.8.0` jar built on 2026-12-15 (rev 5e4bb0c). OpenJDK 21.0.13.1, Hypothesis 6.173.3, and pytest 9.0.2. The upstream skills at the commits in finding 8.
 - Detail: `docs/architecture/scans/1079-walkthrough/`, holding the models, the proofs, the tests, `run.sh`, and its output.
 
-The verdict is `inconclusive` for two reasons. The maintainer hasn't decided on the recommendation, and we have no measurement showing that any of these methods reduces rework in wfctl.
+The verdict is `inconclusive` because we have no measurement showing that any of these methods reduces rework in wfctl. The maintainer approved all three recommendations on 2026-12-15, and they're listed under Maintainer decisions.
 
 **We recommend starting with the lightest method that can express the property, and using TLA+ or Lean only when that method falls short.** For most wfctl rules, that's a decision table, or a short exhaustive search in plain Python. Once production code exists, comparing it with a small reference model is the only method here that checks the code. TLA+ is worth its cost when a failure needs a particular order of steps. Lean is worth its cost when a small, stable rule has to hold for every size of input, and we found no wfctl rule that needs it today.
 
@@ -183,7 +183,7 @@ The verdict is `inconclusive` for two reasons. The maintainer hasn't decided on 
 | I | The five upstream projects: contents, license, maintenance, provenance, hosts, dependencies, and verification behavior | Resolved (findings 8 and 9). Specular's full pipeline was read only in part |
 | J | Adopt unchanged, vendor, adapt, or write a small wfctl-owned method, for each project | Resolved (finding 9) |
 | K | Maintenance cost and adoption criteria | Resolved (finding 11), with wfctl's own cost not measured |
-| L | The maintainer's decision on the recommendation | Outstanding |
+| L | The maintainer's decision on the recommendation | Resolved: approved on 2026-12-15 |
 
 ### How claims are marked
 
@@ -337,7 +337,7 @@ The first session named proof-skills' `tlc.sh` as the candidate to vendor. We re
 | `tlc.sh --sany-only` | A model that uses an undefined name | Prints "SANY ok" and exits 0. The script relies on the parser's exit code, which is 0 for this error on both TLC versions. A full run does catch it, with exit 150. |
 | `tlc.sh -- -simulate` | The broken approval rule, one random trace of 2 steps | Prints "no violation" and exits 0 |
 | `tlc.sh` | A rule that never lets work start | Prints "no violation" and exits 0. The log's coverage shows the action never ran, and the summary doesn't. |
-| `tlc.sh` under `timeout` | A model too large to finish | Exits 124, and the Java process keeps running |
+| `tlc.sh` under `timeout` | A model too large to finish | Exits 124 and stops Java. With `timeout --foreground`, which signals only the script, Java keeps running. |
 | `tlc.sh` | TLC 1.7.4 | Can't run, since that release has no `-dumpTrace` option |
 | `check_trust.sh` | A clean proof, `sorry`, an added axiom, and `native_decide` | Correct in all four cases |
 | `check_trust.sh` | A theorem that assumes something impossible | Reports "ok", since the axioms are clean |
@@ -361,7 +361,7 @@ We weighed four options:
 
 MIT and Apache-2.0 both allow the reuse. MIT asks us to keep the copyright notice. Apache-2.0 asks us to include the license, keep notices, and mark changed files. wfctl already does both in `wfctl/agents/skills/NOTICES.md`. We copied no upstream text into this repository.
 
-Where the method belongs and what it produces are sections 4 and 5, which wait for the maintainer.
+Where the method belongs and what it produces are sections 4 and 5, which come after this delivery.
 
 #### 10. The first experiment now has a fixed tool version, and its results hold
 
@@ -406,11 +406,15 @@ This research used four subagents, which reported about 607,000 tokens in total.
 4. We didn't run Apalache, Quint, the tools in finding 5, or any upstream skill end to end through an agent.
 5. We found nothing that shows formal verification would have prevented the rework in #1030 and #1048. It's still a candidate. #1038 and #1062 measure results, and this scan adds no measurement of its own.
 
-### What waits on the maintainer
+### Maintainer decisions
 
-1. Whether the order in finding 11 is the starting point for section 3. We recommend yes.
-2. Whether to write a small wfctl-owned method instead of vendoring an upstream skill. We recommend yes.
-3. Whether to report the `tlc.sh` problems in finding 9 to opum-ai/proof-skills. We recommend yes, and nothing has been sent.
+The maintainer approved three recommendations on 2026-12-15:
+
+1. The order of methods in finding 11 is the starting point for section 3.
+2. We write a small wfctl-owned method that works with any language, instead of vendoring an upstream skill.
+3. We report the `tlc.sh` problems we reproduced in finding 9 to opum-ai/proof-skills, without details from any private repository.
+
+The method is written in a later delivery, after sections 3 to 5 settle when it applies, where it belongs, and what evidence it records.
 
 ### Sources
 
