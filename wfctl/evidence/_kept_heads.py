@@ -498,7 +498,12 @@ class _Removal:
         except OSError:
             raise _Stopped("cannot-write") from None
         locked.callback(os.close, fd)
-        if not acquire_lock(fd, _LOCK_TIMEOUT):
+        try:
+            held = acquire_lock(fd, _LOCK_TIMEOUT)
+        except OSError:
+            # Some network disks support no lock at all.
+            raise _Stopped("cannot-write") from None
+        if not held:
             raise _Stopped("bundle-in-use")
 
     def _replace(self, scratch: _Scratch, new: Path) -> None:
