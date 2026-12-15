@@ -108,7 +108,7 @@ Aggregates:
 
 - **<aggregate>**, rooted at <root>, protects <I entries> inside <transaction
   boundary>. It refers to <other Aggregates> by identity only, and emits
-  <events>.
+  <events, each with the facts it carries and who consumes it>.
 
 ### Aggregate
 

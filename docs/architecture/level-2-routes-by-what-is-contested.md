@@ -172,8 +172,8 @@ owns every gate, and #100 is where a gate's shape is decided. Its
 `wfctl arch none`; an entry of the model document that does not apply still says
 `none — <reason>`, because that is a description and not a gate. Its
 per-engagement visual mandate goes to `the-drawing-is-required-at-acceptance`
-and `design-levels`' rendering rules. Its paired human and agent views, and the
-stable IDs such as `SCN-` and `INV-` that linked them, are #86's
+and `design-levels`' rendering rules. Its paired human and agent views, and its
+stable IDs such as `SCN-` and `INV-`, are #86's
 dual-representation principle, and are not minted a second time here. The
 template numbers its entries within one page instead.
 
