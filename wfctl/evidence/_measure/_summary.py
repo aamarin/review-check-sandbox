@@ -532,21 +532,23 @@ def _effort(findings: dict[str, dict], by_kind: dict[str, list[dict]]) -> list[d
 def _security(findings: dict[str, dict]) -> dict:
     """Security findings, counted from fields that disclose nothing."""
     own = [f for f in findings.values() if f.get("security")]
+    # A round's report carries each fixed finding forward, which raises nothing.
+    raised = [f for f in own if f.get("status") != "fixed"]
     by_evidence: dict[str, Counter[str]] = defaultdict(Counter)
     for finding in own:
         if finding.get("disposition") and finding.get("evidence_kind"):
             by_evidence[finding["disposition"]][finding["evidence_kind"]] += 1
     return {
         "raised": {
-            "per_run": dict(Counter(f"{f['group']}/{f['run']}" for f in own)),
+            "per_run": dict(Counter(f"{f['group']}/{f['run']}" for f in raised)),
             # A plan or testing review round has no slots.
-            "per_slot": dict(Counter(f"{f['group']}/{f['run']}/{f.get('slot')}" for f in own
+            "per_slot": dict(Counter(f"{f['group']}/{f['run']}/{f.get('slot')}" for f in raised
                                      if f["group"] not in GROUPS)),
         },
         # Once per defect, however often it was raised.
         "confirmed": len({_root(findings, f["id"]) for f in own
                           if f.get("vulnerability") == "confirmed"}),
-        "unknown_classification": sum(1 for f in own if not f.get("vulnerability")),
+        "unknown_classification": sum(1 for f in raised if not f.get("vulnerability")),
         "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
         "by_evidence": {k: dict(v) for k, v in by_evidence.items()},
     }
