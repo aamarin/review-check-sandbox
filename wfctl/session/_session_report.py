@@ -321,6 +321,7 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
     })
     payload["notices"] = [asdict(n) for n in notices(payload, readers.stale_since())]
+    payload["start"] = asdict(StartRoute("", "", None))
     return payload
 
 
@@ -563,6 +564,9 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
             _outside(console, f"  ⚠ {notice['text']}")
     else:
         console.print("Notices: none", markup=False)
+
+    console.print()
+    console.print("Start:", markup=False)
 
     console.print()
     if payload["handoff"] is None:

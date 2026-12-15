@@ -375,8 +375,47 @@ def test_session_json_adds_its_own_keys_and_keeps_every_status_key(
     assert set(session) - set(plain) == {
         "last_stop", "handoff", "commits_ahead", "commits", "uncommitted",
         "accepted_records", "applying_records", "issue_view", "parent", "change",
-        "tracker_status", "notices",
+        "tracker_status", "notices", "start",
     }
+
+
+def test_session_json_carries_the_start_route_with_every_field(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C10. A missing key reads the same as a wfctl too old to say, so every
+    route carries every field, and the check route's are null or empty on the
+    others."""
+    assert runner.invoke(app, ["start"]).exit_code == 0
+    start = json.loads(runner.invoke(app, ["status", "--session", "--json"]).output)["start"]
+
+    assert set(start) == {
+        "route", "reason", "next_command", "stale_since", "window_since", "window_scope",
+        "window_commits", "window_commit_total", "window_actions", "window_action_total",
+        "window_complete", "push_state",
+    }
+    # This repo has no tracker, so the issue read has no answer, and no handoff.
+    assert start["route"] == "ask"
+    assert start["next_command"]
+    unset = {k: v for k, v in start.items() if k not in ("route", "reason", "next_command")}
+    assert not any(unset.values()), unset
+
+
+def test_the_console_start_line_names_the_same_command_as_the_json(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """The console builds its report from a smaller payload than the JSON does.
+    A key left out of it would print a start route with no command to take."""
+    assert runner.invoke(app, ["start"]).exit_code == 0
+    (storyctl_dir.agent_dir / "session-summary.md").write_text("# Handoff\n\nRun the suite.\n")
+    start = json.loads(runner.invoke(app, ["status", "--session", "--json"]).output)["start"]
+
+    out = runner.invoke(app, ["status", "--session"]).output
+
+    assert start["route"] == "handoff"
+    assert (
+        "Start: from the handoff · quote its first action, or take "
+        f"{start['next_command']} if it names none"
+    ) in out
 
 
 def test_session_counts_the_records_arch_context_prints(
