@@ -33,11 +33,13 @@ if TYPE_CHECKING:
         save_overrides,
     )
     from ._events import (
+        WAITING,
         StandingBlock,
         identity,
         last_session_id,
         last_stop,
         last_stop_event,
+        open_question,
         read_events,
         record_blocked,
         record_outward_action,
@@ -75,11 +77,13 @@ if TYPE_CHECKING:
     from ._corrections import BadJudgment, CountNotRun, count_corrections
 
 _LAZY = {
+    "WAITING": "._events",
     "StandingBlock": "._events",
     "identity": "._events",
     "last_session_id": "._events",
     "last_stop": "._events",
     "last_stop_event": "._events",
+    "open_question": "._events",
     "read_events": "._events",
     "record_blocked": "._events",
     "record_outward_action": "._events",
@@ -158,11 +162,13 @@ __all__ = [
     "override_path",
     "locking_overrides",
     "save_overrides",
+    "WAITING",
     "StandingBlock",
     "identity",
     "last_session_id",
     "last_stop",
     "last_stop_event",
+    "open_question",
     "read_events",
     "record_blocked",
     "record_outward_action",

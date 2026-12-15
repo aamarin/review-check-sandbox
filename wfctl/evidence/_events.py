@@ -380,6 +380,35 @@ def standing_blocks(agent_dir: Path, branch: str) -> list[StandingBlock]:
     ]
 
 
+# Opens the hold's `detail` in `attention`. The auto-continue hook, the status
+# view, and the orchestrate skill tell a question from another approval by it.
+WAITING = "waiting for a reply: "
+
+
+def open_question(agent_dir: Path, branch: str) -> str | None:
+    """The newest question the agent asked on `branch` that the user hasn't
+    answered, or None (`question-holds-unattended-run`).
+
+    A `question` event opens the hold, and a later `prompt` event with `reply`
+    true closes it, however many questions came before. Both events have to name
+    the branch, unlike `standing_blocks`, where an event with no branch matches
+    every one. `question` events have always carried it, and a `prompt` event
+    without it comes from a wfctl that didn't record replies.
+    """
+    text: str | None = None
+    for event in read_events(agent_dir):
+        if event.get("branch") != branch:
+            continue
+        kind = event.get("event")
+        if kind == "question":
+            asked = event.get("text")
+            if isinstance(asked, str) and asked:
+                text = asked
+        elif kind == "prompt" and event.get("reply") is True:
+            text = None
+    return text
+
+
 def worktree_created(admin_dir: Path) -> datetime | None:
     """When git created the worktree whose admin folder this is, or None.
 

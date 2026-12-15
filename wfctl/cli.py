@@ -865,7 +865,7 @@ def status_cmd(
         warnings_payload,
     )
     from wfctl.core import resolve_spec_dir
-    from wfctl.evidence import revoked as read_revoked
+    from wfctl.evidence import WAITING, revoked as read_revoked
 
     agent_dir, repo_root, branch, issue = _resolve_context()
     spec_dir = resolve_spec_dir(branch, repo_root)
@@ -1168,6 +1168,12 @@ def status_cmd(
         console.print(
             "  [dim]this needs a person — re-running it has not moved the work[/dim]"
         )
+    # Printed here because a new session reads this view, and a question asked
+    # before a restart is nowhere else on its screen (#1104). One line however
+    # long, so the next reader copies the question as it was asked.
+    held = report.attention
+    if held is not None and held.kind == "approval" and held.detail.startswith(WAITING):
+        console.print(escape(held.detail), soft_wrap=True, emoji=False)
     console.print(f"[dim]next:[/dim] {report.next_command or STORY_COMPLETE_CONSOLE}")
 
     # Rendered from the payload, not composed here. The console used to resolve
@@ -1807,6 +1813,8 @@ def end_cmd(
 @app.command("log")
 def log_cmd() -> None:
     """Print the event log for the current session."""
+    from rich.markup import escape
+
     agent_dir, _, _, _ = _resolve_context()
     events_file = agent_dir / "events.jsonl"
 
@@ -1836,8 +1844,13 @@ def log_cmd() -> None:
         event = e.get("event", "?")
         color = _STYLES.get(event, "white")
         extras = {k: v for k, v in e.items() if k not in ("ts", "event")}
-        detail = "  ".join(f"{k}={v}" for k, v in extras.items())
-        console.print(f"[dim]{ts}[/dim]  [{color}]{event:<10}[/{color}]  [dim]{detail}[/dim]")
+        # A field can hold text an agent wrote, such as a question, and rich
+        # raises on a stray `[/b]`.
+        detail = escape("  ".join(f"{k}={v}" for k, v in extras.items()))
+        console.print(
+            f"[dim]{ts}[/dim]  [{color}]{event:<10}[/{color}]  [dim]{detail}[/dim]",
+            emoji=False,
+        )
 
 
 @app.command("state-dir")
@@ -8433,8 +8446,32 @@ def _prompt_kind(prompt: str, commands: frozenset[str]) -> str:
     return "user"
 
 
+# What Claude Code submits as a prompt when a subagent or background task ends.
+_REPORT_OPENINGS = ("<task-notification>", "[SYSTEM NOTIFICATION")
+
+
+def _is_reply(prompt: str) -> bool:
+    """Whether the user sent this prompt, which closes a question the agent asked.
+
+    A typed pipeline command counts, since the user read the question and chose
+    what runs next. Two kinds of prompt don't:
+
+    1. `/start-session` and `/end-session`, which the restart worker types.
+    2. A subagent's report, which Claude Code submits with no person involved.
+    """
+    text = prompt.lstrip()
+    if text.startswith(_REPORT_OPENINGS):
+        return False
+    words = text.split(maxsplit=1)
+    return not words or words[0] not in ("/start-session", "/end-session")
+
+
 def _record_prompt(repo_root: Path) -> None:
     """Append a `prompt` event saying whether a pipeline command started this turn.
+
+    It also says whether the prompt is the user's reply, and on which branch, so
+    status can tell when a question the agent asked has been answered
+    (`1104-prompt-event-marks-replies`).
 
     The auto-continue Stop hook reads it to tell a turn the pipeline started
     from one the user started with a question (#1009,
@@ -8460,12 +8497,14 @@ def _record_prompt(repo_root: Path) -> None:
         if not isinstance(session, str) or not session or not isinstance(prompt, str):
             return
         kind = _prompt_kind(prompt, pipeline_commands(repo_root))
-        agent_dir = resolve_agent_dir(
-            repo_root, resolve_branch(repo_root), create=kind == "pipeline",
-        )
+        branch = resolve_branch(repo_root)
+        agent_dir = resolve_agent_dir(repo_root, branch, create=kind == "pipeline")
         if not agent_dir.is_dir():
             return
-        append_event(agent_dir, "prompt", session=session, kind=kind)
+        append_event(
+            agent_dir, "prompt", session=session, kind=kind,
+            reply=_is_reply(prompt), branch=branch,
+        )
     except Exception:
         return
 
