@@ -208,7 +208,9 @@ def code_identity(repo_root: Path) -> tuple[str, bool]:
     )
     sha = head.stdout.strip() if head.returncode == 0 else ""
     porcelain = subprocess.run(
-        ["git", "status", "--porcelain", "--", ":/", *_measurement_excludes(repo_root)],
+        # The flag overrides `status.showUntrackedFiles`, which can hide new files.
+        ["git", "status", "--porcelain", "--untracked-files=normal", "--", ":/",
+         *_measurement_excludes(repo_root)],
         cwd=repo_root, capture_output=True, text=True
     )
     return sha, porcelain.returncode != 0 or bool(porcelain.stdout.strip())
