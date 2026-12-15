@@ -409,6 +409,19 @@ def open_question(agent_dir: Path, branch: str) -> str | None:
     return text
 
 
+def logs_replies(agent_dir: Path, branch: str) -> bool:
+    """Whether this branch's log shows a prompt hook that marks replies.
+
+    Without one, nothing would ever close a question. Read from the log rather
+    than an agent's settings file, since the event shows the hook ran.
+    """
+    return any(
+        event.get("event") == "prompt" and event.get("branch") == branch
+        and isinstance(event.get("reply"), bool)
+        for event in read_events(agent_dir)
+    )
+
+
 def worktree_created(admin_dir: Path) -> datetime | None:
     """When git created the worktree whose admin folder this is, or None.
 

@@ -860,7 +860,7 @@ def ask_cmd(
     """
     from rich.markup import escape
 
-    from wfctl.evidence import WAITING, auto_approve
+    from wfctl.evidence import WAITING, auto_approve, logs_replies
     from wfctl.session import question_line, record_question
 
     agent_dir, _, branch, _ = _resolve_context()
@@ -875,6 +875,13 @@ def ask_cmd(
     if not auto_approve(agent_dir):
         console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")
         return
+    if not logs_replies(agent_dir, branch):
+        console.print(
+            "[red]✗ no hook has logged a reply on this branch, so nothing could close the "
+            "question[/red]"
+        )
+        console.print("  Nothing was recorded. Ask the user in your reply, then stop.")
+        raise typer.Exit(1)
     record_question(agent_dir, branch, _caller_identity() or "", asked)
     console.print(f'[green]✓[/green] {WAITING}"{escape(asked)}"', soft_wrap=True, emoji=False)
     console.print("  Ask it in your reply too, then stop. Only the user's reply closes it.")

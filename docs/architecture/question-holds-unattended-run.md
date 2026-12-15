@@ -108,12 +108,15 @@ reads the answer from `wfctl status --json` like every other hold.
 3. If the agent skips `wfctl ask` and its request has no question mark, such as
    "Ready for a review slot.", the hook sends the agent on. The skills tell the
    agent to run the command and to phrase a request as a question.
-4. wfctl can't tell who typed a prompt. A message another agent types into the
+4. If no prompt hook has logged a prompt on the branch, such as in an agent
+   without wfctl's hooks, `wfctl ask` refuses and records nothing. Otherwise,
+   the run would stay held with no way to close the question.
+5. wfctl can't tell who typed a prompt. A message another agent types into the
    pane counts as the user's reply, whether or not it answers the question.
-5. An agent that ends every turn with an offer, such as "Want me to continue?",
+6. An agent that ends every turn with an offer, such as "Want me to continue?",
    stops the run each time. A step that ends without a question still continues,
    so #939 doesn't come back.
-6. The hold stops the hook from sending the agent on. It refuses no command, so
+7. The hold stops the hook from sending the agent on. It refuses no command, so
    it isn't a security control, and the commands that need a person's yes stay
    behind their own checks.
 
