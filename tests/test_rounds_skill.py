@@ -84,3 +84,13 @@ def test_the_revise_mode_points_to_the_recording_step() -> None:
 def test_the_method_leaves_recording_to_whoever_invoked_it() -> None:
     """C29. The reviewer decides no disposition, so it has none to record."""
     assert "whoever invoked the review records" in flat(METHOD)
+
+
+def test_the_command_says_a_rejections_check_is_pushed() -> None:
+    """C29. The command said the check stayed on the machine, which stopped
+    being true once the round's record held it. An agent relying on that could
+    put private text in a file `wfctl store specs` pushes."""
+    text = flat(COMMAND)
+
+    assert "stays only in the handoff line" not in text
+    assert "A rejected MAJOR's check is in the round's record, which `wfctl store specs` pushes" in text
