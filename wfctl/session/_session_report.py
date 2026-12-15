@@ -774,7 +774,9 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
             hidden += 1
             continue
         mark = f"  ← doesn't mention {mention}" if unmarked else ""
-        _outside(console, f"  {c['sha']} {c['subject']}{mark}")
+        # On one line, so a commit message can't print a `Start` line the agent
+        # would follow.
+        _outside(console, f"  {one_line(c['sha'])} {one_line(c['subject'])}{mark}")
     if hidden:
         # Every hidden commit mentions the issue when mentions were checked,
         # since an unmarked one always prints.
