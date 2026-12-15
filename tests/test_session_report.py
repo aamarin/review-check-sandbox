@@ -900,6 +900,11 @@ def test_a_report_with_every_fact_ordinary_prints_notices_none(base: dict) -> No
     ("- Nothing yet, but the push is waiting", "in-flight"),
     ("- asked: run the review?\n  No answer yet.", "in-flight"),
     ("- Nothing; between tasks\n- asked: run the review?", "in-flight"),
+    ("- Nothing; between tasks\n  and the suite is green.", None),
+    ("- Nothing; between tasks\n\nAsked: run the review?", "in-flight"),
+    ("- Nothing; between tasks\n1. asked: run the review?", "in-flight"),
+    ("- Nothing; between tasks\n+ asked: run the review?", "in-flight"),
+    ("- Nothing; between tasks\n  - asked: run the review?", "in-flight"),
 ])
 def test_in_flight_gives_a_notice_only_when_something_was_in_flight(
     entry: str | None, kind: str | None,
@@ -910,3 +915,38 @@ def test_in_flight_gives_a_notice_only_when_something_was_in_flight(
     payload = _session_report.build_session_report(_BASE, _readers(handoff=lambda: _handoff(entry)))
 
     assert [k for k, _ in _notices(payload)] == ([kind] if kind else [])
+
+
+def test_a_question_saved_to_a_worktree_handoff_gives_a_notice() -> None:
+    """Step 8 tells the agent to save its question under In Flight in whatever
+    handoff the branch has, and the first one in a worktree isn't a file `end`
+    wrote. Skipping it by its title hid the question."""
+    handoff = "# Handoff\n\n## Where to start\nRebase.\n\n## In Flight\n- asked: run the review?\n"
+    payload = _session_report.build_session_report(_BASE, _readers(handoff=lambda: handoff))
+
+    assert [k for k, _ in _notices(payload)] == ["in-flight"]
+
+
+def test_a_failed_git_status_is_not_a_clean_tree(tmp_path: Path) -> None:
+    """The briefing carries only the notices, so a `git status` that timed out
+    and printed `Notices: none` would leave unsaved work out of it."""
+    assert _session_report.read_uncommitted(tmp_path / "not-a-repo") is None
+
+    payload = _session_report.build_session_report(_BASE, _readers(uncommitted=lambda: None))
+    assert payload["uncommitted"] is None
+    assert [k for k, _ in _notices(payload)] == ["in-flight", "uncommitted"]
+    assert "Uncommitted: unknown, git didn't answer" in _render(payload).splitlines()
+
+
+@pytest.mark.parametrize(("base", "kinds"), [
+    (_BASE, ["in-flight", "untracked-commits"]),
+    ({**_BASE, "issue": "unknown", "branch": "main"}, ["in-flight"]),
+])
+def test_a_failed_git_log_is_not_a_branch_whose_commits_all_mention_the_issue(
+    base: dict, kinds: list[str],
+) -> None:
+    """The same gap for the commits. A trunk branch checks no mentions, so it
+    has nothing to warn about."""
+    payload = _session_report.build_session_report(base, _readers(commits=lambda key: (None, [])))
+
+    assert [k for k, _ in _notices(payload)] == kinds

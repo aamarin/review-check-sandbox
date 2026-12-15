@@ -306,8 +306,24 @@ def test_each_kind_of_logged_work_is_listed_only_from_inside_the_window(
     ])
 
     assert _session.window_actions(agent_dir, BRANCH) == [
-        ("2026-12-14T08:45:00Z", name), (_LATER, name),
+        ("2026-12-14T08:45:00Z", f"{name} (branch not recorded)"), (_LATER, name),
     ]
+
+
+def test_an_entry_with_no_branch_is_this_branchs_when_no_other_shares_the_log(
+    tmp_path: Path,
+) -> None:
+    """The review events carry no branch. In the default state dir only one branch
+    writes to the log, so marking them there would cast doubt on every review.
+    The case above has a second branch in it, where the mark is needed: another
+    branch's review would read as this one's."""
+    agent_dir = _state(tmp_path, [
+        _end("2026-12-14T07:40:02Z", OLD),
+        {"ts": _LATER, "event": "review-complete", "group": "code"},
+        _end(STOP, KEPT_DIGEST),
+    ])
+
+    assert _session.window_actions(agent_dir, BRANCH) == [(_LATER, "review-complete code")]
 
 
 # --- the check route: the commits ---
@@ -343,6 +359,60 @@ def test_an_issue_branch_lists_its_own_commits_since_the_window_began(tmp_path: 
     scope, commits = _session_report.read_window_commits(root, None, on_issue=True)
     assert (scope, _subjects(commits)) == (
         "branch", ["after 2", "after 1", "before", "feat: a (#432)"],
+    )
+
+
+def _merge_into_main(root: Path) -> None:
+    """Merge `432-x` the way a PR does, then fetch it from the branch."""
+    _git(root, "checkout", "main")
+    _git(root, "merge", "--no-ff", "432-x", "-m", "Merge pull request #1")
+    _git(root, "push", "origin", "main")
+    _git(root, "checkout", "432-x")
+
+
+def test_work_already_merged_to_the_trunk_leaves_the_window_incomplete(tmp_path: Path) -> None:
+    """The branch's range starts where it left the trunk, so a merged commit
+    isn't in it. A complete list saying "no commits" would tell the agent the
+    work wasn't done, and it would do merged work again (#1172)."""
+    root = _repo(tmp_path)
+    agent_dir = _state(tmp_path, [
+        {"ts": SINCE, "event": "start", "branch": "432-x"}, _end(AFTER, KEPT_DIGEST, branch="432-x"),
+    ])
+
+    def window() -> Window:
+        return _session_report.default_readers(root, agent_dir, "432-x").window(True)
+
+    _commit(root, "did the first action", AFTER)
+    assert window().merged is False
+    _merge_into_main(root)
+    merged = window()
+    assert (merged.commits, merged.merged) == ([], True)
+
+    # Merged partway: the newer commit lists, and the merged one is still missing.
+    _commit(root, "the next thing", AFTER)
+    partway = window()
+    assert (_subjects(partway.commits), partway.merged) == (["the next thing"], True)
+
+
+def test_a_new_branch_with_no_commits_still_has_a_complete_window(tmp_path: Path) -> None:
+    """Commits the trunk had before the window can't be the branch's merged work,
+    so a fresh branch's empty list still shows that nothing was done."""
+    root = _repo(tmp_path)
+    _git(root, "reset", "--hard", "origin/main")
+    agent_dir = _state(tmp_path, [
+        {"ts": SINCE, "event": "start", "branch": "432-x"}, _end(AFTER, KEPT_DIGEST, branch="432-x"),
+    ])
+
+    assert _session_report.default_readers(root, agent_dir, "432-x").window(True).merged is False
+
+
+def test_a_window_that_may_miss_merged_work_says_it_is_incomplete() -> None:
+    payload = _check(Window(SINCE, "branch", [], [], "pushed", merged=True))
+
+    assert payload["start"]["window_complete"] is False
+    assert (
+        "  incomplete: the trunk has commits from this window, and merged work may be among them"
+        in _block(payload)
     )
 
 
