@@ -645,7 +645,10 @@ def test_a_question_mark_from_another_script_counts(
         ("Tests pass. Should I use a flag, e.g. --force?", "Should I use a flag, e.g. --force?"),
         ("Tests pass. Should I use a linter, e.g. `ruff`?",
          "Should I use a linter, e.g. `ruff`?"),
+        ("Tests pass. Should I merge PR no. 5?", "Should I merge PR no. 5?"),
+        ("Tests pass. Should I use Black vs. Ruff?", "Should I use Black vs. Ruff?"),
         ("Tests pass.\n- Want me to commit?", "Want me to commit?"),
+        ("Tests pass.\n2. Want me to commit?", "Want me to commit?"),
     ],
 )
 def test_a_message_that_asks_is_read_as_its_question(
@@ -736,6 +739,9 @@ def test_the_last_of_several_questions_is_the_one_shown() -> None:
         ("```diff\n- ```\n```\n\nShould I push?\n\nOutput:\n```\nok\n```", "Should I push?"),
         ("```text\n> ```\n```\n\nShould I push?\n\nOutput:\n```\nok\n```", "Should I push?"),
         ("```text\r\nlog\r\n```\r\n\r\nShould I push?", "Should I push?"),
+        ("1. ```bash\n   git push\n```\n\nShould I push?\n\n```\nlog\n```", "Should I push?"),
+        ("- ```\ngit push\n```\n\nShould I push?\n\n```\nlog\n```", "Should I push?"),
+        ("```\n- ```\n```\n\nShould I push?\n\n```\n- ```\n```", "Should I push?"),
         ("https://example.com/pull/5をマージしますか？お知らせください。",
          "https://example.com/pull/5をマージしますか？"),
         ("Should I merge https://example.com/pull/5?**Yes** or no",
