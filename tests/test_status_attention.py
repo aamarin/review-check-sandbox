@@ -963,6 +963,41 @@ def test_recording_the_question_a_message_asked_keeps_it_from_being_replaced(
     assert _held(unattended) == ("approval", WAITING)
 
 
+def test_a_recorded_question_hidden_by_another_hold_prints_once_it_clears(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C56. The first stop marked the question as shown while it printed a
+    refusal instead. Once that cleared, the run stopped with no reason on
+    screen."""
+    _prompt(unattended, "/speckit.implement")
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+    assert runner.invoke(app, ["report-block", "push", "--reason", "denied"]).exit_code == 0
+    out = _stop(unattended, "Let me know.")
+    assert out is not None and "push" in out["systemMessage"]
+
+    assert runner.invoke(app, ["report-action", "push"]).exit_code == 0
+
+    out = _stop(unattended, "Let me know.")
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _stop(unattended, "Let me know.") is None
+
+
+def test_a_question_recorded_in_the_users_turn_prints_after_a_restart(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C57. A stop in the user's own turn prints nothing, so it can't count as
+    showing the question. The restarted session is where the user needs it."""
+    _prompt(unattended, "what's left?")
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+    assert _stop(unattended, "Let me know.") is None
+
+    _prompt(unattended, "/start-session")
+
+    out = _stop(unattended, "Still waiting.")
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _held(unattended) == ("approval", WAITING)
+
+
 def test_asking_with_auto_approve_off_records_nothing(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:

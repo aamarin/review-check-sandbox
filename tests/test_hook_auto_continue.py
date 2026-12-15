@@ -866,18 +866,20 @@ def test_a_hold_that_isnt_a_question_prints_on_every_stop(
     ("again", "logged"),
     [
         ("Should I push?", 1),
-        ("My question stands: Should I push?", 1),
-        ('Status says: waiting for a reply: "Should I push?"', 1),
+        ("push?", 1),
+        ("My question stands: Should I push?", 2),
+        ('Status says: waiting for a reply: "Should I push?"', 2),
         ("Do you want the push now?", 2),
         ("Should I push? and should I delete the release tag?", 2),
-        ("Should I push, and should I delete the release tag?", 2),
+        ("Next I delete the release tag:\nShould I push?", 2),
     ],
 )
 def test_asking_again_prints_nothing_and_sends_nothing_on(
     repo: types.SimpleNamespace, again: str, logged: int,
 ) -> None:
     """C28 [O27]. An agent that holds correctly often repeats its question, as
-    both #434 agents did. Only new wording is worth a new event."""
+    both #434 agents did. Text that adds to the open question is logged, since
+    the words around it can name something else the user would be approving."""
     repo.stage_upstream_of("tasks")
     _stop(repo, "Should I push?")
 
