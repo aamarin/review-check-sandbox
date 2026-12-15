@@ -461,6 +461,7 @@ def start_cmd(
 ) -> None:
     """Initialize agent session context."""
     from wfctl.core import append_event
+    from wfctl._evidence import task_counts
     from wfctl._pipeline import build_report
     from wfctl.evidence import last_session_id
     from wfctl.session import presented_identity
@@ -523,6 +524,7 @@ def start_cmd(
             append_event(
                 agent_dir, "start", branch=branch,
                 step=report.current or "complete", session_id=caller,
+                **task_counts(spec_dir),
             )
             # Only the last outcome names another conversation. `"unknown"` here
             # means the branch's last `start` recorded no id, which is the first
@@ -568,13 +570,16 @@ def start_cmd(
             )
             append_event(
                 agent_dir, "start", branch=branch, step=report.current or "complete",
-                **_identity_kwarg(identity_to_record),
+                **_identity_kwarg(identity_to_record), **task_counts(spec_dir),
             )
         console.print("ℹ Already initialized (use --force to reset)")
         return
 
     step = report.current or "complete"
-    append_event(agent_dir, "start", branch=branch, step=step, **_identity_kwarg(caller))
+    append_event(
+        agent_dir, "start", branch=branch, step=step,
+        **_identity_kwarg(caller), **task_counts(spec_dir),
+    )
     console.print(
         f"[green]✓[/green] Session started — step: {step}, "
         f"next: {report.next_command or '(none)'}"
@@ -1477,6 +1482,7 @@ def resume_cmd() -> None:
     """Re-infer pipeline step, write next-step.md, and print current state."""
     from rich.markup import escape
 
+    from wfctl._evidence import task_counts
     from wfctl._pipeline import build_report, next_step_file, story_complete_file
     from wfctl.evidence import session_started
     from wfctl.core import append_event
@@ -1571,6 +1577,7 @@ def resume_cmd() -> None:
         command=command or "complete", auto=bool(auto),
         **({"digest": mark} if mark else {}),
         **({"review": review} if review else {}),
+        **task_counts(spec_dir),
     )
 
 
