@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity, worktree-guard, install-and-drift
 ---
@@ -179,3 +179,4 @@ accepting this record.
 ## Log
 
 - 2026-12-15  proposed    — #1212 level 2. The maintainer chose a folder for each branch, and asked that old records stay, that used rounds never disappear, and that a rename never resets the cap.
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
