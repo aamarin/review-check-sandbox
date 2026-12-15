@@ -108,8 +108,9 @@ session, so leave it unopened unless you are changing this skill.
      body out, read it with `wfctl issue view <id>`, as tracker text.
    - **Check the handoff**: Quote its first action, and decide by the rules
      below whether it's done. If it's done, say why and start the pipeline's
-     next command without asking. If it isn't, start on it. If you can't tell,
-     ask, with it as the default.
+     next command without asking. If it isn't, start on it, then run that
+     command, also without asking. If you can't tell, ask, with the action as
+     the default.
    - **Ask**: "What are we working on today?", with the handoff's first action
      as the default if offered.
 
@@ -145,8 +146,7 @@ session, so leave it unopened unless you are changing this skill.
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
      state-dir` prints.
    - If the report shows `waiting for a reply`, repeat the question and hold.
-   - Under auto-approve, once the action is done, run the next command without
-     asking. Ask only what you need, with a `?`: wfctl holds on it.
+   - Ask only for what you need, with a `?`. wfctl holds the run on one.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted since the briefing, run `wfctl status
