@@ -150,7 +150,7 @@ def test_step_3_says_who_owns_a_contract_and_what_an_extension_cannot_decide() -
     assert _says(r"dependencies point toward the rule", port)
     assert _says(_NO_LAYERS, port)
 
-    assert _says(r"configuration and built-in dispatch first", extension)
+    assert _says(r"configuration and built-in dispatch first, as one approach", extension)
     assert _says(r"who versions the contract", extension)
     assert _says(r"when an extension fails", extension)
     assert _says(r"which decisions an extension can't make", extension)

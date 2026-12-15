@@ -183,9 +183,10 @@ compare with the direct design:
    Source dependencies point toward the rule, as in Clean Architecture,
    without requiring its layers.
 3. **Capabilities must ship independently of the core.** Compare configuration
-   and built-in dispatch first, then an extension contract (a microkernel).
-   Say who versions the contract, what happens when an extension fails, and
-   which decisions an extension can't make. A contract isn't a sandbox.
+   and built-in dispatch first, as one approach, then an extension contract (a
+   microkernel). Say who versions the contract, what happens when an extension
+   fails, and which decisions an extension can't make. A contract isn't a
+   sandbox.
 
 When more than one need applies, each alternative to the direct design covers
 all of them, so the comparison stays at three or fewer.
