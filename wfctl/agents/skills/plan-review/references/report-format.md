@@ -4,12 +4,12 @@ Write the report to the report path the invoking command names, and replace any
 earlier report whole. Use the structure below. A section may say `None
 identified`, and `## Reviewed inputs` and `## Summary` are never left out.
 
-## Two lines have to be exact
+## Some lines have to be exact
 
-Whatever reads this report after the review reads two lines of it, and matches
-them character for character. In a review that ran, both are written exactly as
-below; a review that could not run writes neither, as § A review that could not
-run says.
+Whatever reads this report after the review matches two of its lines character
+for character. In a review that ran, both are written exactly as below; a
+review that could not run writes neither, as § A review that could not run
+says.
 
 1. The `plan.md` row under `## Reviewed inputs`. Its first cell is exactly
    `plan.md`, and its second is the identity from
@@ -24,6 +24,22 @@ A report that spells either line differently reads as a review that recorded no
 plan or no count, and holds whatever waits on it. So `BLOCKER: 0 (none open)`,
 `**BLOCKER:** 0`, and a `plan.md` row with a placeholder in place of the hash
 are all wrong.
+
+The report's reader also records every finding in it, and refuses the report
+when it can't read one:
+
+1. `## Summary` has one `MAJOR: <n>` line and one `MINOR: <n>` line, written and
+   counted the same way as the `BLOCKER` line. Each count matches the open
+   findings of that priority under `## Findings`.
+2. Every finding is under the one `## Findings` heading, with its own heading in
+   the form `### PR-001: <title>`. A heading never covers a range of findings.
+   A `PR` ID named anywhere else in the report, outside a code block, needs its
+   own heading too. A `Repeats` link is the exception.
+3. Each finding has a `- Priority:` line with BLOCKER, MAJOR, or MINOR, and a
+   `- Status:` line that starts with `open` or `fixed`. A space and more
+   words can follow the status, such as `fixed in 6c67500`, but `fixed-in-part`
+   and `fixed/pending` are refused.
+4. Every code block closes.
 
 The other rows of `## Reviewed inputs` follow the same two-cell rule: a path in
 the first cell, and in the second either the identity or `absent` for an input
@@ -68,11 +84,11 @@ Review type: re-review
 ## Summary
 
 BLOCKER: 0
-MAJOR: 2
-MINOR: 5
+MAJOR: 1
+MINOR: 0
 
-No BLOCKER findings identified in this review. PR-001 is fixed. The two MAJOR
-findings are about retry behavior the plan leaves to the implementer.
+No BLOCKER findings identified in this review. PR-001 is fixed. The MAJOR
+finding is about retry behavior the plan leaves to the implementer.
 
 ## Findings
 
@@ -108,8 +124,7 @@ findings are about retry behavior the plan leaves to the implementer.
 - Corroborated by: single reviewer
 - Repeats: PR-001 (a partial result reads as complete)
 
-One entry per finding, open and fixed alike. This example shows two of the
-eight.
+One entry per finding, open and fixed alike.
 
 ## Requirement-to-plan trace
 

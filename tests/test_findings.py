@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -956,6 +957,46 @@ def test_opting_in_keeps_every_security_disposition_rule(
         *_sources.run_records(folders_of(state)), *_sources.finding_records(folders_of(state))]))["findings"]["security"]
     assert counted["by_disposition"] == {"unverified": 1}
 
+
+
+def test_two_recordings_at_once_keep_a_security_mark(
+    tmp_path: Path, repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both read the run's marks before either wrote, and the first one's later
+    write put back the details the second had withheld."""
+    withheld_off(tmp_path, repo)
+    run = run_of(repo, state)
+    plain, marked = tmp_path / "plain.json", tmp_path / "marked.json"
+    plain.write_text(json.dumps(three(summary="the token leaks")))
+    marked.write_text(json.dumps(
+        [{**entry("c1", 1, "unverified", "test", None), "security": True}, *three()[1:]]))
+    first_has_read, second_is_done = threading.Event(), threading.Event()
+    read_table = _findings.read_table
+
+    def paused(path: Path) -> list[object]:
+        if path == plain:
+            first_has_read.set()
+            # Times out when the second recording waits for this one, as it should.
+            second_is_done.wait(1)
+        return read_table(path)
+
+    monkeypatch.setattr(_findings, "read_table", paused)
+
+    def second() -> None:
+        _findings.record_findings(folders_of(state), repo, "code", marked)
+        second_is_done.set()
+
+    first = threading.Thread(target=_findings.record_findings, args=(folders_of(state), repo, "code", plain))
+    other = threading.Thread(target=second)
+    first.start()
+    assert first_has_read.wait(10)
+    other.start()
+    first.join(30)
+    other.join(30)
+
+    assert second_is_done.is_set()
+    found = by_id(run)["code/001/c1/1"]
+    assert found["security"] is True and "summary" not in found and "ref" not in found["evidence"]
 
 
 def test_recording_again_keeps_the_runs_own_security_mark(repo: Path, state: Path) -> None:

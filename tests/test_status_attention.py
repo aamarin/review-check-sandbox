@@ -17,7 +17,9 @@ import pytest
 from typer.testing import CliRunner
 
 from wfctl._pipeline import _derive_attention, build_report
-from wfctl.evidence import grant_auto_approve, record_blocked, review_folders
+from wfctl.core import append_event
+from wfctl.evidence import grant_auto_approve, read_events, record_blocked, review_folders
+from wfctl.session import _auto_continue
 from wfctl.cli import app
 
 runner = CliRunner()
@@ -561,3 +563,547 @@ def test_records_kept_outside_the_repository_report_no_approval(
     grant_auto_approve(storyctl_dir.agent_dir, True)
 
     assert _report(storyctl_dir).attention is None
+
+
+# --- #1104: a question the user hasn't answered --------------------------------
+#
+# The auto-continue hook logs a question the agent asked, and the prompt hook
+# logs the user's reply. Status reads both, so the hold lives in the one
+# payload every reader shares. The branch is `418-storyctl`, from the fixture.
+
+BRANCH = "418-storyctl"
+QUESTION = "Should I push `7-farewell`?"
+WAITING = f'waiting for a reply: "{QUESTION}"'
+
+
+@pytest.fixture
+def unattended(storyctl_dir: types.SimpleNamespace) -> types.SimpleNamespace:
+    storyctl_dir.stage_upstream_of("tasks")
+    grant_auto_approve(storyctl_dir.agent_dir, True)
+    return storyctl_dir
+
+
+def _ask(d: types.SimpleNamespace, text: object = QUESTION, branch: str = BRANCH) -> None:
+    append_event(d.agent_dir, "question", session="s1", branch=branch, text=text)
+
+
+def _reply(d: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    append_event(
+        d.agent_dir, "prompt", session="s1", kind="user", reply=True, branch=branch,
+    )
+
+
+def _held(d: types.SimpleNamespace) -> tuple[str, str] | None:
+    attention = _report(d).attention
+    return None if attention is None else (attention.kind, attention.detail)
+
+
+def test_branches_sharing_a_state_folder_keep_their_questions_apart(
+    unattended: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C11 [O10]. `WFCTL_STATE_DIR` can put every branch in one log. Without
+    the branch on both events, a reply in one worktree would release an agent
+    waiting in another."""
+    _ask(unattended)
+    _reply(unattended, branch="500-other")
+    assert _held(unattended) == ("approval", WAITING)
+
+    monkeypatch.setenv("WFCTL_BRANCH", "500-other")
+    assert _held(unattended) is None
+
+
+@pytest.mark.parametrize("args", [["status"], ["status", "--session"]])
+def test_status_prints_the_open_question_on_one_line(
+    unattended: types.SimpleNamespace, args: list[str],
+) -> None:
+    """C12 [O11]. A new session reads `status --session`, so the question has
+    to be there too. Rich wraps at 80 columns and reads `[/b]` as markup, which
+    would break the line or crash the command."""
+    text = (
+        "Should I keep `list[bar]` in the signature and drop the [/b] tag from the "
+        "template, or leave both of them exactly as they are?"
+    )
+    _ask(unattended, text)
+
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert f'waiting for a reply: "{text}"' in lines
+    following = next(i for i, line in enumerate(lines) if line.startswith("next:"))
+    assert lines.index(f'waiting for a reply: "{text}"') < following
+
+
+@pytest.mark.parametrize("args", [["status"], ["status", "--session"]])
+def test_status_prints_no_waiting_line_without_a_question(
+    unattended: types.SimpleNamespace, args: list[str],
+) -> None:
+    """C12 [O11]."""
+    assert "waiting for a reply" not in runner.invoke(app, args).output
+
+
+@pytest.mark.parametrize("text", [None, 3, ["Should I?"], ""])
+def test_a_malformed_question_event_holds_nothing(
+    unattended: types.SimpleNamespace, text: object,
+) -> None:
+    """C13 [O12]. The log is a file anyone can edit, and status runs at every
+    session start, so a bad line is skipped."""
+    _ask(unattended, text)
+
+    assert _held(unattended) is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {}, {"reply": True}, {"branch": BRANCH}, {"reply": "yes", "branch": BRANCH},
+        {"reply": 1, "branch": BRANCH}, {"reply": True, "branch": 418},
+        {"reply": False, "branch": BRANCH},
+    ],
+)
+def test_a_prompt_event_that_isnt_a_clear_reply_leaves_the_question_open(
+    unattended: types.SimpleNamespace, fields: dict,
+) -> None:
+    """C13 [O12]. An older wfctl writes `prompt` with neither field. Reading
+    that as a reply would release the agent on its own restart."""
+    _ask(unattended)
+    append_event(unattended.agent_dir, "prompt", session="s1", kind="user", **fields)
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_turning_auto_approve_off_stops_reporting_the_question(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C14 [O13]. In an attended session the user reads the question where the
+    agent asked it."""
+    _ask(unattended)
+    assert _held(unattended) == ("approval", WAITING)
+
+    grant_auto_approve(unattended.agent_dir, False)
+
+    assert _held(unattended) is None
+
+
+def test_a_block_outranks_the_question_which_returns_after_it(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C15 [O14]."""
+    _ask(unattended)
+    record_blocked(unattended.agent_dir, BRANCH, "push", "org policy", "decompose")
+    assert _held(unattended) == ("blocked", "push")
+
+    assert runner.invoke(app, ["report-action", "push"]).exit_code == 0
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_the_newest_question_shows_and_one_reply_closes_both(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C18 [O17]. The user answers what they can see, so a reply can't leave
+    an older question holding the run with nothing on screen to explain it."""
+    _ask(unattended, "Which branch?")
+    _ask(unattended)
+    assert _held(unattended) == ("approval", WAITING)
+
+    _reply(unattended)
+
+    assert _held(unattended) is None
+
+
+def test_the_json_payload_reports_the_question_in_its_current_shape(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C22 [O21]. The hook and the orchestrate skill already stop on
+    `attention`, so the question needs no key of its own and no new version."""
+    before = json.loads(runner.invoke(app, ["status", "--json"]).output)
+    _ask(unattended)
+
+    after = json.loads(runner.invoke(app, ["status", "--json"]).output)
+
+    assert after["attention"] == {
+        "kind": "approval", "step": after["current"], "detail": WAITING,
+    }
+    assert after["version"] == before["version"]
+    assert after.keys() == before.keys()
+
+
+def test_a_question_holds_a_branch_with_no_spec_folder(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C26 [O25]. A new branch has no spec folder until brainstorm writes one,
+    and an agent can ask before that."""
+    grant_auto_approve(storyctl_dir.agent_dir, True)
+    _ask(storyctl_dir)
+
+    attention = build_report(None, storyctl_dir.repo_root, storyctl_dir.agent_dir).attention
+
+    assert attention is not None
+    assert (attention.kind, attention.detail) == ("approval", WAITING)
+
+
+def test_a_review_cap_outranks_the_question(storyctl_dir: types.SimpleNamespace) -> None:
+    """C29 [O14]. A sign-off is an approval the user has to give, and answering
+    the question wouldn't give it."""
+    _commit(storyctl_dir.repo_root, "wfctl.json", '{"review": {"rounds": 0}}\n')
+    _on_a_feature_branch(storyctl_dir)
+    grant_auto_approve(storyctl_dir.agent_dir, True)
+    _ask(storyctl_dir)
+
+    assert _held(storyctl_dir) == ("approval", SIGN_OFF)
+
+
+def test_the_log_prints_a_question_holding_markup(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C30 [O28]. Rich reads `[/b]` as a closing tag with nothing open and
+    raises, so one question would stop `wfctl log` for the branch."""
+    _ask(unattended, "Drop [/b]?")
+
+    result = runner.invoke(app, ["log"])
+
+    assert result.exit_code == 0, result.output
+    assert "Drop [/b]?" in " ".join(result.output.split())
+
+
+# The two hooks together: one logs the question, the other logs the reply.
+
+
+def _prompt(d: types.SimpleNamespace, text: str) -> None:
+    stdin = json.dumps({"session_id": "s1", "cwd": str(d.repo_root), "prompt": text})
+    assert runner.invoke(app, ["hook", "user-prompt"], input=stdin).exit_code == 0
+
+
+def _stop(d: types.SimpleNamespace, message: str) -> dict | None:
+    stdin = json.dumps({
+        "session_id": "s1", "cwd": str(d.repo_root), "background_tasks": [],
+        "last_assistant_message": message,
+    })
+    out = _auto_continue.run_hook(
+        stdin, {},
+        read_status=lambda _r: json.loads(runner.invoke(app, ["status", "--json"]).output),
+    )
+    return None if out is None else json.loads(out)
+
+
+@pytest.mark.parametrize("answer", ["yes, push it", "/speckit.implement"])
+def test_the_users_reply_closes_the_question_and_the_run_goes_on(
+    unattended: types.SimpleNamespace, answer: str,
+) -> None:
+    """C9 [O6]. The reply alone closes it. After that the run has to move
+    again, or one question would end an unattended run for good."""
+    _prompt(unattended, "/speckit.implement")
+    _stop(unattended, QUESTION)
+    assert _held(unattended) == ("approval", WAITING)
+
+    _prompt(unattended, answer)
+    assert _held(unattended) is None
+
+    _prompt(unattended, "/speckit.implement")
+    out = _stop(unattended, "The first task is done.")
+    assert out is not None and out["decision"] == "block"
+    assert [e["event"] for e in read_events(unattended.agent_dir)].count("auto-continue") == 1
+
+
+def test_a_subagents_report_leaves_the_question_open(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C19 [O18]. Claude Code submits the report as a prompt, so a reviewer
+    finishing would otherwise answer the agent's question for the user."""
+    _prompt(unattended, "/speckit.implement")
+    _stop(unattended, QUESTION)
+
+    _prompt(unattended, "<task-notification>\n<task-id>a1</task-id>\n</task-notification>")
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
+# --- #1104: `wfctl ask`, which holds the run without reading a message --------
+
+
+def _asked(d: types.SimpleNamespace) -> list[str]:
+    return [e["text"] for e in read_events(d.agent_dir) if e.get("event") == "question"]
+
+
+def _run_ask(d: types.SimpleNamespace, text: str):
+    """`wfctl ask` on a file holding `text`, the way the skills say to run it."""
+    question = d.repo_root.parent / "question.txt"
+    question.write_text(text)
+    return runner.invoke(app, ["ask", "--from", str(question)])
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Let me know about the push.", "```\nShould I push?\n```", "Ready for a review slot.", ""],
+)
+def test_a_question_the_agent_records_holds_whatever_its_message_says(
+    unattended: types.SimpleNamespace, message: str,
+) -> None:
+    """C40. The question mark was the only thing that held the run for an
+    ordinary decision, so a request worded as a statement was sent on. The first
+    stop names the question, since the message may not, and an idle pane with no
+    reason looks like a crash."""
+    _prompt(unattended, "/speckit.implement")
+
+    result = _run_ask(unattended, QUESTION)
+
+    assert result.exit_code == 0, result.output
+    assert WAITING in " ".join(result.output.split())
+    out = _stop(unattended, message)
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _stop(unattended, message) is None
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_only_the_users_reply_closes_a_recorded_question(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C41. A restart types `/start-session`, and `report-action` lifts a hold
+    `report-block` filed. Neither is the user's answer."""
+    _prompt(unattended, "/speckit.implement")
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+
+    _prompt(unattended, "/start-session")
+    assert runner.invoke(app, ["report-action", QUESTION]).exit_code == 0
+    assert _held(unattended) == ("approval", WAITING)
+
+    _prompt(unattended, "yes, push it")
+    assert _held(unattended) is None
+
+
+def test_asking_in_the_message_too_records_one_question(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C42. The skills tell the agent to do both, so this is the usual case. The
+    user sees the question once, and one reply closes it."""
+    _prompt(unattended, "/speckit.implement")
+    for _ in range(2):
+        assert _run_ask(unattended, QUESTION).exit_code == 0
+    assert _asked(unattended) == [QUESTION]
+
+    message = f"The work is done. {QUESTION}"
+    out = _stop(unattended, message)
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _stop(unattended, message) is None
+
+    _prompt(unattended, "yes, push it")
+    assert _held(unattended) is None
+
+
+def test_a_question_that_contains_the_open_one_is_recorded(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C47. The command printed ✓ over the longer question and logged nothing,
+    so after a restart a "yes" would have answered the shorter one."""
+    _prompt(unattended, "/speckit.implement")
+    longer = "Should I push? And should I delete the release tag?"
+    assert _run_ask(unattended, "Should I push?").exit_code == 0
+
+    assert _run_ask(unattended, longer).exit_code == 0
+
+    assert _held(unattended) == ("approval", f'waiting for a reply: "{longer}"')
+
+
+def test_a_message_ending_on_part_of_the_question_keeps_the_rest(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C50. The hook reads only a message's last sentence, so an agent that
+    repeats what it recorded would leave status showing "Should I go on?"."""
+    _prompt(unattended, "/speckit.implement")
+    asked = "The push deletes the release tag. Should I go on?"
+    assert _run_ask(unattended, asked).exit_code == 0
+
+    out = _stop(unattended, f"The work is done. {asked}")
+
+    assert out is not None and out["systemMessage"].endswith(f'"{asked}"')
+    assert _held(unattended) == ("approval", f'waiting for a reply: "{asked}"')
+
+
+RECORDED = "The push deletes the release tag. Should I run git push?"
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Shall I go ahead?", "Should I run `git push`?", f"{RECORDED} Sound good?"],
+)
+def test_a_question_in_a_message_never_replaces_the_recorded_one(
+    unattended: types.SimpleNamespace, message: str,
+) -> None:
+    """C54. The hook stored the message's last question over the one the agent
+    recorded. After a restart, a "yes" to "Sound good?" would have approved a
+    push without the user reading about the tag."""
+    _prompt(unattended, "/speckit.implement")
+    assert _run_ask(unattended, RECORDED).exit_code == 0
+
+    out = _stop(unattended, message)
+
+    held = f'waiting for a reply: "{RECORDED}"'
+    assert out is not None and out["systemMessage"].endswith(held)
+    assert _held(unattended) == ("approval", held)
+    assert _stop(unattended, message) is None
+    assert _held(unattended) == ("approval", held)
+
+    _prompt(unattended, "yes, push it")
+    assert _held(unattended) is None
+
+
+def test_recording_the_question_a_message_asked_keeps_it_from_being_replaced(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C55. A new session repeats the open question and records it. The command
+    skipped a question that was already open, so the next message could still
+    replace it."""
+    _prompt(unattended, "/speckit.implement")
+    _stop(unattended, QUESTION)
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+
+    assert _stop(unattended, "Sound good?") is None
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_a_recorded_question_hidden_by_another_hold_prints_once_it_clears(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C56. The first stop marked the question as shown while it printed a
+    refusal instead. Once that cleared, the run stopped with no reason on
+    screen."""
+    _prompt(unattended, "/speckit.implement")
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+    assert runner.invoke(app, ["report-block", "push", "--reason", "denied"]).exit_code == 0
+    out = _stop(unattended, "Let me know.")
+    assert out is not None and "push" in out["systemMessage"]
+
+    assert runner.invoke(app, ["report-action", "push"]).exit_code == 0
+
+    out = _stop(unattended, "Let me know.")
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _stop(unattended, "Let me know.") is None
+
+
+def test_a_question_recorded_in_the_users_turn_prints_after_a_restart(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C57. A stop in the user's own turn prints nothing, so it can't count as
+    showing the question. The restarted session is where the user needs it."""
+    _prompt(unattended, "what's left?")
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+    assert _stop(unattended, "Let me know.") is None
+
+    _prompt(unattended, "/start-session")
+
+    out = _stop(unattended, "Still waiting.")
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _held(unattended) == ("approval", WAITING)
+
+
+def test_asking_with_auto_approve_off_records_nothing(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C43. The user is at the prompt. A question kept from an attended session
+    would hold the run as soon as they turned auto-approve on."""
+    _prompt(storyctl_dir, "/speckit.implement")
+
+    result = _run_ask(storyctl_dir, QUESTION)
+
+    assert result.exit_code == 0, result.output
+    assert "auto-approve is off" in result.output
+    assert _asked(storyctl_dir) == []
+
+
+@pytest.mark.parametrize("text", ["", "  \n ", "\x1b\x07"])
+def test_asking_nothing_is_refused(unattended: types.SimpleNamespace, text: str) -> None:
+    """C44. Status skips an empty question, so exiting 0 would tell the agent
+    the run is held when it isn't."""
+    _prompt(unattended, "/speckit.implement")
+
+    result = _run_ask(unattended, text)
+
+    assert result.exit_code == 1 and "empty" in result.output
+    assert _asked(unattended) == []
+
+
+def test_a_question_file_that_cant_be_read_is_refused(
+    unattended: types.SimpleNamespace, tmp_path: Path,
+) -> None:
+    """C44, for a mistyped path and for bytes that aren't text."""
+    _prompt(unattended, "/speckit.implement")
+    (tmp_path / "binary").write_bytes(b"\xff\xfe\xff")
+
+    for name in ("missing", "binary"):
+        result = runner.invoke(app, ["ask", "--from", str(tmp_path / name)])
+        assert result.exit_code == 1 and "can't read" in result.output
+    assert _asked(unattended) == []
+
+
+def test_a_recorded_question_is_kept_as_one_clean_line(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C45. Status prints it on a terminal, and `[/b]` is markup to rich. The
+    agent wrote this text to be the question, so a leading `__` is part of it."""
+    _prompt(unattended, "/speckit.implement")
+
+    assert _run_ask(unattended, "Drop [/b]\n\x1bnow?").exit_code == 0
+    assert _asked(unattended)[-1] == "Drop [/b] now?"
+    assert _run_ask(unattended, "__init__.py should go?").exit_code == 0
+    assert _asked(unattended)[-1] == "__init__.py should go?"
+
+
+def test_a_question_too_long_to_show_is_refused(unattended: types.SimpleNamespace) -> None:
+    """C51. The Stop hook cuts the start, since its text always ends at the
+    question mark. Here the question often comes above its options, so a cut
+    would leave the user with options and no question."""
+    _prompt(unattended, "/speckit.implement")
+    question = "How do you want to go on? "
+
+    result = _run_ask(unattended, question + "1. Run the full suite. " * 10)
+
+    assert result.exit_code == 1 and "200" in result.output
+    assert _asked(unattended) == []
+    assert _run_ask(unattended, question.ljust(200, "a")).exit_code == 0
+    assert len(_asked(unattended)[-1]) == 200
+
+
+@pytest.mark.parametrize("fields", [None, {}, {"reply": True, "branch": "500-other"}])
+def test_asking_where_no_reply_is_logged_is_refused(
+    unattended: types.SimpleNamespace, fields: dict | None,
+) -> None:
+    """C48. Only the prompt hook logs a reply. An agent without that hook, or
+    with one from an older wfctl, would hold the run with nothing able to close
+    the question."""
+    if fields is not None:
+        append_event(unattended.agent_dir, "prompt", session="s1", kind="user", **fields)
+
+    result = _run_ask(unattended, QUESTION)
+
+    assert result.exit_code == 1 and "reply" in result.output
+    assert _held(unattended) is None
+
+
+def test_a_question_typed_into_the_command_is_refused(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C49. Inside double quotes, the shell runs a command in backticks before
+    wfctl starts, so asking whether to push would push."""
+    _prompt(unattended, "/speckit.implement")
+
+    assert runner.invoke(app, ["ask", QUESTION]).exit_code != 0
+    assert _asked(unattended) == []
+
+
+@pytest.mark.parametrize("skill", ["start-session", "speckit-orchestrate"])
+def test_both_skills_tell_the_agent_to_record_its_question(skill: str) -> None:
+    """C46. A command no skill names is never run, and one the skill may not
+    run stops at a permission prompt with nobody there. The question comes from
+    a file, for the reason C49 gives, and a file written with `echo` would run
+    the command just the same."""
+    text = (
+        Path(_auto_continue.__file__).parents[1] / "agents" / "skills" / skill / "SKILL.md"
+    ).read_text()
+
+    assert "wfctl ask --from <file>" in text
+    assert 'wfctl ask "' not in text
+    assert "with your file tool" in " ".join(text.split())
+    assert "Bash(wfctl ask*)" in text.split("---")[1]
+    assert " Write " in text.split("---")[1]

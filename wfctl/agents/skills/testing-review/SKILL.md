@@ -268,6 +268,49 @@ about.
 The two shipped examples show the two shapes the no-spec route meets most:
 `examples/light-plan-report.md` and `examples/exemption-claim-report.md`.
 
+### Recording the round
+
+This section is for the agent that started the reviewer, not the reviewer,
+which doesn't decide what happens to a finding. Each review overwrites
+`testing-review.md`, so wfctl keeps one record per round in the spec folder's
+`findings/testing-review/`. wfctl reads the report and writes an entry for
+every `TR` finding in it. A reassessment is a round of its own, so record it
+too. Record at two points:
+
+1. **Once the review finishes**, with the table `[]` when nothing is decided
+   yet.
+2. **Before a reviewer overwrites the report**, with what was decided about its
+   findings, such as after the `/test-planning` run that fixed some of them.
+
+Write the table to a scratch file outside the state directory, the spec folder,
+and the repository, such as one in your host's scratch folder. Those three
+get pushed, and the table can hold details of a security finding that the
+round's record leaves out. Then run:
+
+```bash
+wfctl review findings --report testing-review --file <scratch folder>/round-table.json
+```
+
+The table lists only the findings you decided, and the rest are recorded as
+undecided:
+
+```json
+[
+  {"id": "TR-001", "disposition": "applied",
+   "evidence": {"kind": "doc", "ref": "test-plan.md 4d8e0b2a6c1f3e5d7b9a0c2e4f6a8b1d3c5e7f90"}},
+  {"id": "TR-004", "disposition": "escalated", "evidence": {"kind": "doc", "ref": "test-plan.md Escalations E1"}}
+]
+```
+
+A finding fixed in the test plan cites `test-plan.md` and the identity of its
+planned part after the edit, from the command `### Inputs and their identities`
+gives. wfctl refuses the identity the review read, since nothing changed, and
+refuses the fix when the report has no planned part row. Cite the commit that
+fixed it, or leave the finding out of the table. A finding fixed in another
+planning file cites that file and `cat <file> | git hash-object --stdin`. Mark
+a security finding with `"security": true`, and leave out its `summary`, its
+`rule`, and any other `ref` unless the trunk lets wfctl file security findings.
+
 ### What it doesn't do
 
 The pre-code reviewer doesn't read the change's code, since it judges the

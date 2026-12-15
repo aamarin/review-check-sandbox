@@ -33,6 +33,8 @@ _REVIEW_NAMES = {"reviews", "run.json", "findings.json", "brief.md", "last-revie
 # The modules that handle runs. Elsewhere `f"{slug}.md"` names a record or a
 # skill, so only here does it name a report.
 _HANDLES_RUNS = ("_review.py", "_review_gate.py", "evidence/")
+# The plan and testing reviews' reports, which are in the spec folder.
+_READS_SPEC_REPORTS = "evidence/_rounds.py"
 
 
 def _text(node: ast.expr) -> str:
@@ -94,7 +96,7 @@ def test_only_the_folders_module_builds_a_path_under_reviews() -> None:
         if path == OWNER:
             continue
         name = path.relative_to(PACKAGE).as_posix()
-        handles_runs = name.startswith(_HANDLES_RUNS)
+        handles_runs = name.startswith(_HANDLES_RUNS) and name != _READS_SPEC_REPORTS
         found += [f"{name}:{n}" for n in _found_in(path.read_text(encoding="utf-8"), handles_runs)]
     assert found == []
 
