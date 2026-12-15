@@ -537,7 +537,7 @@ def test_the_test_plan_exclusion_names_both_checks_that_catch_a_refinement() -> 
     exclusion still named it as what catches a refined test plan, which is
     false on the `done` rows."""
     check = _input_check()
-    item = check[check.index("4. `test-plan.md`.") : check.index("For each checked row")]
+    item = check[check.index("4. `test-plan.md (planned part)`") : check.index("For each checked row")]
 
     assert "`Assessment` check" in item
 

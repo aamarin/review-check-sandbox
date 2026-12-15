@@ -148,9 +148,9 @@ review round. The checked rows are every row except four:
    after a re-review.
 3. `plan-review.md`. A report records no row for itself, and a row naming the
    file it sits in can never match. Skip one if an older report carries it.
-4. `test-plan.md`. The review records it as an input, and the testing
-   reviewer then writes its `Assessment` section (section 6), so the row never
-   matches afterwards. The planned part comparison below catches a test plan
+4. `test-plan.md (planned part)`, or `test-plan.md` in an older report. The
+   first isn't a path, and the second holds the whole file's hash, which a new
+   `Assessment` changes. The planned part comparison below catches a test plan
    refined since the review, and on the `done` rows the `Assessment` check
    does.
 
@@ -220,7 +220,7 @@ may be empty.
 An open BLOCKER that cites `test-plan.md` and not `plan.md` also means review.
 A finding carried from the testing review cites `test-plan.md` in its
 evidence (section 4), so an open one routes the same way.
-Revise mode edits only `plan.md`, and the `test-plan.md` row is never checked, so without this
+Revise mode edits only `plan.md`, and the test plan's row is never checked, so without this
 rule a revise run would repeat with nothing to change until the stall count
 stopped the pipeline. The review refines the test plan before it starts, as
 section 4 says, and the review cap stops a run whose refinement leaves the gap
@@ -531,6 +531,10 @@ The method names no pipeline, so the review run supplies these to it:
    `.agents/skills` isn't present).
 5. The inputs section 1 found changed, when it found any.
 6. The test plan, `FEATURE_DIR/test-plan.md`, with the role `test plan`. The
+   report lists it as `test-plan.md (planned part)`, with the identity from the
+   planned part command in section 1 or `absent`, and has no row for the whole
+   file. A re-review compares that row using the same command. `wfctl review
+   findings` reads the row to check that a fix changed the test plan. The
    method reads it with its verification lens against the spec, and reports
    each gap in it as a finding like any other: an obligation with no case, a
    requirement no obligation traces, or an outcome no source states. If the

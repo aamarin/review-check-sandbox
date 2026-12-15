@@ -464,13 +464,6 @@ def _is_document_fix(decision: dict) -> bool:
             and decision.get("evidence", {}).get("kind") == "doc")
 
 
-def _rows_read(root: Path, review: str) -> dict[str, str]:
-    """The identity of each input `review`'s current report says it read."""
-    report = root / f"{review}.md"
-    text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
-    return _plan_review.reviewed_identities(text)
-
-
 def _document_problems(
     spec_dir: Path, review: str, finding: str, ref: str | None, stored: dict,
 ) -> list[str]:
@@ -493,25 +486,18 @@ def _document_problems(
             return [f"{finding}: no file {named} in the spec folder"]
         name = path.relative_to(root).as_posix()
         if name == _TEST_PLAN:
-            now = _plan_review.planned_part_identity(path)
-            # Only the testing review records the part that its own write leaves alone.
-            source, row = TESTING, f"{_TEST_PLAN} (planned part)"
+            # A reviewer and the implementer write below the planned part, so
+            # the whole file can change with nothing fixed.
+            now, row = _plan_review.planned_part_identity(path), f"{_TEST_PLAN} (planned part)"
         else:
-            now, source, row = _plan_review.identity(path), review, name
-        read = _rows_read(root, source).get(row)
-        if (review, name) == (PLAN, _TEST_PLAN):
-            # The testing report can be from an earlier round, since a plan review
-            # runs when the testing reviewer can't. The plan review's own row shows
-            # whether the file changed since, but not which part of it did.
-            whole = _rows_read(root, PLAN).get(_TEST_PLAN)
-            if whole is None or whole == "absent":
-                source, row, read = PLAN, _TEST_PLAN, whole
-            elif read is not None and whole == _plan_review.identity(path):
-                source, read = PLAN, now
+            now, row = _plan_review.identity(path), name
+        # Only this review's own report, since another one can be from another round.
+        report = root / f"{review}.md"
+        text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
+        read = _plan_review.reviewed_identities(text).get(row)
     except (OSError, RuntimeError, ValueError) as e:
         return [f"{finding}: can't read {named}: {e}"]
-    # Checked when it was first stored. The testing reviewer can have read the
-    # fixed test plan since, and its report then lists this same identity.
+    # Checked when it was first stored, and the file can have changed since.
     if _is_document_fix(stored) and stored["evidence"].get("ref") == ref:
         return []
     # A security finding's identity was checked and then left out of the record,
@@ -521,11 +507,11 @@ def _document_problems(
     # Both files are always reviewed, so a missing row doesn't mean the fix added
     # the file. Any other file with no row can be one the fix added.
     if read is None and (name == _TEST_PLAN or (review, name) == (PLAN, "plan.md")):
-        return [f"{finding}: no row in {source}.md gives the {row} that was reviewed, so wfctl "
+        return [f"{finding}: no row in {review}.md gives the {row} that was reviewed, so wfctl "
                 f"can't tell whether {name} changed. Cite the commit that fixed it, or leave {finding} out of the table "
                 "to record it as undecided"]
     if given == read:
-        return [f"{finding}: {given} is the {name} the review read, as {source}.md lists it, so it "
+        return [f"{finding}: {given} is the {name} the review read, as {review}.md lists it, so it "
                 f"shows no change{keep}"]
     if given != now:
         return [f"{finding}: {given} isn't {name}'s current identity, which is {now}{keep}"]
