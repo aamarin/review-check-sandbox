@@ -85,3 +85,4 @@ The count depends on the reviewer's judgment, and the rule is checked by a revie
 - 2026-12-15  accepted  — Andre, in the #1039 session, after the final checks on PR #1195 passed.
 - 2026-12-15  amended   — #1190 gap 6: the exception reads the trunk's setting, and stays on when that read fails
 - 2026-12-15  amended   — #1190 gaps 9 and 10: wfctl counts before each fix, the reviewer's count stays as a check afterward, and the security exception has its own record
+- 2026-12-15  accepted  — Andre, in the #1190 session, for the gaps 9 and 10 amendment
