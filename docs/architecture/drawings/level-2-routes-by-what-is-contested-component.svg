@@ -45,7 +45,7 @@
   <text x="830" y="193" text-anchor="middle" class="name">one record</text>
   <text x="830" y="212" text-anchor="middle" class="label">proposed</text>
   <path d="M150,198 H213" class="edge" marker-end="url(#arrow)"/>
-  <text x="181" y="188" text-anchor="middle" class="label">asks</text>
+  <text x="181" y="188" text-anchor="middle" class="label">goes to</text>
   <path d="M345,170 V102 H478" class="edge" marker-end="url(#arrow)"/>
   <text x="412" y="120" text-anchor="middle" class="label">earns modeling</text>
   <path d="M300,226 V308 H478" class="edge" marker-end="url(#arrow)"/>
