@@ -451,12 +451,11 @@ def _is_document_fix(decision: dict) -> bool:
             and decision.get("evidence", {}).get("kind") == "doc")
 
 
-def _found_no_test_plan(root: Path) -> bool:
-    """Whether the plan review looked for the test plan and found none. Its
-    whole-file hash says nothing here, since a new assessment changes it too."""
-    report = root / f"{PLAN}.md"
+def _rows_read(root: Path, review: str) -> dict[str, str]:
+    """The identity of each input `review`'s current report says it read."""
+    report = root / f"{review}.md"
     text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
-    return _plan_review.reviewed_identities(text).get(_TEST_PLAN) == "absent"
+    return _plan_review.reviewed_identities(text)
 
 
 def _document_problems(
@@ -482,16 +481,20 @@ def _document_problems(
         name = path.relative_to(root).as_posix()
         if name == _TEST_PLAN:
             now = _plan_review.planned_part_identity(path)
-            # Both reviews of a round read the same test plan, and only the
-            # testing review records the part that its own write leaves alone.
+            # Only the testing review records the part that its own write leaves alone.
             source, row = TESTING, f"{_TEST_PLAN} (planned part)"
         else:
             now, source, row = _plan_review.identity(path), review, name
-        report = root / f"{source}.md"
-        text = report.read_text(encoding="utf-8", errors="replace") if report.is_file() else ""
-        read = _plan_review.reviewed_identities(text).get(row)
-        if read is None and name == _TEST_PLAN and _found_no_test_plan(root):
-            read = "absent"
+        read = _rows_read(root, source).get(row)
+        if (review, name) == (PLAN, _TEST_PLAN):
+            # The testing report can be from an earlier round, since a plan review
+            # runs when the testing reviewer can't. The plan review's own row shows
+            # whether the file changed since, but not which part of it did.
+            whole = _rows_read(root, PLAN).get(_TEST_PLAN)
+            if whole is None or whole == "absent":
+                source, row, read = PLAN, _TEST_PLAN, whole
+            elif read is not None and whole == _plan_review.identity(path):
+                source, read = PLAN, now
     except (OSError, RuntimeError, ValueError) as e:
         return [f"{finding}: can't read {named}: {e}"]
     # Checked when it was first stored. The testing reviewer can have read the
