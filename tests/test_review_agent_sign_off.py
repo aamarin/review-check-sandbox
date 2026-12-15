@@ -142,6 +142,60 @@ def test_a_deleted_branchs_grant_signs_nothing_off_on_a_new_one(
     assert not (state(tmp_path) / "reviews" / "agent-sign-off.json").exists()
 
 
+def old_rounds(tmp_path: Path, *groups: str) -> None:
+    """Four rounds of each group that an older wfctl left at the top of the
+    folder."""
+    for group in groups:
+        for n in range(1, 5):
+            (tmp_path / "state" / "rounds" / group / f"{n:03d}").mkdir(parents=True)
+
+
+@pytest.mark.parametrize("groups", [("security", "code"), ("code",)])
+def test_old_rounds_alone_give_the_agent_no_sign_off(
+    tmp_path: Path, repo: Path, groups: tuple[str, ...],
+) -> None:
+    """C12 of #1212. Nobody reviewed this branch, so a sign-off here would cover
+    commits no reviewer read. With old rounds in `code` alone, `security` still
+    has rounds left, and running them can't lead to a sign-off either."""
+    grant(tmp_path)
+    old_rounds(tmp_path, *groups)
+    tip = fix(repo)
+
+    result = sign(tip)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines() == [
+        f"✗ {groups[0]} reached the cap on rounds from an older wfctl, which name no branch.",
+        STOP.format(tip[:7]),
+    ]
+    assert_nothing_written(tmp_path, repo, tip)
+    coverage = _review.pending_at_head(repo, "637-x", for_status=True)
+    assert coverage.capped == groups
+    assert (coverage.agent_may_sign, coverage.agent_sign_off_open) == (False, False)
+    assert "agent-sign-off" not in run("status").output
+    refused = run("review", "start", "code")
+    assert "agent signs off" not in refused.output
+    assert "agent-sign-off" not in refused.output
+    assert "Ask the user to sign off" in refused.output
+
+
+def test_rounds_run_after_a_sign_off_past_old_ones_let_the_agent_sign(
+    tmp_path: Path, repo: Path, terminal: None,
+) -> None:
+    """C52 of #1212. The old count never drops, so a check that ignored the user's
+    sign-off would refuse the agent on this issue for good."""
+    grant(tmp_path)
+    old_rounds(tmp_path, "security", "code")
+    head = fix(repo)
+    person = run("review", "sign-off", input=f"{head[:7]}\n")
+    assert person.exit_code == 0, person.output
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 0, result.output
+
+
 def test_the_agents_sign_off_names_its_branch_in_the_log(tmp_path: Path, repo: Path) -> None:
     """`wfctl timings` groups events by the branch each one names, so a sign-off
     that names none counts for no branch (#1196)."""

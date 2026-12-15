@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import BRANCH_ID
+from tests.test_review import commit, git
 from wfctl import _review
+from wfctl._evidence import pr_verification_block
 from wfctl.core import _paths
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -122,3 +124,157 @@ def test_start_and_status_count_the_same_rounds(
     assert _review.rounds_in_window(agent, "code", BRANCH_ID, rounds) == 4
     assert refused.exit_code == 1, refused.output
     assert "code has run 4 of 4 rounds" in refused.output
+
+
+# --- what old state does to a command, and what a command does to it --------------
+
+
+@pytest.fixture(params=["one branch", "both branches"])
+def old_folder(
+    request: pytest.FixtureRequest, shared_worktrees: types.SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> types.SimpleNamespace:
+    """A folder an older wfctl used, with auto-approve on, a sign-off, a passed
+    verify, and one code review at its top. Its events all name `11-aaa`, or name
+    both branches.
+
+    Real commands write the files in `11-aaa`'s own folder, and they're moved to
+    the top without the branch ID, which an older wfctl didn't save.
+    """
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    shared = shared_worktrees
+    commit(shared.paths["11-aaa"], "wfctl.json", '{"verify": [["true"]]}')
+    git(shared.paths["22-bbb"], "merge", "-q", "--ff-only", "11-aaa")
+    shared.head = git(shared.paths["11-aaa"], "rev-parse", "HEAD")
+    for args, typed in (
+        (["start"], None), (["auto-approve", "on"], None), (["verify"], None),
+        (["review", "start", "code"], None), (["review", "sign-off"], f"{shared.head[:7]}\n"),
+    ):
+        done = shared.run("11-aaa", *args, input=typed)
+        assert done.exit_code == 0, done.output
+    own = _paths.resolve_agent_dir(shared.repo, "11-aaa")
+    for name in ("mode.json", "reviews/sign-off.json"):
+        record = json.loads((own / name).read_text())
+        record.pop("branch_id", None)
+        (own / name).write_text(json.dumps(record))
+    if request.param == "both branches":
+        with (own / "events.jsonl").open("a") as log:
+            log.write(json.dumps({
+                "ts": "2026-12-01T00:00:00Z", "event": "start", "branch": "22-bbb",
+                "step": "brainstorm",
+            }) + "\n")
+    for path in own.iterdir():
+        path.rename(shared.folder / path.name)
+    return shared
+
+
+def test_old_approvals_and_results_count_for_no_branch(
+    old_folder: types.SimpleNamespace,
+) -> None:
+    """C11. Both branches hold the commit that was signed off and verified, so
+    nothing but the folder keeps the old files from counting here."""
+    for branch in ("11-aaa", "22-bbb"):
+        status = old_folder.run(branch, "status", "--json")
+        root = old_folder.use(branch)
+
+        assert json.loads(status.output)["auto_approve"] is False, branch
+        assert old_folder.head in _review.pending_at_head(root, branch).pending.get("code", ())
+        assert pr_verification_block(root) is not None, branch
+
+
+def top_of(folder: Path) -> dict[str, bytes]:
+    """Every file an older wfctl left, by path. Branch folders are left out."""
+    return {
+        str(p.relative_to(folder)): p.read_bytes()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file() and p.relative_to(folder).parts[0] != "work"
+    }
+
+
+def test_no_command_changes_the_old_files(old_folder: types.SimpleNamespace) -> None:
+    """C16. wfctl can't tell whose they are, so a user may still want them as they
+    were."""
+    shared, before = old_folder, top_of(old_folder.folder)
+    assert {"mode.json", "events.jsonl", "verify.json", "reviews/sign-off.json"} <= set(before)
+    sign = f"{shared.head[:7]}\n"
+    ran = []
+    for branch in ("11-aaa", "22-bbb"):
+        for args, typed in (
+            (["start"], None), (["status"], None), (["doctor"], None),
+            (["auto-approve", "on"], None), (["review", "start", "code"], None),
+            (["review", "check", "code"], None),
+            (["review", "agent-sign-off", "--head", shared.head[:7]], None),
+            (["review", "sign-off"], sign), (["auto-approve", "off"], None),
+            (["verify"], None), (["measure"], None), (["timings"], None), (["end"], None),
+            (["hook", "worktree-remove"], None),
+        ):
+            result = shared.run(branch, *args, input=typed)
+            assert result.exception is None or isinstance(result.exception, SystemExit), args
+            ran.append((args[0], result.exit_code))
+            assert top_of(shared.folder) == before, (branch, args)
+    # A command that refused everything would change nothing either.
+    assert [name for name, code in ran if code] == ["review", "review"] * 2, ran
+
+
+OLD_NAMES = [
+    "events.jsonl", "mode.json", "verify.json", "verify-light.json", "pre-open.json",
+    "session-summary.md", "reviews/", "rounds/", "unsaved/",
+]
+
+
+@pytest.mark.parametrize("name", OLD_NAMES)
+@pytest.mark.parametrize("command", ["start", "doctor"])
+def test_start_and_doctor_name_the_old_state(
+    shared_worktrees: types.SimpleNamespace, command: str, name: str,
+) -> None:
+    """C17. The user has to learn why auto-approve turned off and where the extra
+    rounds came from. It's not a fault in the repository, so `doctor` passes."""
+    path = shared_worktrees.folder / name.rstrip("/")
+    path.parent.mkdir(exist_ok=True)
+    path.mkdir() if name.endswith("/") else path.write_text("")
+
+    result = shared_worktrees.run("11-aaa", command)
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    first = (
+        f"ℹ {shared_worktrees.folder} holds state from an older wfctl that names no "
+        f"branch: {name}"
+    )
+    assert first in lines
+    assert lines[lines.index(first) + 1] == (
+        "  It grants nothing, and wfctl won't change it. Its review rounds still count."
+    )
+
+
+@pytest.mark.parametrize("command", ["start", "doctor"])
+def test_a_folder_with_no_old_state_gets_no_notice(
+    shared_worktrees: types.SimpleNamespace, command: str,
+) -> None:
+    """C18. The folder may be a Git repository, and it holds each project's
+    folder."""
+    (shared_worktrees.folder / ".git").mkdir(parents=True)
+    (shared_worktrees.folder / "work").mkdir()
+
+    result = shared_worktrees.run("11-aaa", command)
+
+    assert result.exit_code == 0, result.output
+    assert "older wfctl" not in result.output
+
+
+def test_a_sign_off_past_old_rounds_opens_a_full_window(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C51. A sign-off that left the old rounds out of its counts would keep the
+    group at the cap for good."""
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    shared = shared_worktrees
+    old_tally(shared.folder, "code", 4)
+    signed = shared.run("11-aaa", "review", "sign-off", input=f"{shared.head[:7]}\n")
+    assert signed.exit_code == 0, signed.output
+    commit(shared.paths["11-aaa"], "later")
+
+    result = shared.run("11-aaa", "review", "start", "code")
+
+    assert result.exit_code == 0, result.output
+    assert "round 1 of 4" in result.output
