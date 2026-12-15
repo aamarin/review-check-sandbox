@@ -70,8 +70,8 @@ the `writing-an-issue` skill. During implementation, file it at review.
 Until then, append each finding you leave open under `## In Flight` (step 8
 says where): a deferred one waiting to be filed, and a material one that's
 unfixed or unverified. Name this branch in each entry (`git branch
---show-current`), since every branch writes to one handoff when
-`WFCTL_STATE_DIR` is set. A restarted session reads only the handoff, so carry
+--show-current`), since a reused branch name gets the earlier branch's
+handoff. A restarted session reads only the handoff, so carry
 it into each later handoff until it's fixed, filed, or rejected with the check
 that settled it. A later session that checks it and finds it wrong rejects it the
 same way, and the handoff it writes says how the entry closed (`end-session`

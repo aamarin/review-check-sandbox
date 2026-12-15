@@ -66,9 +66,9 @@ The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`,
 `stands`, and `deferred` entries are the lines under `## In Flight` that
 section 3 writes. An entry belongs to an open finding only when its feature is
 the last folder of this run's `FEATURE_DIR`, and its ID and title both match
-that finding in the report. Every branch shares one handoff when `WFCTL_STATE_DIR` is set, and
-IDs are unique only within one feature, so another feature's `PR-001` must not
-carry its ruling over to this one. An entry whose ID matches but whose title
+that finding in the report. A reused branch name gets the earlier branch's
+handoff, and IDs are unique only within one feature, so another feature's
+`PR-001` must not carry its ruling over to this one. An entry whose ID matches but whose title
 doesn't is about a different finding, so it doesn't count, and you tell the
 user about it instead of applying it.
 If the maintainer has said a rejected BLOCKER stands, replace its line with the

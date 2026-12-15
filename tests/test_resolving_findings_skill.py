@@ -681,7 +681,7 @@ def test_implement_grants_only_the_stdin_form_of_the_trailer_check() -> None:
 
 def test_a_maintainers_ruling_stays_on_the_finding_it_was_about() -> None:
     """A `stands` line named only the ID, and IDs are unique only within one
-    feature. With `WFCTL_STATE_DIR` set, every branch shares one handoff, so
+    feature. When every branch in a `WFCTL_STATE_DIR` shared one handoff,
     another feature's `PR-001` inherited the ruling, and a full review that
     renumbered its findings moved it to a different BLOCKER. End-session also
     hashed this branch's plan for every feature's rejection, which drops
@@ -699,8 +699,8 @@ def test_a_maintainers_ruling_stays_on_the_finding_it_was_about() -> None:
 
 
 def test_end_session_judges_only_its_own_entries_in_a_shared_handoff() -> None:
-    """With `WFCTL_STATE_DIR` set, every branch shares one handoff. End-session
-    limited itself to this feature's entries only for plan review lines, so a
+    """Every branch in a `WFCTL_STATE_DIR` once shared one handoff, and a reused
+    branch name still gets the earlier branch's. End-session limited itself to this feature's entries only for plan review lines, so a
     session could drop another branch's private pointer or open finding as
     closed (code run 009). Every entry the core appends names its branch, and
     end-session judges only an entry naming this branch or feature."""

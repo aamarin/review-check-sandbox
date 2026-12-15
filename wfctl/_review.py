@@ -1915,9 +1915,10 @@ def signed_off_rounds(agent_dir: Path, branch_id: str | None) -> dict[str, int] 
 def _in_window(used: int, recorded: Mapping[str, int] | None, group: str) -> int:
     """The rounds `group` started since the sign-off that recorded `recorded`.
 
-    A recorded count above `used` counts the whole branch. No path in wfctl
-    writes one, since both counts only grow, and read as written it would give
-    the group a window the cap never closes.
+    A recorded count above `used` counts the whole branch, since read as written
+    it would give the group a window the cap never closes. wfctl never lowers a
+    count, but one drops when the user moves an older wfctl's files out of a
+    shared folder after signing off, because the sign-off counted them.
     """
     start = (recorded or {}).get(group, 0)
     return used if start > used else used - start

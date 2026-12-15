@@ -191,7 +191,7 @@ same close as the hook; nothing here can tell the two apart, and it does not try
    keeps an open finding under `## In Flight` until it's fixed, filed, or
    rejected with the check that settled it, and rewriting the section from
    this session alone drops it.
-   If `WFCTL_STATE_DIR` is set, every branch shares one handoff. Then judge
+   A reused branch name gets the earlier branch's handoff. That's why you judge
    only an entry that names this branch (`git branch --show-current`) or this
    feature, the last folder of the `FEATURE_DIR` that `wfctl feature-paths`
    prints, and carry every other entry word for word, including one that

@@ -860,12 +860,16 @@ fails. A failure prints one `⚠` line and doesn't change the command's exit
 code. Removing the label stops these collections, and what was already
 collected stays.
 
-If `WFCTL_STATE_DIR` is set, every branch writes to one event log, and
-measure counts only the events that name the branch it measures. It leaves out
-an event that names no branch, such as an install recorded before wfctl added
-the field, since nothing shows which branch wrote it. Without
-`WFCTL_STATE_DIR`, each branch has its own log, and every event in it counts.
-Review runs don't name a branch, so a shared folder still mixes them.
+Each branch has its own event log and review runs, and all of them count. If
+you set `WFCTL_STATE_DIR` with an older wfctl, every branch wrote to one log at
+the top of that folder. Measure still reads that log, but counts only the events
+that name the branch. An older wfctl may have already measured events or review
+runs that belong to another branch. If the measurement holds one, `wfctl
+measure` ends with this line, and `uncertain` is `true` in `measurement.json`:
+
+```
+Uncertain: it holds events or review runs that may belong to another branch.
+```
 
 If the branch was never labelled, `--recover START END` adds a range you name,
 as two ISO 8601 times in UTC. On a branch you haven't measured before, that run
@@ -1161,7 +1165,7 @@ other features' folders included.
 
 The state root is the directory holding each branch's state dir, the one
 `wfctl state-dir` prints. It's `$XDG_STATE_HOME/wfctl/<project>`, or
-`WFCTL_STATE_DIR` when that's set. It normally sits outside every worktree and
+`$WFCTL_STATE_DIR/<project>` when that's set. It normally sits outside every worktree and
 needs no exception. When `XDG_STATE_HOME` points inside a checkout, the guard
 allows writes to it for the same reason. The exception covers the whole
 project, because a worktree handoff writes into the child branch's state dir
@@ -1930,7 +1934,7 @@ advance the pipeline.
 
 | Variable                | Description                                                  |
 |-------------------------|--------------------------------------------------------------|
-| `WFCTL_STATE_DIR`       | Override XDG state directory for the current session         |
+| `WFCTL_STATE_DIR`       | The folder that holds wfctl's state, instead of `$XDG_STATE_HOME/wfctl`. Each branch gets its own folder in it ([details](#keeping-state-in-your-own-folder)) |
 | `WFCTL_BRANCH`          | Override branch detection                                    |
 | `WFCTL_SPEC_DIR`        | Override spec directory root for one invocation (default: unset — falls through to the repo's `spec_root`, then `<repo>/specs`; see [`spec-root`](#where-your-specs-live-spec-root)) |
 | `WFCTL_ARCH_DIR`        | Override architecture record root for one invocation (default: unset — falls through to the repo's `arch_root`, then `<repo>/docs/architecture`) |
@@ -1939,3 +1943,40 @@ advance the pipeline.
 | `WFCTL_SESSION_ID`      | Opaque identity for the calling conversation, presented to `wfctl start`'s `--session-id`. Recorded verbatim and compared, never parsed; a caller presenting a different identity than the branch's recorded holder takes it over. Overrides the session variable of the agent `WFCTL_AGENT` names; with neither, every gate behaves as it did before session ids existed. See the `WFCTL_AGENT` paragraphs under [Seeding project config](#seeding-project-config-install-config) above |
 | `WFCTL_RESTART_THRESHOLD` | Tokens in the context window at which `hook session-restart` restarts a pane (default `200000`; `0` turns it off). Read from the environment the pane was launched from, because it follows the model's window rather than the repo |
 | `XDG_STATE_HOME`        | Base for XDG state path (default: `~/.local/state`)          |
+
+### Keeping state in your own folder
+
+wfctl keeps each branch's state in `$XDG_STATE_HOME/wfctl/<project>/<branch>`.
+If you set `WFCTL_STATE_DIR`, it uses `$WFCTL_STATE_DIR/<project>/<branch>`
+instead. Branches and projects can share the folder without reading each other's
+approvals, reviews, verify results, or handoffs. `wfctl state-dir` prints the
+current branch's folder.
+
+An older wfctl put every branch's state at the top of the folder you named. This
+wfctl doesn't change those files, and `wfctl start` and `wfctl doctor` tell you
+when they're there. Old approvals and verify results don't count for any branch.
+Old review rounds do count, for every branch that uses the folder, because
+wfctl can't tell which branch ran them. If they alone reach the round cap, the
+agent can't sign off, so you run `wfctl review sign-off`.
+
+### After you upgrade
+
+Auto-approve and your sign-offs now count only for the branch you gave them to.
+A new branch that reuses the name of a deleted one doesn't inherit them. An older
+wfctl didn't save which branch an approval was for, so redo these on each open
+branch:
+
+1. Run `wfctl auto-approve on` again if you want auto-approve. It reads as off
+   until you do.
+2. Run `wfctl review sign-off` again if you need more review rounds. In the
+   default setup, an old sign-off still covers its commits, but it no longer
+   opens extra rounds.
+
+If you set `WFCTL_STATE_DIR`, old sign-offs and verify results don't count at all,
+so also do these:
+
+1. Run `wfctl review sign-off` again for the commits you had signed off.
+2. Run `wfctl verify` again.
+
+`wfctl status` names an approval in the branch's folder that doesn't count, and
+why.
