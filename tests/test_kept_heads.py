@@ -6,6 +6,8 @@ hook runs. No test deletes a worktree.
 """
 from __future__ import annotations
 
+import errno
+import fcntl
 import json
 import os
 import shutil
@@ -560,7 +562,7 @@ def test_a_git_call_that_stalls_is_stopped_and_blocks_no_later_removal(
 
     assert code == 0, out
     assert co.states() == {head: "timed-out"}
-    assert "⚠ couldn't keep 1 review commit (Git took longer than 60 seconds)" in out
+    assert "⚠ couldn't keep 1 review commit (Git took too long)" in out
     assert time.monotonic() - started < 20
     assert list(scratch.iterdir()) == []
     assert _ended(int(child.read_text())), "git's child process is still running"
@@ -1056,6 +1058,72 @@ def test_branches_that_share_a_pinned_state_folder_keep_their_own_bundles(
     assert two.states() == {first: "bundle-elsewhere", second: "kept"}
     _restores(co.bundle, co.remote, tmp_path / "fresh-1", first)
     _restores(two.bundle, co.remote, tmp_path / "fresh-2", second)
+
+
+@pytest.mark.parametrize("failure", ["out of time", "unreadable bundle"])
+def test_a_failed_removal_never_hides_an_earlier_bundle(
+    failure: str, co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failed removal's reason replaced `kept` in the shared list. The next
+    one then called a commit missing while the first branch's bundle held it."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
+    first = co.dropped("a")
+    co.remove()
+    others = []
+    for branch in ("41-other", "42-third"):
+        wt = tmp_path / branch
+        _git(co.main, "worktree", "add", "-q", "-b", branch, str(wt), "main")
+        others.append(Checkout(co.remote, co.main, wt, branch))
+    co.prune(first)
+    failed, last = others
+    with monkeypatch.context() as m:
+        if failure == "out of time":
+            m.setattr(_kept_heads, "_GIT_TIMEOUT", 0.0)
+        else:
+            failed.folder.mkdir(parents=True)
+            failed.bundle.write_text("not a bundle\n")
+        failed.remove()
+    assert failed.states()[first] in ("timed-out", "old-bundle-unreadable")
+
+    last.remove()
+
+    assert last.states() == {first: "bundle-elsewhere"}
+
+
+def test_a_lock_the_disk_cant_give_still_leaves_a_list(
+    co: Checkout, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Some network home folders refuse every lock. That error skipped the
+    list, so nothing recorded which commits were about to be lost."""
+    head = co.dropped("a")
+
+    def refuse(*_args: Any) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+
+    co.remove()
+
+    assert co.states() == {head: "cannot-write"}
+    assert not co.bundle.exists()
+
+
+def test_a_stalled_folder_lookup_is_stopped_and_listed(
+    co: Checkout, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finding the private folder asks Git for the project's name. That call had
+    no time limit, so a Git that never answered would hold up the removal."""
+    head = co.dropped("a")
+
+    def stall(*_args: Any, timeout: float | None = None) -> Path:
+        assert timeout is not None, "the lookup has no time limit"
+        raise subprocess.TimeoutExpired("git", timeout)
+
+    monkeypatch.setattr(core, "private_dir", stall)
+
+    co.remove()
+
+    assert co.states() == {head: "timed-out"}
 
 
 def test_a_bundle_that_appears_before_the_list_is_written_counts(

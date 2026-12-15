@@ -94,6 +94,29 @@ def test_the_first_write_under_a_home_repository_is_accepted(
     assert _git(home, "status", "--porcelain", "--untracked-files=all") == ""
 
 
+def test_a_second_spelling_of_the_state_repository_is_refused(
+    home: Path, folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On a disk that ignores case, as macOS has by default, `HOME/XDG` and
+    `home/xdg` are one folder, and resolving a path keeps the case it was given.
+    This disk tells them apart, so the comparison stands in for one that doesn't."""
+    (home / "xdg").mkdir()
+    state = tmp_path / "HOME" / "XDG"
+    state.mkdir(parents=True)
+    monkeypatch.setattr(
+        os.path, "samefile", lambda a, b: str(a).casefold() == str(b).casefold())
+    before = _tree(tmp_path)
+
+    with pytest.raises(PrivateFolderRefused) as refused:
+        open_private_folder(folder, state, timeout=10)
+
+    assert refused.value.code == "inside-state-repo"
+    assert _tree(tmp_path) == before
+
+    open_private_folder(folder, tmp_path / "HOME" / "elsewhere", timeout=10)
+    assert folder.is_dir()
+
+
 @pytest.mark.parametrize(("setup", "code"), [
     ("linked into the state repository", "inside-state-repo"),
     ("already tracked", "not-ignored"),
