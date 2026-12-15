@@ -759,6 +759,7 @@ def test_a_test_plan_only_major_still_puts_its_maintainer_decision_in_the_plan()
     assert "before running `/test-planning`" in route
     assert "even when the finding cites only `test-plan.md`" in step
     assert "points to the test plan's entry instead of repeating it" in step
+    assert "A security finding is the exception: its item and its `Escalations` entry both name only the ID" in step
 
 
 def test_a_done_pass_with_an_undecided_major_revises_only_when_nothing_is_owed() -> None:
@@ -1109,6 +1110,20 @@ def test_a_blocker_familys_reassessment_goes_into_the_plan_in_either_mode() -> N
 
     assert "If auto-approve is off and the finding is a MAJOR" in step
     assert "its reassessment goes into `plan.md` before the third fix in either mode" in step
+
+
+def test_a_security_familys_reassessment_keeps_the_mechanism_out_of_the_plan() -> None:
+    """Security review s1, run 003. The five answers describe how a defect
+    works, and `plan.md` is pushed to `specs-trunk`, so a repeating security
+    defect would be published before its fix. The reviewer has to accept the
+    short form, or the next review files it as a missing reassessment."""
+    revise = _revise()
+    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+
+    assert "For a security family, the subsection holds only the finding IDs, the choice, and a line saying the maintainer has the five answers" in step
+    assert "Give the maintainer those answers in the conversation" in step
+    assert "A security family's subsection needs only the finding IDs, the choice, and a line saying the maintainer has the answers" in skill
 
 
 def test_a_deferral_has_every_tracker_verb_writing_an_issue_runs() -> None:
