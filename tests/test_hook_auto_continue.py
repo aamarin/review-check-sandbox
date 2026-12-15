@@ -669,8 +669,8 @@ def test_a_question_is_kept_to_one_clean_line_of_200_characters() -> None:
     fits = "Should I " + "a" * 190 + "?"
     assert hook.asked_question(fits) == fits
 
-    cut = hook.asked_question("Should I " + "a" * 191 + "?")
-    assert cut == "…" + "a" * 198 + "?"
+    over = "Should I " + "a" * 191 + "?"
+    assert hook.asked_question(over) == "…" + over[2:]
 
     assert hook.asked_question(
         "Should I\n  push \x1b[31mthis\x1b[0m\x07 branch?"

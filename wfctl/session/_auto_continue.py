@@ -21,10 +21,17 @@ it through (`stop-hook-continues-autonomous-run`). The checks run in the order
 8. Another conversation holds the branch: let through, saying so, since the
    orchestrate skill refuses to run there.
 9. The story is complete: let through.
-10. Status reports a reason a person is needed: let through, naming it.
+10. Status reports a reason a person is needed: let through, naming it. An
+    open question is named only at the stop that first asked it.
 11. The agent was sent back 3 times and the pipeline didn't move: let through,
     saying so.
 12. Otherwise block, and log the send.
+
+Between steps 2 and 3, the hook logs the question the agent's final message
+asks, if it asks one, and status then reports it as a reason a person is needed
+until the user replies (`question-holds-unattended-run`). It logs before the
+other checks because a question asked on a stop that steps 3 to 5 let through
+has to hold the next session too.
 
 Whether a person is needed is status's answer, read from the versioned payload
 the orchestrate skill reads too (`1009-hook-reads-status-output`), so this hook
@@ -41,6 +48,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -50,8 +58,22 @@ from ._restart import find_repo_root, occupancy, outstanding_children, threshold
 
 EVENT = "auto-continue"
 PROMPT_EVENT = "prompt"
+QUESTION_EVENT = "question"
+QUESTION_MAX = 200
 CAP = 3
 STATUS_TIMEOUT = 10
+
+_FENCE = re.compile(
+    r"^[ \t]*(`{3,}+|~{3,}+)[^`\n]*\n(?:.*?\n)?[ \t]*\1[`~]*[ \t]*$", re.MULTILINE | re.DOTALL,
+)
+_CODE_SPAN = re.compile(r"(?<!`)(`++)(.+?)(?<!`)\1(?!`)")
+_LINK = re.compile(r"\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
+# Ends at a letter, digit, underscore, or slash, so a question mark after the
+# URL stays the sentence's own.
+_URL = re.compile(r"https?://\S*[\w/]")
+# A sentence can close its emphasis, quote, or bracket after the full stop.
+_SENTENCE_END = re.compile(r"[.!?][*\"')\]]*\s|\n[ \t]*\n")
+_LEADING_MARKS = re.compile(r"^(?:[-*+>#]+ |\d+[.)] |[*_]+)+")
 
 _USAGE = (
     "wfctl hook auto-continue reads a Claude Code Stop payload on stdin, e.g.\n"
@@ -136,9 +158,65 @@ def _since_prompt(events: list[dict], session: str) -> tuple[str | None, list[di
     return kind, sends
 
 
+def _hidden(match: re.Match[str]) -> str:
+    return "_" * len(match[0])
+
+
+def _without_code_spans(line: str) -> str:
+    """`line` with each inline code span hidden, or the line as it is when a
+    run of backticks on it has no partner. A stray backtick would otherwise
+    pair with a later one and hide a question between them."""
+    hidden = _CODE_SPAN.sub(_hidden, line)
+    return line if "`" in hidden else hidden
+
+
 def asked_question(message: object) -> str | None:
-    """The question an agent's final message asks, or None."""
-    return message if isinstance(message, str) and "?" in message else None
+    """The last question in an agent's final message, as one line of at most
+    `QUESTION_MAX` characters, or None when it asks nothing.
+
+    A question mark in code, a link, or a URL isn't a question. Each of those
+    is replaced with underscores of the same length, so a position in the
+    result is the same position in `message`. Anything that never closes, such
+    as a code fence, is left alone, since reading a question that isn't there
+    only stops the run, and missing one sends the agent past it.
+    """
+    if not isinstance(message, str):
+        return None
+    visible = _FENCE.sub(_hidden, message)
+    visible = "\n".join(_without_code_spans(line) for line in visible.split("\n"))
+    visible = _URL.sub(_hidden, _LINK.sub(_hidden, visible))
+    end = visible.rfind("?")
+    if end == -1:
+        return None
+    start = max((m.end() for m in _SENTENCE_END.finditer(visible, 0, end)), default=0)
+    printable = "".join(c if c.isprintable() else " " for c in message[start:end + 1])
+    question = _LEADING_MARKS.sub("", " ".join(printable.split()))
+    if len(question) > QUESTION_MAX:
+        # The question mark is at the end, so the start is what to cut.
+        question = "…" + question[-(QUESTION_MAX - 1):]
+    return question
+
+
+def _record_question(
+    payload: dict, session: str, repo_root: Path, state_dir: Path,
+) -> bool:
+    """Log the question this stop asks, and say whether it's the first one open.
+
+    A message that repeats or quotes the open question logs nothing. A reworded
+    one is logged, so status shows the newest wording, but it isn't the first.
+    """
+    from wfctl.core import append_event, resolve_branch
+    from wfctl.evidence import open_question
+
+    asked = asked_question(payload.get("last_assistant_message"))
+    if asked is None:
+        return False
+    branch = resolve_branch(repo_root)
+    already = open_question(state_dir, branch)
+    if already is not None and already.removeprefix("…") in asked:
+        return False
+    append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
+    return already is None
 
 
 def _malformed(payload: object) -> bool:
@@ -215,8 +293,9 @@ def _decide(
     read_status: Callable[[Path], dict],
 ) -> str | None:
     from wfctl.core import append_event
-    from wfctl.evidence import read_events
+    from wfctl.evidence import WAITING, read_events
 
+    first_asked = _record_question(payload, session, repo_root, state_dir)
     transcript = payload.get("transcript_path")
     tasks = payload.get("background_tasks")
     if tasks is None:
@@ -252,10 +331,11 @@ def _decide(
         return None
     attention = status.get("attention")
     if attention:
-        return _message(
-            f"Stopped: {attention.get('kind')} at {attention.get('step')}: "
-            f"{attention.get('detail')}"
-        )
+        kind, detail = attention.get("kind"), attention.get("detail")
+        waiting = kind == "approval" and str(detail).startswith(WAITING)
+        if waiting and not first_asked:
+            return None
+        return _message(f"Stopped: {kind} at {attention.get('step')}: {detail}")
     now = digest(status)
     recent = sends[-CAP:]
     if len(recent) == CAP and all(s.get("digest") == now for s in recent):
