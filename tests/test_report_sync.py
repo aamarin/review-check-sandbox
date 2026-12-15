@@ -17,6 +17,7 @@ from tests.state_repo import (
 )
 from tests.test_review import commit, git, push_to_main
 from wfctl.core import private_root
+from wfctl.evidence import is_sensitive
 from wfctl.session import report_line, store_state
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -101,11 +102,11 @@ def test_a_setting_wfctl_cant_use_keeps_the_reports_and_says_why(
 ) -> None:
     """The maintainer meant something by it, so the reason prints. It isn't a
     failure, since the reports are where the default puts them (C9)."""
+    env.review()
     if text is None:
         git(env.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
     else:
         push_to_main(env.tmp, env.repo, "wfctl.json", text)
-    env.review()
 
     stored = env.store(PRIVATE)
 
@@ -175,6 +176,26 @@ def test_only_the_real_trunk_can_turn_sync_on(env: Env, arrange: Callable[[Env],
     assert env.asked == []
 
 
+def test_an_inherited_git_dir_cant_lend_another_projects_setting(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A git hook exports `GIT_DIR`, and git then answers for the repository it
+    names (C10)."""
+    other = another_project(env, monkeypatch)
+    other.sync()
+    monkeypatch.chdir(env.repo)
+    env.review()
+    monkeypatch.setenv("GIT_DIR", str(other.repo / ".git"))
+
+    result = store_state(env.repo, BRANCH, env.lookup(PRIVATE))
+
+    assert env.asked == []
+    assert (f"ℹ {STAYED}GIT_DIR is set, so wfctl can't tell which project this is"
+            in report_line(result))
+    monkeypatch.delenv("GIT_DIR")
+    assert not sent() & files_at(env.remote)
+
+
 def test_each_setting_decides_only_its_own(env: Env) -> None:
     """Filing publishes one finding on the tracker, and syncing sends every
     report, so a yes to one isn't a yes to the other (C22)."""
@@ -214,7 +235,7 @@ def test_only_this_projects_own_reports_are_sent(env: Env, monkeypatch: pytest.M
     assert_sent(env)
 
     log = git(env.state, "log", "--all", "--name-only", "--format=").splitlines()
-    assert {f for f in log if "/reviews/" in f and not f.endswith(".json")} == sent()
+    assert {f for f in log if is_sensitive(f)} == sent()
     assert not [f for f in log if "bundle" in f or ".checkouts" in f or f.startswith("other/")
                 and f.endswith(".md")]
 
@@ -283,6 +304,7 @@ def test_a_report_the_repository_has_is_never_replaced(env: Env, where: str) -> 
     """Nothing says which machine's version is newer, and picking wrong loses a
     record with no message (C42)."""
     env.sync()
+    env.review()
     if where == "here":
         env.committed(OLD, text="theirs\n")
         env.push()
@@ -290,7 +312,6 @@ def test_a_report_the_repository_has_is_never_replaced(env: Env, where: str) -> 
         with env.elsewhere() as other:
             (other / OLD).parent.mkdir(parents=True)
             (other / OLD).write_text("theirs\n")
-    env.review()
 
     stored = env.store(PRIVATE)
 
@@ -462,3 +483,26 @@ def test_a_run_still_going_keeps_its_reports_until_it_completes(env: Env) -> Non
     assert env.store(PRIVATE).code == 0
     assert sent(1) <= files_at(env.remote)
     assert folder.is_relative_to(private_root())
+
+
+def test_a_removal_sends_the_reports_and_never_the_bundle(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The removal hook runs the same store, and it's the run most users get
+    (#1121)."""
+    env.sync()
+    env.review()
+    bundle = env.private / "kept-review-heads" / "heads.bundle"
+    bundle.parent.mkdir()
+    bundle.write_text("bundle\n")
+    git(env.repo, "push", "-q", "origin", BRANCH)
+    real = store_state
+    monkeypatch.setattr(
+        "wfctl.session.store_state", lambda root, branch: real(root, branch, env.lookup(PRIVATE)),
+    )
+
+    removed = run("hook", "worktree-remove", str(env.repo), BRANCH)
+
+    assert removed.exit_code == 0, removed.output
+    assert sent() <= files_at(env.remote), removed.output
+    assert not [f for f in files_at(env.remote) if "bundle" in f]

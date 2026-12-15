@@ -346,9 +346,60 @@ def test_the_list_gives_the_commit_that_changed_each_file(env: Env) -> None:
     side_branch(env, "side.md")
     git(env.state, "merge", "-q", "--no-commit", "--no-ff", "side")
     merge = env.committed(OLD)
-    run = _state_store._Run(_state_store._git_in(str(env.state)), str(env.state), str(env.state))
+    run = _state_store.Run(_state_store._git_in(str(env.state)), str(env.state), str(env.state))
 
     found = _state_store._outgoing_files(run, start, merge)
 
     assert isinstance(found, list)
     assert {(latin, ordinary), (OLD, merge)} <= set(found)
+
+
+# --- review commit bundles (#1121) --------------------------------------------------------
+
+BUNDLES = [
+    f"{PROJECT}/{BRANCH}/kept-review-heads/heads.bundle",
+    f"{PROJECT}/{BRANCH}/kept-review-heads/heads.bundle.lock",
+    "kept-review-heads/heads.bundle",
+    # The state dir can be pinned onto `kept-review-heads/` itself.
+    "heads.bundle", "heads.bundle.tmp",
+]
+
+
+@pytest.mark.parametrize("path", BUNDLES)
+def test_a_review_commit_bundle_stays_out_of_the_commit(env: Env, path: str) -> None:
+    """A bundle holds the commits a rebase discarded, which the user may have
+    discarded because of what's in them."""
+    env.write(path)
+    git(env.state, "add", "-f", path)
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert handoff in files_at(env.remote)
+    assert path not in git(env.state, "ls-tree", "-r", "--name-only", "main").splitlines()
+
+
+@pytest.mark.parametrize("path", BUNDLES)
+def test_a_bundle_in_an_unpushed_commit_stops_the_push(env: Env, path: str) -> None:
+    """The same rule as for a report, since a push can't be taken back."""
+    before = tip(env.remote)
+    env.committed(path)
+
+    stored = env.store()
+
+    assert stored.code == 1 and path in stored.text
+    assert tip(env.remote) == before
+
+
+@pytest.mark.parametrize("path", [
+    f"{PROJECT}/{BRANCH}/heads.bundle", f"{PROJECT}/{BRANCH}/kept-review-heads/note.md",
+])
+def test_other_files_near_a_bundle_still_sync(env: Env, path: str) -> None:
+    """The control: the rule names the bundle, not the folder or the name
+    anywhere."""
+    env.write(path)
+
+    assert env.store().code == 0
+
+    assert path in files_at(env.remote)

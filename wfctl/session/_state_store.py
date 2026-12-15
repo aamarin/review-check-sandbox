@@ -31,15 +31,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from wfctl import _review, _spec_store, core
+from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
 from wfctl.evidence import is_sensitive
-from ._release import Visibility, github_visibility
+from ._release import Lookup, github_visibility
+from ._reports import ReportSync
 
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "reports_held", "addresses_changed",
+    "commit_failed", "reports_held", "addresses_changed", "release_changed", "reports_unsure",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -48,11 +49,11 @@ Outcome = Literal[
 # found nothing to store, and a removal treats them as fine.
 FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed", "reports_held", "addresses_changed",
+    "commit_failed", "reports_held", "addresses_changed", "release_changed", "reports_unsure",
 })
 
-# How long git may take to read the setting, or to say whether a repository
-# ignores the folder an edited report is set aside in.
+# How long git may take to say whether a repository ignores the folder an
+# edited report is set aside in.
 _LOCAL_TIMEOUT = 15
 
 
@@ -74,10 +75,11 @@ class StateStoreResult(NamedTuple):
     address: str = ""
     held: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    warned: bool = False  # sync is on, and some reports stayed on the machine
 
     @property
     def exit_code(self) -> int:
-        return 1 if self.outcome in FAILED else 0
+        return 1 if self.outcome in FAILED or self.warned else 0
 
 
 def check_repo(top: str) -> None:
@@ -197,6 +199,10 @@ def _outcome_lines(r: StateStoreResult) -> list[str]:
             return [f"⚠ nothing was pushed, because unpushed commits hold review reports{lacks}",
                     *(f"  {line}" for line in r.held),
                     "  wfctl doesn't rewrite commits, so what to do with them is up to you"]
+        case "release_changed":
+            return [f"⚠ nothing was pushed: {r.reason}"]
+        case "reports_unsure":
+            return [f"⚠ couldn't tell whether the review reports were sent: {r.reason}"]
         case "addresses_changed":
             return ["⚠ nothing was pushed: the state repository's push addresses changed while "
                     "the store was running"]
@@ -298,7 +304,7 @@ def _git_in(folder: str) -> Git:
     return git
 
 
-# Stands for the address in the arguments `_Run.reach` takes.
+# Stands for the address in the arguments `Run.reach` takes.
 _ADDRESS = "<address>"
 # What `timeout(1)` exits with, and no code git uses.
 _TIMED_OUT = 124
@@ -312,7 +318,7 @@ class _Addresses(NamedTuple):
     push: tuple[str, ...]
 
 
-class _Run:
+class Run:
     """One store, collecting the values its line needs as the steps go."""
 
     def __init__(self, git: Git, path: str, top: str) -> None:
@@ -348,6 +354,23 @@ class _Run:
                 raw.args, raw.returncode, os.fsdecode(raw.stdout), os.fsdecode(raw.stderr),
             )
         return [field for field in os.fsdecode(raw.stdout).split("\0") if field]
+
+    def plumbing(
+        self, *args: str, env: dict[str, str] | None = None, given: str = "",
+    ) -> subprocess.CompletedProcess[str]:
+        """Run `args` with variables or input of its own. The text is bytes to
+        git, decoded as `paths` does."""
+        done = subprocess.run(
+            ["git", "-C", self.git.root, *args], capture_output=True,
+            env={**self.git.env, **(env or {})}, input=os.fsencode(given),
+        )
+        return subprocess.CompletedProcess(
+            done.args, done.returncode, os.fsdecode(done.stdout), os.fsdecode(done.stderr),
+        )
+
+    @staticmethod
+    def reason(proc: subprocess.CompletedProcess[str]) -> str:
+        return _reason(proc)
 
     def reach(self, address: str, *args: str) -> subprocess.CompletedProcess[str]:
         """Run `args` against `address`, which `args` names as `_ADDRESS`.
@@ -423,7 +446,7 @@ class _Run:
 
 def store_state(
     repo_root: Path | None, branch: str | None,
-    lookup: Callable[[str], Visibility] = github_visibility,
+    lookup: Lookup = github_visibility,
 ) -> StateStoreResult:
     """Commit everything that changed in the state dir's repository, fetch,
     rebase when both sides moved, and push (research R3).
@@ -446,19 +469,20 @@ def store_state(
     if not _allowed(top, allowed):
         return StateStoreResult("foreign_repo", path=path, top=top)
 
-    run = _Run(_git_in(top), path, os.path.realpath(top))
+    run = Run(_git_in(top), path, os.path.realpath(top))
     run.names_projects = not os.environ.get(core.STATE_DIR_OVERRIDE) and _allowed(top, allowed[-1:])
-    result = _store(run, repo_root)
-    notes = [
+    sync = ReportSync(run, repo_root, lookup)
+    result = _store(run, repo_root, sync)
+    notes = sync.lines + [
         f"ℹ an edit to {edit.path} from an interrupted run is saved at {edit.saved}"
         for edit in _saved_edits(run)
     ]
     if result.outcome != "reports_held":
-        notes += _old_reports(run, repo_root)
-    return result._replace(notes=(*result.notes, *notes))
+        notes += _old_reports(run, sync)
+    return result._replace(notes=tuple(notes), warned=sync.warned)
 
 
-def _store(run: _Run, repo_root: Path | None) -> StateStoreResult:
+def _store(run: Run, repo_root: Path | None, sync: ReportSync) -> StateStoreResult:
     """Commit, rebase, and push in a repository wfctl may commit in."""
     stopped = _unfinished(run)
     if stopped is not None:
@@ -514,24 +538,42 @@ def _store(run: _Run, repo_root: Path | None) -> StateStoreResult:
             run.unpushed = ahead
         run.sending = bool(run.files or ahead)
 
+    sync.find(full if run.sha is not None else "")
     if not remote:
+        if sync.pending:
+            sync.stay("the state dir's branch has no upstream")
         return run.result("no_upstream" if run.sending else "up_to_date")
-    if not run.sending:
+    if not run.sending and not sync.pending:
         return run.result("up_to_date")
-    return _send(run, full, remote, merge, tracking)
+    if run.sha is None:
+        # A repository with no commit has nothing for the reports to go on.
+        sync.stay("the state repository has no commit yet")
+        return run.result("up_to_date")
+    run.sending = True
+    return _send(run, full, remote, merge, tracking, sync, _report_message(repo_root))
 
 
 # What may never be in a commit on the state repository's branch. A report that
 # reaches the remote can't be taken back, so the store leaves these paths out of
 # every commit it makes (`review-report-sync-opt-in`).
-_PROTECTED: tuple[Callable[[str], bool], ...] = (is_sensitive,)
+#
+# A bundle holds review commits a rebase discarded (#1121). The second half of
+# its pattern covers a state dir pinned onto `kept-review-heads/` itself.
+_BUNDLE = re.compile(r"(?:.*/)?kept-review-heads/heads\.bundle[^/]*|heads\.bundle[^/]*", re.DOTALL)
+
+
+def _is_bundle(path: str) -> bool:
+    return _BUNDLE.fullmatch(path) is not None
+
+
+_PROTECTED: tuple[Callable[[str], bool], ...] = (is_sensitive, _is_bundle)
 
 
 def _is_protected(path: str) -> bool:
     return any(rule(path) for rule in _PROTECTED)
 
 
-def _staged(run: _Run) -> list[tuple[str, str]] | subprocess.CompletedProcess[str]:
+def _staged(run: Run) -> list[tuple[str, str]] | subprocess.CompletedProcess[str]:
     """The status and path of every staged file. A rename is listed as a
     deletion and an addition, so a report moved to a new name is seen as one."""
     fields = run.paths("diff", "--cached", "--name-status", "--no-renames", "-z")
@@ -540,7 +582,7 @@ def _staged(run: _Run) -> list[tuple[str, str]] | subprocess.CompletedProcess[st
     return list(zip(fields[::2], fields[1::2]))
 
 
-def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
+def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
     """Stage every change in the repository and commit it, or return the
     outcome that stopped the commit."""
     added = run("add", "-A")
@@ -580,11 +622,15 @@ def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult 
     return None
 
 
-def _orig_head(run: _Run) -> str:
+def _report_message(repo_root: Path | None) -> str:
+    return f"store review reports from {_host()} ({_commit_branch(repo_root)})"
+
+
+def _orig_head(run: Run) -> str:
     return run("rev-parse", "-q", "--verify", "ORIG_HEAD^{commit}").stdout.strip()
 
 
-def _addresses(run: _Run, remote: str) -> _Addresses | StateStoreResult:
+def _addresses(run: Run, remote: str) -> _Addresses | StateStoreResult:
     """The remote's addresses as git would use them now, rewrite rules applied."""
     fetch = run("remote", "get-url", remote)
     push = run("remote", "get-url", "--push", "--all", remote)
@@ -597,7 +643,7 @@ def _addresses(run: _Run, remote: str) -> _Addresses | StateStoreResult:
     )
 
 
-def _branch_at(run: _Run, address: str, merge: str) -> str | subprocess.CompletedProcess[str]:
+def _branch_at(run: Run, address: str, merge: str) -> str | subprocess.CompletedProcess[str]:
     """The commit of the branch `merge` at `address`, "" when it has no such
     branch, or the call when it failed.
 
@@ -610,7 +656,7 @@ def _branch_at(run: _Run, address: str, merge: str) -> str | subprocess.Complete
                  if line.endswith(f"\t{merge}")), "")
 
 
-def _fetch_upstream(run: _Run, address: str, merge: str, tracking: str) -> StateStoreResult | str:
+def _fetch_upstream(run: Run, address: str, merge: str, tracking: str) -> StateStoreResult | str:
     """Ask the fetch address for the upstream branch's commit, fetch it unless
     the tracking ref already points at it, and return it, or "" when the remote
     has no such branch.
@@ -657,7 +703,7 @@ def _fetch_upstream(run: _Run, address: str, merge: str, tracking: str) -> State
     return found.stdout.strip()
 
 
-def _track(run: _Run, tracking: str, commit: str) -> subprocess.CompletedProcess[str] | None:
+def _track(run: Run, tracking: str, commit: str) -> subprocess.CompletedProcess[str] | None:
     """Move the tracking branch, as git does when a call names the remote. A ref
     the user's refspec puts anywhere but `refs/remotes/` is left alone, since it
     can be a branch or the review notes."""
@@ -671,7 +717,7 @@ def _track(run: _Run, tracking: str, commit: str) -> subprocess.CompletedProcess
 _STATUS = re.compile(r"[AMDTU]+")
 
 
-def _outgoing_files(run: _Run, upstream: str, commit: str) -> list[tuple[str, str]] | str:
+def _outgoing_files(run: Run, upstream: str, commit: str) -> list[tuple[str, str]] | str:
     """Each file the commits after `upstream` add or change, with the commit that
     did, or why they can't be listed. With no `upstream`, it reads the whole
     history.
@@ -706,7 +752,7 @@ def _outgoing_files(run: _Run, upstream: str, commit: str) -> list[tuple[str, st
 
 
 def _protected_files(
-    run: _Run, upstream: str, commit: str,
+    run: Run, upstream: str, commit: str,
 ) -> list[tuple[str, str]] | str:
     files = _outgoing_files(run, upstream, commit)
     return files if isinstance(files, str) else [f for f in files if _is_protected(f[0])]
@@ -715,7 +761,7 @@ def _protected_files(
 class _Outgoing:
     """Whether a push would send a push address a report it doesn't have."""
 
-    def __init__(self, run: _Run, addresses: _Addresses, merge: str, upstream: str) -> None:
+    def __init__(self, run: Run, addresses: _Addresses, merge: str, upstream: str) -> None:
         self._run = run
         self._addresses = addresses
         self._merge = merge
@@ -761,7 +807,7 @@ class _Outgoing:
         return self._holds[address]
 
 
-def _named(run: _Run, files: list[tuple[str, str]]) -> tuple[str, ...]:
+def _named(run: Run, files: list[tuple[str, str]]) -> tuple[str, ...]:
     """One line for each project with a report in `files`, or for each commit
     when the paths don't name a project."""
     by: dict[str, set[str]] = {}
@@ -774,18 +820,18 @@ def _named(run: _Run, files: list[tuple[str, str]]) -> tuple[str, ...]:
     )
 
 
-def _old_reports(run: _Run, repo_root: Path | None) -> list[str]:
+def _old_reports(run: Run, sync: ReportSync) -> list[str]:
     """The line that says this project's old reports are still in the state
     repository while the project doesn't allow sync. Without it, a user could
     take the default to mean they're gone."""
-    if repo_root is None or not run.names_projects:
+    project = sync.project
+    if project is None or not run.names_projects:
         return []
-    project = core.project_name(repo_root)
     tracked = run.paths("--literal-pathspecs", "ls-files", "-z", "--", f"{project}/")
     if isinstance(tracked, subprocess.CompletedProcess):
         return []
     old = [path for path in tracked if is_sensitive(path)]
-    if not old or _review.trunk_allows(repo_root, _review.SYNC_FINDINGS, _LOCAL_TIMEOUT).allowed:
+    if not old or sync.setting.allowed:
         return []
     are = "is" if len(old) == 1 else "are"
     them = "it" if len(old) == 1 else "them"
@@ -793,7 +839,7 @@ def _old_reports(run: _Run, repo_root: Path | None) -> list[str]:
             f"repository. The setting doesn't take {them} back"]
 
 
-def _held(run: _Run, branch: str) -> StateStoreResult | str:
+def _held(run: Run, branch: str) -> StateStoreResult | str:
     """The commit the branch points to, or `busy` if the branch no longer
     holds this run's commit.
 
@@ -814,8 +860,12 @@ def _held(run: _Run, branch: str) -> StateStoreResult | str:
     return commit
 
 
-def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> StateStoreResult:
-    """Fetch, rebase if the upstream moved, and push.
+def _send(
+    run: Run, branch: str, remote: str, merge: str, tracking: str,
+    sync: ReportSync, message: str,
+) -> StateStoreResult:
+    """Fetch, rebase if the upstream moved, and push, with the reports on top
+    when they may go.
 
     The counts and the push use a commit read from the branch rather than
     `HEAD`. A rebase another process starts after the check below
@@ -869,8 +919,24 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
         run.unpushed = carried
     # A remote-tracking branch left behind, such as by a push to the URL,
     # counted commits the remote then showed the upstream already has.
-    if upstream and not carried and not run.files:
-        return run.result("up_to_date")
+    nothing_else = bool(upstream) and not carried and not run.files
+    usual = (
+        run.result("up_to_date") if nothing_else
+        else run.result("stored") if run.files else run.result("pushed", pushed=carried)
+    )
+    if sync.pending:
+        # The fetch can bring in a report another machine sent.
+        sync.find(held)
+    if sync.pending:
+        stopped = _send_reports(run, remote, addresses, merge, held, sync, message)
+        if stopped is not None:
+            return stopped
+        if sync.pending:
+            _join(run, branch, sync.commit_sent)
+            _track(run, tracking, sync.commit_sent)
+            return usual
+    if nothing_else:
+        return usual
 
     # Pushing the checked commit rather than the branch closes the window
     # between the check and the push. `push.followTags` would also send an
@@ -879,24 +945,84 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
     if stopped is not None:
         return stopped
     _track(run, tracking, held)
-    if run.files:
-        return run.result("stored")
-    return run.result("pushed", pushed=carried)
+    return usual
 
 
-def _push(
-    run: _Run, remote: str, addresses: _Addresses, refspec: str,
+def _send_reports(
+    run: Run, remote: str, addresses: _Addresses, merge: str, held: str,
+    sync: ReportSync, message: str,
 ) -> StateStoreResult | None:
-    """Push to each recorded address, or return the outcome that stopped it.
+    """Push `held` with the reports on top, or return the outcome that stops the
+    store. When the reports can't go, `sync.pending` is empty afterwards, and
+    the caller pushes the rest alone."""
+    reason = sync.refusal(addresses.push)
+    if reason is not None:
+        sync.stay(reason)
+        return None
+    commit = sync.commit(held, message)
+    if not isinstance(commit, str):
+        sync.stay(f"git couldn't commit them ({_reason(commit)})")
+        return None
+    # A repository can go public, or the setting can change, while the store
+    # works. Nothing goes out then, and the next store sends the rest.
+    reason = sync.refusal(addresses.push)
+    if reason is not None:
+        sync.pending = []
+        return run.result("release_changed", reason=reason)
+    changed = _changed(run, remote, addresses)
+    if changed is not None:
+        sync.pending = []
+        return changed
 
-    The list is read again once, before the first push. What the store worked
-    out about the recorded addresses says nothing about a new one. One address
-    that refuses doesn't keep the state from the others, as with `git push`."""
+    [address] = addresses.push
+    pushed = run.reach(address, "push", "-q", "--no-follow-tags", _ADDRESS, f"{commit}:{merge}")
+    if pushed.returncode:
+        # A push can arrive and still fail here, such as by timing out, so the
+        # address says where the reports are.
+        now = _branch_at(run, address, merge)
+        if not isinstance(now, str):
+            sync.pending = []
+            return run.result("reports_unsure", reason=_reason(now))
+        if now != commit:
+            if now and not run.exists(f"{now}^{{commit}}"):
+                sync.pending = []
+                return run.result(
+                    "reports_unsure",
+                    reason=f"its branch is at {now[:7]}, a commit this machine doesn't have",
+                )
+            sync.stay(f"the push failed ({_reason(pushed)})")
+            return run.failure(pushed) if pushed.returncode == _TIMED_OUT else None
+    sync.sent(commit)
+    return None
+
+
+def _join(run: Run, branch: str, commit: str) -> None:
+    """Move the branch to the report commit the remote now has. If git refuses,
+    or another process has work open, the next store's rebase does it."""
+    if run("symbolic-ref", "-q", "HEAD").stdout.strip() == branch and _unfinished(run) is None:
+        run("merge", "-q", "--ff-only", "--no-autostash", commit)
+
+
+def _changed(run: Run, remote: str, addresses: _Addresses) -> StateStoreResult | None:
+    """The outcome that stops the store when the remote pushes somewhere else
+    than it did at the start. What the store worked out about the recorded
+    addresses says nothing about a new one."""
     now = _addresses(run, remote)
     if isinstance(now, StateStoreResult):
         return now
-    if now.push != addresses.push:
-        return run.result("addresses_changed")
+    return run.result("addresses_changed") if now.push != addresses.push else None
+
+
+def _push(
+    run: Run, remote: str, addresses: _Addresses, refspec: str,
+) -> StateStoreResult | None:
+    """Push to each recorded address, or return the outcome that stopped it.
+
+    The list is read again once, before the first push. One address that
+    refuses doesn't keep the state from the others, as with `git push`."""
+    changed = _changed(run, remote, addresses)
+    if changed is not None:
+        return changed
     failed: list[tuple[str, subprocess.CompletedProcess[str]]] = []
     for address in addresses.push:
         pushed = run.reach(address, "push", "-q", "--no-follow-tags", _ADDRESS, refspec)
@@ -918,14 +1044,14 @@ class _Edit(NamedTuple):
     saved: Path
 
 
-def _edits_folder(run: _Run) -> Path:
+def _edits_folder(run: Run) -> Path:
     """Where this state repository's edits are set aside. It's in the private
     folder, since the copy is a report too."""
     own = hashlib.sha256(os.fsencode(run.top)).hexdigest()[:16]
     return core.private_root() / ".edits" / own
 
 
-def _saved_edits(run: _Run) -> list[_Edit]:
+def _saved_edits(run: Run) -> list[_Edit]:
     """Every edit still set aside, the newest first. Each save has its own
     folder, named for when it was made."""
     folder = _edits_folder(run)
@@ -938,7 +1064,7 @@ def _saved_edits(run: _Run) -> list[_Edit]:
     ]
 
 
-def _set_edits_aside(run: _Run) -> StateStoreResult | None:
+def _set_edits_aside(run: Run) -> StateStoreResult | None:
     """Save each edited tracked report and put the committed version back, or
     return the outcome that stopped it. The commit leaves these edits out, and
     git refuses to rebase over a changed file."""
@@ -966,7 +1092,7 @@ def _set_edits_aside(run: _Run) -> StateStoreResult | None:
     return None
 
 
-def _restore_edits(run: _Run) -> None:
+def _restore_edits(run: Run) -> None:
     """Put back each edit that's set aside, unless the report has been edited
     since. Both are the user's then, so the older one stays where it is, and
     the store prints its path."""
@@ -986,7 +1112,7 @@ def _restore_edits(run: _Run) -> None:
             folder.rmdir()
 
 
-def _rebased(run: _Run, upstream: str, branch: str, held: str) -> StateStoreResult | str:
+def _rebased(run: Run, upstream: str, branch: str, held: str) -> StateStoreResult | str:
     """Rebase the branch onto the upstream and return its new tip, or the
     outcome that stopped the run.
 
@@ -1031,7 +1157,7 @@ def _rebased(run: _Run, upstream: str, branch: str, held: str) -> StateStoreResu
     return rebased
 
 
-def _unfinished(run: _Run) -> StateStoreResult | None:
+def _unfinished(run: Run) -> StateStoreResult | None:
     """The `unfinished` outcome if another process has work in progress in
     the state dir, or None.
 
@@ -1050,12 +1176,12 @@ def _unfinished(run: _Run) -> StateStoreResult | None:
     return None
 
 
-def _in_progress(run: _Run, markers: tuple[str, ...]) -> bool:
+def _in_progress(run: Run, markers: tuple[str, ...]) -> bool:
     """Whether any of git's rebase or merge markers exists in the repository."""
     return any(os.path.exists(run.git_path(m)) for m in markers)
 
 
-def _rebase(run: _Run, onto: str, name: str) -> StateStoreResult | None:
+def _rebase(run: Run, onto: str, name: str) -> StateStoreResult | None:
     """Rebase onto the upstream, or undo a rebase that stopped (FR-005).
 
     The local commit stays either way. If git refused the rebase before

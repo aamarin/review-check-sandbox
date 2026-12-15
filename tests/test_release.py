@@ -15,6 +15,7 @@ import pytest
 
 from tests.state_repo import BRANCH, PRIVATE, PUBLIC, Env, files_at, make_env, run, sent
 from tests.test_review import git
+from wfctl._spec_store import NETWORK_TIMEOUT
 from wfctl.session import StateStoreResult, Visibility, report_line
 from wfctl.session._release import github_visibility
 
@@ -36,7 +37,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
 
 
 @pytest.mark.parametrize("why", [
-    "the repository is public", "the repository is internal", "gh timed out after 120s",
+    "the repository is public", "the repository is internal", "gh timed out after 60s",
     "gh isn't installed",
 ])
 def test_an_address_github_doesnt_confirm_gets_the_rest(env: Env, why: str) -> None:
@@ -201,13 +202,13 @@ def test_no_answer_isnt_a_yes(gh: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     def slow(*args: object, **kwargs: object) -> None:
         limits.append(kwargs.get("timeout"))
-        raise subprocess.TimeoutExpired("gh", 120)
+        raise subprocess.TimeoutExpired("gh", NETWORK_TIMEOUT)
 
     with monkeypatch.context() as patched:
         patched.setattr(subprocess, "run", slow)
         answer = github_visibility("https://github.com/o/r")
     assert not answer.private and "timed out" in answer.reason
-    assert limits == [120]
+    assert limits == [NETWORK_TIMEOUT]
 
     monkeypatch.setenv("PATH", str(gh.parent / "empty"))
     answer = github_visibility("https://github.com/o/r")

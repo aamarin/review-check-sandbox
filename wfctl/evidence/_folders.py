@@ -146,6 +146,22 @@ def is_sensitive(path: str) -> bool:
     return _NOT_SENSITIVE.fullmatch("/".join(parts[parts.index("reviews") + 1:])) is None
 
 
+def branch_folder_of(path: str) -> str:
+    """The branch folder a sensitive `path` is in, as part of the same path. A
+    branch's name can hold a `/`, so it isn't always the part after the
+    project."""
+    parts = path.split("/")
+    at = min(parts.index(name) for name in ("reviews", HELD_FOLDER) if name in parts)
+    return "/".join(parts[:at])
+
+
+def run_record_of(path: str) -> str | None:
+    """The path of the `run.json` for the run `path` is in, or None when it
+    isn't in a numbered run's folder."""
+    found = re.match(r"(?:.*?/)??reviews/[^/]+/runs/[0-9]+/", path)
+    return f"{found.group()}{RUN_FILE}" if found else None
+
+
 def review_folders(
     repo_root: Path, branch: str, state: Path, timeout: float | None = None,
 ) -> ReviewFolders:
