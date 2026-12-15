@@ -10,10 +10,16 @@ green unless a test here reads the shipped files.
 """
 from __future__ import annotations
 
+import json
 import re
+import shlex
+import subprocess
 from importlib.resources import files
 from pathlib import Path
 
+import pytest
+
+from tests.test_review import commit, push_to_main, review_repo
 from wfctl.arch import _records as _arch
 from wfctl._plan_review import COPY_NAME, REPORT_NAME, read_report
 
@@ -799,14 +805,69 @@ def test_one_rule_says_what_a_security_finding_puts_in_the_plan_files() -> None:
     assert _revise().count("a `Held` that doesn't describe the weakness") == 1
 
 
-def test_the_security_rule_is_off_where_findings_are_filed_publicly() -> None:
-    """The maintainer, 2026-12-15. A repository that files security findings
-    on its public tracker has nothing to keep out of its plan files, and
-    leaving the answer out there only makes a later session ask again."""
+def _trunk_read() -> str:
+    """The one command in the security rule's fenced block."""
+    section = _wrapper().split("### What a security finding puts in the plan files")[1]
+    blocks = re.findall(r"```bash\n(.*?)```", section.split("\n## ")[0], re.DOTALL)
+    assert len(blocks) == 1, f"expected one command in the security rule, found {blocks}"
+    return blocks[0].strip()
+
+
+def test_the_security_rule_is_off_only_where_the_trunk_reads_true() -> None:
+    """The maintainer, 2026-12-15: a repository that files security findings on
+    its tracker writes them in its plan files too. Code review run 006 found
+    the rule named no read and no default, so an agent could read the branch's
+    copy, and a branch could turn the rule off for itself (#1190, gap 6)."""
     rule = _security_text()
 
-    assert "This rule doesn't apply when the trunk's `wfctl.json` sets `file_security_findings` to `true`" in rule
-    assert rule.index("This rule doesn't apply") < rule.index("`plan.md` and `test-plan.md` are both pushed")
+    assert "never from the working tree, since a branch can edit its own copy" in rule
+    assert "This rule is off only when every copy you read sets `file_security_findings` to `true`" in rule
+    assert "It stays on for anything else: a missing file or key, any other value, such as `\"yes\"`, or a read that fails or can't run" in rule
+    assert "If that copy's `trunk` names another branch, read `git show origin/<trunk>:wfctl.json` too" in rule
+    assert rule.index("This rule is off only") < rule.index("`plan.md` and `test-plan.md` are both pushed")
+
+
+def test_the_security_rules_read_is_granted_where_the_rule_is_followed() -> None:
+    """`allowed-tools` is a ceiling on the turn, so a read with no grant stops
+    at a prompt nobody answers in an unattended run. `/speckit.tasks` records
+    answers under the same rule, so it needs the read too."""
+    assert _trunk_read() == "git show origin/HEAD:wfctl.json"
+    for command in (_WRAPPER, _TASKS_COMMAND):
+        allowed = _arch._frontmatter(command.read_text()).get("allowed-tools", "")
+        assert "Bash(git show origin/*:wfctl.json)" in allowed, command.name
+
+
+@pytest.mark.parametrize(("trunk", "branch", "off"), [
+    pytest.param({"file_security_findings": True}, {}, True, id="trunk-true"),
+    pytest.param({}, {"file_security_findings": True}, False, id="only-the-branch-true"),
+    pytest.param(None, {"file_security_findings": True}, False, id="no-file-on-the-trunk"),
+])
+def test_the_security_rules_read_answers_from_the_trunk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    trunk: dict[str, bool] | None, branch: dict[str, bool], off: bool,
+) -> None:
+    """Runs the command the rule names in a clone whose branch and trunk
+    disagree. A read that answered from the branch would let a branch turn the
+    rule off for itself (`security-findings-filing-opt-in`, E1)."""
+    repo = review_repo(tmp_path, monkeypatch)
+    if trunk is not None:
+        push_to_main(tmp_path, repo, "wfctl.json", json.dumps(trunk))
+    commit(repo, "wfctl.json", json.dumps(branch))
+
+    read = subprocess.run(shlex.split(_trunk_read()), cwd=repo, capture_output=True, text=True)
+    setting = json.loads(read.stdout).get("file_security_findings") if read.returncode == 0 else None
+
+    assert (setting is True) is off
+
+
+def test_tasks_records_a_security_answer_by_the_same_rule() -> None:
+    """The tasks step tells the session to record the maintainer's answer in
+    `plan.md`, which is pushed. With no pointer to the rule, a repository that
+    keeps findings private would push the answer in full (#1190, gap 3)."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    gate = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+
+    assert "An answer about a security finding follows \"What a security finding puts in the plan files\" in the `/plan-review` command" in gate
 
 
 def test_an_answer_closes_the_item_and_its_escalation() -> None:

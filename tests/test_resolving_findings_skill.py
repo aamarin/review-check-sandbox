@@ -592,7 +592,7 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_held_for_the_mainta
         "tell the maintainer the details in the conversation, and write them nowhere else",
         "write only a pointer naming this branch, the date, and a number",
         "`wfctl store specs` pushes",
-        "a scan file and the test plan",
+        "so a scan file is out too",
     )
     assert "the handoff is private because" not in _prose(_CORE)
     _says(
@@ -602,6 +602,22 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_held_for_the_mainta
     for skill in (_CORE, _SKILLS / "end-session" / "SKILL.md"):
         assert "state-dir --private" not in _prose(skill)
         assert "security-findings.md" not in _prose(skill)
+
+
+def test_the_core_and_plan_review_agree_on_the_plan_files() -> None:
+    """The core kept details out of the whole spec folder "either way", while
+    `/plan-review` wrote them in `plan.md` and `test-plan.md` once the trunk
+    turned the setting on, and tells the agent to follow the core (#1190, gap
+    7). The exception names those two files only, so a scan file, the handoff,
+    a commit, and a PR are still covered whatever the setting says."""
+    _says(
+        _CORE,
+        "The one exception is `plan.md` and `test-plan.md`",
+        "where \"What a security finding puts in the plan files\" in the `/plan-review` command says its rule is off",
+        "so a scan file is out too, and so is any file in the worktree",
+    )
+    _says(_PLAN_REVIEW, "This covers only `plan.md` and `test-plan.md`", _CORE_PATH)
+    assert "in the open. There, write a security finding like any other" not in _prose(_PLAN_REVIEW)
 
 
 def test_a_private_pointer_and_its_trailer_name_no_part_of_the_defect() -> None:
