@@ -1,10 +1,11 @@
 """An issue's deliveries, and how many review rounds each one has left.
 
-A delivery is one merge of an issue. Each one gets its own rounds, and only the
-user opens the next one or adds rounds to the open one
-(`delivery-rounds-follow-branch`). The issue's tally keeps counting up across
-deliveries, and `deliveries.json` beside it records each group's count when a
-delivery opened (`1207-delivery-records-start-counts`).
+A delivery is a piece of work on an issue that the user authorized, and a merge
+doesn't close it. Each one gets its own rounds, and only the user opens the next
+one or adds rounds to the open one (`delivery-rounds-follow-branch`). The issue's
+tally keeps counting up across deliveries, and `deliveries.json` beside it
+records each group's count when a delivery opened
+(`1207-delivery-records-start-counts`).
 
 A record that's lost or broken raises `DeliveryError` instead of reading as
 delivery 1, since counting from 0 would give 4 new rounds to anyone who damaged
@@ -18,7 +19,6 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -163,7 +163,7 @@ def _rename_entries(repo_root: Path, branch: str, timeout: float | None) -> list
     from wfctl import _review
 
     ref = f"refs/heads/{branch}"
-    remedy = f"Fix what `git reflog show {branch}` reports, then run it again."
+    remedy = f"Fix what `git reflog show {branch}` reports"
     try:
         exists = _review.git(
             repo_root, "show-ref", "--verify", "--quiet", ref, timeout=timeout, answers=(0, 1),
@@ -367,10 +367,6 @@ def _write(issue: Issue, deliveries: tuple[Delivery, ...]) -> None:
     write_atomic(issue.record, json.dumps(record, indent=2) + "\n")
 
 
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _rounds_naming_a_delivery(issue: Issue) -> int:
     """How many tally folders hold a `round.json`. A malformed one counts, since
     only a wfctl that also wrote the record creates the file."""
@@ -400,7 +396,7 @@ def read_deliveries(issue: Issue) -> tuple[Delivery, ...]:
             raise DeliveryError(
                 f"{cannot} {issue.record} is missing, and {rounds} a delivery", _RESTORE_RECORD,
             ) from None
-        return (Delivery(1, _utc_now()),)
+        return (Delivery(1, _review.utc_now()),)
     except (OSError, UnicodeDecodeError) as e:
         raise DeliveryError(f"{cannot} can't read {issue.record}: {e}", _RESTORE_RECORD) from e
     except _Broken as e:
@@ -461,7 +457,7 @@ def add_rounds(repo_root: Path, branch: str, number: int, rounds: int) -> tuple[
     with issue_lock(issue):
         deliveries = read_deliveries(issue)
         check_number(issue, deliveries, number, opens=False)
-        added = Added(_next_authorization(deliveries), rounds, _utc_now())
+        added = Added(_next_authorization(deliveries), rounds, _review.utc_now())
         extended = replace(deliveries[-1], added=(*deliveries[-1].added, added))
         _write(issue, (*deliveries[:-1], extended))
         return extended, _review.round_counts(agent_dir, issue.folder)
@@ -489,7 +485,7 @@ def open_delivery(repo_root: Path, branch: str, number: int) -> Delivery:
         for group, count in counts.items():
             _review.bring_tally_up(issue.folder, group, count)
         opened = Delivery(
-            number, _utc_now(), counts,
+            number, _review.utc_now(), counts,
             authorization=_next_authorization(deliveries), branch=branch,
             earlier=runs_by_name(names),
         )

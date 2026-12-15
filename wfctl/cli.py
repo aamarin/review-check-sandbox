@@ -2863,6 +2863,10 @@ def _context_refusal(context: str | None, bare_command: str, repo_root: Path) ->
     return None
 
 
+# An example's `<why>`, pasted back as the reason.
+_PLACEHOLDER = re.compile(r"<[^>]*>")
+
+
 def _refuse_an_empty_reason(reason: str, empty: str, placeholder: str) -> None:
     """Exit 1 on an empty reason or a placeholder such as `<why>`, the shared
     refusal of every command that records a "no" with a reason.
@@ -2881,7 +2885,7 @@ def _refuse_an_empty_reason(reason: str, empty: str, placeholder: str) -> None:
     if not reason.strip():
         console.print(f"[red]✗[/red] --reason cannot be empty: {empty}.")
         raise typer.Exit(1)
-    if re.fullmatch(r"<[^>]*>", reason.strip()):
+    if _PLACEHOLDER.fullmatch(reason.strip()):
         console.print(
             f'[red]✗[/red] "{escape(reason.strip())}" is a placeholder, not a reason — '
             f"{placeholder}."
@@ -9789,7 +9793,7 @@ def _authorization_or_exit(
         raise typer.Exit(1)
     if rounds is not None and rounds < 1:
         refuse("✗ the number of rounds is a whole number of 1 or more")
-    if not reason.strip() or re.fullmatch(r"<[^>]*>", reason.strip()):
+    if not reason.strip() or _PLACEHOLDER.fullmatch(reason.strip()):
         refuse("✗ --reason has to say why")
     return _Authorization(repo_root, branch, agent_dir, issue, groups, cap, ledger, prompted)
 
@@ -9818,6 +9822,8 @@ def _ended_by_sign_off(
     """
     from wfctl.evidence import DeliveryError, earlier_name_runs, issue_of, read_deliveries, runs_by_name
 
+    # Signing off again on the same commit writes nothing, so it can't end them.
+    later = "The user's next sign-off, after another commit, ends them."
     authorization, earlier = None, None
     issue = issue_of(repo_root, branch)
     try:
@@ -9825,12 +9831,12 @@ def _ended_by_sign_off(
             authorization = max(d.last_authorization for d in read_deliveries(issue))
     except DeliveryError as e:
         _say(f"⚠ {e}, so this sign-off couldn't end any added rounds")
-        _say(f"  {e.remedy}")
+        _say(f"  {e.remedy}. {later}")
     try:
         earlier = runs_by_name(earlier_name_runs(repo_root, branch))
     except DeliveryError as e:
         _say(f"⚠ {e}, so the earlier rounds still count")
-        _say(f"  {e.remedy}")
+        _say(f"  {e.remedy}. {later}")
     return authorization, earlier
 
 
@@ -9970,12 +9976,18 @@ def review_agent_sign_off_cmd(
                 f"✗ this branch ran reviews as {' and '.join(names)}, so a person has to sign off",
                 stop,
             )
-        since = f" since the sign-off at {person[:7]}" if person else " on this branch"
         for g in groups:
             if g.name not in owing:
                 continue
             stands = ledger.standing(g.name, cap)
             if stands.used < stands.limit:
+                start = ledger.since(g.name)
+                if start:
+                    since = f" since the sign-off at {start[:7]}"
+                elif issue and ledger.delivery:
+                    since = f" in delivery {ledger.delivery.number} of {issue.name}"
+                else:
+                    since = " on this branch"
                 refuse(
                     f"✗ {g.name} has run {stands.used} of {stands.limit} rounds{since}.",
                     f"  Run wfctl review start {g.name} for its next round, then ask again.",

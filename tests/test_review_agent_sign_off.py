@@ -282,7 +282,7 @@ def test_a_group_with_rounds_left_runs_its_next_round(tmp_path: Path, repo: Path
 
     assert result.exit_code == 1
     assert result.output.splitlines() == [
-        "✗ security has run 3 of 4 rounds in delivery 1 of #637.",
+        "✗ security has run 3 of 4 rounds on this branch.",
         "  Run wfctl review start security for its next round, then ask again.",
     ]
     assert_nothing_written(tmp_path, repo, tip)
