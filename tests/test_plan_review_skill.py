@@ -221,7 +221,7 @@ def test_the_command_is_granted_every_command_it_tells_the_agent_to_run() -> Non
         "Read", "Glob", "Write", "Edit",
         "Bash(wfctl status*)", "Bash(wfctl feature-paths*)",
         "Bash(git hash-object*)", "Bash(mkdir*)",
-        "Bash(cp*)", "Bash(git diff --no-index*)",
+        "Bash(cp*)", "Bash(git diff --no-index*)", "Bash(wfctl review findings*)",
     )
     missing = [grant for grant in needed if grant not in allowed]
     assert not missing, missing

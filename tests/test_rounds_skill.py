@@ -1,0 +1,75 @@
+"""The review instructions tell an agent when and how to record a round (#1182).
+
+A command no instruction names never runs, and one that isn't granted stops at
+a permission prompt nobody answers under auto-approve.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+import typer
+
+from wfctl import arch as _arch
+from wfctl.cli import app
+from wfctl.evidence import REVIEWS
+
+_AGENTS = Path(__file__).parents[1] / "wfctl" / "agents"
+COMMAND = _AGENTS / "commands" / "plan-review.md"
+TESTING = _AGENTS / "skills" / "testing-review" / "SKILL.md"
+METHOD = _AGENTS / "skills" / "plan-review" / "SKILL.md"
+PASSES = _AGENTS / "skills" / "design-passes" / "SKILL.md"
+
+# What each file's reader records. The no-spec route has no plan review.
+NAMED = {COMMAND: set(REVIEWS), TESTING: {"testing-review"}, PASSES: {"testing-review"}}
+
+
+def flat(path: Path) -> str:
+    return " ".join(path.read_text().split())
+
+
+@pytest.mark.parametrize("path", NAMED, ids=lambda p: p.parent.name + "/" + p.name)
+def test_each_file_names_the_command_with_options_it_takes(path: Path) -> None:
+    """C29."""
+    group = typer.main.get_command(app).commands["review"]  # type: ignore[attr-defined]
+    takes = {o for p in group.commands["findings"].params for o in p.opts}
+
+    found = re.findall(r"wfctl review findings (--report [^`\n]+)", path.read_text())
+
+    assert {line.split()[1] for line in found} == NAMED[path]
+    for line in found:
+        assert "--file" in line and set(re.findall(r"--[a-z-]+", line)) <= takes, line
+
+
+@pytest.mark.parametrize("path", NAMED, ids=lambda p: p.parent.name + "/" + p.name)
+def test_each_file_says_to_record_at_both_points(path: Path) -> None:
+    """C29. Recording only after the review leaves every decision out, and
+    recording only before the next one loses a round nobody revised."""
+    text = flat(path)
+
+    assert "Once the review finishes" in text
+    assert "Before a reviewer overwrites" in text
+
+
+@pytest.mark.parametrize("path", [COMMAND, PASSES], ids=["plan-review", "design-passes"])
+def test_the_recording_command_is_granted(path: Path) -> None:
+    """C29. `allowed-tools` is a ceiling on the whole turn."""
+    allowed = _arch._frontmatter(path.read_text()).get("allowed-tools", "")
+
+    for grant in ("Bash(wfctl review findings*)", "Bash(wfctl state-dir*)"):
+        assert grant in allowed, grant
+
+
+def test_the_revise_mode_points_to_the_recording_step() -> None:
+    """C29. A revise run never reads past the sections its mode names."""
+    text = COMMAND.read_text()
+    revise = text[text.index("## 3. The revise mode"):text.index("## 4. ")]
+
+    assert "## Record each round's findings" in text
+    assert "*Record each round's findings*" in revise
+
+
+def test_the_method_leaves_recording_to_whoever_invoked_it() -> None:
+    """C29. The reviewer decides no disposition, so it has none to record."""
+    assert "whoever invoked the review records" in flat(METHOD)
