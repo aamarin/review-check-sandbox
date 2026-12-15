@@ -21,7 +21,15 @@ def render(summary: dict) -> str:
                 f"{sum(1 for v in outcome['verify'] if v['exit'] == 0)} passed",
             f"- Sign-offs: {len(outcome['sign_offs'])}",
             f"- PR: {_shown(outcome['pr']['value'])}",
-            "", "## What it cost", ""]
+            ""]
+    if outcome["authorizations"]:
+        out += ["### More review", ""]
+        out += _table(("Approved", "Delivery", "Rounds added", "Reason", "How"),
+                      [(a["ts"], _shown(a["delivery"]), _shown(a["added"] or "opened"),
+                        _cell(a["reason"]), _shown(a["approved"]))
+                       for a in outcome["authorizations"]], "")
+        out += [""]
+    out += ["## What it cost", ""]
     if reviews:
         out += _table(("Run", "Output tokens", "Elapsed"),
                       [(r["name"], _shown(r["tokens"]["value"]), _duration(r["seconds"]["value"]))
@@ -110,6 +118,11 @@ def _table(headings: tuple[str, ...], rows: list[tuple], empty: str) -> list[str
         return [empty]
     lines = ["| " + " | ".join(headings) + " |", "|" + " --- |" * len(headings)]
     return lines + ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
+
+
+def _cell(text: object) -> str:
+    """Typed text on one line, with each `|` escaped so it can't end the cell."""
+    return " ".join(str(text or "").split()).replace("|", "\\|")
 
 
 def _shown(amount: object) -> str:

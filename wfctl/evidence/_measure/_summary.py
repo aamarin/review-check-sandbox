@@ -690,5 +690,10 @@ def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
         "sign_offs": [{"ts": e["ts"], "event": e["event"],
                        "by": "agent" if e["event"] in _AGENT_SIGN_OFFS else "person"}
                       for e in events if e["event"] in SIGN_OFFS],
+        "authorizations": [{"ts": e["ts"], **{field: e.get(field) for field in
+                                              ("delivery", "added", "reason", "approved")}}
+                           for e in sorted(
+                               (e for e in events if e["event"] == "review-authorize"),
+                               key=lambda e: (e["ts"], e.get("authorization") or 0))],
         "pr": {"value": pr["value"], "availability": pr["availability"]},
     }

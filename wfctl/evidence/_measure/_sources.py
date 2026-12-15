@@ -2,8 +2,9 @@
 the review records, git, and the install manifest.
 
 Each record keeps only the fields listed here. The records are published with
-the specs, so a command line, a path, or a reason someone typed never enters
-one.
+the specs, so a command line or a path never enters one. The only typed reason
+they keep is the one given to `wfctl review authorize`, since it says why the
+branch needed more review.
 """
 from __future__ import annotations
 
@@ -29,6 +30,9 @@ from ._records import finite, instant, is_utc, step_name
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
                  "layer", "wfctl_version", "content_hash", "source_kind", "source_commit",
                  "inconclusive")
+# Kept for `review-authorize` only. Another event's reason can hold a path or a
+# command, such as what a host said when it refused a push.
+_AUTHORIZATION_FIELDS = ("authorization", "delivery", "added", "approved", "reason")
 
 
 def branch_events(events: list[dict], branch: str, *, shared: bool) -> list[dict]:
@@ -49,7 +53,8 @@ def event_records(events: list[dict]) -> list[dict]:
         ts, name = event.get("ts"), event.get("event")
         if not is_utc(ts) or not isinstance(name, str):
             continue
-        kept = {field: event[field] for field in _EVENT_FIELDS
+        fields = _EVENT_FIELDS + (_AUTHORIZATION_FIELDS if name == "review-authorize" else ())
+        kept = {field: event[field] for field in fields
                 if isinstance(event.get(field), (str, int, float, bool))}
         if name == "verify" and isinstance(event.get("kind"), str):
             kept["verify_kind"] = event["kind"]
