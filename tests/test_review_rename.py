@@ -11,17 +11,27 @@ is the one setup where the bug can't happen.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.test_review import commit, git, review_repo
-from wfctl import _review
+from tests.test_review import commit, git, push_to_main, review_repo
+from tests.test_review_agent_sign_off import fix, rounds, sign
+from wfctl import _review, evidence
 from wfctl.core import _paths
 from wfctl.cli import app
+
+
+pytestmark = pytest.mark.usefixtures("ask_rules_installed")
+
+OLD = "626-review-round-cap"
+NEW = "983-new-name"
 
 
 @pytest.fixture
@@ -250,3 +260,383 @@ def test_a_round_that_loses_the_race_for_a_folder_takes_the_next_one(
     monkeypatch.undo()
 
     assert _review.rounds_tallied(rounds, "security") == 2
+
+
+# --- what keeps the count within one delivery ---------------------------------------
+
+
+def test_a_new_process_at_the_cap_is_refused(repo: Path) -> None:
+    """C4 of #1207. A restarted session reads the delivery record from disk."""
+    start_rounds(4)
+
+    result = subprocess.run(
+        [sys.executable, "-c", "from wfctl.cli import app; app()", "review", "start", "security"],
+        cwd=repo, capture_output=True, text=True,
+    )
+
+    assert result.returncode == 1, result.stdout
+    assert "security has run 4 of 4 rounds" in result.stdout
+
+
+def test_a_rebase_at_the_cap_is_refused(tmp_path: Path, repo: Path) -> None:
+    """C5 of #1207. The rebased commits are new, and the rounds are not."""
+    start_rounds(4)
+    push_to_main(tmp_path, repo, "trunk")
+    git(repo, "rebase", "-q", "origin/main")
+
+    assert run("review", "start", "security").exit_code == 1
+
+
+def test_a_branch_made_after_the_merge_keeps_the_open_deliverys_count(repo: Path) -> None:
+    """C8 of #1207. A merge doesn't open a delivery. Only the user does."""
+    start_rounds(4)
+    git(repo, "push", "-q", "origin", f"{OLD}:main")
+    git(repo, "fetch", "-q", "origin")
+    git(repo, "checkout", "-q", "-b", "626-after-merge", "origin/main")
+    commit(repo, "b")
+
+    assert run("review", "start", "security").exit_code == 1
+
+
+@pytest.mark.parametrize(("used", "said"), [(4, "4 of 4 rounds"), (3, "round 4 of 4")])
+def test_the_rounds_an_older_wfctl_ran_still_count(repo: Path, used: int, said: str) -> None:
+    """C61 of #1207. An older wfctl left bare tally folders and no record, and an
+    upgrade partway through a delivery gives none of those rounds back."""
+    start_rounds(used)
+    issue = _paths.resolve_round_dir(repo, OLD)
+    for named in issue.glob("rounds/security/*/round.json"):
+        named.unlink()
+    (issue / "deliveries.json").unlink()
+
+    assert said in run("review", "start", "security").output
+
+
+# --- a rename to another issue's number ----------------------------------------------
+
+
+def state(repo: Path, branch: str) -> Path:
+    return _paths.resolve_agent_dir(repo, branch)
+
+
+def capped(repo: Path, branch: str) -> tuple[str, ...]:
+    """The groups `wfctl status` reads as at the cap."""
+    found = _review.pending_at_head(repo, branch, for_status=True)
+    assert found.error is None
+    return found.capped
+
+
+def refused_at_the_cap(repo: Path, branch: str, earlier: str) -> None:
+    result = run("review", "start", "security")
+    assert result.exit_code == 1, result.output
+    assert "4 of 4 rounds" in result.output
+    assert f"4 of them ran while this branch was named {earlier}" in result.output
+    assert "security" in capped(repo, branch)
+
+
+def person_signs_off(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Result:
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    head = git(repo, "rev-parse", "HEAD")
+    result = CliRunner().invoke(app, ["review", "sign-off"], input=f"{head[:7]}\n")
+    assert result.exit_code == 0, result.output
+    return result
+
+
+def test_a_rename_to_another_issue_at_the_cap_stays_at_the_cap(repo: Path) -> None:
+    """C67 of #1207. The new number's tally is empty, so the rename used to give
+    the branch 4 new rounds with nobody asked."""
+    start_rounds(4)
+    git(repo, "branch", "-m", NEW)
+
+    refused_at_the_cap(repo, NEW, OLD)
+
+
+def test_a_rename_to_another_issue_below_the_cap_keeps_its_rounds(repo: Path) -> None:
+    """C67 of #1207."""
+    start_rounds(2)
+    git(repo, "branch", "-m", NEW)
+
+    assert "delivery 1 · round 3 of 4" in run("review", "start", "security").output
+
+
+def test_a_copy_to_another_issue_stays_at_the_cap(repo: Path) -> None:
+    """C68 of #1207. `git branch -c` writes a different reflog entry."""
+    start_rounds(4)
+    git(repo, "branch", "-c", NEW)
+    git(repo, "checkout", "-q", NEW)
+
+    refused_at_the_cap(repo, NEW, OLD)
+
+
+def test_a_rename_in_a_linked_worktree_stays_at_the_cap(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C68 of #1207. Every wfctl branch lives in a linked worktree."""
+    wt = linked_worktree(repo, "628-other")
+    monkeypatch.chdir(wt)
+    start_rounds(4)
+    git(wt, "branch", "-m", NEW)
+
+    refused_at_the_cap(wt, NEW, "628-other")
+
+
+def test_each_round_counts_once_through_several_renames(repo: Path) -> None:
+    """C69 of #1207. After the rename back, the first name is the current one, and
+    its round is already in that issue's tally."""
+    said = []
+    for name in (OLD, "700-second", "800-third", OLD):
+        if name != git(repo, "branch", "--show-current"):
+            git(repo, "branch", "-m", name)
+        said.append(run("review", "start", "security").output.splitlines()[0])
+        git(repo, "commit", "-q", "--amend", "-m", f"as {name}")
+
+    assert [f"round {n} of 4" in line for n, line in enumerate(said, start=1)] == [True] * 4, said
+    assert run("review", "start", "security").exit_code == 1
+
+
+def test_a_rename_into_a_used_issue_charges_only_the_renamed_branch(repo: Path) -> None:
+    """C70 of #1207. The issue's other branch never ran the earlier round."""
+    start_rounds(1)
+    git(repo, "checkout", "-q", "-b", "983-other", "main")
+    commit(repo, "b")
+    start_rounds(3)
+    git(repo, "branch", "-m", OLD, NEW)
+
+    git(repo, "checkout", "-q", NEW)
+    assert run("review", "start", "security").exit_code == 1
+    git(repo, "checkout", "-q", "983-other")
+    assert "round 4 of 4" in run("review", "start", "security").output
+
+
+# --- what ends the earlier rounds -----------------------------------------------------
+
+
+@pytest.fixture
+def renamed(repo: Path) -> Path:
+    """`983-new-name`, which used 4 of 4 rounds as `626-review-round-cap`."""
+    start_rounds(4)
+    git(repo, "branch", "-m", NEW)
+    return repo
+
+
+def test_a_full_sign_off_ends_the_earlier_rounds(
+    renamed: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C71 of #1207."""
+    person_signs_off(renamed, monkeypatch)
+    commit(renamed, "b")
+
+    assert "round 1 of 4" in run("review", "start", "security").output
+
+
+@pytest.mark.parametrize(
+    "fields", [{}, {"earlier": []}, {"earlier": {OLD: 4}}, {"earlier": {OLD: {"security": "4"}}}],
+    ids=["missing", "a list", "a bare count", "a count as text"],
+)
+def test_a_sign_off_that_records_no_earlier_rounds_ends_none(
+    renamed: Path, fields: dict[str, Any],
+) -> None:
+    """C71 of #1207. An older wfctl writes no such field. Reading it as none gives
+    fewer rounds, never more."""
+    head = git(renamed, "rev-parse", "HEAD")
+    _review.sign_off(state(renamed, NEW), head, {})
+    path = state(renamed, NEW) / "reviews" / "sign-off.json"
+    path.write_text(json.dumps({"sha": head, "at": "x", "rounds": {}, **fields}))
+    commit(renamed, "b")
+
+    refused_at_the_cap(renamed, NEW, OLD)
+
+
+def test_a_sign_off_of_the_first_group_alone_ends_no_earlier_rounds(renamed: Path) -> None:
+    """C71 of #1207."""
+    _review.first_sign_off(state(renamed, NEW), git(renamed, "rev-parse", "HEAD"), "rabbit")
+
+    refused_at_the_cap(renamed, NEW, OLD)
+
+
+def test_a_delivery_opened_here_ends_the_earlier_rounds_for_good(renamed: Path) -> None:
+    """C71 of #1207. They stay ended when another branch opens the next delivery,
+    and when this branch is renamed again within its issue."""
+    evidence.open_delivery(renamed, NEW)
+    assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
+
+    git(renamed, "branch", "983-other")
+    evidence.open_delivery(renamed, "983-other")
+    assert "delivery 3 · round 1 of 4" in run("review", "start", "security").output
+
+    git(renamed, "branch", "-m", "983-newer-name")
+    assert "delivery 3 · round 2 of 4" in run("review", "start", "security").output
+
+
+def test_a_delivery_opened_from_another_branch_ends_no_earlier_rounds_here(renamed: Path) -> None:
+    """C71 of #1207. The user decided about the other branch's rounds."""
+    git(renamed, "branch", "983-other", "main")
+    evidence.open_delivery(renamed, "983-other")
+
+    refused_at_the_cap(renamed, NEW, OLD)
+
+
+def test_a_delivery_opened_from_one_copy_changes_nothing_for_the_other(repo: Path) -> None:
+    """C71 of #1207. Neither copy came from the other."""
+    start_rounds(4)
+    git(repo, "branch", "-c", "983-a")
+    git(repo, "branch", "-c", OLD, "983-b")
+    evidence.open_delivery(repo, "983-a")
+
+    git(repo, "checkout", "-q", "983-a")
+    assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
+    git(repo, "checkout", "-q", "983-b")
+    refused = run("review", "start", "security")
+    assert refused.exit_code == 1, refused.output
+
+
+def test_a_delivery_opened_by_the_branch_a_copy_came_from_changes_nothing_for_it(
+    renamed: Path,
+) -> None:
+    """C71 of #1207. `983-b`'s reflog names `983-new-name` as a copy and the old
+    name as a rename, so reading both alike would give `983-b` 4 new rounds."""
+    git(renamed, "branch", "-c", "983-b")
+    evidence.open_delivery(renamed, NEW)
+    assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
+
+    git(renamed, "checkout", "-q", "983-b")
+    assert run("review", "start", "security").exit_code == 1
+
+
+# --- names with no issue, and a shared folder ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("before", "after"), [(OLD, "scratch"), ("scratch", NEW), ("scratch", "scratch-2")],
+)
+def test_a_name_with_no_issue_hides_no_rounds(repo: Path, before: str, after: str) -> None:
+    """C72 of #1207. In the main checkout a branch needs no issue, so each of these
+    renames would otherwise start at round 1."""
+    if before != OLD:
+        git(repo, "branch", "-m", before)
+    start_rounds(4)
+    git(repo, "branch", "-m", after)
+
+    refused_at_the_cap(repo, after, before)
+
+
+def test_a_shared_state_folder_counts_each_round_once(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C72 of #1207. With `WFCTL_STATE_DIR` set, both names read the same runs."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
+    start_rounds(2)
+    git(repo, "branch", "-m", NEW)
+
+    assert "round 3 of 4" in run("review", "start", "security").output
+
+
+def test_a_rename_before_any_review_costs_nothing(repo: Path) -> None:
+    """C74 of #1207."""
+    git(repo, "branch", "-m", NEW)
+
+    assert "round 1 of 4" in run("review", "start", "security").output
+
+
+def test_a_branch_with_no_reflog_counts_as_before(repo: Path) -> None:
+    """C74 of #1207. Git recorded no rename, so wfctl can't see one."""
+    start_rounds(2)
+    git(repo, "config", "core.logAllRefUpdates", "false")
+    git(repo, "reflog", "expire", "--expire=now", "--all")
+    git(repo, "branch", "-m", NEW)
+
+    assert "round 1 of 4" in run("review", "start", "security").output
+
+
+def test_a_detached_head_in_the_main_checkout_can_start_a_round(repo: Path) -> None:
+    """C74 of #1207. It has no local branch, so it has no earlier names."""
+    git(repo, "checkout", "-q", "--detach")
+
+    assert "round 1 of 4" in run("review", "start", "security").output
+
+
+# --- the agent's sign-off after a rename ----------------------------------------------
+
+
+def grant(repo: Path, branch: str) -> None:
+    evidence.grant_auto_approve(state(repo, branch), True)
+
+
+def agent_is_refused(repo: Path, branch: str) -> None:
+    tip = fix(repo)
+    result = sign(tip)
+    assert result.exit_code == 1, result.output
+    assert f"✗ this branch ran reviews as {OLD}, so a person has to sign off" in result.output
+    found = _review.pending_at_head(repo, branch, for_status=True)
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+
+
+@pytest.mark.parametrize("name", ["626-round-cap", NEW])
+def test_the_agent_cannot_sign_off_past_a_rename(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, name: str,
+) -> None:
+    """C73 of #1207. The blocker stays in the old name's folder, where the check
+    of the last run doesn't look, so the rename used to hide it."""
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "branch", "-m", name)
+    grant(repo, name)
+
+    agent_is_refused(repo, name)
+
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_neither_a_delivery_nor_a_first_group_sign_off_lets_the_agent_past_a_rename(
+    repo: Path,
+) -> None:
+    """C73 of #1207. Neither one accepts what the earlier rounds found."""
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "branch", "-m", NEW)
+    grant(repo, NEW)
+    evidence.open_delivery(repo, NEW)
+    rounds(repo, 4)
+    agent_is_refused(repo, NEW)
+
+    _review.first_sign_off(state(repo, NEW), git(repo, "rev-parse", "HEAD"), "rabbit")
+    agent_is_refused(repo, NEW)
+
+
+# --- a reflog git can't read ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("failure", ["git fails", "git prints nothing"])
+def test_a_reflog_that_cannot_be_read_refuses_every_count(
+    renamed: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    """C76 of #1207. Git 2.43 prints nothing and exits 0 for a reflog it can't
+    open, the same as for a branch that was never renamed."""
+    grant(renamed, NEW)
+    if failure == "git fails":
+        real = _review._git
+
+        def broken(repo_root: Path, *args: str, **kwargs: Any) -> Any:
+            if args[0] == "reflog":
+                raise _review.ReviewError("git reflog failed: fatal: bad object")
+            return real(repo_root, *args, **kwargs)
+
+        monkeypatch.setattr(_review, "_git", broken)
+        cause = "git reflog failed: fatal: bad object"
+    else:
+        log = renamed / ".git" / "logs" / "refs" / "heads" / NEW
+        log.unlink()
+        log.mkdir()
+        cause = str(log)
+    head = git(renamed, "rev-parse", "HEAD")
+
+    refusals = [run("review", "start", "security"), run("review", "agent-sign-off", "--head", head)]
+    for refused in refusals:
+        assert refused.exit_code == 1, refused.output
+        assert cause in " ".join(refused.output.split())
+    assert cause in (_review.pending_at_head(renamed, NEW, for_status=True).error or "")
+    assert not (_paths.resolve_round_dir(renamed, NEW) / "rounds").exists()
+
+    signed = person_signs_off(renamed, monkeypatch)
+    assert "the earlier rounds still count" in " ".join(signed.output.split())
+    assert "earlier" not in json.loads((state(renamed, NEW) / "reviews" / "sign-off.json").read_text())
+    assert _review.pending_at_head(renamed, NEW).pending == {}
