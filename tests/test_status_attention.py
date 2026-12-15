@@ -841,13 +841,17 @@ def test_a_question_the_agent_records_holds_whatever_its_message_says(
     unattended: types.SimpleNamespace, message: str,
 ) -> None:
     """C40. The question mark was the only thing that held the run for an
-    ordinary decision, so a request worded as a statement was sent on."""
+    ordinary decision, so a request worded as a statement was sent on. The first
+    stop names the question, since the message may not, and an idle pane with no
+    reason looks like a crash."""
     _prompt(unattended, "/speckit.implement")
 
     result = _run_ask(unattended, QUESTION)
 
     assert result.exit_code == 0, result.output
     assert WAITING in " ".join(result.output.split())
+    out = _stop(unattended, message)
+    assert out is not None and out["systemMessage"].endswith(WAITING)
     assert _stop(unattended, message) is None
     assert _held(unattended) == ("approval", WAITING)
 
@@ -871,13 +875,20 @@ def test_only_the_users_reply_closes_a_recorded_question(
 def test_asking_in_the_message_too_records_one_question(
     unattended: types.SimpleNamespace,
 ) -> None:
-    """C42. The skills tell the agent to do both, so this is the usual case."""
+    """C42. The skills tell the agent to do both, so this is the usual case. The
+    user sees the question once, and one reply closes it."""
     _prompt(unattended, "/speckit.implement")
     for _ in range(2):
         assert _run_ask(unattended, QUESTION).exit_code == 0
-
-    assert _stop(unattended, f"The work is done. {QUESTION}") is None
     assert _asked(unattended) == [QUESTION]
+
+    message = f"The work is done. {QUESTION}"
+    out = _stop(unattended, message)
+    assert out is not None and out["systemMessage"].endswith(WAITING)
+    assert _stop(unattended, message) is None
+
+    _prompt(unattended, "yes, push it")
+    assert _held(unattended) is None
 
 
 def test_a_question_that_contains_the_open_one_is_recorded(
@@ -903,8 +914,9 @@ def test_a_message_ending_on_part_of_the_question_keeps_the_rest(
     asked = "The push deletes the release tag. Should I go on?"
     assert _run_ask(unattended, asked).exit_code == 0
 
-    assert _stop(unattended, f"The work is done. {asked}") is None
+    out = _stop(unattended, f"The work is done. {asked}")
 
+    assert out is not None and out["systemMessage"].endswith(f'"{asked}"')
     assert _held(unattended) == ("approval", f'waiting for a reply: "{asked}"')
 
 
@@ -947,18 +959,32 @@ def test_a_question_file_that_cant_be_read_is_refused(
     assert _asked(unattended) == []
 
 
-def test_a_recorded_question_is_one_clean_line_of_200_characters(
+def test_a_recorded_question_is_kept_as_one_clean_line(
     unattended: types.SimpleNamespace,
 ) -> None:
-    """C45. Status prints it on a terminal, and `[/b]` is markup to rich."""
+    """C45. Status prints it on a terminal, and `[/b]` is markup to rich. The
+    agent wrote this text to be the question, so a leading `__` is part of it."""
     _prompt(unattended, "/speckit.implement")
-    result = _run_ask(unattended, "Drop [/b]\n\x1b or " + "a" * 300 + "?")
 
-    assert result.exit_code == 0, result.output
-    (text,) = _asked(unattended)
-    assert len(text) == 200 and text.isprintable() and text.endswith("a?")
     assert _run_ask(unattended, "Drop [/b]\n\x1bnow?").exit_code == 0
     assert _asked(unattended)[-1] == "Drop [/b] now?"
+    assert _run_ask(unattended, "__init__.py should go?").exit_code == 0
+    assert _asked(unattended)[-1] == "__init__.py should go?"
+
+
+def test_a_question_too_long_to_show_is_refused(unattended: types.SimpleNamespace) -> None:
+    """C51. The Stop hook cuts the start, since its text always ends at the
+    question mark. Here the question often comes above its options, so a cut
+    would leave the user with options and no question."""
+    _prompt(unattended, "/speckit.implement")
+    question = "How do you want to go on? "
+
+    result = _run_ask(unattended, question + "1. Run the full suite. " * 10)
+
+    assert result.exit_code == 1 and "200" in result.output
+    assert _asked(unattended) == []
+    assert _run_ask(unattended, question.ljust(200, "a")).exit_code == 0
+    assert len(_asked(unattended)[-1]) == 200
 
 
 @pytest.mark.parametrize("fields", [None, {}, {"reply": True, "branch": "500-other"}])
@@ -992,11 +1018,14 @@ def test_a_question_typed_into_the_command_is_refused(
 def test_both_skills_tell_the_agent_to_record_its_question(skill: str) -> None:
     """C46. A command no skill names is never run, and one the skill may not
     run stops at a permission prompt with nobody there. The question comes from
-    a file, for the reason C49 gives."""
+    a file, for the reason C49 gives, and a file written with `echo` would run
+    the command just the same."""
     text = (
         Path(_auto_continue.__file__).parents[1] / "agents" / "skills" / skill / "SKILL.md"
     ).read_text()
 
     assert "wfctl ask --from <file>" in text
     assert 'wfctl ask "' not in text
+    assert "with your file tool" in " ".join(text.split())
     assert "Bash(wfctl ask*)" in text.split("---")[1]
+    assert " Write " in text.split("---")[1]
