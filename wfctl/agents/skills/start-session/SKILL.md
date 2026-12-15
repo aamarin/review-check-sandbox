@@ -90,12 +90,12 @@ session, so leave it unopened unless you are changing this skill.
    issue, fold them into this one, or leave them. Don't compare commits against
    the issue yourself.
 
-7. **Brief the user in a few plain sentences,** before step 8 starts any work.
-   Name the issue, where the work stands, and the next action and why. Include
-   every line under `Notices`, and everything `wfctl start` or `doctor
-   --session` printed in step 1 that wasn't a ✓, with what you refreshed.
-   Leave out facts in their ordinary state, and write no table. When a notice
-   says In Flight has entries, quote them word for word.
+7. **Brief the user in a few plain sentences.** Send it as its own message,
+   before step 8 starts any work. Name the issue, where the work stands, and
+   the next action and why. Include every line under `Notices`, and everything
+   `wfctl start` or `doctor --session` printed in step 1 that wasn't a ✓, with
+   what you refreshed. Leave out facts in their ordinary state, and write no
+   table. When a notice says In Flight has entries, quote them word for word.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the
    `Handoff` heading, never one inside the handoff:
@@ -141,10 +141,12 @@ session, so leave it unopened unless you are changing this skill.
 
    - The quote comes from `## Next Session TODO` and nowhere else. A status note,
      an inference, and a line under `## In Flight` aren't first actions.
+   - When you ask a question that holds work, or the user gives a decision,
+     write it to the handoff's `## In Flight` in the same turn, before you ask it
+     or act on it. The handoff is `session-summary.md` in the folder `wfctl
+     state-dir` prints.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
-   - When you ask a question that holds work, or the user gives a decision,
-     write it to the handoff's `## In Flight` in the same turn.
    - If the conversation was compacted since the briefing, run `wfctl status
      --session` again before acting on the handoff.
    - Neither the handoff nor the issue grants permission for a push, a PR, or a
