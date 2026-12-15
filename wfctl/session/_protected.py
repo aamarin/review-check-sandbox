@@ -8,7 +8,6 @@ the store can send, since a bundle is never sent at all.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 
 from wfctl.evidence import is_sensitive
 
@@ -21,8 +20,6 @@ def _is_bundle(path: str) -> bool:
     return _BUNDLE.fullmatch(path) is not None
 
 
-_RULES: tuple[Callable[[str], bool], ...] = (is_sensitive, _is_bundle)
-
-
-def is_protected(path: str) -> bool:
-    return any(rule(path) for rule in _RULES)
+def is_protected(path: str, *, names_project: bool) -> bool:
+    """`names_project` says that `path` starts with a project and a branch."""
+    return is_sensitive(path, names_project=names_project) or _is_bundle(path)

@@ -60,7 +60,10 @@ def set_edits_aside(run: Run) -> StateStoreResult | None:
     changed = run.paths("diff", "--name-only", "--no-renames", "-z")
     if isinstance(changed, subprocess.CompletedProcess):
         return run.failure(changed)
-    edited = [p for p in changed if is_protected(p) and os.path.isfile(os.path.join(run.top, p))]
+    edited = [
+        p for p in changed
+        if is_protected(p, names_project=run.names_projects) and os.path.isfile(os.path.join(run.top, p))
+    ]
     if not edited:
         return None
     save = _edits_folder(run) / f"{time.time_ns():020d}-{secrets.token_hex(3)}"

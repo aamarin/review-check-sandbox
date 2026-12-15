@@ -145,29 +145,59 @@ _NOT_SENSITIVE = re.compile(
 )
 
 
-def is_sensitive(path: str) -> bool:
+# A run's folder, or the held findings, inside a copy of a worktree's files.
+_IN_SAVED_WORK = re.compile(rf"(?:.*/)?(?:reviews/[^/]+/runs/[0-9]+|{HELD_FOLDER})/.*", re.DOTALL)
+
+
+def _review_folder_at(parts: list[str], *, names_project: bool) -> int | None:
+    """Where in a path the branch's review folder is. A project and the first
+    part of a branch's name come before it, and either can be called
+    `reviews`."""
+    first = 2 if names_project else 0
+    return next(
+        (i for i in range(first, len(parts) - 1) if parts[i] in ("reviews", HELD_FOLDER)), None,
+    )
+
+
+def is_sensitive(path: str, *, names_project: bool = False) -> bool:
     """Whether the file at `path`, relative to any folder above `reviews/`, can
-    hold what a review found.
+    hold what a review found. `names_project` says that the path starts with a
+    project and then a branch.
 
     It lists what's safe rather than what isn't, so a file nobody thought of,
-    such as a reviewer's probe script, stays on the machine. A branch with a
-    `reviews/` part in its own name keeps its whole state dir local, which is
-    the safe side.
+    such as a reviewer's probe script, stays on the machine. A branch called
+    `a/reviews/b` can't be told from branch `a`, so its state stays too, and the
+    store lists it.
+
+    The files a worktree's removal saves are the user's own, and a folder
+    called `reviews` among them is usually source code. The removal deletes the
+    original, so leaving one out could lose it.
     """
     parts = path.split("/")
-    if HELD_FOLDER in parts[:-1]:
-        return True
-    if "reviews" not in parts[:-1]:
+    at = _review_folder_at(parts, names_project=names_project)
+    if at is None:
         return False
-    return _NOT_SENSITIVE.fullmatch("/".join(parts[parts.index("reviews") + 1:])) is None
+    first = 2 if names_project else 0
+    saved = next((i for i in range(first, at) if _is_saved_work(parts[i])), None)
+    if saved is not None:
+        return _IN_SAVED_WORK.fullmatch("/".join(parts[saved + 1:])) is not None
+    if HELD_FOLDER in parts[at:-1]:
+        return True
+    return _NOT_SENSITIVE.fullmatch("/".join(parts[at + 1:])) is None
+
+
+def _is_saved_work(name: str) -> bool:
+    """Whether a folder's name is one a worktree's removal saves files under."""
+    return name in (core.SAVED_WORK_DIR, core.SAVED_WORK_STAGING_DIR) or core.is_moved_save(name)
 
 
 def branch_folder_of(path: str) -> str:
-    """The branch folder a sensitive `path` is in, as part of the same path. A
-    branch's name can hold a `/`, so it isn't always the part after the
-    project."""
+    """The branch folder a sensitive `path` is in, as part of the same path,
+    which starts with a project. A branch's name can hold a `/`, so it isn't
+    always the part after the project."""
     parts = path.split("/")
-    at = min(parts.index(name) for name in ("reviews", HELD_FOLDER) if name in parts)
+    at = _review_folder_at(parts, names_project=True)
+    assert at is not None
     return "/".join(parts[:at])
 
 

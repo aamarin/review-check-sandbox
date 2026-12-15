@@ -29,7 +29,7 @@ from typing import Literal, NamedTuple
 
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
-from wfctl.evidence import is_sensitive
+from wfctl.evidence import is_sensitive, run_record_of
 from ._edits import restore_edits, saved_edits, set_edits_aside
 from ._protected import is_protected
 from ._release import Lookup, github_visibility
@@ -118,7 +118,13 @@ def report_line(result: StateStoreResult) -> list[str]:
     r = result._replace(
         address=_clean(result.address), reason=_clean(result.reason) if result.reason else None,
     )
-    return [*_outcome_lines(r), *map(_clean, r.notes)]
+    return [_printable(line) for line in (*_outcome_lines(r), *map(_clean, r.notes))]
+
+
+def _printable(line: str) -> str:
+    """`line` with each byte of a file name that isn't UTF-8 replaced. Printing
+    one raises an error, and in the removal hook that stopped the removal."""
+    return line.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def _outcome_lines(r: StateStoreResult) -> list[str]:
@@ -327,6 +333,8 @@ class Run:
         # Whether a path in this repository starts with a project's name. One
         # rooted at a branch's own state dir starts at `reviews/`.
         self.names_projects = False
+        # The files the commit left out that aren't in a review run's folder.
+        self.left_out: list[str] = []
 
     def __call__(self, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         return self.git(*args, timeout=timeout)
@@ -471,6 +479,13 @@ def store_state(
         f"ℹ an edit to {edit.path} from an interrupted run is saved at {edit.saved}"
         for edit in saved_edits(run)
     ]
+    if run.left_out:
+        n = len(run.left_out)
+        notes.append(
+            f"ℹ {_count(n, 'file')} stayed on this machine, because wfctl takes a `reviews` or "
+            f"`held-findings` folder for review findings: {min(run.left_out)}"
+            + (f" and {n - 1} more" if n > 1 else "")
+        )
     if result.outcome != "reports_held":
         notes += _old_reports(run, sync)
     return result._replace(notes=tuple(notes), warned=sync.warned)
@@ -567,7 +582,13 @@ def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult |
         return run.failure(staged)
     # Unstaged rather than left out of the `add`, since the user or an earlier
     # wfctl can have staged one already. A deletion stays in the commit.
-    held = [path for status, path in staged if status != "D" and is_protected(path)]
+    named = run.names_projects
+    held = [p for status, p in staged if status != "D" and is_protected(p, names_project=named)]
+    # A report that stays is the default. Anything else here only looks like
+    # one, and the usual line would say that the remote has it.
+    run.left_out = [
+        p for p in held if is_sensitive(p, names_project=named) and run_record_of(p) is None
+    ]
     if held:
         unstaged = run.paths(
             "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",
@@ -729,7 +750,9 @@ def _protected_files(
     run: Run, upstream: str, commit: str,
 ) -> list[tuple[str, str]] | str:
     files = _outgoing_files(run, upstream, commit)
-    return files if isinstance(files, str) else [f for f in files if is_protected(f[0])]
+    if isinstance(files, str):
+        return files
+    return [f for f in files if is_protected(f[0], names_project=run.names_projects)]
 
 
 class _Outgoing:
@@ -804,7 +827,7 @@ def _old_reports(run: Run, sync: ReportSync) -> list[str]:
     tracked = run.paths("--literal-pathspecs", "ls-files", "-z", "--", f"{project}/")
     if isinstance(tracked, subprocess.CompletedProcess):
         return []
-    old = [path for path in tracked if is_sensitive(path)]
+    old = [path for path in tracked if is_sensitive(path, names_project=True)]
     if not old or sync.setting.allowed:
         return []
     are = "is" if len(old) == 1 else "are"

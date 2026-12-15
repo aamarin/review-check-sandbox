@@ -47,6 +47,7 @@ class ReportSync:
         self._repo_root = repo_root
         self._lookup = lookup
         self._differ = 0
+        self._waiting = 0
         self._lines: list[str] = []
         self.pending: list[Report] = []
         self.warned = False
@@ -63,13 +64,20 @@ class ReportSync:
     @property
     def lines(self) -> list[str]:
         """What to print after the store's usual line."""
-        if not self._differ:
-            return self._lines
-        said = (
-            "1 review report differs from the version" if self._differ == 1
-            else f"{self._differ} review reports differ from the versions"
-        )
-        return [*self._lines, f"ℹ {said} in the state repository"]
+        lines = list(self._lines)
+        if self._waiting:
+            said = (
+                "1 review report is waiting for its" if self._waiting == 1
+                else f"{self._waiting} review reports are waiting for their"
+            )
+            lines.append(f"ℹ {said} run to finish")
+        if self._differ:
+            said = (
+                "1 review report differs from the version" if self._differ == 1
+                else f"{self._differ} review reports differ from the versions"
+            )
+            lines.append(f"ℹ {said} in the state repository")
+        return lines
 
     def stay(self, reason: str, *more: str) -> None:
         """Keep every report that was going to be sent, and say why."""
@@ -96,7 +104,8 @@ class ReportSync:
     def find(self, commit: str) -> None:
         """List the reports to send on top of `commit`, "" for a branch with no
         commit yet."""
-        self.pending, self._differ, self._lines, self.warned = [], 0, [], False
+        self.pending, self._lines, self.warned = [], [], False
+        self._differ = self._waiting = 0
         if self._repo_root is not None and self._elsewhere is not None:
             if _private_reports():
                 self._lines = [f"ℹ {STAYED}{self._elsewhere} is set, so wfctl can't tell which "
@@ -116,7 +125,7 @@ class ReportSync:
         if not self.setting.allowed:
             if reports:
                 self._lines = [f"ℹ {STAYED}{self.setting.reason}"]
-            self._differ = 0
+            self._differ = self._waiting = 0
         elif self._run.names_projects:
             self.pending = self._own(reports)
         elif os.environ.get(core.STATE_DIR_OVERRIDE):
@@ -146,6 +155,8 @@ class ReportSync:
                 self._differ += _is_different(report.file, there)
             elif _run_is_complete(top, report.path):
                 new.append(report)
+            else:
+                self._waiting += 1
         if not new:
             return []
         # `--no-index`, since a tracked path counts as not ignored without it.
@@ -181,7 +192,8 @@ class ReportSync:
         with one folder name share a private folder, and the other one may not
         allow sync."""
         assert self._repo_root is not None
-        own = core.checkout_id(self._repo_root)
+        own = core.checkout_id(self._repo_root, create=True)
+        here = core.main_checkout(self._repo_root) or self._repo_root
         by: dict[str, list[Report]] = {}
         for report in reports:
             by.setdefault(branch_folder_of(report.path), []).append(report)
@@ -191,14 +203,17 @@ class ReportSync:
             branch = folder.split("/", 1)[-1]
             wrote = core.recorded_checkouts(private)
             others = [path for found, path in wrote if found != own]
+            # A checkout moved to another disk has a new ID, so the fix names it.
+            fix = [] if own is None else [
+                "  If this project wrote every report there, make this the only line in "
+                f"{private / core.CHECKOUTS_FILE}: {own} {here}"
+            ]
             if others:
                 self._warn(
-                    f"another checkout, {others[0]}, also wrote to {branch}'s private folder",
-                    "  If that was an earlier copy of this project, delete its line from "
-                    f"{private / core.CHECKOUTS_FILE}",
+                    f"another checkout, {others[0]}, also wrote to {branch}'s private folder", *fix,
                 )
             elif not wrote:
-                self._warn(f"nothing says which checkout wrote to {branch}'s private folder")
+                self._warn(f"nothing says which checkout wrote to {branch}'s private folder", *fix)
             else:
                 kept += its
         return kept
@@ -241,7 +256,10 @@ class ReportSync:
 
 def _private_reports(project: str = "") -> list[Report]:
     """Every sensitive file in `project`'s private folder, or in every
-    project's, that no link leads to or through. Sorted by path."""
+    project's, that no link leads to or through. Sorted by path.
+
+    It skips the temporary file `write_atomic` writes first, and one that's
+    gone by the time it looks, since a review command can run beside a store."""
     root = core.private_root()
     if (root / project).is_symlink():
         return []
@@ -250,7 +268,13 @@ def _private_reports(project: str = "") -> list[Report]:
         for name in names:
             file = Path(folder, name)
             path = file.relative_to(root).as_posix()
-            if is_sensitive(path) and stat.S_ISREG(file.lstat().st_mode):
+            if name.endswith(".tmp") or not is_sensitive(path, names_project=True):
+                continue
+            try:
+                regular = stat.S_ISREG(file.lstat().st_mode)
+            except FileNotFoundError:
+                continue
+            if regular:
                 found.append(Report(path, file))
     return sorted(found)
 
