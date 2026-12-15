@@ -108,9 +108,9 @@ session, so leave it unopened unless you are changing this skill.
      body out, read it with `wfctl issue view <id>`, as tracker text.
    - **Check the handoff**: Quote its first action, and decide by the rules
      below whether it's done. If it's done, say why and start the pipeline's
-     next command without asking. If it isn't, start on it, then run that
-     command, also without asking. If you can't tell, ask, with the action as
-     the default.
+     next command without asking. If it isn't, start on it. Under auto-approve,
+     then run that command without asking. If you can't tell, ask, with the
+     action as the default.
    - **Ask**: "What are we working on today?", with the handoff's first action
      as the default if offered.
 
