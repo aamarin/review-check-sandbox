@@ -46,8 +46,8 @@ _LOCK_TIMEOUT = 10.0
 _LOOKUP_TIMEOUT = 10.0
 
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-# The temporary repository's name for the remote's `main`. A bundle's needed
-# commits have to be reachable from a ref before git reads it.
+# The temporary repository's name for the remote's `main`, so `--not` can leave
+# out the commits it has.
 _MAIN_REF = "refs/wfctl/main"
 
 State = Literal["on-main", "kept", "missing", "not-kept"]
