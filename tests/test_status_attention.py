@@ -894,6 +894,20 @@ def test_a_question_that_contains_the_open_one_is_recorded(
     assert _held(unattended) == ("approval", f'waiting for a reply: "{longer}"')
 
 
+def test_a_message_ending_on_part_of_the_question_keeps_the_rest(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C50. The hook reads only a message's last sentence, so an agent that
+    repeats what it recorded would leave status showing "Should I go on?"."""
+    _prompt(unattended, "/speckit.implement")
+    asked = "The push deletes the release tag. Should I go on?"
+    assert _run_ask(unattended, asked).exit_code == 0
+
+    assert _stop(unattended, f"The work is done. {asked}") is None
+
+    assert _held(unattended) == ("approval", f'waiting for a reply: "{asked}"')
+
+
 def test_asking_with_auto_approve_off_records_nothing(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
