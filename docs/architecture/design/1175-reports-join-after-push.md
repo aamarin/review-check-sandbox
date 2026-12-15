@@ -39,7 +39,7 @@ The store commits and rebases the rest of the state first. If the release check 
 
 The branch never holds a report this version of wfctl hasn't sent. As a result, the store stops on every unpushed commit that adds or changes a report, whatever the setting or GitHub's answer. Such a commit comes from an older wfctl or from the user, and the user decides what to do with it.
 
-The check reads what each push address already holds, rather than only the fetch address, since a push sends an empty address the whole history. If the history holds a report and an address can't be read, the store pushes nothing.
+The check reads what each push address already holds, rather than only the fetch address, since a push sends an empty address the whole history. The store runs the check before it rebases, and again on the rebased commit, since a rebase can bring in a report another machine sent. If the history holds a report and an address can't be read, the store pushes nothing.
 
 The list of files a push would send comes from one helper that #1121 shares for its review commit bundles. Both kinds of file go in one list of protected paths, and one check refuses a push that would send any of them.
 
