@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import types
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -279,3 +280,80 @@ def test_naming_the_branch_on_an_event_keeps_its_record_id() -> None:
     event = {"ts": T.format(1), "event": "verify", "kind": "full", "exit": 0}
 
     assert _sources.event_records([{**event, "branch": b.BRANCH}]) == _sources.event_records([event])
+
+
+UNCERTAIN = "Uncertain: it holds events or review runs that may belong to another branch."
+
+
+def _run_record(folder: Path, head: str, minute: int) -> None:
+    run = folder / "reviews" / "code" / "runs" / "001"
+    run.mkdir(parents=True)
+    (run / "run.json").write_text(json.dumps({
+        "run": 1, "group": "code", "head": head, "base": "b" * 40, "commits": [head],
+        "started_at": T.format(minute), "completed_at": T.format(minute + 1),
+        "reason": "first", "reviewers": []}))
+
+
+@pytest.mark.parametrize("named", [{}, {"branch": "8-other"}], ids=["no branch", "another branch"])
+def test_a_measurement_holding_an_old_event_of_no_known_branch_is_uncertain(
+        measured: Measured, named: dict) -> None:
+    """C20 of #1212. An older wfctl measured the log every branch shared. The
+    records file keeps every event it read, so the figures still count them."""
+    b.write_events(measured.state, [{"ts": T.format(3), "event": "verify", "exit": 0, **named}])
+    assert UNCERTAIN not in measured.run()
+    (measured.state / "events.jsonl").rename(measured.shared / "events.jsonl")
+
+    out = measured.run()
+
+    assert UNCERTAIN in out.splitlines()
+    assert measured.summary().get("uncertain") is True
+
+
+def test_a_measurement_holding_an_old_review_run_is_uncertain(measured: Measured) -> None:
+    """C21 of #1212. A run record names no branch, so only its folder shows
+    which branch it belongs to."""
+    _run_record(measured.state, "a" * 40, 2)
+    assert UNCERTAIN not in measured.run()
+    (measured.state / "reviews").rename(measured.shared / "reviews")
+
+    assert UNCERTAIN in measured.run().splitlines()
+    assert measured.summary().get("uncertain") is True
+
+
+@pytest.mark.parametrize("head, minute", [("a" * 40, 5), ("c" * 40, 2)], ids=["start", "head"])
+def test_the_branchs_own_run_is_certain_beside_an_old_one_of_the_same_number(
+        measured: Measured, head: str, minute: int) -> None:
+    """C21 of #1212. Every branch has a `code/1`, so matching on the number alone
+    would mark every measurement made after the upgrade."""
+    _run_record(measured.shared, "a" * 40, 2)
+    _run_record(measured.state, head, minute)
+
+    assert UNCERTAIN not in measured.run()
+    assert measured.summary().get("uncertain") is False
+
+
+def test_an_old_event_the_measurement_never_held_leaves_it_certain(measured: Measured) -> None:
+    """C20 of #1212. wfctl never removes the old files, so marking a measurement
+    because they exist would mark every one."""
+    b.write_events(measured.shared, [{"ts": T.format(3), "event": "verify", "exit": 0}])
+
+    assert UNCERTAIN not in measured.run()
+    assert measured.summary().get("uncertain") is False
+
+
+def test_an_old_event_counts_only_for_the_branch_it_names(
+        shared_worktrees: types.SimpleNamespace) -> None:
+    """C24 of #1212. If wfctl ignored the old log, every branch open during the
+    upgrade would lose its history."""
+    shared = shared_worktrees
+    shared.folder.mkdir()
+    b.write_events(shared.folder, [
+        _event(2, "verify", "11-aaa", kind="full", exit=0, sha="a" * 40)])
+    held = {}
+    for branch in ("11-aaa", "22-bbb"):
+        result = shared.run(branch, "measure")
+        assert result.exit_code == 0, result.output
+        records = next((shared.paths[branch] / "specs").rglob("measurement-records.jsonl"))
+        held[branch] = "a" * 40 in records.read_text()
+
+    assert held == {"11-aaa": True, "22-bbb": False}
