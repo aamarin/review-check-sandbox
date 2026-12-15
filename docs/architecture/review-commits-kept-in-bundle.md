@@ -41,7 +41,8 @@ would be pushed at the next removal.
 A sync that takes everything in the state folder and sends a bundle to a remote
 nobody approved for it. It can be wfctl's own store or a script the user wrote.
 It also keeps other accounts on the machine from reading a bundle. It doesn't
-stop someone who adds the bundle on purpose, or a process that runs as the user.
+stop someone who pushes the bundle on purpose without wfctl, or a process that
+runs as the user.
 
 ### Must keep catching
 
