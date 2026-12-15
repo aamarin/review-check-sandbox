@@ -46,8 +46,8 @@ The `prompt` event gains two fields. `reply` is false for `/start-session`,
 `/end-session`, and a subagent's report, and true for every other prompt.
 `branch` names the branch the prompt was typed on.
 
-The Stop hook logs a `question` event with the session, the branch, and the
-question's text. `open_question` in `wfctl/evidence/_events.py` returns the
+The Stop hook and `wfctl ask` log a `question` event with the session, the
+branch, and the question's text. `open_question` in `wfctl/evidence/_events.py` returns the
 branch's newest `question` event that no later `prompt` event with
 `reply: true` follows. `build_report` turns it into the `approval` hold. A
 `prompt` event with no `reply` field, written by an older wfctl, isn't a reply.

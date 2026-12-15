@@ -50,7 +50,7 @@
   <text x="645" y="155" text-anchor="middle" class="name">the question is open</text>
 
   <path d="M115,120 V60 H645 V118" class="edge" marker-end="url(#arrow)"/>
-  <text x="380" y="50" text-anchor="middle" class="label">the agent's last message asks a question</text>
+  <text x="380" y="50" text-anchor="middle" class="label">the agent asks a question</text>
 
   <line x1="560" y1="150" x2="202" y2="150" class="edge" marker-end="url(#arrow)"/>
   <text x="380" y="141" text-anchor="middle" class="label">the user replies</text>

@@ -16,7 +16,7 @@ A question is recorded in two ways:
 
 1. When the agent needs a decision, it writes the question to a file and runs
    `wfctl ask --from <file>`. This holds the run whatever the agent's message
-   says.
+   says, and the next stop shows the question to the user once.
 2. The auto-continue Stop hook reads the agent's last message and logs a question
    when it finds a question mark outside code and links. This covers an agent
    that didn't run the command. When this check is wrong, it should stop the run
@@ -61,9 +61,9 @@ decide this, since an agent that could clear its own question could go past the
 decision it asked for.
 
 wfctl decides whether a question is still open. It reads the event log, where
-the Stop hook logs each question and the prompt hook logs each prompt. The
-agent's own memory can't stand in for the log, because a restart clears it
-while the question is still open.
+the Stop hook and `wfctl ask` log each question, and the prompt hook logs each
+prompt. The agent's own memory can't stand in for the log, because a restart
+clears it while the question is still open.
 
 The agent can record a question with `wfctl ask`, but no command closes one.
 
@@ -110,7 +110,10 @@ reads the answer from `wfctl status --json` like every other hold.
    agent to run the command and to phrase a request as a question.
 4. If no prompt hook has logged a prompt on the branch, such as in an agent
    without wfctl's hooks, `wfctl ask` refuses and records nothing. Otherwise,
-   the run would stay held with no way to close the question.
+   the run would stay held with no way to close the question. wfctl can't tell
+   which agent logged the prompt. If an agent with the hook worked on the branch
+   first, the command accepts a question from one without it, and only a prompt
+   in the first agent closes it. This stops the run rather than sending it on.
 5. wfctl can't tell who typed a prompt. A message another agent types into the
    pane counts as the user's reply, whether or not it answers the question.
 6. An agent that ends every turn with an offer, such as "Want me to continue?",
