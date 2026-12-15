@@ -160,29 +160,33 @@ def in_flight_entries(summary: str) -> int:
     since step 8 of `start-session` saves its question in whichever one the
     branch has.
 
-    An entry is a list item, or a paragraph that isn't indented, and the lines
-    under it belong to it. A list item under the ordinary answer counts, because
-    that answer has nothing to list.
+    A line that isn't indented starts an entry when it's a list item or follows
+    a blank line, and other lines belong to the entry above them. The ordinary
+    answer has nothing to belong to it but the rest of its own sentence, so an
+    indented list item or paragraph under it is an entry too. So is a line right
+    under it that isn't indented, when the answer is a list item.
     """
     entries: list[str] = []
-    inside, after_blank = False, True
+    inside = after_blank = ordinary = listed = False
     for line in summary.splitlines():
         if line.startswith("## "):
-            inside, after_blank = line.rstrip() == IN_FLIGHT, True
+            inside = line.rstrip() == IN_FLIGHT
             continue
         if not inside or line.strip() == IN_FLIGHT_PLACEHOLDER:
             continue
-        text = _LIST_MARKER.sub("", line).strip()
-        item = text != line.strip()
-        indented = line[:1].isspace()
-        under_nothing = bool(entries) and entries[-1].startswith(NOTHING_IN_FLIGHT)
-        if text and (
-            not entries
-            or (item and (not indented or under_nothing))
-            or (after_blank and not indented)
-        ):
+        marker = _LIST_MARKER.match(line)
+        text = line[marker.end():].strip() if marker else line.strip()
+        if not text:
+            after_blank = True
+            continue
+        separate = marker is not None or after_blank
+        after_blank = False
+        if not entries or not line[0].isspace():
+            if not entries or separate or (ordinary and listed):
+                entries.append(text)
+                ordinary, listed = text.startswith(NOTHING_IN_FLIGHT), marker is not None
+        elif ordinary and separate:
             entries.append(text)
-        after_blank = not text
     return sum(1 for entry in entries if not entry.startswith(NOTHING_IN_FLIGHT))
 
 
