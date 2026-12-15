@@ -9176,6 +9176,31 @@ def review_findings_cmd(
     _say(f"  {done.path}")
 
 
+@review_app.command("hold")
+def review_hold_cmd(
+    title: str = typer.Option(..., "--title", help="One line naming the finding."),
+) -> None:
+    """Save a security finding the project doesn't let wfctl file, with its
+    details read from standard input.
+
+    The file goes in the branch's private folder, where no repository can
+    commit it. A second finding never replaces the first.
+    """
+    from wfctl import _review
+    from wfctl.evidence import review_folders
+
+    details = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    repo_root = _get_repo_root_or_exit()
+    branch = resolve_branch(repo_root)
+    folders = review_folders(repo_root, branch, resolve_agent_dir(repo_root, branch))
+    try:
+        path = _review.hold(folders, title, details)
+    except (_review.ReviewError, OSError) as e:
+        _say(f"✗ {e}")
+        raise typer.Exit(1)
+    _say(f"✓ held finding {path.stem}: {path}")
+
+
 @review_app.command("check")
 def review_check_cmd(
     group: str = typer.Argument(..., help="The review group to check, such as security."),

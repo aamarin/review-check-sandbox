@@ -17,6 +17,7 @@ in the other, and say "no report" for a review that finished.
 from __future__ import annotations
 
 import re
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,6 +83,21 @@ class ReviewFolders:
         does. Every writer calls it first, and no reader does, since the
         worktree guard reads the last run in repositories that never ran one."""
         self._open(self.report_dir(group, number))
+
+    def new_held_file(self) -> Path:
+        """Where the next held finding goes, once its folder is open. Refuses
+        as `open_runs` does.
+
+        The number is this machine's next one, and two machines on one branch
+        can both reach it. The store never replaces a file the state repository
+        has, so the random part keeps it from dropping the second machine's
+        finding.
+        """
+        folder = self.private / HELD_FOLDER
+        self._open(folder)
+        numbers = [p.name.split("-", 1)[0] for p in folder.iterdir()]
+        number = max((int(n) for n in numbers if n.isdigit()), default=0) + 1
+        return folder / f"{number:03d}-{secrets.token_hex(3)}.md"
 
     def _open(self, folder: Path) -> None:
         core.open_private_folder(folder, self.state, _IGNORE_CHECK_TIMEOUT)

@@ -33,7 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
@@ -2514,13 +2514,33 @@ def roster_lines(entries: Sequence[Entry]) -> list[str]:
 # --- relay -----------------------------------------------------------------------
 
 
-def _open_private(open_folder: Callable[[], None]) -> None:
+_T = TypeVar("_T")
+
+
+def _open_private(open_folder: Callable[[], _T]) -> _T:
     """Open a private folder, with a refusal as the `ReviewError` every review
     command already prints."""
     try:
-        open_folder()
+        return open_folder()
     except core.PrivateFolderRefused as e:
         raise ReviewError(f"{e}\n  {e.hint}") from e
+
+
+def hold(folders: ReviewFolders, title: str, details: str) -> Path:
+    """Save a security finding the project doesn't let wfctl file, and return
+    its path."""
+    title = " ".join(title.split())
+    if not title:
+        raise ReviewError("a held finding needs a --title")
+    if not details.strip():
+        raise ReviewError("a held finding needs its details on standard input")
+    path = _open_private(folders.new_held_file)
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # Fails if the file exists, and nobody else can read it at any moment.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(f"# {title}\n\nHeld: {at}\n\n{details.rstrip()}\n")
+    return path
 
 
 def relay(
