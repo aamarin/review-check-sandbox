@@ -36,8 +36,9 @@ when it can't read one:
    A `PR` ID named anywhere else in the report, outside a code block, needs its
    own heading too. A `Repeats` link is the exception.
 3. Each finding has a `- Priority:` line with BLOCKER, MAJOR, or MINOR, and a
-   `- Status:` line that starts with `open` or `fixed`. Text can follow the
-   status, such as `fixed in 6c67500`, but `fixed-in-part` is refused.
+   `- Status:` line that starts with `open` or `fixed`. A space and more
+   words can follow the status, such as `fixed in 6c67500`, but `fixed-in-part`
+   and `fixed/pending` are refused.
 4. Every code block closes.
 
 The other rows of `## Reviewed inputs` follow the same two-cell rule: a path in

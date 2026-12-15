@@ -40,8 +40,7 @@ ROUND_ID = re.compile(r"((?:plan|testing)-review\.md)/(\d{3,})/((?:PR|TR)-\d+)")
 _PREFIX = {PLAN: "PR", TESTING: "TR"}
 _FINDING = {
     PLAN: re.compile(r"### (PR-\d+): \S"),
-    # A hyphen ends no word here, so `fixed-in-part` isn't read as `fixed`.
-    TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)(?![\w-])"),
+    TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)\s*$"),
 }
 # The number of any finding ID a line names, in any case and with either hyphen
 # an editor can put in place of `-`. Not `\b`, since the underscores of bold text
@@ -52,7 +51,9 @@ _ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}\N{{NON-BREAKING
 # A plan finding's link can outlive the finding it names, and `/plan-review`
 # tells the user which one does.
 _REPEATS = re.compile(r"\s*- Repeats:")
-_FIELD = re.compile(r"- (Priority|Status):\s*(\w+)(?![\w-])")
+# Only a space and then words can follow the value, so `fixed-in-part` and
+# `fixed/pending` aren't read as `fixed`.
+_FIELD = re.compile(r"- (Priority|Status):\s*(\w+)(?=\s*$|\s+[\w(])")
 _COUNT = re.compile(r"(BLOCKER|MAJOR|MINOR):\s*(\d+)\s*$")
 _NOT_RUN = re.compile(r"Review state:\s*not run\b")
 _DOCUMENT = re.compile(r"(\S.*) ([0-9a-f]{40})")
