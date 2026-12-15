@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: evidence-and-derivation, design-method
 ---
 
@@ -83,3 +83,4 @@ Every reviewer in a run reads identical text, and the run folder shows afterward
 ## Log
 
 - 2026-12-14  proposed  — #696 needs every reviewer in a run to read the same brief, and a later reader to see what they read
+- 2026-12-15  accepted  — Andre, in the #696 session, during the acceptance review of PR #1185.
