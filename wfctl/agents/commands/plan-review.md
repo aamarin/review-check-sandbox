@@ -595,12 +595,14 @@ Record at two points:
    report that doesn't exist yet, and one with no decision its round doesn't
    already hold.
 
-Write the table to `round-table.json` in the folder `wfctl state-dir` prints,
-then run the command for the report it's about:
+Write the table to a scratch file outside the state directory, the spec folder,
+and the repository, such as one in your host's scratch folder. Those three
+get pushed, and the table can hold details of a security finding that the
+round's record leaves out. Then run the command for the report it's about:
 
 ```bash
-wfctl review findings --report testing-review --file <state dir>/round-table.json
-wfctl review findings --report plan-review --file <state dir>/round-table.json
+wfctl review findings --report testing-review --file <scratch folder>/round-table.json
+wfctl review findings --report plan-review --file <scratch folder>/round-table.json
 ```
 
 Each entry names the finding by its ID in that report:

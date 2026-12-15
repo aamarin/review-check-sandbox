@@ -282,11 +282,13 @@ too. Record at two points:
 2. **Before a reviewer overwrites the report**, with what was decided about its
    findings, such as after the `/test-planning` run that fixed some of them.
 
-Write the table to `round-table.json` in the folder `wfctl state-dir` prints,
-then run:
+Write the table to a scratch file outside the state directory, the spec folder,
+and the repository, such as one in your host's scratch folder. Those three
+get pushed, and the table can hold details of a security finding that the
+round's record leaves out. Then run:
 
 ```bash
-wfctl review findings --report testing-review --file <state dir>/round-table.json
+wfctl review findings --report testing-review --file <scratch folder>/round-table.json
 ```
 
 The table lists only the findings you decided, and the rest are recorded as
