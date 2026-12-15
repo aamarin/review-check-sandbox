@@ -25,7 +25,7 @@ The `plan_review` reader returns `done` with the annotation "2 MAJOR findings un
 
 ## Decision
 
-`facts` returns a fifth line at the end, `plan findings decided`. It's `unmet` when an open MAJOR finding in `plan-review.md` has no disposition, `met` when every one has, and `n/a` when the plan review pass isn't `done`. The pass itself doesn't change.
+`facts` returns a fifth line at the end, `plan findings decided`. It's `unmet` when an open MAJOR finding in `plan-review.md` has no disposition, `met` when every one has, and `n/a` when there's no plan review report. It reads the report and the round file and no step state, so it shows the same answer while the pass is `done` and before. The pass itself doesn't change.
 
 ## Diagram
 
@@ -51,6 +51,7 @@ The decision adds one component and removes the arrow from the round file to the
 ## Considered
 
 - The direct baseline. We didn't choose this because `done` with an annotation matches no row of the mode table, so `/plan-review` would have no mode to run. #1039 is changing that table at the same time.
+- A line that appears only while the pass is `done`. We didn't choose this because `readiness-is-not-a-step-state` derives no readiness line from a step state, and an undecided MAJOR is just as undecided before the pass finishes.
 - The `attention` field. We didn't choose this because it stops an unattended run, which would make the report a gate.
 
 ## Consequences
@@ -65,3 +66,4 @@ A branch planned before this change shows the line as `unmet` if its report has 
 ## Log
 
 - 2026-12-15  proposed  — #1182: status has to report an undecided MAJOR without holding the pipeline
+- 2026-12-15  proposed  — #1182: the plan review found that the line read a step state, so it now reads only the report and the round file

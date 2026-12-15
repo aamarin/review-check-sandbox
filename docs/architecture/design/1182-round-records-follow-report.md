@@ -15,7 +15,7 @@ Code review refuses a table that leaves out a finding, because its run is over w
 
 - `wfctl/evidence/_findings.py`, `_numbered`, refuses a table when a numbered finding has no entry.
 - `wfctl/_plan_review.py`, `identity`, computes the git blob hash the report records for `plan.md`.
-- Across the 69 plan review reports and 18 testing review reports in this machine's spec store, read on 2026-12-15, every finding starts with `### PR-<n>: <title>` or `### TR-<n> · <priority> · <status>`. One heading covers a range of IDs (`### PR-<n> to PR-012`), and three `Status` lines carry text after `fixed`.
+- Across the 69 plan review reports and 19 testing review reports in this machine's spec store, read on 2026-12-15, every finding starts with `### PR-<n>: <title>` or `### TR-<n> · <priority> · <status>`. One heading covers a range of IDs (`### PR-<n> to PR-012`), and three `Status` lines carry text after `fixed`.
 
 ## Assumed
 
@@ -73,3 +73,4 @@ If a reviewer edits a report after it was recorded, wfctl treats it as a new rou
 ## Log
 
 - 2026-12-15  proposed  — #1182: plan review and testing review rounds need a record that shows what nobody decided
+- 2026-12-15  proposed  — #1182: corrected the count of testing review reports read, from 18 to 19
