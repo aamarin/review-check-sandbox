@@ -881,3 +881,56 @@ def test_resume_reads_no_issue_when_nothing_is_saved(branch: Branch) -> None:
     _, out, _ = resume(branch)
     assert "scope" not in out
     assert not branch.asked.exists()
+
+
+# --- what the PR body has to carry ---
+
+
+def body_findings(branch: Branch, body: str) -> list[str]:
+    path = branch.root.parent / "body.md"
+    path.write_text(body)
+    out = CliRunner().invoke(cli.app, ["check-body", str(path)]).output
+    return [line for line in out.splitlines() if "scope" in line]
+
+
+def test_the_body_gives_the_reason_for_each_scope_decision(edited: Branch) -> None:
+    """C34. The spec folder isn't in the PR, so a decision the body leaves out
+    is one the reviewer never hears about."""
+    record(edited, "editorial", reason="first called wording")
+    record(edited, "declined", reason="encryption belongs in its own issue")
+    edited.issue(TYPO)
+    record(edited, "editorial", TYPO, reason="only a hyphen")
+    edited.issue(TYPO + "- [ ] Third\n")
+    record(edited, "amended", TYPO + "- [ ] Third\n", reason="the third one is wanted")
+
+    found = "\n".join(body_findings(edited, "Nothing about it.\n"))
+    assert "encryption belongs in its own issue" in found
+    assert "only a hyphen" in found
+    assert "the third one is wanted" in found
+    assert "first called wording" not in found, "a newer row replaced it"
+
+    assert body_findings(edited, (
+        "because\n\nencryption belongs\n  in its own issue, only a\nhyphen, "
+        "the third one is\nwanted\n")) == []
+
+
+def test_a_first_save_is_in_the_body_only_when_the_maintainer_decided_it(branch: Branch) -> None:
+    """C34. An ordinary first save has nothing to disagree with."""
+    branch.run("save")
+    assert body_findings(branch, "Nothing.\n") == []
+
+    for name in FILES:
+        (branch.folder / name).unlink()
+    branch.plan(f"| issue #42 | {'b' * 40} |")
+    branch.run("save", *DECISION)
+    found = body_findings(branch, "Nothing.\n")
+    assert len(found) == 1
+    assert "The new criterion is wanted" in found[0]
+
+
+def test_the_body_check_never_asks_the_tracker(edited: Branch) -> None:
+    """C34. It runs on a PR body in CI, where no tracker may be reachable."""
+    record(edited, "declined")
+    edited.asked.unlink()
+    assert body_findings(edited, "Nothing.\n") != []
+    assert not edited.asked.exists()

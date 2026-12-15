@@ -21,10 +21,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 
 from wfctl import _review
+
+if TYPE_CHECKING:
+    from wfctl.evidence import Scope
 
 from ._session import (
     in_flight_entries,
@@ -338,6 +342,10 @@ class Readers:
     # this is an issue branch, which decides the range of commits. Only the
     # `check` route calls it, so no other session start pays for its git calls.
     window: Callable[[bool], Window] = lambda on_issue: Window()
+    # The agreed scope against the live issue, or None where nobody looked. Its
+    # own reader because `tracker` strips the trailing newlines, and with them
+    # the id the scope is compared by.
+    scope: Callable[[], "Scope | None"] = lambda: None
 
 
 def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:

@@ -8,17 +8,20 @@ from __future__ import annotations
 
 import json
 import shlex
+import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
 
-from tests import test_review_gate
+from tests import test_review_gate, test_scope
 from tests.test_record_gate import governed_record, own_context_exception, record
 from tests.test_review_gate import Guard, Repos, git
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
-from wfctl.evidence import Problem, assess, grant_auto_approve, load_result, write_result
+from wfctl.evidence import CHECKS, Problem, assess, grant_auto_approve, load_result, write_result
 
 
 PROBLEM = Problem("record-unaccepted", "person", "owns-a-thing", ("owns-a-thing (proposed)",))
@@ -203,7 +206,7 @@ def test_a_proposed_record_under_auto_approve_goes_in_the_pr_body(branch: Repos)
     assert result is not None
     assert result["checks"] == [
         "record-contradiction", "record-unlogged-edit", "record-unaccepted",
-        "import-rules", "import-approval",
+        "import-rules", "import-approval", "agreed-scope",
     ]
     assert result["sha"] == _head(branch)
     assert [p["subject"] for p in result["problems"]] == ["owns-a-thing"]
@@ -900,7 +903,7 @@ def test_a_trunk_with_no_import_check_finds_nothing_and_records_both_checks(
     assert _pre_open() == (0, f"✓ pre-open: nothing found at {_head(branch)[:7]}, recorded\n")
     result = load_result(_state(branch))
     assert result is not None
-    assert result["checks"][-2:] == list(_IMPORT_CHECKS)
+    assert result["checks"][-3:-1] == list(_IMPORT_CHECKS)
 
 
 def test_a_record_and_a_widening_share_one_trailer(trunk_check: Repos) -> None:
@@ -1033,3 +1036,96 @@ def test_an_unapproved_line_with_only_whitespace_on_stderr_is_an_error(branch: R
     assert code == 1
     assert out.startswith("✗ the pre-open checks couldn't finish: import-approval: "), out
     assert "needs a person" not in out
+
+
+# --- the agreed scope ---
+
+scoped = test_scope.branch
+
+
+def scope_problems(branch: test_scope.Branch) -> list[Problem]:
+    check = dict(CHECKS)["agreed-scope"]
+    return check(SimpleNamespace(root=branch.root), "42-keep-commits", "HEAD", "main")
+
+
+def scope_problem(branch: test_scope.Branch) -> Problem:
+    problems = scope_problems(branch)
+    assert len(problems) == 1
+    return problems[0]
+
+
+def agree(branch: test_scope.Branch) -> None:
+    branch.recorded()
+    branch.rows(("2026-12-14", test_scope.ISSUE, "agreed"))
+
+
+def test_a_change_nobody_settled_is_a_problem_to_fix(scoped: test_scope.Branch) -> None:
+    """C10. A PR opened on an older scope closes the issue with a criterion
+    nobody built."""
+    agree(scoped)
+    assert scope_problems(scoped) == []
+    scoped.issue(test_scope.LIVE)
+    problem = scope_problem(scoped)
+    assert problem[:3] == ("agreed-scope", "fix", "agreed scope changed")
+    assert "    + - [ ] The bundle is encrypted" in problem.lines
+
+
+def test_a_scope_that_was_not_compared_waits_for_a_person(
+    scoped: test_scope.Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C11, C36. The PR body has to name each one, so each has a subject of its
+    own that a passing mention of the agreed scope doesn't match."""
+    problem = scope_problem(scoped)
+    assert problem[1:3] == ("person", "agreed scope not recorded")
+
+    agree(scoped)
+    scoped.unread("timeout", monkeypatch)
+    problem = scope_problem(scoped)
+    assert problem[1:3] == ("person", "agreed scope not checked")
+    assert "(timeout)" in problem.lines[0]
+
+    scoped.tracker()
+    (scoped.folder / "agreed-scope.md").write_text("by hand\n")
+    problem = scope_problem(scoped)
+    assert problem[1:3] == ("person", "agreed scope not checked")
+    assert "doesn't match its record" in problem.lines[0]
+
+    for name in ("agreed-scope.md", "scope-changes.md"):
+        agree(scoped)
+        (scoped.folder / name).unlink()
+        problem = scope_problem(scoped)
+        assert problem[1:3] == ("person", "agreed scope not checked")
+        assert f"{name} is missing" in problem.lines[0]
+
+
+def test_a_branch_with_no_issue_or_tracker_has_no_scope_problem(
+    scoped: test_scope.Branch,
+) -> None:
+    """C11. Nothing can be compared there, and asking a person about it would
+    stop every such branch for good."""
+    assert scope_problems(scoped), "a branch with an issue and a tracker does have one"
+    check = dict(CHECKS)["agreed-scope"]
+    assert check(SimpleNamespace(root=scoped.root), "tidy-readme", "HEAD", "main") == []
+    scoped.no_tracker()
+    assert scope_problems(scoped) == []
+
+
+def test_pre_open_prints_the_issue_text_inert(scoped: test_scope.Branch) -> None:
+    """C21."""
+    agree(scoped)
+    scoped.issue(test_scope.ISSUE + "[red]x[/red] [/red] \x1b[2J\n")
+    result = runner.invoke(app, ["pre-open"])
+    assert "+ [red]x[/red] [/red] \\x1b[2J" in result.output
+    assert "\x1b" not in result.output
+
+
+def test_loading_pre_open_loads_no_tracker_and_no_difflib() -> None:
+    """C35. The worktree guard loads this module before every shell command an
+    agent runs, so each import here is paid on all of them."""
+    code = (
+        "import sys, wfctl.evidence._pre_open as p; "
+        "assert 'agreed-scope' in dict(p.CHECKS); "
+        "print([m for m in ('wfctl.tracker', 'difflib') if m in sys.modules])"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"

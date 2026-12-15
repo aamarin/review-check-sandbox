@@ -30,7 +30,11 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from wfctl._record_gate import GitSession
+    from wfctl.evidence._pre_open import Problem
 
 AGREED = "agreed-scope.md"
 JUDGED = "judged-scope.md"
@@ -344,6 +348,16 @@ def scope_lines(scope: Scope) -> list[str]:
     if scope.state == "changed":
         lines.append(f"  {_SETTLE}")
     return lines
+
+
+def agreed_scope(
+    session: "GitSession", branch: str, head: str, trunk: str,
+) -> list["Problem"]:
+    return []
+
+
+def scope_reasons(spec_dir: Path) -> list[tuple[str, str]]:
+    return []
 
 
 def _cell(value: str) -> str:
