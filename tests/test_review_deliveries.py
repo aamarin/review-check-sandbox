@@ -158,7 +158,46 @@ def test_a_sign_off_from_an_older_wfctl_comes_before_every_authorization(repo: P
     assert "round 2 of 4" in run("review", "start", "security").output
 
 
+def _sign_off_command(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Result:
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    head = git(repo, "rev-parse", "HEAD")
+    return CliRunner().invoke(app, ["review", "sign-off"], input=f"{head[:7]}\n")
+
+
+def test_the_sign_off_command_records_the_authorization_it_follows(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C42. The rounds the user added before signing off no longer apply after it."""
+    start_rounds(2)
+    record_path(repo).write_text(json.dumps(deliveries()))
+
+    assert _sign_off_command(repo, monkeypatch).exit_code == 0
+
+    signed = json.loads((agent_dir(repo) / "reviews" / "sign-off.json").read_text())
+    assert signed.get("authorization") == 2
+    commit(repo, "b")
+    assert "delivery 2 · round 1 of 4" in run("review", "start", "security").output
+
+
 # --- a record that can't be trusted -------------------------------------------------
+
+
+def test_a_person_can_sign_off_while_the_record_is_broken(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C63. The user's decision about the commits doesn't depend on the record. It
+    can't end any added rounds, so it says so and records no number."""
+    start_rounds(2)
+    record_path(repo).write_text("{")
+
+    result = _sign_off_command(repo, monkeypatch)
+
+    assert result.exit_code == 0, result.output
+    assert "couldn't end any added rounds" in " ".join(result.output.split())
+    signed = json.loads((agent_dir(repo) / "reviews" / "sign-off.json").read_text())
+    assert "authorization" not in signed
+    assert _review.pending_at_head(repo, BRANCH).pending == {}
+
 
 
 def _second(**fields: Any) -> str:
