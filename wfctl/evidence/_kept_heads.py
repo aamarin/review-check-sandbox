@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from wfctl import _review, core
-from wfctl._spec_store import _acquire
+from wfctl._spec_store import acquire_lock
 
 FOLDER = "kept-review-heads"
 BUNDLE_FILE = "heads.bundle"
@@ -492,7 +492,7 @@ class _Removal:
         except OSError:
             raise _Stopped("cannot-write") from None
         locked.callback(os.close, fd)
-        if not _acquire(fd, _LOCK_TIMEOUT):
+        if not acquire_lock(fd, _LOCK_TIMEOUT):
             raise _Stopped("bundle-in-use")
 
     def _replace(self, scratch: _Scratch, new: Path) -> None:
