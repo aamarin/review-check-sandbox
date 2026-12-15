@@ -17,6 +17,7 @@ from typer.testing import CliRunner
 
 from wfctl.cli import app
 from wfctl.evidence import read_events
+from wfctl.session import _restart
 
 runner = CliRunner()
 
@@ -328,6 +329,9 @@ def test_each_prompt_is_recorded_as_pipeline_or_user(
         ("<task-notification>\n<task-id>a1</task-id>", False),
         ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nAgent finished", False),
         ("why did I get a <task-notification>?", True),
+        (_restart.START_TEXT, False),
+        (_restart.END_TEXT, False),
+        (_restart._NOTIFICATION, False),
     ],
 )
 def test_each_prompt_says_whether_it_answers_a_question(
