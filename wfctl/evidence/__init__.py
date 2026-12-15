@@ -33,11 +33,15 @@ if TYPE_CHECKING:
         save_overrides,
     )
     from ._events import (
+        WAITING,
         StandingBlock,
         identity,
         last_session_id,
         last_stop,
         last_stop_event,
+        logs_replies,
+        open_question,
+        open_question_event,
         read_events,
         record_blocked,
         record_outward_action,
@@ -70,17 +74,22 @@ if TYPE_CHECKING:
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._findings import FindingsRefused, finding_reader, record_findings
+    from ._rounds import REVIEWS, record_round, undecided_majors
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
     from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
 
 _LAZY = {
+    "WAITING": "._events",
     "StandingBlock": "._events",
     "identity": "._events",
     "last_session_id": "._events",
     "last_stop": "._events",
     "last_stop_event": "._events",
+    "logs_replies": "._events",
+    "open_question": "._events",
+    "open_question_event": "._events",
     "read_events": "._events",
     "record_blocked": "._events",
     "record_outward_action": "._events",
@@ -136,6 +145,9 @@ _LAZY = {
     "FindingsRefused": "._findings",
     "record_findings": "._findings",
     "finding_reader": "._findings",
+    "REVIEWS": "._rounds",
+    "record_round": "._rounds",
+    "undecided_majors": "._rounds",
     "collect": "._measure",
     "collect_if_enrolled": "._measure",
     "compact": "._measure",
@@ -162,11 +174,15 @@ __all__ = [
     "override_path",
     "locking_overrides",
     "save_overrides",
+    "WAITING",
     "StandingBlock",
     "identity",
     "last_session_id",
     "last_stop",
     "last_stop_event",
+    "logs_replies",
+    "open_question",
+    "open_question_event",
     "read_events",
     "record_blocked",
     "record_outward_action",
@@ -210,6 +226,9 @@ __all__ = [
     "FindingsRefused",
     "record_findings",
     "finding_reader",
+    "REVIEWS",
+    "record_round",
+    "undecided_majors",
     "collect",
     "collect_if_enrolled",
     "compact",

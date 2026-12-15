@@ -842,6 +842,59 @@ def report_block_cmd(
         )
 
 
+@app.command("ask")
+def ask_cmd(
+    source: Path = typer.Option(
+        ..., "--from", help="A file holding what you need the user to decide, in one sentence."
+    ),
+) -> None:
+    """Record a question for the user, which holds an unattended run until they reply.
+
+    The question comes only from a file. Typed into the command, the shell would
+    run any command in backticks inside it, and the worktree guard would refuse
+    one that names `gh pr create`.
+
+    The auto-continue hook also finds a question by its question mark, but it
+    misses a request worded as a statement. Nothing here closes a question: only
+    the user's reply does (`question-holds-unattended-run`).
+    """
+    from rich.markup import escape
+
+    from wfctl.evidence import WAITING, auto_approve, logs_replies
+    from wfctl.session import QUESTION_MAX, question_line, record_question
+
+    agent_dir, _, branch, _ = _resolve_context()
+    try:
+        asked = question_line(source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:
+        console.print(f"[red]✗ can't read {escape(str(source))}: {escape(str(e))}[/red]")
+        raise typer.Exit(1)
+    if not asked:
+        console.print("[red]✗ the question is empty, so nothing holds the run[/red]")
+        raise typer.Exit(1)
+    if len(asked) > QUESTION_MAX:
+        # Refused rather than cut, since the question can be at either end.
+        console.print(
+            f"[red]✗ the question is {len(asked)} characters, and status shows at most "
+            f"{QUESTION_MAX}[/red]"
+        )
+        console.print("  Nothing was recorded. Keep the question, and put its options in your reply.")
+        raise typer.Exit(1)
+    if not auto_approve(agent_dir):
+        console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")
+        return
+    if not logs_replies(agent_dir, branch):
+        console.print(
+            "[red]✗ no hook has logged a reply on this branch, so nothing could close the "
+            "question[/red]"
+        )
+        console.print("  Nothing was recorded. Ask the user in your reply, then stop.")
+        raise typer.Exit(1)
+    record_question(agent_dir, branch, _caller_identity() or "", asked)
+    console.print(f'[green]✓[/green] {WAITING}"{escape(asked)}"', soft_wrap=True, emoji=False)
+    console.print("  Ask it in your reply too, then stop. Only the user's reply closes it.")
+
+
 @app.command("status")
 def status_cmd(
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON"),
@@ -865,7 +918,7 @@ def status_cmd(
         warnings_payload,
     )
     from wfctl.core import resolve_spec_dir
-    from wfctl.evidence import revoked as read_revoked
+    from wfctl.evidence import WAITING, revoked as read_revoked
 
     agent_dir, repo_root, branch, issue = _resolve_context()
     spec_dir = resolve_spec_dir(branch, repo_root)
@@ -1168,6 +1221,12 @@ def status_cmd(
         console.print(
             "  [dim]this needs a person — re-running it has not moved the work[/dim]"
         )
+    # Printed here because a new session reads this view, and a question asked
+    # before a restart is nowhere else on its screen (#1104). One line however
+    # long, so the next reader copies the question as it was asked.
+    held = report.attention
+    if held is not None and held.kind == "approval" and held.detail.startswith(WAITING):
+        console.print(escape(held.detail), soft_wrap=True, emoji=False)
     console.print(f"[dim]next:[/dim] {report.next_command or STORY_COMPLETE_CONSOLE}")
 
     # Rendered from the payload, not composed here. The console used to resolve
@@ -1807,6 +1866,8 @@ def end_cmd(
 @app.command("log")
 def log_cmd() -> None:
     """Print the event log for the current session."""
+    from rich.markup import escape
+
     agent_dir, _, _, _ = _resolve_context()
     events_file = agent_dir / "events.jsonl"
 
@@ -1836,8 +1897,13 @@ def log_cmd() -> None:
         event = e.get("event", "?")
         color = _STYLES.get(event, "white")
         extras = {k: v for k, v in e.items() if k not in ("ts", "event")}
-        detail = "  ".join(f"{k}={v}" for k, v in extras.items())
-        console.print(f"[dim]{ts}[/dim]  [{color}]{event:<10}[/{color}]  [dim]{detail}[/dim]")
+        # A field can hold text an agent wrote, such as a question, and rich
+        # raises on a stray `[/b]`.
+        detail = escape("  ".join(f"{k}={v}" for k, v in extras.items()))
+        console.print(
+            f"[dim]{ts}[/dim]  [{color}]{event:<10}[/{color}]  [dim]{detail}[/dim]",
+            emoji=False,
+        )
 
 
 @app.command("state-dir")
@@ -8461,6 +8527,26 @@ def _prompt_kind(prompt: str, commands: frozenset[str]) -> str:
     return "user"
 
 
+# What Claude Code submits as a prompt when a subagent or background task ends.
+_REPORT_OPENINGS = ("<task-notification>", "[SYSTEM NOTIFICATION")
+
+
+def _is_reply(prompt: str) -> bool:
+    """Whether the user sent this prompt, which closes a question the agent asked.
+
+    A typed pipeline command counts, since the user read the question and chose
+    what runs next. Two kinds of prompt don't:
+
+    1. `/start-session` and `/end-session`, which the restart worker types.
+    2. A subagent's report, which Claude Code submits with no person involved.
+    """
+    text = prompt.lstrip()
+    if text.startswith(_REPORT_OPENINGS):
+        return False
+    words = text.split(maxsplit=1)
+    return not words or words[0] not in ("/start-session", "/end-session")
+
+
 def _record_prompt(repo_root: Path) -> None:
     """Append a `prompt` event saying whether a pipeline command started this turn.
 
@@ -8474,6 +8560,10 @@ def _record_prompt(repo_root: Path) -> None:
     anyway, and a first `/start-session` that also turns auto-approve on would
     otherwise leave the Stop hook no pipeline prompt to find. Any failure
     writes nothing and leaves the digests to print, as before.
+
+    The event also says whether the prompt is the user's reply, and on which
+    branch, so status can tell when a question the agent asked has been answered
+    (`1104-prompt-event-marks-replies`).
     """
     from wfctl._pipeline import pipeline_commands
     from wfctl.core import append_event
@@ -8488,12 +8578,14 @@ def _record_prompt(repo_root: Path) -> None:
         if not isinstance(session, str) or not session or not isinstance(prompt, str):
             return
         kind = _prompt_kind(prompt, pipeline_commands(repo_root))
-        agent_dir = resolve_agent_dir(
-            repo_root, resolve_branch(repo_root), create=kind == "pipeline",
-        )
+        branch = resolve_branch(repo_root)
+        agent_dir = resolve_agent_dir(repo_root, branch, create=kind == "pipeline")
         if not agent_dir.is_dir():
             return
-        append_event(agent_dir, "prompt", session=session, kind=kind)
+        append_event(
+            agent_dir, "prompt", session=session, kind=kind,
+            reply=_is_reply(prompt), branch=branch,
+        )
     except Exception:
         return
 
@@ -9174,23 +9266,51 @@ def review_start_cmd(
 
 @review_app.command("findings")
 def review_findings_cmd(
-    group: str = typer.Argument(..., help="The review group whose run the table is for."),
-    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list with one entry per finding."),
+    group: str = typer.Argument(None, help="The review group whose run the table is for."),
+    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list."),
     run: int = typer.Option(None, "--run", help="The run number. Default: the latest completed run."),
+    report: str = typer.Option(
+        None, "--report", help="Record a round of plan-review or testing-review instead of a group's run."),
 ) -> None:
-    """Record one finding per entry of a completed run's disposition table, in
-    `findings.json` beside its reports.
+    """Record what was decided about each finding of a review.
 
-    wfctl numbers each report's findings by their severity lines, and refuses
-    the whole table when one has no entry, a report holds a finding it can't
-    number, or a commit isn't on this branch.
+    For a group's completed run, the table has one entry per finding, and wfctl
+    writes `findings.json` beside the run's reports. wfctl numbers each
+    report's findings by their severity lines, and refuses the whole table when
+    one has no entry, a report holds a finding it can't number, or a commit
+    isn't on this branch.
+
+    With `--report`, wfctl reads the spec folder's `plan-review.md` or
+    `testing-review.md` and writes one entry for each finding to
+    `findings/<review>/<round>.json` there. The table holds only the findings
+    you decided, so `[]` is valid, and the rest are recorded as undecided.
     """
-    from wfctl.evidence import FindingsRefused, record_findings
+    from wfctl import core
+    from wfctl.evidence import REVIEWS, FindingsRefused, record_findings, record_round
+
+    problem = None
+    if report is None and group is None:
+        problem = "name a review group, or give --report plan-review or --report testing-review"
+    elif report is not None and group is not None:
+        problem = "give a review group or --report, not both"
+    elif report is not None and run is not None:
+        problem = "--run is for a review group; wfctl finds a report's round itself"
+    elif report is not None and report not in REVIEWS:
+        problem = f"--report takes {' or '.join(REVIEWS)}, not {_one_line(report)}"
+    if problem:
+        _say(f"✗ {problem}")
+        raise typer.Exit(1)
 
     repo_root = _get_repo_root_or_exit()
-    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+    branch = resolve_branch(repo_root)
     try:
-        done = record_findings(agent_dir, repo_root, group, file, run)
+        if report is not None:
+            recorded = record_round(repo_root, core.feature_dir(branch, repo_root), report, file)
+            _say(f"✓ recorded {recorded.count} findings for {report} round {recorded.round:03d}, "
+                 f"{recorded.undecided} undecided")
+            _say(f"  {recorded.path}")
+            return
+        done = record_findings(resolve_agent_dir(repo_root, branch), repo_root, group, file, run)
     except FindingsRefused as e:
         for problem in e.problems:
             _say(f"✗ {_one_line(problem)}")
