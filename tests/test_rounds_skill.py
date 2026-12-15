@@ -94,3 +94,18 @@ def test_the_command_says_a_rejections_check_is_pushed() -> None:
 
     assert "stays only in the handoff line" not in text
     assert "A rejected MAJOR's check is in the round's record, which `wfctl store specs` pushes" in text
+
+
+def test_the_command_says_to_write_the_record_and_the_handoff() -> None:
+    """C29. `wfctl status` reads the round's record, and `/speckit.tasks` reads
+    the handoff. An agent that writes only one leaves the two disagreeing."""
+    text = flat(COMMAND)
+
+    assert "read the handoff's `deferred` and `rejected` lines, so write both" in text
+    assert "the line lists it until this round's table repeats the deferral" in text
+
+
+def test_the_command_says_the_handoff_is_pushed_too() -> None:
+    """C29. Saying that `wfctl store specs` doesn't push the handoff reads as a
+    promise that it stays private, and `wfctl store state` pushes it."""
+    assert "in the handoff line, which `wfctl store state` pushes" in flat(COMMAND)
