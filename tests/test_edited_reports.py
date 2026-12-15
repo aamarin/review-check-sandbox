@@ -146,3 +146,18 @@ def test_an_edit_waits_until_an_unfinished_rebase_is_over(env: Env, how: str) ->
 
     assert (env.state / OLD).read_text() == EDIT
     assert edited(env) and saved() == []
+
+
+def test_an_edit_that_cant_be_set_aside_stops_before_the_rebase(env: Env) -> None:
+    """Putting the committed version back without a saved copy would lose the
+    edit (supplemental to C41)."""
+    moved(env)
+    env.handoff()
+    private_root().mkdir(parents=True, exist_ok=True)
+    (private_root() / ".edits").write_text("not a folder\n")
+
+    stored = env.store()
+
+    assert stored.code == 1 and "rebase" in stored.lines[0]
+    assert (env.state / OLD).read_text() == EDIT
+    assert edited(env)

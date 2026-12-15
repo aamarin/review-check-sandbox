@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.state_repo import (
-    BRANCH, OLD, PRIVATE, PROJECT, Env, another_project, files_at, make_env, run, sent,
+    BRANCH, OLD, PRIVATE, PROJECT, Env, another_project, files_at, make_env, run, sent, tip,
 )
 from tests.test_review import commit, git, push_to_main
 from wfctl.core import private_root
@@ -506,3 +506,85 @@ def test_a_removal_sends_the_reports_and_never_the_bundle(
     assert removed.exit_code == 0, removed.output
     assert sent() <= files_at(env.remote), removed.output
     assert not [f for f in files_at(env.remote) if "bundle" in f]
+
+
+# --- supplemental: every failure keeps the reports here ---------------------------------------
+
+
+@pytest.mark.parametrize("step", [
+    "log", "check-ignore", "read-tree", "hash-object", "update-index", "write-tree",
+    "commit-tree",
+])
+def test_a_git_failure_while_finding_or_committing_reports_keeps_them(env: Env, step: str) -> None:
+    """Each call can fail on its own, such as on a full disk. The rest of the
+    state still has to go, and the line has to say the reports didn't."""
+    env.sync()
+    env.review()
+    handoff = env.handoff()
+    match = '*" --full-history "*' if step.startswith("log") else f'*" {step} "*'
+
+    stored = env.store(PRIVATE, wrapper=f'case " $* " in {match}) echo broken >&2; exit 128;; esac')
+
+    assert stored.code == 1
+    assert any(x.startswith(f"⚠ {STAYED}") and "broken" in x for x in stored.lines), stored.text
+    assert handoff in files_at(env.remote) and not sent() & files_at(env.remote)
+
+
+@pytest.mark.parametrize("step", ["diff --cached", "reset"])
+def test_a_report_git_wont_unstage_stops_the_commit(env: Env, step: str) -> None:
+    """Going on would commit the report, and the next push would be refused for
+    good."""
+    env.write(OLD)
+    git(env.state, "add", "-f", OLD)
+    before = env.head
+    match = '*" --cached "*' if step.startswith("diff") else '*" reset "*'
+
+    stored = env.store(PRIVATE, wrapper=f'case " $* " in {match}) echo broken >&2; exit 128;; esac')
+
+    assert stored.code == 1 and "broken" in stored.lines[0]
+    assert env.head == before == tip(env.remote)
+
+
+def test_a_linked_project_folder_sends_nothing(env: Env) -> None:
+    """The link can lead to another project's reports (C14)."""
+    env.sync()
+    env.review()
+    project = private_root() / PROJECT
+    moved = project.rename(env.tmp / "moved-reports")
+    project.symlink_to(moved)
+
+    stored = env.store(PRIVATE)
+
+    assert not sent() & files_at(env.remote), stored.text
+    assert env.asked == []
+
+
+@pytest.mark.parametrize("record", [None, "{not json", "[]"])
+def test_a_run_with_no_readable_record_isnt_taken_for_finished(
+    env: Env, record: str | None,
+) -> None:
+    """The state dir can be deleted while the reports stay (C59)."""
+    env.sync()
+    env.review()
+    path = env.branch_state / "reviews" / "security" / "runs" / "001" / "run.json"
+    path.unlink() if record is None else path.write_text(record)
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 0, stored.text
+    assert not sent() & files_at(env.remote)
+
+
+def test_a_branch_state_dir_that_is_its_own_repository_keeps_the_reports(env: Env) -> None:
+    """Its paths name no project, as in a pinned one (C31)."""
+    env.sync()
+    env.review()
+    git(env.branch_state, "init", "-q", "-b", "main")
+    for key, val in (("user.email", "test@test.com"), ("user.name", "Test")):
+        git(env.branch_state, "config", key, val)
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1
+    assert f"⚠ {STAYED}the state repository holds one branch's files" in stored.text
+    assert not [f for f in git(env.branch_state, "ls-files").splitlines() if is_sensitive(f)]
