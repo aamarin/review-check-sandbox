@@ -1081,3 +1081,74 @@ def test_the_catch_all_still_stores_the_state(
     assert code == 0
     assert "worktree-remove failed (disk on fire)" in out
     assert '"worktree-span"' in _git(remote, "show", "main:events.jsonl")
+
+
+def _dropped_head(repo: Repo, state_dir: Path) -> str:
+    """A commit a review read, which the branch then dropped (#1121)."""
+    (repo.worktree / "dropped").write_text("x\n")
+    _git(repo.worktree, "add", "dropped")
+    _git(repo.worktree, "commit", "-q", "-m", "dropped")
+    head = _git(repo.worktree, "rev-parse", "HEAD").strip()
+    run = state_dir / "reviews" / "code" / "runs" / "001"
+    run.mkdir(parents=True)
+    (run / "run.json").write_text(f'{{"head": "{head}"}}')
+    _git(repo.worktree, "reset", "-q", "--hard", "origin/main")
+    return head
+
+
+def test_a_refused_removal_keeps_no_review_commits(tmp_path: Path, state_dir: Path) -> None:
+    """The worktree is still there, so a list of what its removal kept would
+    describe something that didn't happen (#1121)."""
+    from wfctl.core import private_root
+
+    repo = make_repo(tmp_path)
+    _dropped_head(repo, state_dir)
+    (repo.worktree / "README.md").write_text("edited\n")
+
+    code, _ = _remove(repo)
+
+    assert code == 1
+    assert not (state_dir / "kept-review-heads.json").exists()
+    assert not private_root().exists()
+
+
+@pytest.mark.parametrize("catch_all", [False, True])
+def test_an_error_while_keeping_review_commits_costs_nothing_else(
+    tmp_path: Path, state_dir: Path, monkeypatch: pytest.MonkeyPatch, catch_all: bool,
+) -> None:
+    """A bug in this step can't be the reason a worktree is stranded or the
+    files every removal already saves are lost (#1121)."""
+    import wfctl.cli as cli
+
+    repo = make_repo(tmp_path)
+    remote = _state_repo(tmp_path, state_dir)
+    (repo.worktree / "notes.md").write_text("notes\n")
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("[red]disk on fire")
+
+    monkeypatch.setattr("wfctl.evidence.keep_review_heads", boom)
+    if catch_all:
+        monkeypatch.setattr(cli, "_save_unsaved", boom)
+
+    code, out = _remove(repo)
+
+    assert code == 0, out
+    assert "⚠ couldn't keep the review commits ([red]disk on fire)" in out
+    assert (state_dir / "unsaved" / "notes.md").exists() is not catch_all
+    assert '"worktree-span"' in _git(remote, "show", "main:events.jsonl")
+
+
+def test_a_list_that_cant_be_written_is_reported(tmp_path: Path, state_dir: Path) -> None:
+    """Without the line, a removal that kept the commits and lost the list of
+    them looks the same as one that worked (#1121)."""
+    repo = make_repo(tmp_path)
+    _dropped_head(repo, state_dir)
+    in_the_way = state_dir / "kept-review-heads.json"
+    in_the_way.mkdir()
+
+    code, out = _remove(repo)
+
+    assert code == 0, out
+    assert "✓ kept 1 discarded review commit in " in out
+    assert f"⚠ couldn't write {in_the_way}, so nothing records what was kept" in out

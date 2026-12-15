@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
+    from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
 
 _LAZY = {
     "StandingBlock": "._events",
@@ -143,6 +144,9 @@ _LAZY = {
     "BadJudgment": "._corrections",
     "CountNotRun": "._corrections",
     "count_corrections": "._corrections",
+    "KeptHeads": "._kept_heads",
+    "keep_review_heads": "._kept_heads",
+    "kept_heads_lines": "._kept_heads",
 }
 
 __all__ = [
@@ -214,6 +218,9 @@ __all__ = [
     "BadJudgment",
     "CountNotRun",
     "count_corrections",
+    "KeptHeads",
+    "keep_review_heads",
+    "kept_heads_lines",
 ]
 
 
