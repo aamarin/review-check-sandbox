@@ -69,6 +69,32 @@ A reviewer's severity is evidence about this, not the answer.
 Also say whether the finding is also true in the base, before this change, and
 if so the row says it's in the base. A material one is still fixed on this
 branch, unless the fix doesn't belong here, and then you ask the maintainer.
+If an earlier correction on this branch caused the defect, say which one.
+
+Then settle the finding by what it is:
+
+| The finding | What happens to it | Who decides |
+| --- | --- | --- |
+| Is material and in the agreed outcome | Fixed on this branch | You |
+| Is valid but not material | Deferred to an issue, or fixed when it's trivial | You |
+| Was already in the base and isn't material | Filed as its own issue | You |
+| Was already in the base and is material | Fixed here, or asked about when the fix doesn't belong here | You, then the maintainer |
+| Isn't supported by the code | Rejected with the check that settled it | You |
+| Is a mandatory obligation with no evidence | Stays open until it has evidence | The maintainer, to waive it |
+| Adds a requirement | Asked about, even under auto-approve | The maintainer |
+
+Four limits apply to the table:
+
+1. Severity alone doesn't decide scope. A BLOCKER can ask for something the
+   branch never agreed to deliver, and a nit can be a broken requirement.
+2. You make a fix yourself only when it stays within the accepted
+   requirements, the accepted architecture decisions, and the authorization
+   you already have. Otherwise ask the maintainer, even under auto-approve.
+3. Moving a required security or correctness fix to another issue doesn't
+   settle it. It's still unfixed here, and only the maintainer makes an
+   exception.
+4. A valid finding that isn't material doesn't have to be fixed. Fixing one
+   costs the fix and any review the new commit makes due, so count both.
 
 ## 3. What you can't decide
 
@@ -173,6 +199,12 @@ named case's test fail before the fix.
 Don't clear a finding by weakening its check. A changed or deleted assertion,
 a new skip, or a lowered threshold names its reason in the row. A check that
 passes on a rerun with nothing changed is `unverified`.
+
+**The smallest set of checks.** Before you run anything, name the checks the
+fix needs. Take the smallest set the existing rules allow, and include what
+depends on the changed code and both outcomes of a changed accept or refuse
+rule. A check the rules require always runs. Evidence the fix doesn't affect
+stays valid where those rules say it does, so don't collect it again.
 
 **What's left (M3).** When a fix handles only some of the cases a finding
 named, name each case it didn't handle in its own `Left-open` trailer. The
