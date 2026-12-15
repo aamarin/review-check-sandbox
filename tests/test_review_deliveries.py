@@ -400,9 +400,26 @@ def test_the_cap_message_counts_the_rounds_this_branch_ran(
                 p.unlink()
         assert not record_path(repo).exists()
 
+    ran = (
+        f"at most {here} of them ran on this branch, since 4 don't record which branch ran them"
+        if before_this_change else f"{here} of them ran on this branch"
+    )
     assert at_the_cap(repo, "1079-second")[0] == (
-        f"✗ security has used 4 of 4 rounds in delivery 1 of #1079, and {here} of them "
-        "ran on this branch"
+        f"✗ security has used 4 of 4 rounds in delivery 1 of #1079, and {ran}"
+    )
+
+
+def test_one_round_that_names_no_branch_makes_the_count_a_limit(repo: Path) -> None:
+    """Code review c1 and c2, run 002. The message stated the estimate as a fact, so
+    the user could sign off without hearing that another branch may have run some of
+    the rounds. With no older run here to match it, the count is exact."""
+    start_rounds(4)
+    (tally_folder(repo, 2) / "round.json").unlink()
+    assert at_the_cap(repo)[0].endswith("and 3 of them ran on this branch")
+
+    next(agent_dir(repo).rglob("security/runs/002/delivery.json")).unlink()
+    assert at_the_cap(repo)[0].endswith(
+        "and at most 4 of them ran on this branch, since 1 doesn't record which branch ran it"
     )
 
 

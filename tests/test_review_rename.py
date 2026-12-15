@@ -80,7 +80,8 @@ def test_a_rename_keeps_the_count_of_runs_recorded_before_the_tally(repo: Path) 
 
     assert result.exit_code == 1, result.output
     assert (
-        "security has used 4 of 4 rounds in delivery 1 of #626, and 4 of them ran on this branch"
+        "security has used 4 of 4 rounds in delivery 1 of #626, and at most 4 of them ran on "
+        "this branch, since 3 don't record which branch ran them"
     ) in result.output
 
 
@@ -738,9 +739,11 @@ def test_rounds_that_name_no_branch_stop_the_agent(
 
     assert result.exit_code == 1, result.output
     assert (
-        "✗ security has used 4 of 4 rounds in delivery 1 of #626, and 4 of them don't "
-        "record which branch ran them, so a person has to sign off"
+        "✗ security has used 4 of 4 rounds in delivery 1 of #626, and at most 4 of them ran "
+        "on this branch, since 4 don't record which branch ran them, so a person has to "
+        "sign off"
     ) in " ".join(result.output.split())
+    assert "at most 4 of them ran on this branch" in run("review", "start", "security").output
     found = _review.pending_at_head(repo, SECOND, for_status=True)
     assert not found.agent_may_sign and not found.agent_sign_off_open
 

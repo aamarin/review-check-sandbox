@@ -133,6 +133,18 @@ def test_the_panel_step_says_wfctl_enforces_the_round_cap() -> None:
     assert "you track this limit yourself" not in prose
 
 
+def test_the_panel_step_lists_the_refusals_over_who_ran_a_round() -> None:
+    """The agent's sign-off reads only its own branch's reports, so it refuses when
+    another branch ran a counted round or nothing records which branch did. The list
+    of refusals went out of date when the second one was added (code review c1 and
+    c2 on #1207, run 002)."""
+    assert (
+        "It also refuses when another branch for the issue ran any of a group's rounds, "
+        "when an older wfctl didn't record which branch ran them, or when this branch ran "
+        "reviews under an earlier name"
+    ) in _prose()
+
+
 def test_the_panel_step_runs_each_group_once_per_round() -> None:
     """FR-013. Security used to run again over its own fixes before code
     started, which made a group's run count differ from the branch's round
