@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: component
 governs: session-continuity, design-method
 ---
@@ -89,3 +89,4 @@ and the copies would drift apart as each one is edited.
 ## Log
 
 - 2026-12-15  proposed    — #1181: agents' questions needed a second explanation, and no shipped text said how to ask them
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/questions-asked-by-shared-method-component.svg sha256:75e45ddc84e8
