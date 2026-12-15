@@ -60,7 +60,9 @@ apart from a person's `signed off by a person`. It gives no group more rounds,
 so a second one can't follow until a person signs off. The `review` job on
 GitHub counts the line only when the review notes show every owing group
 reviewed on as many commits as the cap since the person's latest sign-off,
-and no earlier agent sign-off since then.
+and no earlier agent sign-off since then. Only rounds in the branch's current
+delivery count, and rounds the maintainer added to it raise the number needed.
+The agent's command applies the same rule (`review-round-window.md`).
 
 A repository sets the cap as `review.rounds` in `wfctl.json`. wfctl reads it
 from the copy on the trunk, not from the branch under review, since the agent
@@ -338,3 +340,4 @@ lists, since it would be grading its own change.
 - 2026-12-10  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
 - 2026-12-13  amended     — #1167: only nonmaterial findings are filed at the cap, and an unfixed or unchecked material finding stops for the user.
 - 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
+- 2026-12-15  amended     — #1207: rounds are counted in the current delivery, and added rounds raise the number each group uses before the agent can sign off.

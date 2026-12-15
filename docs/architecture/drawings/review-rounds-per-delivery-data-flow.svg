@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 970 650" width="970" height="650" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .head-red { fill: #cf222e; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    .threat-caught { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    .threat-accepted { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; stroke-dasharray: 3 2; }
+    .threat-let-through { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    .threat-code { fill: #1f2328; font-weight: 600; font-size: 10px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge { stroke: #ff7b72; }
+      .refused-label, .head-red { fill: #ff7b72; }
+      .threat-caught { fill: #04260f; stroke: #3fb950; }
+      .threat-accepted { fill: #2e2205; stroke: #d29922; }
+      .threat-let-through { fill: #0c2d6b; stroke: #58a6ff; }
+      .threat-code { fill: #e6edf3; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="970" height="650" rx="8" class="bg"/>
+
+  <rect x="10" y="10" width="220" height="260" rx="6" class="group"/>
+  <text x="22" y="30" class="name">agent</text>
+  <rect x="340" y="10" width="360" height="490" rx="6" class="group"/>
+  <text x="352" y="30" class="name">wfctl</text>
+  <rect x="740" y="10" width="220" height="490" rx="6" class="group"/>
+  <text x="752" y="30" class="name">origin</text>
+  <rect x="20" y="50" width="200" height="200" rx="6" class="box"/>
+  <text x="120" y="155" text-anchor="middle" class="name">agent</text>
+  <rect x="50" y="330" width="170" height="50" rx="6" class="box"/>
+  <text x="135" y="360" text-anchor="middle" class="name">user</text>
+  <rect x="360" y="50" width="290" height="80" rx="6" class="box"/>
+  <text x="505" y="95" text-anchor="middle" class="name">round count</text>
+  <rect x="360" y="200" width="290" height="60" rx="6" class="box"/>
+  <text x="505" y="235" text-anchor="middle" class="name">wfctl review authorize</text>
+  <rect x="360" y="430" width="290" height="50" rx="6" class="box"/>
+  <text x="505" y="460" text-anchor="middle" class="name">delivery record</text>
+  <rect x="755" y="200" width="180" height="60" rx="6" class="box"/>
+  <text x="845" y="235" text-anchor="middle" class="name">review notes</text>
+  <rect x="755" y="430" width="180" height="50" rx="6" class="box"/>
+  <text x="845" y="460" text-anchor="middle" class="name">review job (CI)</text>
+  <path d="M220,70 H356" class="edge" marker-end="url(#arrow)"/>
+  <text x="304" y="60" text-anchor="middle" class="label">starts a round</text>
+  <rect x="234" y="59" width="22" height="22" class="threat-let-through"/>
+  <text x="245" y="74" text-anchor="middle" class="threat-code">L3</text>
+  <path d="M220,108 H350" class="refused-edge"/>
+  <text x="354" y="113" text-anchor="middle" class="refused-label">✗</text>
+  <text x="285" y="136" text-anchor="middle" class="refused-label">new branch name</text>
+  <circle cx="250" cy="108" r="11" class="threat-caught"/>
+  <text x="250" y="112" text-anchor="middle" class="threat-code">E4</text>
+  <circle cx="282" cy="108" r="11" class="threat-accepted"/>
+  <text x="282" y="112" text-anchor="middle" class="threat-code">E8</text>
+  <path d="M220,210 H356" class="edge" marker-end="url(#arrow)"/>
+  <text x="285" y="194" text-anchor="middle" class="label">runs it</text>
+  <circle cx="245" cy="210" r="11" class="threat-caught"/>
+  <text x="245" y="214" text-anchor="middle" class="threat-code">S1</text>
+  <rect x="264" y="199" width="22" height="22" class="threat-let-through"/>
+  <text x="275" y="214" text-anchor="middle" class="threat-code">L4</text>
+  <path d="M220,240 H350" class="refused-edge"/>
+  <text x="354" y="245" text-anchor="middle" class="refused-label">✗</text>
+  <text x="285" y="270" text-anchor="middle" class="refused-label">no person asked</text>
+  <circle cx="240" cy="240" r="11" class="threat-caught"/>
+  <text x="240" y="244" text-anchor="middle" class="threat-code">E1</text>
+  <circle cx="265" cy="240" r="11" class="threat-caught"/>
+  <text x="265" y="244" text-anchor="middle" class="threat-code">E2</text>
+  <circle cx="290" cy="240" r="11" class="threat-caught"/>
+  <text x="290" y="244" text-anchor="middle" class="threat-code">E3</text>
+  <circle cx="315" cy="240" r="11" class="threat-accepted"/>
+  <text x="315" y="244" text-anchor="middle" class="threat-code">E9</text>
+  <path d="M220,355 H400 V264" class="edge" marker-end="url(#arrow)"/>
+  <text x="300" y="346" text-anchor="middle" class="label">approves the prompt</text>
+  <rect x="389" y="299" width="22" height="22" class="threat-let-through"/>
+  <text x="400" y="314" text-anchor="middle" class="threat-code">L1</text>
+  <path d="M520,260 V426" class="edge" marker-end="url(#arrow)"/>
+  <text x="530" y="320" text-anchor="start" class="label">records the delivery</text>
+  <text x="530" y="338" text-anchor="start" class="label">or added rounds</text>
+  <circle cx="520" cy="380" r="11" class="threat-caught"/>
+  <text x="520" y="384" text-anchor="middle" class="threat-code">E7</text>
+  <path d="M650,455 H678 V90 H654" class="edge later" marker-end="url(#arrow)"/>
+  <text x="668" y="158" text-anchor="end" class="label">reads the budget</text>
+  <circle cx="678" cy="272" r="11" class="threat-caught"/>
+  <text x="678" y="276" text-anchor="middle" class="threat-code">T1</text>
+  <circle cx="678" cy="300" r="11" class="threat-caught"/>
+  <text x="678" y="304" text-anchor="middle" class="threat-code">T2</text>
+  <circle cx="678" cy="328" r="11" class="threat-caught"/>
+  <text x="678" y="332" text-anchor="middle" class="threat-code">T3</text>
+  <circle cx="678" cy="356" r="11" class="threat-accepted"/>
+  <text x="678" y="360" text-anchor="middle" class="threat-code">T5</text>
+  <circle cx="678" cy="384" r="11" class="threat-accepted"/>
+  <text x="678" y="388" text-anchor="middle" class="threat-code">T6</text>
+  <path d="M650,230 H751" class="edge" marker-end="url(#arrow)"/>
+  <text x="716" y="212" text-anchor="middle" class="label">adds a note</text>
+  <circle cx="716" cy="230" r="11" class="threat-caught"/>
+  <text x="716" y="234" text-anchor="middle" class="threat-code">T4</text>
+  <path d="M845,260 V426" class="edge later" marker-end="url(#arrow)"/>
+  <text x="857" y="320" text-anchor="start" class="label">recounts</text>
+  <text x="857" y="338" text-anchor="start" class="label">the rounds</text>
+  <circle cx="845" cy="370" r="11" class="threat-caught"/>
+  <text x="845" y="374" text-anchor="middle" class="threat-code">E6</text>
+  <path d="M35,250 V540 H845 V494" class="refused-edge"/>
+  <text x="845" y="498" text-anchor="middle" class="refused-label">✗</text>
+  <text x="480" y="532" text-anchor="middle" class="refused-label">authorized, so reviewed</text>
+  <circle cx="300" cy="540" r="11" class="threat-caught"/>
+  <text x="300" y="544" text-anchor="middle" class="threat-code">E5</text>
+  <path d="M135,380 V590 H950 V230 H939" class="edge" marker-end="url(#arrow)"/>
+  <text x="480" y="582" text-anchor="middle" class="label">signs off, as before</text>
+  <rect x="289" y="579" width="22" height="22" class="threat-let-through"/>
+  <text x="300" y="594" text-anchor="middle" class="threat-code">L2</text>
+  <text x="20" y="630" class="caption">Only a person gives a delivery more review rounds, and an authorization never covers a commit.</text>
+</svg>

@@ -1,11 +1,11 @@
 ---
 status: accepted
 diagram: data-flow
-governs: evidence-and-derivation
+governs: evidence-and-derivation, worktree-guard
 supersedes: review-round-count
 ---
 
-# A sign-off opens a new window of review rounds
+# The maintainer controls review rounds and sign-offs separately
 
 ## Context
 
@@ -40,6 +40,47 @@ approve each pass instead.
 
 ## Decision
 
+The maintainer makes three separate decisions about a review, and only a person
+can make them:
+
+1. Open a new delivery, which gives every review group the cap's number of
+   rounds (using `wfctl review authorize delivery <number>`).
+2. Add a number of rounds to the current delivery (using `wfctl review
+   authorize rounds <count> --delivery <number>`). The maintainer chooses the
+   count each time, and there's no default.
+3. Sign off on the commits that still need a review (using `wfctl review
+   sign-off`). As before, this also gives every group the cap's number of
+   rounds again.
+
+The first two allow reviews and nothing else. They don't mark a commit as
+reviewed, move a group's last reviewed commit, or change a past run. This means
+the worktree guard and the `review` check on GitHub still refuse a PR while a
+commit has no review and no sign-off.
+
+Added rounds raise the limit and keep the count. For example, a group at 4 of 4
+rounds is at 4 of 6 after the maintainer adds 2. Every group gets the added
+rounds. They last until the next sign-off or the next delivery, which starts the
+count again at the cap.
+
+Both authorize commands need a reason, and they name the delivery they apply to.
+wfctl refuses to add rounds to a delivery that isn't open, or to open one that
+isn't next in order. The user approves each command at Claude Code's prompt, as
+they do for a sign-off. Auto-approve can't add rounds or open a delivery, and
+the agent has no command of its own for either.
+
+wfctl records each authorization in the branch's event log, with the delivery,
+the number of rounds, the reason, and each group's count at the time. `wfctl
+measure` reports them, so the maintainer can see later how often a delivery
+needed more rounds and why.
+
+The `review` check on GitHub follows the same rules. wfctl writes each
+authorization as a review note, and the check never counts that note as a review.
+When the check decides whether to count the agent's sign-off, it counts only the
+current delivery's rounds since the person's latest sign-off. It requires the
+cap plus any rounds added in that time.
+
+The rest of this section describes how a sign-off works, which hasn't changed.
+
 Each group runs once per round, and wfctl counts the rounds each group has
 started, as `review-round-count.md` decided. A sign-off now also opens a new
 window: each group can start up to the cap's number of rounds again, counted
@@ -68,15 +109,17 @@ signs off twice, and every fix gets a review.
 
 wfctl counts how many rounds each group has started since the latest sign-off,
 and decides whether the group may start another. The user decides when a new
-window opens, by signing off in their own terminal.
+window opens, by signing off or by opening a delivery, and how many rounds to
+add to the current delivery. wfctl can't make those decisions, since it can't
+tell whether more review is worth its cost.
 
 The agent shouldn't keep the count, since the cap exists to stop the agent's
 loop. The agent also can't keep the count reliably, because clearing or
 restarting the conversation loses it right when it matters.
 
 The agent shouldn't open a window either, because then the cap would stop
-nothing. The worktree guard refuses `wfctl review sign-off` from an agent, and
-the command requires a person at an interactive terminal.
+nothing. The user approves each sign-off and each authorization at Claude Code's
+prompt, or runs it in their own terminal.
 
 ## Boundary
 
@@ -88,7 +131,8 @@ flowchart TB
   subgraph wfctl
     runs[("run records and round tally for the group")]
     signoff[("sign-off: the commit and each group's round count")]
-    count["count the rounds the group started since the latest sign-off"]
+    count["count the rounds the group started since the latest sign-off or new delivery"]
+    authorized[("authorizations: a new delivery, or added rounds")]
     cap["round cap"]
     write["write the next run record"]
     refuse["refuse: ask the user to sign off"]
@@ -99,11 +143,14 @@ flowchart TB
   runs -.-> count
   signoff -.-> count
   cap -.-> count
+  authorized -.-> count
   count -- "under the cap" --> write
   write -.-> runs
   count -- "at the cap" --> refuse
   refuse --> user
-  user -- "wfctl review sign-off in their own terminal" --> signoff
+  user -- "approves wfctl review sign-off" --> signoff
+  user -- "approves wfctl review authorize" --> authorized
+  authorized -- "these commits are reviewed" --x signoff
   agent -- "open a new window" --x wfctl
   agent -- "this is only round two" --x wfctl
 ```
@@ -125,10 +172,18 @@ matches today's count.
   panel has to review them before merge. We didn't choose this because a user
   who signs off to merge right away would have to run another round first. That
   breaks the release flow, where a release PR merges on a sign-off alone.
-- Add a command the user runs to grant more rounds, such as
-  `wfctl review extend 2`. We didn't choose this because the sign-off already
-  serves as the user's approval to continue, and `review-round-count.md`
-  rejected the same command for the same reason.
+- Keep the sign-off as the only way to get more rounds. This record first chose
+  that, because a sign-off already says the user approves going on. #1079 showed
+  the problem. A maintainer who only wanted another review also had to let the
+  unreviewed commits merge. That's why `wfctl review authorize` is now separate.
+- Give a fixed number of rounds each time, such as the cap. We didn't choose
+  this because one small fix often needs one more round, not four.
+- Have the sign-off stop giving rounds, now that a separate command does. We
+  didn't choose this because release PRs and current branches rely on how the
+  sign-off works.
+- Fail the `review` check when a PR has more rounds than were authorized. We
+  didn't choose this because the cap limits the cost of a review loop. Blocking
+  a PR for too much review would remove no risk from the merge.
 - Store the cap in the sign-off, so a window keeps the size it had when it
   opened. We didn't choose this because a branch would then carry a cap the
   trunk no longer sets, and #723's approved branch cap would have a second value
@@ -141,12 +196,20 @@ matches today's count.
   unchanged: one run per group per round, a run that's started and abandoned
   still counts, rounds count across the whole branch before and after the PR
   opens, and the count is tamper-evident rather than unforgeable.
+- Adding rounds doesn't let the agent sign off a second time under auto-approve.
+  It signs off at most once between a person's sign-offs, as
+  `agent-signs-off-at-round-cap.md` says. If rounds were added, every group that
+  still owes a review uses them first.
+- If the cap is 0, both authorize commands refuse. The repository has turned
+  review off, and changing `review.rounds` on the trunk is how to turn it on.
+- A measurement is stored with the specs, so a public spec store publishes each
+  authorization's reason.
 - Signing off twice in a row doesn't stack windows. The window is counted from
   the latest sign-off, so a second sign-off with no rounds in between leaves the
   same window.
 - Renaming a branch after a sign-off closes its window, and the user signs off
   again. The sign-off stays in the branch's own state folder
-  (`review-round-issue-key.md`), while the round tally is kept by issue, so the
+  (`review-rounds-per-delivery.md`), while the round tally is kept by issue, so the
   new folder has no sign-off. This errs toward fewer rounds.
 - `wfctl review sign-off` still says "nothing unreviewed" when every commit has
   been reviewed, so the user can't open a window before one is needed. The user
@@ -165,3 +228,4 @@ matches today's count.
   per-group window, still covers its commits, and leaves the window size to the
   cap `review start` reads
 - 2026-11-06  accepted    — #725 level-2 design session, 2026-11-05: Andre agreed a sign-off opens a per-group window, still covers its commits, and leaves the window size to the cap
+- 2026-12-15  amended     — #1207: the maintainer asked this record to cover three separate decisions: a new delivery, a chosen number of added rounds, and the sign-off. Authorizations cover no commits, are recorded for measurement, and can't come from auto-approve. The sign-off works as before.
