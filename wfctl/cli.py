@@ -10233,6 +10233,49 @@ store_app = typer.Typer(
 app.add_typer(store_app, name="store")
 
 
+scope_app = typer.Typer(
+    no_args_is_help=True,
+    help="Keep the scope a branch agreed to, and see whether the issue changed since.",
+)
+app.add_typer(scope_app, name="scope")
+
+
+@scope_app.command("check")
+def scope_check_cmd() -> None:
+    """Compare the issue with the branch's agreed scope. It writes nothing.
+
+    It exits 0 when the issue matches, or when someone has already settled the
+    change. It exits 1 on a change nobody has settled, and 2 when there's
+    nothing to compare, nothing is saved, or the answer is unknown.
+    """
+    from wfctl.evidence import scope_exit_code, scope_lines, scope_state
+
+    _, repo_root, branch, _ = _resolve_context()
+    found = scope_state(repo_root, branch)
+    _print_plain(scope_lines(found))
+    raise typer.Exit(scope_exit_code(found))
+
+
+@scope_app.command("save")
+def scope_save_cmd(
+    by: str | None = typer.Option(None, "--by", help="Who decided, when the save needs a decision."),
+    where: str | None = typer.Option(None, "--where", help="Where they said it."),
+    reason: str | None = typer.Option(None, "--reason", help="What they decided, and why."),
+) -> None:
+    """Save the issue's title and body as the branch's agreed scope.
+
+    A scope that's already saved stays as it is. When the test plan was written
+    from another issue text, or part of an earlier record is missing, the save
+    needs the maintainer's decision in --by, --where, and --reason.
+    """
+    from wfctl.evidence import save_scope
+
+    _, repo_root, branch, _ = _resolve_context()
+    result = save_scope(repo_root, branch, by=by, where=where, reason=reason)
+    _print_plain(result.lines)
+    raise typer.Exit(result.exit_code)
+
+
 fault_app = typer.Typer(
     no_args_is_help=True,
     help="Run a patch against the tests in a copy of HEAD, and record what the tests did.",

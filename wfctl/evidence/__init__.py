@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
+    from ._scope import Scope, save_scope, scope_exit_code, scope_lines, scope_state
 
 _LAZY = {
     "StandingBlock": "._events",
@@ -143,6 +144,11 @@ _LAZY = {
     "BadJudgment": "._corrections",
     "CountNotRun": "._corrections",
     "count_corrections": "._corrections",
+    "Scope": "._scope",
+    "save_scope": "._scope",
+    "scope_exit_code": "._scope",
+    "scope_lines": "._scope",
+    "scope_state": "._scope",
 }
 
 __all__ = [
@@ -214,6 +220,11 @@ __all__ = [
     "BadJudgment",
     "CountNotRun",
     "count_corrections",
+    "Scope",
+    "save_scope",
+    "scope_exit_code",
+    "scope_lines",
+    "scope_state",
 ]
 
 
