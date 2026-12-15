@@ -270,10 +270,12 @@ def test_a_testing_finding_in_another_form_is_refused_by_line(heading: str) -> N
     "**BLOCKER {id} open**: no test", "Finding {id} · BLOCKER · open", "[blocker] {id} open",
     "{id}: the secret has no test", "The secret has no test, which is __{id}__.",
     "**tr-002 · BLOCKER · open**", "**Tr-002 · BLOCKER · open**",
-    "**TR\N{NON-BREAKING HYPHEN}002 · BLOCKER · open**",
+    "**TR\N{NON-BREAKING HYPHEN}002 · BLOCKER · open**", "**TR\N{EN DASH}002 · BLOCKER · open**",
+    "**TR\N{MINUS SIGN}002 · BLOCKER · open**",
 ], ids=["numbered", "numbered bold", "a title between", "status first", "fields below", "a table row",
         "a plain line", "another section", "the priority first", "a word first", "a tag first",
-        "no priority or status", "the ID last", "lower case", "mixed case", "a non-breaking hyphen"])
+        "no priority or status", "the ID last", "lower case", "mixed case", "a non-breaking hyphen",
+        "an en dash", "a minus sign"])
 def test_a_finding_wfctl_has_no_entry_for_is_refused_in_any_form(lost: str) -> None:
     """C60. Each form a pattern missed was dropped with no message, so wfctl
     looks for an ID that no heading gives, wherever the line has it."""
@@ -752,6 +754,49 @@ def test_a_test_plan_the_review_found_absent_can_be_the_fix(repo: Path, spec: Pa
     assert entries(spec)["PR-001"]["disposition"] == "applied"
 
 
+def test_an_earlier_rounds_testing_report_cant_vouch_for_a_test_plan_fix(repo: Path, spec: Path) -> None:
+    """C69. A plan review runs when the testing reviewer can't, and the earlier
+    testing report stays. The test plan was refined between the two, so the
+    planned part differed from that report's row with nothing fixed."""
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
+             "testing-review")
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+
+    said = refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+    assert "the review read" in said and "plan-review.md" in said
+    assert files(spec) == []
+    path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="gaps"))
+    record(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+    assert entries(spec)["PR-001"]["disposition"] == "applied"
+
+
+def test_a_plan_review_that_lists_no_test_plan_cant_show_its_fix(repo: Path, spec: Path) -> None:
+    """C69. Only the plan review's own row shows which test plan it read."""
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": "a" * 40}), "testing-review")
+    reviewed(spec, plan_report(*THREE))
+
+    said = refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+    assert "no row in plan-review.md" in said
+
+
+def test_a_testing_finding_cant_use_the_plan_reviews_absent_row(repo: Path, spec: Path) -> None:
+    """C69. The testing review read a test plan, whatever an earlier plan review
+    found, so a report with no row for it can't show a change."""
+    (spec / "test-plan.md").write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": "absent"}))
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
+
+    assert "can't tell whether test-plan.md changed" in refused(
+        repo, spec, [fix("TR-001", "test-plan.md", planned_part(spec))], "testing-review")
+
+
 def test_a_stored_test_plan_fix_survives_the_next_testing_review(repo: Path, spec: Path) -> None:
     """C55. The testing reviewer reads the fixed plan and lists its identity
     before the plan review's round is recorded again. wfctl then refused the
@@ -760,7 +805,7 @@ def test_a_stored_test_plan_fix_survives_the_next_testing_review(repo: Path, spe
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
     reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
              "testing-review")
-    reviewed(spec, plan_report(*THREE))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
     fixed = fix("PR-001", "test-plan.md", planned_part(spec))
     record(repo, spec, [fixed])
@@ -800,7 +845,7 @@ def test_a_withheld_fix_recorded_again_says_to_leave_it_out(
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
     reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
              "testing-review")
-    reviewed(spec, plan_report(*THREE))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
     fixed = fix("PR-001", "test-plan.md", planned_part(spec), security=True)
     record(repo, spec, [fixed])

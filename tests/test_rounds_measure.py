@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_findings import repo, state
+from tests.test_findings import repo, sha_of, state, withheld_off
 from tests.test_findings_measure import a_run, enrolled, found, ts
 from tests.test_measure_collect import BRANCH, Branch, branch
-from tests.test_rounds import THREE, decided, plan_report, record, reviewed, spec
+from tests.test_rounds import THREE, decided, fix, plan_report, record, refused, reviewed, spec
+from wfctl._plan_review import identity
+from wfctl.evidence import _rounds
+from wfctl.evidence._findings import FindingsRefused
 from wfctl.evidence._measure import _collect, _records as rec, _sources, _summary
 from wfctl.evidence._measure._render import render
 
@@ -23,7 +26,8 @@ PLAN = "plan-review.md"
 def held(name: str, severity: str = "major", status: str = "open", disposition: str | None = None,
          kind: str = "doc", **extra: object) -> dict:
     """One entry of a round, without the ID that names its round."""
-    decision = {"disposition": disposition, "evidence": {"kind": kind}} if disposition else {}
+    ref = {"doc": f"plan.md {'a' * 40}", "issue": "#12"}.get(kind, "wfctl/cli.py:1")
+    decision = {"disposition": disposition, "evidence": {"kind": kind, "ref": ref}} if disposition else {}
     return {"finding": name, "severity": severity, "status": status, **decision, **extra}
 
 
@@ -133,6 +137,70 @@ def test_a_round_file_that_cant_be_read_is_unavailable(
         summary = measured(state, tmp_path, a_pass(1), stored=stored)
         assert passes(summary)["plan 1"] == {"availability": "unavailable", "reason": reason}
         assert PLAN not in summary["findings"]["groups"]
+
+
+@pytest.mark.parametrize("change, entry", [
+    ({"recorded_at": None}, {}), ({"reports": []}, {}),
+    ({}, {"finding": "PR-009"}), ({}, {"severity": "warning"}), ({}, {"same_as": "junk"}),
+    ({}, {"security": "yes"}), ({}, {"evidence": {"kind": "none"}}), ({}, {"evidence": {"kind": "code"}}),
+    ({}, {"evidence": {"kind": "code", "ref": 7}}), ({}, {"disposition": "deferred"}),
+    ({}, {"disposition": "escalated"}), ({}, {"disposition": "applied"}),
+    ({}, {"disposition": "applied", "evidence": {"kind": "doc", "ref": "plan.md"}}),
+    ({}, {"disposition": "applied", "commits": ["not a commit"]}),
+    ({}, {"withheld": ["everything"]}),
+], ids=["no time", "reports in a list", "another finding's ID", "a code review's severity",
+        "a link to no finding", "a mark in words", "a rejection with no evidence", "no ref",
+        "a ref that isn't text", "a deferral with no issue", "an escalated plan finding",
+        "a fix with no commit", "a file with no identity", "a commit that isn't one",
+        "an unknown withheld field"])
+def test_a_round_wfctl_cant_have_written_is_refused_by_every_reader(
+    change: dict, entry: dict, repo: Path, spec: Path, state: Path,
+) -> None:
+    """C70. Recording, status, and measurement each had their own list of checks,
+    so one counted a decision with no evidence while another refused the file."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-002")])
+    path = spec / "findings" / "plan-review" / "001.json"
+    table = json.loads(path.read_text()) | change
+    table["entries"][1] |= entry
+    path.write_text(json.dumps(table))
+
+    assert "001.json" in refused(repo, spec, [])
+    with pytest.raises(FindingsRefused):
+        _rounds.undecided_majors(spec)
+    [kept] = _sources.finding_records(state, spec)
+    assert (kept["availability"], kept["reason"]) == ("unavailable", "invalid-entry")
+
+
+def test_every_decision_wfctl_stores_can_be_read_back(
+    repo: Path, spec: Path, state: Path, tmp_path: Path,
+) -> None:
+    """C70. The other outcome: withholding leaves decisions whose details are
+    gone, and a deferral can turn out to be a security finding later."""
+    withheld_off(tmp_path, repo)
+    names = [f"PR-00{n}" for n in range(1, 7)]
+    inputs = {"plan.md": identity(spec / "plan.md")}
+    reviewed(spec, plan_report(*((name, "MAJOR", "open") for name in names), inputs=inputs))
+    (spec / "plan.md").write_text("second\n")
+    record(repo, spec, [
+        decided("PR-001", "applied", {"kind": "test"}, security=True, commits=[sha_of(repo)]),
+        fix("PR-002", "plan.md", identity(spec / "plan.md"), security=True),
+        decided("PR-003", "deferred", {"kind": "issue", "ref": "#12"}, summary="a detail"),
+        decided("PR-004", "unverified", {"kind": "held"}, security=True),
+        decided("PR-005", "unverified", {"kind": "none"}),
+        decided("PR-006", "applied", {"kind": "test", "ref": "tests/test_x.py"}, commits=[sha_of(repo)]),
+    ])
+    reviewed(spec, plan_report(("PR-003", "MAJOR", "open"), inputs=inputs))
+    record(repo, spec, [decided("PR-003", "unverified", {"kind": "test"}, security=True)])
+
+    record(repo, spec, [])
+
+    assert _rounds.undecided_majors(spec) == []
+    tables = [r for r in _sources.finding_records(state, spec) if r["kind"] == "finding-table"]
+    assert [t["availability"] for t in tables] == ["measured", "measured"]
+    first = {e["finding"]: e for e in json.loads(
+        (spec / "findings" / "plan-review" / "001.json").read_text())["entries"]}
+    assert first["PR-003"]["disposition"] == "deferred" and "ref" not in first["PR-003"]["evidence"]
 
 
 def test_a_summary_and_a_ref_never_reach_the_records(
