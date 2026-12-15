@@ -151,12 +151,12 @@ FactValue = Literal["met", "unmet", "n/a"]
 
 
 class Fact(NamedTuple):
-    """One of the four questions that decide whether a branch is ready.
+    """One of the five questions that decide whether a branch is ready.
 
     A fact is about the *branch*, not about a step —
     `readiness-is-not-a-step-state` is the record, and the whole point of it is
-    that a step state answers one question and these answer four. Three of the
-    four are answerable with no spec dir at all.
+    that a step state answers one question and these answer five. Three of the
+    five are answerable with no spec dir at all.
 
     `detail` is never None. Every value has something to say — `met` names what
     was read, `unmet` names what is missing, `n/a` names why the question does
@@ -1316,9 +1316,9 @@ def _architecture_answered(spec_dir: Path, repo_root: Path) -> tuple[str, str | 
 # addressed, syntactically; 4 promised external objects exist; 5 executable
 # completion criteria passed; 6 a decision has authority; 7 integration was approved.
 #
-# Rungs are not the four facts above, and the two vocabularies are kept apart on
+# Rungs are not the five facts above, and the two vocabularies are kept apart on
 # purpose (#299). A rung grades how strongly *one reader* proves something
-# about *its own step*; a fact is one of four questions about the branch. Only
+# about *its own step*; a fact is one of five questions about the branch. Only
 # rungs 6 and 7 line up one-to-one, with `fact_architecture_accepted` and
 # `fact_integration_authorized` — the two no reader here reaches. Rungs 1
 # through 5 are all evidence that a step's artifacts were written and how well,
@@ -1759,10 +1759,38 @@ def fact_records_committed(repo_root: Path) -> Fact:
     return Fact(name, "met", "all committed")
 
 
+def fact_plan_findings_decided(ev: Evidence | None) -> Fact:
+    """Did anyone decide each open MAJOR plan finding? Owner: the agent that
+    resolves the review, whose decisions are in the round's record.
+
+    An open MAJOR doesn't hold the plan review pass, so the pass can read
+    `done` with one nobody looked at (#1182). This reports it and holds
+    nothing, since whether it should is #100's to decide. It reads the report
+    and the record rather than the pass, so it answers the same before the pass
+    is done.
+    """
+    from wfctl.evidence import FindingsRefused, undecided_majors
+
+    name = "plan findings decided"
+    if ev is None or not (ev.spec_dir / _plan_review.REPORT_NAME).is_file():
+        return Fact(name, "n/a", "no plan review report")
+    try:
+        waiting = undecided_majors(ev.spec_dir)
+    except FindingsRefused as e:
+        said = e.problems[0]
+        if not said.startswith("can't read"):
+            said = f"can't read {_plan_review.REPORT_NAME}: {said}"
+        return Fact(name, "unmet", said)
+    if not waiting:
+        return Fact(name, "met", "every open MAJOR finding has a disposition")
+    said = "finding has" if len(waiting) == 1 else "findings have"
+    return Fact(name, "unmet", f"{len(waiting)} open MAJOR {said} no disposition: {', '.join(waiting)}")
+
+
 def facts(
     ev: Evidence | None, repo_root: Path, verification: str | None,
 ) -> tuple[Fact, ...]:
-    """The four, in the fixed order a consumer may index rather than search.
+    """The five, in the fixed order a consumer may index rather than search.
 
     The order runs from what the branch produced outward to what a human has
     ruled on, and then to whether that ruling has landed. A fourth fact once read
@@ -1770,11 +1798,12 @@ def facts(
     this command run". The host's permission layer does, and refuses before
     wfctl's process exists (`wfctl-records-outward-actions-and-never-gates-them`).
     `records committed` took the slot in #180, appended rather than inserted so
-    that a consumer indexing the first three still reads the same facts. Fixed and
+    that a consumer indexing the first three still reads the same facts. `plan
+    findings decided` was appended after it in #1182 for the same reason. Fixed and
     never filtered: a consumer reading a short list learns nothing, where one
     reading no `facts` key at all learns that this wfctl predates the question.
 
-    Four calls, four owners, and none of them is passed another's answer. That
+    Five calls, five owners, and none of them is passed another's answer. That
     is the constraint `readiness-is-not-a-step-state` exists to hold, and this
     signature is where a future fact would have to break it visibly.
     """
@@ -1783,6 +1812,7 @@ def facts(
         fact_definition_of_done(repo_root, verification),
         fact_architecture_accepted(repo_root),
         fact_records_committed(repo_root),
+        fact_plan_findings_decided(ev),
     )
 
 

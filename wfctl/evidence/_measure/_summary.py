@@ -11,6 +11,7 @@ import json
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from .._rounds import GROUPS
 from ._activity import RULES, SIGN_OFFS, Label, attribute
 from ._records import FORMAT, SCHEMA, Records, in_intervals, instant, total, unavailable, usage_gap, value
 
@@ -389,6 +390,40 @@ def _counts(own: list[dict]) -> dict:
     }
 
 
+def _round_counts(own: list[dict]) -> dict:
+    """One round's counts, or every round's together.
+
+    Only an open finding is raised, since a report carries each fixed one
+    forward for good. Fixed and undecided count a finding once, by its latest
+    round, so one decided later doesn't stay undecided in the total.
+    """
+    latest = {f["id"].split("/")[2]: f for f in sorted(own, key=lambda f: f["run"])}
+    return {
+        **_counts([f for f in own if f["status"] == "open"]),
+        "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
+        "fixed": sum(1 for f in latest.values() if f["status"] == "fixed"),
+        "undecided": sum(1 for f in latest.values()
+                         if f["status"] == "open" and not f.get("disposition")),
+    }
+
+
+def _round_dispositions(tables: list[dict], findings: list[dict], this: dict,
+                        following: dict | None) -> dict:
+    """What was decided in the round recorded after this pass and before the
+    next. One that can be read wins over one that can't, since a damaged file
+    is placed only by when it was last written."""
+    inside = [t for t in tables if instant(t["ts"]) >= instant(this["ts"])
+              and (following is None or instant(t["ts"]) < instant(following["ts"]))]
+    if not inside:
+        return {"availability": "unavailable", "reason": "not-recorded"}
+    table = max(inside, key=lambda t: (t["availability"] == "measured", instant(t["ts"]), t["run"]))
+    if table["availability"] != "measured":
+        return {"availability": "unavailable", "reason": table.get("reason")}
+    own = [f for f in findings if f["run"] == table["run"]]
+    return {"availability": "measured", "round": table["run"], **_round_counts(own),
+            "by_evidence": dict(Counter(f["evidence_kind"] for f in own if f.get("evidence_kind")))}
+
+
 def _dispositions(table: dict | None, own: list[dict], reviewers: list[dict]) -> dict:
     """What was decided about one run's findings, or why that isn't known."""
     if table is None:
@@ -497,7 +532,9 @@ def _security(findings: dict[str, dict]) -> dict:
     return {
         "raised": {
             "per_run": dict(Counter(f"{f['group']}/{f['run']}" for f in own)),
-            "per_slot": dict(Counter(f"{f['group']}/{f['run']}/{f.get('slot')}" for f in own)),
+            # A plan or testing review round has no slots.
+            "per_slot": dict(Counter(f"{f['group']}/{f['run']}/{f.get('slot')}" for f in own
+                                     if f["group"] not in GROUPS)),
         },
         # Once per defect, however often it was raised.
         "confirmed": len({_root(findings, f["id"]) for f in own
@@ -509,9 +546,14 @@ def _security(findings: dict[str, dict]) -> dict:
 
 
 def _findings(by_kind: dict[str, list[dict]]) -> dict:
-    findings = {f["id"]: f for f in by_kind["finding"]}
+    # A round whose file can't be read now keeps the findings an earlier
+    # collection stored, and counting those would read as measured.
+    unread = {(t["group"], t["run"]) for t in by_kind["finding-table"]
+              if t["group"] in GROUPS and t["availability"] != "measured"}
+    findings = {f["id"]: f for f in by_kind["finding"] if (f["group"], f["run"]) not in unread}
     groups = {
-        group: _counts([f for f in findings.values() if f["group"] == group])
+        group: (_round_counts if group in GROUPS else _counts)(
+            [f for f in findings.values() if f["group"] == group])
         for group in sorted({f["group"] for f in findings.values()})
     }
     return {"groups": groups, "security": _security(findings),
@@ -603,12 +645,16 @@ def _run_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict
 
 
 def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dict]:
-    """The plan and testing passes, which have no run folder."""
+    """The plan and testing passes, which have no run folder. What was decided
+    about their findings comes from the round files."""
     passes: dict[str, list[dict]] = defaultdict(list)
     for review_pass in by_kind["review-pass"]:
         passes[review_pass["type"]].append(review_pass)
     found: list[dict] = []
     for kind, ordered in sorted(passes.items()):
+        group = f"{kind}-review.md"
+        tables = [t for t in by_kind["finding-table"] if t["group"] == group]
+        findings = [f for f in by_kind["finding"] if f["group"] == group]
         for number, (previous, this, following) in enumerate(
                 zip([None, *ordered], ordered, [*ordered[1:], None]), start=1):
             own = [c for c in calls if this.get("writer")
@@ -626,7 +672,7 @@ def _pass_entries(by_kind: dict[str, list[dict]], calls: list[dict]) -> list[dic
                 findings=this.get("severities") or "unavailable", reports=[],
                 from_fixes=_stated(following),
                 commits_after=None,
-                dispositions={"availability": "unavailable", "reason": "no-run-folder"},
+                dispositions=_round_dispositions(tables, findings, this, following),
                 ended=(this.get("verdict") or "finished") if this["recorded"] else "unrecorded",
             ))
     return found

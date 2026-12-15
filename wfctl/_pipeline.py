@@ -491,7 +491,7 @@ def _infer_steps(
         ]
 
     # Accepted from the caller when it has one, because `build_report` needs the
-    # same reads for the four facts. Built here otherwise, so `next` and the
+    # same reads for the five facts. Built here otherwise, so `next` and the
     # tests that call this directly are unchanged. Optional rather than required
     # for that reason alone: one read either way, and no call site rewritten to
     # gain it.

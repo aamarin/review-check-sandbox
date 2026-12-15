@@ -294,7 +294,7 @@ def test_a_malformed_definition_of_done_is_unmet_and_not_absent(
     assert "malformed" in fact["detail"]
 
 
-def test_every_branch_carries_all_four_facts_in_the_same_order(
+def test_every_branch_carries_all_five_facts_in_the_same_order(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
     """FR-004 and FR-007, asserted on the input that has the least to say.
@@ -308,14 +308,14 @@ def test_every_branch_carries_all_four_facts_in_the_same_order(
     assert all(f["detail"] for f in payload["facts"])
 
 
-def test_a_feature_with_no_spec_dir_still_answers_the_other_three(
+def test_a_feature_with_no_spec_dir_still_answers_the_rest(
     tmp_path: Path,
 ) -> None:
     """The state today's payload cannot describe at all.
 
     A branch whose feature directory does not exist still has a definition of
     done and a record set. Only the first fact reads the spec dir, and the walk
-    returns eight `pending` steps that say nothing about the other three.
+    returns eight `pending` steps that say nothing about the rest.
     """
     report = build_report(None, tmp_path, tmp_path)
     facts = {f.name: f for f in report.facts}
