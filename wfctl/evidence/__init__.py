@@ -55,6 +55,14 @@ if TYPE_CHECKING:
         render_summary,
     )
     from ._prompted import PROMPTED, Prompted, bob_host, claude_code_shell, codex_shell, prompted_host, prompted_match
+    from ._deliveries import (
+        Added,
+        Delivery,
+        SignOff,
+        Standing,
+        open_delivery,
+        standing,
+    )
     from ._mode import (
         MODE_NAME,
         ModeChange,
@@ -93,6 +101,12 @@ _LAZY = {
     "main_checkout_branch": "._timings",
     "read_open_worktrees": "._timings",
     "render_summary": "._timings",
+    "Added": "._deliveries",
+    "Delivery": "._deliveries",
+    "SignOff": "._deliveries",
+    "Standing": "._deliveries",
+    "open_delivery": "._deliveries",
+    "standing": "._deliveries",
     "MODE_NAME": "._mode",
     "ModeChange": "._mode",
     "auto_approve": "._mode",
@@ -176,6 +190,12 @@ __all__ = [
     "main_checkout_branch",
     "read_open_worktrees",
     "render_summary",
+    "Added",
+    "Delivery",
+    "SignOff",
+    "Standing",
+    "open_delivery",
+    "standing",
     "MODE_NAME",
     "ModeChange",
     "auto_approve",
