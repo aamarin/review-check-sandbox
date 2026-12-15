@@ -256,20 +256,40 @@ def question_line(text: str) -> str:
 def record_question(state_dir: Path, branch: str, session: str, asked: str) -> bool:
     """Log a question the agent asked, and say whether it's the first one open.
 
-    Text that repeats or quotes the open question logs nothing. A reworded one
-    is logged, so status shows the newest wording, but it isn't the first.
-
-    The Stop hook and `wfctl ask` both log through here, so an agent that does
-    both leaves one question open.
+    The same question again logs nothing. Any other one is logged, so status
+    shows the newest, but it isn't the first.
     """
     from wfctl.core import append_event
     from wfctl.evidence import open_question
 
     already = open_question(state_dir, branch)
-    if already is not None and already.removeprefix("…") in asked:
+    if already == asked:
         return False
     append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
     return already is None
+
+
+def _record_from_message(
+    payload: dict, session: str, repo_root: Path, state_dir: Path,
+) -> bool:
+    """Log the question this stop's message asks, and say whether it's the first
+    one open.
+
+    A message that repeats or quotes the open question, or only the end of it,
+    logs nothing. `asked_question` keeps just the last sentence, which would
+    otherwise replace a fuller question `wfctl ask` recorded.
+    """
+    from wfctl.core import resolve_branch
+    from wfctl.evidence import open_question
+
+    asked = asked_question(payload.get("last_assistant_message"))
+    if asked is None:
+        return False
+    branch = resolve_branch(repo_root)
+    already = open_question(state_dir, branch)
+    if already is not None and (already.removeprefix("…") in asked or asked in already):
+        return False
+    return record_question(state_dir, branch, session, asked)
 
 
 def _malformed(payload: object) -> bool:
@@ -345,13 +365,10 @@ def _decide(
     environ: Mapping[str, str],
     read_status: Callable[[Path], dict],
 ) -> str | None:
-    from wfctl.core import append_event, resolve_branch
+    from wfctl.core import append_event
     from wfctl.evidence import WAITING, read_events
 
-    asked = asked_question(payload.get("last_assistant_message"))
-    first_asked = asked is not None and record_question(
-        state_dir, resolve_branch(repo_root), session, asked,
-    )
+    first_asked = _record_from_message(payload, session, repo_root, state_dir)
     transcript = payload.get("transcript_path")
     tasks = payload.get("background_tasks")
     if tasks is None:
