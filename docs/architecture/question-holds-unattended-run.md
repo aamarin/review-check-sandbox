@@ -16,7 +16,8 @@ A question is recorded in two ways:
 
 1. When the agent needs a decision, it writes the question to a file and runs
    `wfctl ask --from <file>`. This holds the run whatever the agent's message
-   says, and the next stop shows the question to the user once.
+   says, and the next stop shows the question to the user once. A question in a
+   later message doesn't replace it.
 2. The auto-continue Stop hook reads the agent's last message and logs a question
    when it finds a question mark outside code and links. This covers an agent
    that didn't run the command. When this check is wrong, it should stop the run
