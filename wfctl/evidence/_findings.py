@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -120,6 +123,30 @@ def withheld_fields(security: bool, opted_in: bool) -> tuple[str, ...]:
     return WITHHELD if security and not opted_in else ()
 
 
+@contextmanager
+def locked(folder: Path) -> Iterator[None]:
+    """Hold `folder`'s lock from the first read of its records to the last write,
+    so two recordings at once don't lose a decision or a security mark.
+
+    The lock is on the folder itself, so it leaves no file behind. The OS drops
+    it when the process exits."""
+    # Imported here because `fcntl` is POSIX only.
+    import fcntl
+
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError as e:
+        raise FindingsRefused([f"can't open {folder}: {e}"]) from e
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as e:
+            raise FindingsRefused([f"can't lock {folder}: {e}"]) from e
+        yield
+    finally:
+        os.close(fd)
+
+
 def record_findings(
     agent_dir: Path, repo_root: Path, group: str, table: Path, number: int | None = None,
 ) -> Recorded:
@@ -129,6 +156,12 @@ def record_findings(
     if not _review_config.PLAIN_NAME.fullmatch(group):
         raise FindingsRefused([f"not a review group name: {group}"])
     run = _completed_run(agent_dir, group, number)
+    # On every run of the group, since a later table can withhold an earlier run's details.
+    with locked(run.path.parent):
+        return _record(agent_dir, repo_root, group, table, run)
+
+
+def _record(agent_dir: Path, repo_root: Path, group: str, table: Path, run: _review.Run) -> Recorded:
     reports = _counted_reports(run)
     _check_formats(run, reports)
     marked = _recorded_marks(run, reports)
