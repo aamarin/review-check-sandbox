@@ -71,6 +71,8 @@ def test_a_rename_keeps_the_count_of_runs_recorded_before_the_tally(repo: Path) 
     has to reach 4, not 1, or a rename lowers the count by the runs it never saw."""
     start_rounds(3)
     shutil.rmtree(_paths.resolve_round_dir(repo, "626-review-round-cap") / "rounds")
+    for p in state(repo, "626-review-round-cap").rglob("delivery.json"):
+        p.unlink()
     start_rounds(1)
     git(repo, "branch", "-m", "626-round-cap")
 
@@ -282,7 +284,7 @@ def test_a_new_process_at_the_cap_is_refused(repo: Path) -> None:
     )
 
     assert result.returncode == 1, result.stdout
-    assert "security has run 4 of 4 rounds" in result.stdout
+    assert "security has used 4 of 4 rounds" in result.stdout
 
 
 def test_a_rebase_at_the_cap_is_refused(tmp_path: Path, repo: Path) -> None:

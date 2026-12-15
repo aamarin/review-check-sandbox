@@ -497,6 +497,55 @@ def open_delivery(repo_root: Path, branch: str, number: int) -> Delivery:
     return opened
 
 
+# --- which branch ran a delivery's rounds ---------------------------------------------
+
+
+def _round_branch(folder: Path) -> str | None:
+    """The branch a round names, "" when its file names none, or None when there
+    is no file, as in every round an older wfctl counted."""
+    try:
+        record = json.loads((folder / ROUND_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return ""
+    branch = record.get("branch") if isinstance(record, dict) else None
+    return branch if isinstance(branch, str) else ""
+
+
+def rounds_on_branch(
+    repo_root: Path, issue: Issue, group: str, branch: str, names: Sequence[EarlierName],
+    stands: Standing,
+) -> int:
+    """How many of the rounds `stands` counts ran on `branch`, under this name
+    or an earlier one.
+
+    A round an older wfctl counted names no branch, so the branch's own runs
+    from then stand in for those rounds, and never for more than there are. Only
+    runs stored under this issue's names can, since `stands.earlier` already
+    counts the others.
+    """
+    from wfctl import _review
+
+    own = {branch, *(n.name for n in names)}
+    ran_by = [
+        _round_branch(issue.folder / "rounds" / group / f"{n:03d}")
+        for n in range(stands.start + 1, stands.count + 1)
+    ]
+    unnamed = 0
+    for name in (branch, *(n.name for n in names if n.same_issue)):
+        runs = _review.group_dir(core.resolve_agent_dir(repo_root, name, create=False), group) / "runs"
+        if runs.is_dir():
+            unnamed += sum(
+                1 for p in runs.iterdir() if p.name.isdigit() and not (p / RUN_FILE).exists()
+            )
+    return (
+        sum(1 for b in ran_by if b in own)
+        + min(unnamed, ran_by.count(None))
+        + sum(stands.earlier.values())
+    )
+
+
 # --- what a round and a run name ----------------------------------------------------
 
 

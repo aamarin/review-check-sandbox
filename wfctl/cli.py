@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -9088,7 +9089,8 @@ def review_start_cmd(
         if any(g.first and g.name == e.group for g in groups):
             _say(f"  {_review.first_sign_off_hint(e.group)}")
         else:
-            _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap))
+            ask = e.place.choices if e.place else _ASK_FOR_SIGN_OFF
+            _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap, ask))
         raise typer.Exit(1)
     except _review.ReviewError as e:
         _say_review_error(e)
@@ -9774,7 +9776,14 @@ def review_agent_sign_off_cmd(
     (`agent-signs-off-at-round-cap`).
     """
     from wfctl import _review, _review_notes
-    from wfctl.evidence import auto_approve, holding_mode, issue_of, newest_is_grant, revoked
+    from wfctl.evidence import (
+        auto_approve,
+        holding_mode,
+        issue_lock,
+        issue_of,
+        newest_is_grant,
+        revoked,
+    )
 
     _refuse_unprotected("wfctl review agent-sign-off")
     repo_root = _get_repo_root_or_exit()
@@ -9860,9 +9869,8 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
         rounds_dir = resolve_round_dir(repo_root, branch, create=False)
-        ledger = _review.round_ledger(
-            repo_root, branch, agent_dir, rounds_dir, issue_of(repo_root, branch),
-        )
+        issue = issue_of(repo_root, branch)
+        ledger = _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
         if names := ledger.unaccepted_names():
             refuse(
                 f"✗ this branch ran reviews as {' and '.join(names)}, so a person has to sign off",
@@ -9920,7 +9928,10 @@ def review_agent_sign_off_cmd(
     # it, so neither can land between these reads and the write. A commit
     # takes no lock, so the tip read only narrows that window: a commit made
     # after it isn't covered, since the sign-off names `head`.
-    with holding_mode(agent_dir):
+    #
+    # The issue's lock is inside it, since `review authorize` takes that one to
+    # add rounds. Every command that takes both takes them in this order.
+    with holding_mode(agent_dir), issue_lock(issue) if issue else nullcontext():
         if not (auto_approve(agent_dir) and newest_is_grant(agent_dir)):
             refuse(
                 "✗ auto-approve was turned off while wfctl review agent-sign-off ran. "
@@ -9955,6 +9966,19 @@ def review_agent_sign_off_cmd(
                 "last sign-off, from another run. Nothing written.",
                 stop,
             )
+        try:
+            ledger = _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
+        except _review.ReviewError as e:
+            _say_review_error(e)
+            raise typer.Exit(1)
+        for name in owing:
+            stands = ledger.standing(name, cap)
+            if stands.used < stands.limit:
+                refuse(
+                    f"✗ {name} has run {stands.used} of {stands.limit} rounds, since the user "
+                    "added some while wfctl review agent-sign-off ran. Nothing written.",
+                    f"  Run wfctl review start {name} for its next round, then ask again.",
+                )
         _review.agent_sign_off(agent_dir, head, person, branch=branch)
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
@@ -9974,9 +9998,10 @@ _ASK_FOR_SIGN_OFF = (
 
 
 def _cap_line_under_auto_approve(
-    repo_root: Path, branch: str, agent_dir: Path, cap: int,
+    repo_root: Path, branch: str, agent_dir: Path, cap: int, ask: str,
 ) -> str:
-    """The second line of the cap refusal for any group but the first.
+    """The second line of the cap refusal for any group but the first. `ask` is
+    the one that leaves the decision to the user.
 
     Under auto-approve the cap ends the review, and the agent's own command
     checks the rest (`agent-signs-off-at-round-cap`). A group that owes commits
@@ -9993,12 +10018,12 @@ def _cap_line_under_auto_approve(
     from wfctl.evidence import auto_approve
 
     if cap < 1 or not auto_approve(agent_dir):
-        return _ASK_FOR_SIGN_OFF
+        return ask
     # A person's sign-off doesn't rewrite the file, and the agent never runs
     # its own command once this line asks, so this is where the user hears of it.
     if _review.agent_sign_off_unreadable(agent_dir):
         return (
-            f"{_ASK_FOR_SIGN_OFF}\n  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
+            f"{ask}\n  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
             "and a person's sign-off doesn't rewrite it, so the agent can't sign off at "
             "the cap until the user deletes it."
         )
@@ -10008,10 +10033,10 @@ def _cap_line_under_auto_approve(
     try:
         head = _review.head_commit(repo_root)
     except _review.ReviewError:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     coverage = _review.pending_at_head(repo_root, branch, head=head, for_status=True)
     if coverage.error is not None:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     left = [g for g in coverage.pending if g not in coverage.capped]
     if left and coverage.agent_sign_off_open:
         return (
@@ -10020,12 +10045,12 @@ def _cap_line_under_auto_approve(
             "commits has used its rounds."
         )
     if not coverage.agent_may_sign:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     try:
         if _review.head_commit(repo_root) != head:
-            return _ASK_FOR_SIGN_OFF
+            return ask
     except _review.ReviewError:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     return (
         "  Auto-approve is on: on a blocker, any security finding, a material finding "
         "that wasn't fixed or couldn't be checked in any round since the user's last "

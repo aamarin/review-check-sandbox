@@ -360,11 +360,10 @@ def test_the_cap_message_counts_the_rounds_this_branch_ran(
     commit(repo, "b")
     start_rounds(here)
     if before_this_change:
-        for p in issue_dir(repo).parent.rglob("round.json"):
-            p.unlink()
-        for p in issue_dir(repo).parent.rglob("delivery.json"):
-            p.unlink()
-        record_path(repo).unlink()
+        for p in agent_dir(repo).parent.rglob("*.json"):
+            if p.name in ("round.json", "delivery.json", "deliveries.json"):
+                p.unlink()
+        assert not record_path(repo).exists()
 
     assert at_the_cap(repo, "1079-second")[0] == (
         f"✗ security has used 4 of 4 rounds in delivery 1 of #1079, and {here} of them "

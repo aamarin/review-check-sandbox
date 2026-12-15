@@ -32,7 +32,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -139,18 +139,51 @@ class FirstGroupPending(ReviewError):
         super().__init__(f"{first} runs first, and it hasn't reviewed this branch yet")
 
 
+@dataclass(frozen=True)
+class CapPlace:
+    """Where a group at the cap stands in its issue's open delivery, and what the
+    user can decide there. `here` is how many of the rounds this branch ran."""
+
+    issue: str
+    delivery: int
+    used: int
+    limit: int
+    here: int
+    head: str
+
+    def line(self, group: str) -> str:
+        where = f"rounds in delivery {self.delivery} of {self.issue}"
+        ran = f"and {self.here} of them ran on this branch"
+        if self.used > self.limit:
+            return f"{group} has used {self.used} {where}, more than the {self.limit} it allows, {ran}"
+        return f"{group} has used {self.used} of {self.limit} {where}, {ran}"
+
+    @property
+    def choices(self) -> str:
+        """The three decisions, each with its own command, since none of them
+        stands in for another (`delivery-rounds-follow-branch`)."""
+        return "\n".join((
+            "  Ask the user which they want, then run it once they say to:",
+            "  More review of this work: wfctl review authorize rounds <count> "
+            f'--delivery {self.delivery} --reason "<why>"',
+            f'  A new delivery: wfctl review authorize delivery {self.delivery + 1} --reason "<why>"',
+            f"  Accept the commits unreviewed: wfctl review sign-off --head {self.head[:7]}",
+        ))
+
+
 class RoundCapReached(ReviewError):
     """A group has used the rounds `review.rounds` allows, and a commit is left
     that no sign-off covers.
 
     The first line follows the count and the cap, so a lowered cap and a cap of
-    0 don't read as "run 4 of 3".
+    0 don't read as "run 4 of 3". A branch with a delivery gets `place`'s line.
     """
 
     def __init__(
         self, group: str, rounds: int, cap: int, since: str | None = None,
-        earlier: Mapping[str, int] | None = None,
+        earlier: Mapping[str, int] | None = None, place: CapPlace | None = None,
     ) -> None:
+        self.place = place
         # The rounds among them that ran under each earlier name of the branch.
         self.earlier = earlier or {}
         self.group = group
@@ -163,6 +196,8 @@ class RoundCapReached(ReviewError):
         where = f"since the sign-off at {since[:7]}" if since else "on this branch"
         if cap == 0:
             message = f"review.rounds is 0, so {group} doesn't run on this branch"
+        elif place is not None:
+            message = place.line(group)
         elif rounds > cap:
             message = (
                 f"{group} has run {rounds} rounds {where}, "
@@ -1484,7 +1519,8 @@ def start(
             tips = tuple(t for t in (signed, by_agent.sha if by_agent else None) if t)
             present = present_tips(repo_root, tips, timeout)
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
-                raise RoundCapReached(group.name, rounds, limit, since, stands.earlier)
+                place = ledger.place(repo_root, issue, group.name, stands, head)
+                raise RoundCapReached(group.name, rounds, limit, since, stands.earlier, place)
             alone = next(
                 (
                     t for t in present
@@ -1825,6 +1861,19 @@ class RoundLedger:
                 group, self.branch, self.names, deliveries=self.deliveries, signed=self.signed,
             ),
         )
+
+    def place(
+        self, repo_root: Path, issue: _deliveries.Issue | None, group: str,
+        stands: _deliveries.Standing, head: str,
+    ) -> CapPlace | None:
+        """What to tell the user about `group` at the cap, or None for a branch
+        with no delivery and for a cap of 0, where no more rounds can be given."""
+        if issue is None or self.delivery is None or self.branch is None or not stands.limit:
+            return None
+        here = _deliveries.rounds_on_branch(
+            repo_root, issue, group, self.branch, self.names, stands,
+        )
+        return CapPlace(issue.name, self.delivery.number, stands.used, stands.limit, here, head)
 
     def unaccepted_names(self) -> list[str]:
         """Each earlier name with a run the person's latest sign-off didn't
@@ -2344,6 +2393,10 @@ class HeadCoverage:
     they pass.
     `agent_sign_off_unreadable` says the agent's sign-off file can't be read,
     which keeps both False until the user deletes it, so status can say why.
+    `limit` is the cap plus the rounds the user added, the same for every group.
+    `places` holds each capped group's place in the delivery, so status gives the
+    line and the choices `review start` gives. It's empty for a branch with no
+    delivery.
     """
 
     pending: dict[str, tuple[str, ...]]
@@ -2357,6 +2410,8 @@ class HeadCoverage:
     agent_may_sign: bool = False
     agent_sign_off_open: bool = False
     agent_sign_off_unreadable: bool = False
+    limit: int | None = None
+    places: Mapping[str, CapPlace] = field(default_factory=dict)
 
 
 def pending_at_head(
@@ -2402,7 +2457,9 @@ def pending_at_head(
                 pending=pending, since={}, capped=(), trunk_ref=trunk_ref,
                 error=None, remedy=None, first=first,
             )
-        cap, capped, past_a_rename = _capped(repo_root, branch, agent_dir, pending, timeout)
+        cap, limit, places, capped, past_a_rename = _capped(
+            repo_root, branch, agent_dir, pending, head, timeout,
+        )
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
@@ -2441,6 +2498,7 @@ def pending_at_head(
     return HeadCoverage(
         pending=pending, since=since, capped=capped, trunk_ref=trunk_ref,
         error=None, remedy=None, cap=cap, first=first,
+        limit=limit, places=places,
         agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
         agent_sign_off_unreadable=unreadable,
     )
@@ -2523,11 +2581,14 @@ def _capped(
     branch: str,
     agent_dir: Path,
     pending: Mapping[str, tuple[str, ...]],
+    head: str,
     timeout: float | None,
-) -> tuple[int | None, tuple[str, ...], bool]:
-    """The trunk's round cap, the pending groups that have started as many
-    rounds as they may, counted the way `start` counts them, and whether the
-    branch has runs under an earlier name that the person hasn't accepted.
+) -> tuple[int | None, int | None, dict[str, CapPlace], tuple[str, ...], bool]:
+    """The trunk's round cap, the limit it comes to with the rounds the user
+    added, each capped group's place in the delivery, the pending groups that
+    have started as many rounds as they may, counted the way `start` counts
+    them, and whether the branch has runs under an earlier name that the person
+    hasn't accepted.
 
     The round folder is resolved with `create=False`, since status reads review
     state and never writes it. A sign-off covering a group's commits has
@@ -2542,14 +2603,19 @@ def _capped(
     finish and clear the group.
     """
     if not pending:
-        return None, (), False
+        return None, None, {}, (), False
     cap = trunk_rounds(repo_root, timeout, branch=branch).cap
     rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
     issue = _deliveries.issue_of(repo_root, branch, timeout=timeout)
     ledger = round_ledger(repo_root, branch, agent_dir, rounds_dir, issue, timeout)
     standings = {group: ledger.standing(group, cap) for group in pending}
     capped = tuple(g for g, stands in standings.items() if stands.used >= stands.limit)
-    return cap, capped, bool(ledger.unaccepted_names())
+    places = {
+        g: place for g in capped
+        if (place := ledger.place(repo_root, issue, g, standings[g], head)) is not None
+    }
+    limit = max(stands.limit for stands in standings.values())
+    return cap, limit, places, capped, bool(ledger.unaccepted_names())
 
 
 def _since(
