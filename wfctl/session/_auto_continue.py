@@ -71,8 +71,11 @@ _LINK = re.compile(r"\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
 # Ends at a letter, digit, underscore, or slash, so a question mark after the
 # URL stays the sentence's own.
 _URL = re.compile(r"https?://\S*[\w/]")
+# Chinese and Japanese use the full-width mark, and Arabic has its own.
+_QUESTION_MARK = re.compile("[?？؟]")
 # A sentence can close its emphasis, quote, or bracket after the full stop.
-_SENTENCE_END = re.compile(r"[.!?][*\"')\]]*\s|\n[ \t]*\n")
+# Chinese and Japanese put no space between sentences.
+_SENTENCE_END = re.compile(r"[.!?؟][*\"')\]]*\s|[。！？][*\"')\]」』）]*|\n[ \t]*\n")
 _LEADING_MARKS = re.compile(r"^(?:[-*+>#]+ |\d+[.)] |[*_]+)+")
 
 _USAGE = (
@@ -185,9 +188,10 @@ def asked_question(message: object) -> str | None:
     visible = _FENCE.sub(_hidden, message)
     visible = "\n".join(_without_code_spans(line) for line in visible.split("\n"))
     visible = _URL.sub(_hidden, _LINK.sub(_hidden, visible))
-    end = visible.rfind("?")
-    if end == -1:
+    marks = [m.start() for m in _QUESTION_MARK.finditer(visible)]
+    if not marks:
         return None
+    end = marks[-1]
     start = max((m.end() for m in _SENTENCE_END.finditer(visible, 0, end)), default=0)
     printable = "".join(c if c.isprintable() else " " for c in message[start:end + 1])
     question = _LEADING_MARKS.sub("", " ".join(printable.split()))
