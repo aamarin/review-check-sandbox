@@ -482,27 +482,44 @@ The store then sends this project's reports only if all of these are true:
    The store asks with `gh`, once before it builds the commit and again right
    before the push.
 3. The report's run is complete, and only this checkout wrote to the branch's
-   private folder.
+   private folder. Each checkout leaves a file named by its own ID in a
+   `.written-by` folder there, and the store looks at the names of those files.
 4. The state repository has never held a file at the report's path. The store
    doesn't replace a report or send one again after you delete it.
 
 When reports stay on the machine, the rest of the state still syncs. The store
-prints `⚠ review reports stayed on this machine: <reason>` and exits 1. A
-worktree removal prints the same line and goes ahead. Reports from a run that
-isn't complete yet are only counted, and the store exits 0, since they sync once
-the run completes.
+prints `⚠ review reports stayed on this machine: <reason>`, how many stayed, and
+the path of one, and exits 1. A worktree removal prints the same lines and goes
+ahead. The store exits 0 in two cases:
 
-The store needs Git 2.31 or later. If you've had both a branch `a` and a branch
-`a/reviews/b`, the store takes the second one's state for `a`'s reviews, so it
-leaves those files out and lists them. It does the same for a branch whose
-name ends in `held-findings`, since every file directly in a folder of that
-name counts as a finding.
+1. The report's run isn't complete yet. The store only counts these, since they
+   sync once the run completes.
+2. A folder inside the branch's own reviews has a `reviews` or `held-findings`
+   folder of its own, such as a copy of the source a reviewer left there. The
+   store can't tell whose those files are, so they stay.
 
-If the state repository's unpushed commits already hold reports, such as ones an
-older wfctl committed, the store pushes nothing, whatever the setting says. It
-names the project and a path, and exits 1. wfctl doesn't rewrite your commits,
-so you decide whether to remove the reports from them or push the commits
-yourself. Turning the setting off doesn't take back reports already pushed.
+If you move a checkout to another disk, its ID changes. The reports it wrote
+before the move then stay on the machine.
+
+The store goes by a file's path alone to tell whether it can hold a report.
+After the project and the first part of the branch's name, any file under a
+folder called `reviews` or `held-findings` stays, in upper or lower case,
+unless it's one of the files that hold only commits and counts. That also keeps
+two kinds of ordinary files out of the state repository:
+
+1. Files saved from a removed worktree that were in a folder with one of those
+   names, such as `src/reviews/index.ts`.
+2. The handoff and other state of a branch such as `a/reviews/b`. Its review
+   reports still sync if the project allows it.
+
+The store lists each folder with files it left out, so you know they aren't
+backed up. It needs Git 2.31 or later.
+
+If the state repository's unpushed commits already hold a file that has to stay,
+such as a report an older wfctl committed, the store pushes nothing, whatever
+the setting says. It names the project and a path, and exits 1. wfctl doesn't
+rewrite your commits, so removing the files from them is up to you. If you push
+the commits without wfctl, the reports go with them. Turning the setting off doesn't take back reports already pushed.
 
 ### Overriding the panel on one machine (`wfctl config review`)
 

@@ -109,7 +109,8 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
     _make(real)
 
 
-CHECKOUTS_FILE = ".checkouts"
+# Holds one file for each checkout that wrote to the folder it's in.
+MARKS_FOLDER = ".written-by"
 # Stands in for the ID of a checkout wfctl couldn't identify. No real ID matches
 # it, since each of those ends in an inode number.
 _UNKNOWN_CHECKOUT = "unknown"
@@ -128,11 +129,10 @@ def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
     checkout copied with `cp` has the same file, and its trunk may allow sync
     when the original's doesn't, but its folder has its own inode. A snapshot
     of a whole filesystem keeps the inode, so it isn't told apart. A move to
-    another disk changes the inode. The reports then stay local, and the store
-    prints the line that names the checkout again.
+    another disk changes the inode, and the older reports then stay local.
 
     Only sync needs the ID, so one that can't be written is None rather than an
-    error that stops the review. `record_checkout` then lists it as unknown.
+    error that stops the review. `record_checkout` then marks it as unknown.
     """
     found = subprocess.run(
         ["git", "rev-parse", "--git-common-dir"], cwd=repo_root, capture_output=True, text=True,
@@ -165,49 +165,47 @@ def _write_checkout_id(path: Path) -> None:
 
 
 def record_checkout(repo_root: Path, folder: Path, *, has_reports: bool) -> None:
-    """Add this checkout to `folder`'s `.checkouts`, one `<id> <path>` line for
-    each checkout that wrote there. The path is for the person who reads it,
-    and only the ID is compared.
+    """Leave this checkout's mark in `folder`: a file in `.written-by`, named by
+    the checkout's ID. Its path is inside, for the line the store prints, and
+    only the name is compared. Each checkout has a file of its own, so no edit
+    to one can hide another.
 
     Call it before anything is written. The store sends a folder's reports when
-    the list names only its own checkout, so a writer that left no line would
-    have its reports sent by the other one. A checkout with no ID is listed as
-    unknown, and so are reports that were there with no list, which the caller
-    says with `has_reports`. If the list can't be written, the `OSError` stops
+    the only mark is its own checkout's, so a writer that left none would have
+    its reports sent by the other one. A checkout with no ID is marked as
+    unknown, and so are reports that were there with no mark, which the caller
+    says with `has_reports`. If the mark can't be written, the `OSError` stops
     the write."""
     here = str(main_checkout(repo_root) or repo_root)
     own = checkout_id(repo_root, create=True) or _UNKNOWN_CHECKOUT
-    listed = recorded_checkouts(folder)
-    lines = []
-    if not listed and has_reports:
-        lines.append(_UNKNOWN_CHECKOUT)
-    if not any(found == own and (own != _UNKNOWN_CHECKOUT or path == here) for found, path in listed):
-        lines.append(f"{own} {here}")
-    if lines:
-        with (folder / CHECKOUTS_FILE).open("a+b") as f:
-            # The store asks the user to edit this list, and an editor can leave
-            # off the last newline. This line would then join the one before it,
-            # and the store would count two checkouts as one.
-            if f.tell():
-                f.seek(-1, os.SEEK_END)
-                if f.read(1) != b"\n":
-                    lines.insert(0, "")
-            f.write("".join(f"{line}\n" for line in lines).encode())
+    marks = folder / MARKS_FOLDER
+    if has_reports and not recorded_checkouts(folder):
+        _mark(marks / _UNKNOWN_CHECKOUT, "")
+    _mark(marks / own, here)
+
+
+def _mark(mark: Path, text: str) -> None:
+    mark.parent.mkdir(mode=0o700, exist_ok=True)
+    if not mark.exists():
+        mark.write_text(text + "\n", encoding="utf-8")
 
 
 def recorded_checkouts(folder: Path) -> list[tuple[str, str]]:
-    """The ID and path of each checkout that wrote to `folder`. The path is empty
-    for reports that were there before the list.
-
-    Every line that isn't blank is a checkout, since the store asks the user to
-    edit this list. Skipping one that wfctl can't read would send the reports
-    of the checkout it stood for."""
+    """The ID and path of each checkout that wrote to `folder`. Every file there
+    counts, even one wfctl can't read, since a mark that's skipped would send
+    the reports of the checkout it stands for."""
     try:
-        text = (folder / CHECKOUTS_FILE).read_text(encoding="utf-8", errors="replace")
+        marks = sorted((folder / MARKS_FOLDER).iterdir())
     except OSError:
         return []
-    lines = (line.strip() for line in text.splitlines())
-    return [(own, path) for own, _, path in (line.partition(" ") for line in lines if line)]
+    return [(mark.name, _path_in(mark)) for mark in marks]
+
+
+def _path_in(mark: Path) -> str:
+    try:
+        return mark.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
 
 
 def _make(folder: Path) -> None:

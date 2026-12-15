@@ -475,7 +475,8 @@ commit. The command refuses any other group.
 A reviewer's ID is its group's first letter and its position in the group's
 list. The file above gives `s1` to `s4`, with `s3` and `s4` on Codex,
 then `c1` to `c3`, then `m1` and `m2`. That's why no two groups may share a
-first letter.
+first letter. A group can't be named `reviews` or `held-findings`, since the
+state store takes a folder with either name for review findings.
 
 `review.rounds` caps how many times each group runs on one branch between
 sign-offs, and the default is 4. `wfctl review start` refuses a run past the

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from wfctl import _review, core
-from wfctl.evidence import branch_folder_of, is_private_report, run_record_of
+from wfctl.evidence import branch_folder_of, branch_folders_of, is_private_report, run_record_of
 from ._protected import is_bundle
 from ._release import Lookup, refusal
 
@@ -82,11 +82,20 @@ class ReportSync:
 
     def stay(self, reason: str, *more: str) -> None:
         """Keep every report that was going to be sent, and say why."""
-        self.pending = []
-        self._warn(reason, *more)
+        kept, self.pending = self.pending, []
+        self._warn(reason, kept, *more)
 
-    def _warn(self, reason: str, *more: str) -> None:
-        self._lines += [f"⚠ {STAYED}{reason}", *more]
+    def _say(self, mark: str, reason: str, kept: list[Report]) -> None:
+        """One line for the reason, and one that counts the reports and names
+        one of them."""
+        self._lines.append(f"{mark} {STAYED}{reason}")
+        if kept:
+            files = "1 file" if len(kept) == 1 else f"{len(kept)} files"
+            self._lines.append(f"  {files}, such as {min(r.path for r in kept)}")
+
+    def _warn(self, reason: str, kept: list[Report], *more: str) -> None:
+        self._say("⚠", reason, kept)
+        self._lines += more
         self.warned = True
 
     def sent(self, commit: str) -> None:
@@ -108,9 +117,10 @@ class ReportSync:
         self.pending, self._lines, self.warned = [], [], False
         self._differ = self._waiting = 0
         if self._repo_root is not None and self._elsewhere is not None:
-            if _private_reports():
-                self._lines = [f"ℹ {STAYED}{self._elsewhere} is set, so wfctl can't tell which "
-                               "project this is"]
+            everyones = _private_reports()
+            if everyones:
+                self._say("ℹ", f"{self._elsewhere} is set, so wfctl can't tell which project "
+                          "this is", everyones)
             return
         if self.project is None or self.setting.state == "off":
             return
@@ -120,21 +130,22 @@ class ReportSync:
         if self._run.names_projects:
             new = self._new(reports, commit)
             if isinstance(new, subprocess.CompletedProcess):
-                self._warn(f"git couldn't read the state repository ({self._run.reason(new)})")
+                self._warn(f"git couldn't read the state repository ({self._run.reason(new)})",
+                           reports)
                 return
             reports = new
         if not self.setting.allowed:
             if reports:
-                self._lines = [f"ℹ {STAYED}{self.setting.reason}"]
+                self._say("ℹ", str(self.setting.reason), reports)
             self._differ = self._waiting = 0
         elif self._run.names_projects:
             self.pending = self._own(reports)
         elif os.environ.get(core.STATE_DIR_OVERRIDE):
             self._warn(f"{core.STATE_DIR_OVERRIDE} is set, so wfctl can't tell which project they "
-                       "belong to")
+                       "belong to", reports)
         else:
             self._warn("the state repository holds one branch's files, so wfctl can't tell which "
-                       "project they belong to")
+                       "project they belong to", reports)
 
     def _new(
         self, reports: list[Report], commit: str,
@@ -189,43 +200,46 @@ class ReportSync:
         return {path.removeprefix("\n") for path in found}
 
     def _own(self, reports: list[Report]) -> list[Report]:
-        """The reports in folders only this checkout wrote to. Two checkouts
-        with one folder name share a private folder, and the other one may not
-        allow sync."""
+        """The reports only this checkout can have written. Two checkouts with
+        one folder name share a private folder, and the other one may not allow
+        sync.
+
+        Every folder that could be the branch's has to hold this checkout's
+        mark and no other, since the path doesn't show which one is. If only
+        the outermost does, the rest are folders inside the branch's reviews,
+        such as a reviewer's copy of the source. Those stay too, but they don't
+        fail the store, since a reviewer leaves one in any review."""
         assert self._repo_root is not None
         own = core.checkout_id(self._repo_root, create=True)
-        here = core.main_checkout(self._repo_root) or self._repo_root
+        here = str(core.main_checkout(self._repo_root) or self._repo_root)
         by: dict[str, list[Report]] = {}
         for report in reports:
             by.setdefault(branch_folder_of(report.path) or "", []).append(report)
         kept: list[Report] = []
+        nested: list[Report] = []
         for folder, its in sorted(by.items()):
-            private = core.private_root() / folder
-            branch = folder.split("/", 1)[-1]
-            wrote = core.recorded_checkouts(private)
-            unsure = not wrote or any(found != own for found, _ in wrote)
+            wrote = [core.recorded_checkouts(core.private_root() / f)
+                     for f in branch_folders_of(its[0].path)]
+            ours = [own is not None and [found for found, _ in marks] == [own] for marks in wrote]
+            if all(ours):
+                kept += its
+                continue
+            if ours[-1]:
+                nested += its
+                continue
             # This checkout's own path can be there under another ID, or under
             # none, and calling that another checkout would mislead.
-            others = [path for found, path in wrote if found != own and path not in ("", str(here))]
-            # A checkout moved to another disk has a new ID, so the fix names it.
-            fix = [] if own is None else [
-                "  If this project wrote every report there, make this the only line in "
-                f"{private / core.CHECKOUTS_FILE}: {own} {here}"
-            ]
-            if others:
-                self._warn(
-                    f"another checkout, {others[0]}, also wrote to {branch}'s private folder", *fix,
-                )
-            elif unsure and run_record_of(f"{folder}/"):
-                # A reviewer's copy of the source, with a `reviews` folder in
-                # it. Naming a checkout there would send the copy.
-                self._lines.append(
-                    f"ℹ {STAYED}{folder} is inside a review run, so wfctl doesn't send it"
-                )
-            elif unsure:
-                self._warn(f"nothing says which checkout wrote to {branch}'s private folder", *fix)
-            else:
-                kept += its
+            others = [path for marks in wrote for found, path in marks
+                      if found != own and path not in ("", here)]
+            branch = folder.split("/", 1)[-1]
+            self._warn(
+                f"another checkout, {others[0]}, also wrote to {branch}'s private folder" if others
+                else f"nothing says which checkout wrote to {branch}'s private folder",
+                its,
+            )
+        if nested:
+            self._say("ℹ", "they're in a folder inside a branch's reviews, and wfctl can't tell "
+                      "whose they are", nested)
         return kept
 
     def commit(self, parent: str, message: str) -> str | subprocess.CompletedProcess[str]:

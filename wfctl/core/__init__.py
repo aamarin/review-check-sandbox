@@ -88,7 +88,7 @@ if TYPE_CHECKING:
         worktree_branches,
     )
     from ._private import (
-        CHECKOUTS_FILE,
+        MARKS_FOLDER,
         SYNC_FINDINGS_KEY,
         PrivateFolderRefused,
         checkout_id,
@@ -173,7 +173,7 @@ _LAZY = {
     "open_private_folder": ("._private", "open_private_folder"),
     "private_dir": ("._private", "private_dir"),
     "private_root": ("._private", "private_root"),
-    "CHECKOUTS_FILE": ("._private", "CHECKOUTS_FILE"),
+    "MARKS_FOLDER": ("._private", "MARKS_FOLDER"),
     "checkout_id": ("._private", "checkout_id"),
     "record_checkout": ("._private", "record_checkout"),
     "recorded_checkouts": ("._private", "recorded_checkouts"),
@@ -253,7 +253,7 @@ __all__ = [
     "open_private_folder",
     "private_dir",
     "private_root",
-    "CHECKOUTS_FILE",
+    "MARKS_FOLDER",
     "checkout_id",
     "record_checkout",
     "recorded_checkouts",

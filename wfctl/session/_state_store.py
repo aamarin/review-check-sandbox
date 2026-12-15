@@ -24,12 +24,13 @@ import re
 import secrets
 import socket
 import subprocess
+from collections import Counter
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
-from wfctl.evidence import is_sensitive, run_record_of
+from wfctl.evidence import is_sensitive
 from ._edits import restore_edits, saved_edits, set_edits_aside
 from ._protected import is_protected
 from ._release import Lookup, github_visibility
@@ -115,10 +116,9 @@ def report_line(result: StateStoreResult) -> list[str]:
     names those commits, since "committed 0 files" would be false. If it
     stopped before it could tell what the upstream holds, the line names the
     branch, since a count would be a guess."""
-    r = result._replace(
-        address=_clean(result.address), reason=_clean(result.reason) if result.reason else None,
-    )
-    return [_printable(line) for line in (*_outcome_lines(r), *map(_clean, r.notes))]
+    # The whole line is cleaned rather than some of the fields, since a remote
+    # given as an address is also the first part of the upstream's name.
+    return [_printable(_clean(line)) for line in (*_outcome_lines(result), *result.notes)]
 
 
 def _printable(line: str) -> str:
@@ -198,7 +198,8 @@ def _outcome_lines(r: StateStoreResult) -> list[str]:
             lacks = f" that {r.address} doesn't have" if r.address else ""
             return [f"⚠ nothing was pushed, because unpushed commits hold review reports{lacks}",
                     *(f"  {line}" for line in r.held),
-                    "  wfctl doesn't rewrite commits, so what to do with them is up to you"]
+                    "  wfctl doesn't rewrite commits, and pushing them without wfctl would send the "
+                    "reports"]
         case "release_changed":
             return [f"⚠ nothing was pushed: {r.reason}"]
         case "reports_unsure":
@@ -333,7 +334,7 @@ class Run:
         # Whether a path in this repository starts with a project's name. One
         # rooted at a branch's own state dir starts at `reviews/`.
         self.names_projects = False
-        # The files the commit left out that aren't in a review run's folder.
+        # The files the commit left out because they can hold a review's findings.
         self.left_out: list[str] = []
 
     @property
@@ -485,15 +486,21 @@ def store_state(
         for edit in saved_edits(run)
     ]
     if run.left_out:
-        n = len(run.left_out)
-        notes.append(
-            f"ℹ {_count(n, 'file')} stayed on this machine, because wfctl takes a `reviews` or "
-            f"`held-findings` folder for review findings: {min(run.left_out)}"
-            + (f" and {n - 1} more" if n > 1 else "")
-        )
+        notes += _left_out_lines(run.left_out)
     if result.outcome != "reports_held":
         notes += _old_reports(run, sync)
     return result._replace(notes=tuple(notes), warned=sync.warned)
+
+
+def _left_out_lines(paths: list[str]) -> list[str]:
+    """The files the commit left out, counted by folder. The usual line says the
+    remote has everything, and these can be the only copy."""
+    them = "it from a review finding" if len(paths) == 1 else "them from review findings"
+    folders = Counter(os.path.dirname(path) for path in paths)
+    return [
+        f"ℹ {_count(len(paths), 'file')} stayed on this machine, because wfctl can't tell {them}:",
+        *(f"  {folder}: {_count(n, 'file')}" for folder, n in sorted(folders.items())),
+    ]
 
 
 def _store(run: Run, repo_root: Path | None, sync: ReportSync) -> StateStoreResult:
@@ -588,11 +595,7 @@ def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult |
     # Unstaged rather than left out of the `add`, since the user or an earlier
     # wfctl can have staged one already. A deletion stays in the commit.
     held = [p for status, p in staged if status != "D" and is_protected(p, run.projects)]
-    # A report that stays is the default. Anything else here only looks like
-    # one, and the usual line would say that the remote has it.
-    run.left_out = [
-        p for p in held if is_sensitive(p, run.projects) and run_record_of(p) is None
-    ]
+    run.left_out = [p for p in held if is_sensitive(p, run.projects)]
     if held:
         unstaged = run.paths(
             "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",

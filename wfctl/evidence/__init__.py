@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from ._folders import (
         ReviewFolders,
         branch_folder_of,
+        branch_folders_of,
         is_private_report,
         is_sensitive,
         review_folders,
@@ -154,6 +155,7 @@ _LAZY = {
     "finding_reader": "._findings",
     "ReviewFolders": "._folders",
     "branch_folder_of": "._folders",
+    "branch_folders_of": "._folders",
     "is_private_report": "._folders",
     "is_sensitive": "._folders",
     "run_record_of": "._folders",
@@ -241,6 +243,7 @@ __all__ = [
     "is_sensitive",
     "review_folders",
     "branch_folder_of",
+    "branch_folders_of",
     "run_record_of",
     "REVIEWS",
     "record_round",

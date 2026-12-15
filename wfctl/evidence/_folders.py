@@ -27,8 +27,6 @@ RUN_FILE = "run.json"
 FINDINGS_FILE = "findings.json"
 # The branch's security findings the project wouldn't let wfctl file.
 HELD_FOLDER = "held-findings"
-# wfctl's log of a branch's steps, which every branch's state dir has.
-_EVENTS_FILE = "events.jsonl"
 
 # How long git may take to say whether a repository ignores the private folder.
 _IGNORE_CHECK_TIMEOUT = 10
@@ -52,8 +50,8 @@ class ReviewFolders:
     hold only commits and counts. `private` holds the reports and every file
     built from one, outside any repository that could push them
     (`review-report-single-destination`). `repo` is the checkout that writes
-    there. Without it, a write records no checkout, and the store sends nothing
-    from a folder that names none.
+    there. Without it, a write leaves no mark, and the store sends nothing
+    from a folder that has none.
     """
 
     state: Path
@@ -103,19 +101,28 @@ class ReviewFolders:
 
     def _open(self, folder: Path) -> None:
         core.open_private_folder(folder, self.state, _IGNORE_CHECK_TIMEOUT)
-        if self.repo is not None:
-            core.record_checkout(self.repo, self.private, has_reports=self._has_reports())
-
-    def _has_reports(self) -> bool:
-        """Whether this branch has private reports. Another branch's folder can
-        be inside this one, and a commit bundle isn't a report."""
+        if self.repo is None:
+            return
+        # The store can't tell which part of a name like `a/reviews/b` is the
+        # branch's, so it looks for a mark in each folder the path could name.
         root = core.private_root()
-        ours = self.private.relative_to(root).as_posix()
-        return any(
-            branch_folder_of(path.relative_to(root).as_posix()) == ours
-            for top in (reviews_dir(self.private), self.private / HELD_FOLDER)
+        inside = folder.relative_to(root).as_posix()
+        for at in branch_folders_of(f"{inside}/x"):
+            marked = root / at
+            core.record_checkout(self.repo, marked, has_reports=self._has_reports(marked))
+
+    def _has_reports(self, private: Path) -> bool:
+        """Whether the branch whose folder is `private` has reports. Another
+        branch's folder can be inside this one, and a commit bundle isn't a
+        report."""
+        root = core.private_root()
+        ours = private.relative_to(root).as_posix()
+        found = (
+            path.relative_to(root).as_posix()
+            for top in (reviews_dir(private), private / HELD_FOLDER)
             for path in top.rglob("*") if path.is_file()
         )
+        return any(is_private_report(path) and branch_folder_of(path) == ours for path in found)
 
     def next_number(self, group: str) -> int:
         """The number after the highest one either folder holds.
@@ -158,139 +165,61 @@ _NOT_SENSITIVE = re.compile(
 )
 
 
-# A run's folder, or the held findings, inside a copy of a worktree's files.
-_IN_SAVED_WORK = re.compile(rf"(?:.*/)?(?:reviews/[^/]+/runs/[0-9]+|{HELD_FOLDER})/.*", re.DOTALL)
-
-
-def _review_folder_at(parts: list[str], root: Path | None) -> int | None:
-    """Where in a path the branch's review folder is.
-
-    Under `root`, a project and a branch come before it, and any part of those
-    names can be `reviews`. Git gives every branch at least one part, so the
-    first two are never the review folder."""
-    at = 2 if root else 0
-    while at < len(parts) - 1:
-        if parts[at] in ("reviews", HELD_FOLDER):
-            end = _branch_end(parts, at, root) if root else None
-            if end is None:
-                return at
-            at = end
-        else:
-            at += 1
-    return None
-
-
-def _branch_end(parts: list[str], at: int, root: Path) -> int | None:
-    """Where the branch's name ends, if `parts[at]` is in the name, or None if
-    it's a review folder.
-
-    Every branch's state dir has an `events.jsonl`. A reviewer's probe can leave
-    one in a review folder too, so a folder that belongs to a branch above it,
-    or that holds a run, is a review folder whatever is in it."""
-    above = root.joinpath(*parts[:at])
-    if (above / _EVENTS_FILE).exists() or any((above / parts[at]).glob("*/runs")):
-        return None
-    if "runs" in parts[at + 2:at + 3]:
-        return None
-    return next(
-        (end for end in range(at + 1, len(parts))
-         if root.joinpath(*parts[:end], _EVENTS_FILE).is_file()),
-        None,
-    )
+def _review_parts(path: str, first: int) -> tuple[list[str], list[int]]:
+    """The parts of `path`, and where each `reviews` or `held-findings` folder
+    is, from the part at `first` on. The case is ignored, since a disk that
+    ignores it can give back either one."""
+    parts = path.split("/")
+    return parts, [
+        i for i in range(first, len(parts) - 1)
+        if parts[i].casefold() in ("reviews", HELD_FOLDER)
+    ]
 
 
 def is_sensitive(path: str, root: Path | None = None) -> bool:
-    """Whether the file at `path`, relative to any folder above `reviews/`, can
-    hold what a review found. With `root`, the path is relative to it, and
-    starts with a project and then a branch.
+    """Whether the file at `path` can hold what a review found. If `root` is
+    given, the path starts with a project and then a branch. Git gives a branch
+    at least one part, so a folder called `reviews` in the first two is a name.
+
+    Only the path decides. What's on disk can change after a report is
+    committed, and an answer read from there once let reports be pushed. So
+    nothing in `root` is read. A branch called `a/reviews/b` and a saved
+    `src/reviews/` look the same as a review folder, and their files stay. The
+    store lists them, since a file that stays can still be sent and a pushed
+    report can't be taken back.
 
     It lists what's safe rather than what isn't, so a file nobody thought of,
-    such as a reviewer's probe script, stays on the machine. If nothing on disk
-    shows that `a/reviews/b` is a branch, its files stay too, and the store
-    lists them.
-
-    The files a worktree's removal saves are the user's own, and a folder
-    called `reviews` among them is usually source code. The removal deletes the
-    original, so leaving one out could lose it. A branch can be called
-    `feat/unsaved` too, so `_holds_saved_work` looks for proof on disk.
-    """
-    parts = path.split("/")
-    first = 2 if root else 0
-    if _is_finding_by_shape(parts, first):
-        return True
-    at = _review_folder_at(parts, root)
-    if at is None:
+    such as a reviewer's probe script, stays on the machine too."""
+    parts, found = _review_parts(path, 2 if root else 0)
+    if not found:
         return False
-    saved = next((i for i in range(first, at) if _holds_saved_work(parts, i, at, root)), None)
-    if saved is not None:
-        return _IN_SAVED_WORK.fullmatch("/".join(parts[saved + 1:])) is not None
-    if HELD_FOLDER in parts[at:-1]:
-        return True
-    return _NOT_SENSITIVE.fullmatch("/".join(parts[at + 1:])) is None
+    at = found[0]
+    return (parts[at].casefold() == HELD_FOLDER
+            or _NOT_SENSITIVE.fullmatch("/".join(parts[at + 1:])) is None)
 
 
-def _is_finding_by_shape(parts: list[str], first: int) -> bool:
-    """Whether the path alone shows a file in a numbered run's folder or a held
-    finding. Asked before anything on disk, since a reviewer's probe can leave
-    an `events.jsonl` beside a report."""
-    if parts[-2:-1] == [HELD_FOLDER] and len(parts) - 2 >= first:
-        return True
-    return any(
-        parts[i] == "reviews" and parts[i + 2] == "runs" and re.fullmatch("[0-9]+", parts[i + 3])
-        and not _NOT_SENSITIVE.fullmatch("/".join(parts[i + 1:]))
-        for i in range(first, len(parts) - 4)
-    )
+def branch_folders_of(path: str) -> list[str]:
+    """Each folder that can be the branch's, for a file in the private folder,
+    the deepest first.
 
-
-def _holds_saved_work(parts: list[str], i: int, at: int, root: Path | None) -> bool:
-    """Whether `parts[i]` is a folder that a worktree's removal saved files in,
-    rather than part of a branch's name.
-
-    A removal saves them beside the branch's `events.jsonl`. A branch called
-    `feat/unsaved` or `feat/unsaved/x` has its own, at or below that folder.
-    With neither on disk it can't be told, and the files stay, since a pushed
-    report can't be taken back."""
-    name = parts[i]
-    if name not in (core.SAVED_WORK_DIR, core.SAVED_WORK_STAGING_DIR) and not core.is_moved_save(name):
-        return False
-    if root is None:
-        return True
-
-    def has_events(end: int) -> bool:
-        return root.joinpath(*parts[:end], _EVENTS_FILE).is_file()
-
-    return has_events(i) and not any(has_events(end) for end in range(i + 1, at + 1))
+    A branch's name and a reviewer's copy of the source can both hold a
+    `reviews` folder, so the path alone can name more than one. The right one is
+    always among them."""
+    parts, found = _review_parts(path, 2)
+    return ["/".join(parts[:i]) for i in reversed(found)]
 
 
 def branch_folder_of(path: str) -> str | None:
-    """The branch folder that a file in the private folder belongs to, as part
-    of the same path, or None if it isn't under a review folder.
-
-    It's the folder above the last `reviews` or `held-findings`. Branch `a/b`'s
-    folder is inside branch `a`'s, so going by the files on disk let one
-    branch's reports be judged by who wrote to the other. The path alone can
-    still name a folder too deep, such as a clone a reviewer left in a run's
-    folder. Nothing lists a checkout there, so its files stay."""
-    parts = path.split("/")
-    at = _last_review_folder(parts)
-    return None if at is None else "/".join(parts[:at])
+    """The deepest of `branch_folders_of`, or None if the file isn't under a
+    review folder. Branch `a/b`'s folder is inside branch `a`'s, so the deepest
+    keeps one branch's reports apart from the other's."""
+    return next(iter(branch_folders_of(path)), None)
 
 
 def is_private_report(path: str) -> bool:
-    """Whether a file in the private folder is a report or a held finding. The
-    folder also holds files that never sync, such as the list of checkouts."""
-    parts = path.split("/")
-    at = _last_review_folder(parts)
-    if at is None or parts[-1] == core.CHECKOUTS_FILE:
-        return False
-    return _NOT_SENSITIVE.fullmatch("/".join(parts[at + 1:])) is None
-
-
-def _last_review_folder(parts: list[str]) -> int | None:
-    """The first two parts are a project and the start of a branch's name."""
-    return next(
-        (i for i in range(len(parts) - 2, 1, -1) if parts[i] in ("reviews", HELD_FOLDER)), None,
-    )
+    """Whether a file in the private folder is a report or a held finding. On a
+    branch called `a/reviews/b`, the checkouts' marks are under `reviews` too."""
+    return core.MARKS_FOLDER not in path.split("/") and is_sensitive(path, core.private_root())
 
 
 def run_record_of(path: str) -> str | None:
