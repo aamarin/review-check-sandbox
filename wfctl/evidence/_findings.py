@@ -594,6 +594,8 @@ def _open_reports(folders: ReviewFolders, group: str, number: int) -> None:
         folders.open_reports(group, number)
     except core.PrivateFolderRefused as e:
         raise FindingsRefused([str(e)], f"  {e.hint}") from e
+    except OSError as e:
+        raise FindingsRefused([f"can't write to the private folder for review reports: {e}"]) from e
 
 
 def _branch_commits(context: _Context) -> set[str]:

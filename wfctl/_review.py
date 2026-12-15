@@ -2518,12 +2518,14 @@ _T = TypeVar("_T")
 
 
 def _open_private(open_folder: Callable[[], _T]) -> _T:
-    """Open a private folder, with a refusal as the `ReviewError` every review
-    command already prints."""
+    """Open a private folder, with a refusal or a failed write as the
+    `ReviewError` every review command already prints."""
     try:
         return open_folder()
     except core.PrivateFolderRefused as e:
         raise ReviewError(f"{e}\n  {e.hint}") from e
+    except OSError as e:
+        raise ReviewError(f"can't write to the private folder for review reports: {e}") from e
 
 
 def hold(folders: ReviewFolders, title: str, details: str) -> Path:

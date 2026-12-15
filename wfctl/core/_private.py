@@ -122,10 +122,14 @@ def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
     shares, so they all have the same one, and it moves with the checkout.
 
     It's a random value from a file there, then the folder's inode number. A
-    copied checkout has the same file, and its trunk may allow sync when the
-    original's doesn't, but a copied folder always gets its own inode. A move
-    to another disk changes the inode too. The reports then stay local, and the
-    store says which line to delete.
+    checkout copied with `cp` has the same file, and its trunk may allow sync
+    when the original's doesn't, but its folder has its own inode. A snapshot
+    of a whole filesystem keeps the inode, so it isn't told apart. A move to
+    another disk changes the inode. The reports then stay local, and the store
+    prints the line that names the checkout again.
+
+    Only sync needs the ID, so one that can't be written is None rather than an
+    error that stops the review.
     """
     found = subprocess.run(
         ["git", "rev-parse", "--git-common-dir"], cwd=repo_root, capture_output=True, text=True,
@@ -134,23 +138,27 @@ def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
     if found.returncode != 0 or not found.stdout.strip():
         return None
     path = (repo_root / found.stdout.strip()).resolve() / _CHECKOUT_ID_FILE
-    if create and not path.exists():
-        # Linked into place whole, so two first writes agree on one ID and
-        # neither reads half of it.
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{_CHECKOUT_ID_FILE}.")
-        try:
-            with os.fdopen(fd, "w") as f:
-                f.write(secrets.token_hex(16) + "\n")
-            os.link(name, path)
-        except FileExistsError:
-            pass
-        finally:
-            os.unlink(name)
     try:
+        if create and not path.exists():
+            _write_checkout_id(path)
         value = path.read_text().strip()
         return f"{value}-{path.parent.stat().st_ino}" if value else None
     except OSError:
         return None
+
+
+def _write_checkout_id(path: Path) -> None:
+    """Linked into place whole, so two first writes agree on one ID and neither
+    reads half of it."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{_CHECKOUT_ID_FILE}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(16) + "\n")
+        os.link(name, path)
+    except FileExistsError:
+        pass
+    finally:
+        os.unlink(name)
 
 
 def record_checkout(repo_root: Path, folder: Path) -> None:
