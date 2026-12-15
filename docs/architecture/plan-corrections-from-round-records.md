@@ -78,3 +78,4 @@ The count still depends on the reviewer linking a repeat. If the reviewer misses
 - 2026-12-15  proposed    — #1190: an unknown count is recovered or escalated, as the issue now requires
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:365f9a50f089
 - 2026-12-15  amended     — #1190 plan review: a reassessment also names the corrections already made in its round, so later ones in that round start a new count and the earlier history stays
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:365f9a50f089
