@@ -65,6 +65,7 @@ STATUS_TIMEOUT = 10
 
 # What can stand before a fence on its line: a list marker or a quote mark.
 _BEFORE_FENCE = " \t>*+-.)0123456789"
+_FENCE = re.compile(r"(`{3,}|~{3,})([^`]*)$")
 _CODE_SPAN = re.compile(r"(?<!`)(`++)(.+?)(?<!`)\1(?!`)")
 _LINK = re.compile(r"\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)")
 # Ends at a letter, digit, underscore, or slash, and takes a question mark only
@@ -170,12 +171,12 @@ def _hidden(match: re.Match[str]) -> str:
 
 
 def _without_fences(message: str) -> str:
-    """`message` with each closed code fence hidden.
+    """`message` with its code fences hidden where two readings agree on them.
 
-    Markdown decides where a fence starts and ends, since a line inside one can
-    look like its end. A fence that never closes hides nothing. One that holds a
-    line opening another fence probably never closed either, so only the part
-    from that line on is hidden.
+    An agent's fences don't always follow Markdown. Markdown ends one with the
+    list item it opened in, and a reading line by line ends one at a fence shown
+    inside it. Each then hides a question the other shows, so a line is hidden
+    only when both call it code. If the fences don't pair up, nothing is hidden.
     """
     if "```" not in message and "~~~" not in message:
         return message
@@ -183,19 +184,26 @@ def _without_fences(message: str) -> str:
     from markdown_it import MarkdownIt
 
     lines = message.split("\n")
-    for token in MarkdownIt("commonmark").disable("inline").parse(message):
-        if token.type != "fence" or token.map is None:
+    by_line: set[int] = set()
+    opened: tuple[int, str] | None = None
+    for i, line in enumerate(lines):
+        match = _FENCE.match(line.lstrip(_BEFORE_FENCE).rstrip())
+        if match is None or (opened and not match[1].startswith(opened[1])):
             continue
-        start, end = token.map
-        content = token.content.removesuffix("\n").split("\n") if token.content else []
-        if end - start != len(content) + 2:
-            continue  # No closing line, so it never closes.
-        for i, line in enumerate(content, start + 1):
-            marker = line.lstrip(_BEFORE_FENCE)
-            if marker.startswith(token.markup) and marker.strip(token.markup[0] + " \t"):
-                start = i
-        for i in range(start, end):
-            lines[i] = "_" * len(lines[i])
+        if opened is None:
+            opened = i, match[1]
+        elif match[2] or line.lstrip(" \t>")[0] not in "`~":
+            # A label or a list marker opens a fence, so an earlier one never closed.
+            return message
+        else:
+            by_line.update(range(opened[0], i + 1))
+            opened = None
+    if opened is not None:
+        return message
+    for token in MarkdownIt("commonmark").disable("inline").parse(message):
+        if token.type == "fence" and token.map is not None:
+            for i in by_line.intersection(range(*token.map)):
+                lines[i] = "_" * len(lines[i])
     return "\n".join(lines)
 
 
@@ -211,9 +219,9 @@ def asked_question(message: object) -> str | None:
     """The last question in an agent's final message, as one line of at most
     `QUESTION_MAX` characters, or None when it asks nothing.
 
-    A question mark in code, a link, or a URL isn't a question. Each of those
-    is replaced with underscores of the same length, so a position in the
-    result is the same position in `message`. Anything that never closes, such
+    A question mark in fenced or inline code, a link, or a URL isn't a question.
+    Each of those is replaced with underscores of the same length, so a position
+    in the result is the same position in `message`. Anything that never closes, such
     as a code fence, is left alone, since reading a question that isn't there
     only stops the run, and missing one sends the agent past it.
     """
