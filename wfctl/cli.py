@@ -9146,23 +9146,51 @@ def review_start_cmd(
 
 @review_app.command("findings")
 def review_findings_cmd(
-    group: str = typer.Argument(..., help="The review group whose run the table is for."),
-    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list with one entry per finding."),
+    group: str = typer.Argument(None, help="The review group whose run the table is for."),
+    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list."),
     run: int = typer.Option(None, "--run", help="The run number. Default: the latest completed run."),
+    report: str = typer.Option(
+        None, "--report", help="Record a round of plan-review or testing-review instead of a group's run."),
 ) -> None:
-    """Record one finding per entry of a completed run's disposition table, in
-    `findings.json` beside its reports.
+    """Record what was decided about each finding of a review.
 
-    wfctl numbers each report's findings by their severity lines, and refuses
-    the whole table when one has no entry, a report holds a finding it can't
-    number, or a commit isn't on this branch.
+    For a group's completed run, the table has one entry per finding, and wfctl
+    writes `findings.json` beside the run's reports. wfctl numbers each
+    report's findings by their severity lines, and refuses the whole table when
+    one has no entry, a report holds a finding it can't number, or a commit
+    isn't on this branch.
+
+    With `--report`, wfctl reads the spec folder's `plan-review.md` or
+    `testing-review.md` and writes one entry for each finding to
+    `findings/<review>/<round>.json` there. The table holds only the findings
+    you decided, so `[]` is valid, and the rest are recorded as undecided.
     """
-    from wfctl.evidence import FindingsRefused, record_findings
+    from wfctl import core
+    from wfctl.evidence import REVIEWS, FindingsRefused, record_findings, record_round
+
+    problem = None
+    if report is None and group is None:
+        problem = "name a review group, or give --report plan-review or --report testing-review"
+    elif report is not None and group is not None:
+        problem = "give a review group or --report, not both"
+    elif report is not None and run is not None:
+        problem = "--run is for a review group; wfctl finds a report's round itself"
+    elif report is not None and report not in REVIEWS:
+        problem = f"--report takes {' or '.join(REVIEWS)}, not {_one_line(report)}"
+    if problem:
+        _say(f"✗ {problem}")
+        raise typer.Exit(1)
 
     repo_root = _get_repo_root_or_exit()
-    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+    branch = resolve_branch(repo_root)
     try:
-        done = record_findings(agent_dir, repo_root, group, file, run)
+        if report is not None:
+            recorded = record_round(repo_root, core.feature_dir(branch, repo_root), report, file)
+            _say(f"✓ recorded {recorded.count} findings for {report} round {recorded.round:03d}, "
+                 f"{recorded.undecided} undecided")
+            _say(f"  {recorded.path}")
+            return
+        done = record_findings(resolve_agent_dir(repo_root, branch), repo_root, group, file, run)
     except FindingsRefused as e:
         for problem in e.problems:
             _say(f"✗ {_one_line(problem)}")
