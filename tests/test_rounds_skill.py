@@ -57,8 +57,19 @@ def test_the_recording_command_is_granted(path: Path) -> None:
     """C29. `allowed-tools` is a ceiling on the whole turn."""
     allowed = _arch._frontmatter(path.read_text()).get("allowed-tools", "")
 
-    for grant in ("Bash(wfctl review findings*)", "Bash(wfctl state-dir*)"):
-        assert grant in allowed, grant
+    assert "Bash(wfctl review findings*)" in allowed
+
+
+@pytest.mark.parametrize("path", [COMMAND, TESTING], ids=["plan-review", "testing-review"])
+def test_the_table_is_written_where_wfctl_pushes_nothing(path: Path) -> None:
+    """C49. The table can name a security finding's fix, which wfctl keeps out
+    of the round file. `wfctl store state` pushes every file in the state
+    directory, and `wfctl store specs` every file in the spec folder."""
+    text = flat(path)
+
+    assert "<state dir>" not in text
+    assert "scratch file outside the state directory, the spec folder, and the repository" in text
+    assert "--file <scratch folder>/round-table.json" in text
 
 
 def test_the_revise_mode_points_to_the_recording_step() -> None:
