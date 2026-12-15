@@ -25,7 +25,13 @@ from rich.console import Console
 
 from wfctl import _review
 
-from ._session import in_flight_entries, in_flight_unfilled, one_line, stale_handoff_since
+from ._session import (
+    in_flight_entries,
+    in_flight_unfilled,
+    names_no_first_action,
+    one_line,
+    stale_handoff_since,
+)
 
 # With no trunk to measure from, the report can't tell which commits are the
 # branch's, so it shows the most recent ones and marks none.
@@ -320,9 +326,69 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
     })
-    payload["notices"] = [asdict(n) for n in notices(payload, readers.stale_since())]
-    payload["start"] = asdict(StartRoute("", "", None))
+    stale_since = readers.stale_since()
+    payload["notices"] = [asdict(n) for n in notices(payload, stale_since)]
+    payload["start"] = asdict(start_route(
+        on_issue=on_issue,
+        handoff=payload["handoff"],
+        last_stop=payload["last_stop"],
+        stale_since=stale_since,
+        issue_read=answers["issue_view"],
+        next_command=base.get("next_command"),
+    ))
     return payload
+
+
+def _why_no_first_action(handoff: str | None) -> str | None:
+    """Why the handoff gives the session nothing to start on, or None when it
+    names something. Whether what it names is a usable action is the agent's
+    call, since wfctl reads only that the section was filled in."""
+    if handoff is None:
+        return "no handoff on this branch"
+    if not handoff.strip():
+        return "the handoff is empty"
+    if names_no_first_action(handoff):
+        return "the handoff names no first action"
+    return None
+
+
+def _issue_body_empty(text: str) -> bool:
+    """Whether the issue has no body, for a backend that prints a `--` line above
+    it. Without that line the shape isn't known, so nothing reads as empty."""
+    lines = text.splitlines()
+    return "--" in lines and not "".join(lines[lines.index("--") + 1:]).strip()
+
+
+def start_route(
+    *, on_issue: bool, handoff: str | None, last_stop: str, stale_since: str | None,
+    issue_read: tuple[str | None, str], next_command: str | None,
+) -> StartRoute:
+    """How the session starts. The first rule that holds decides
+    (`session-report-names-start-route`).
+
+    With no first action there is nothing to quote or to check, so that comes
+    before the stale handoff. A trunk branch whose last session finished asks
+    whatever its handoff holds, since `main` names no work of its own.
+    """
+    def route(name: str, reason: str, stale: str | None = None) -> StartRoute:
+        return StartRoute(name, reason, next_command, stale_since=stale)
+
+    missing = _why_no_first_action(handoff)
+    if missing and on_issue:
+        text, code = issue_read
+        if code != "ok":
+            return route("ask", f"the issue read has no answer ({code})")
+        if _issue_body_empty(text or ""):
+            return route("ask", "the issue body is empty")
+        return route("pipeline", missing)
+    if missing:
+        what = "no handoff" if handoff is None else "no first action in the handoff"
+        return route("ask", f"trunk branch, {what}")
+    if not on_issue and last_stop != "continued":
+        return route("ask-default", f"trunk branch, last stop {last_stop}")
+    if stale_since is not None:
+        return route("check", "the handoff hasn't changed since the last stop", stale_since)
+    return route("handoff", "the handoff names the work")
 
 
 # What each holder other than `self` means for the session, since the briefing
@@ -465,6 +531,32 @@ def _trim_issue(text: str, *, keep_body: bool) -> tuple[str, bool]:
     return "\n".join(header), True
 
 
+def _start_lines(start: dict) -> list[str]:
+    """The `Start` line for each route, worded as the contract gives it.
+
+    It carries facts only. Step 8 of `start-session` holds the rule for what the
+    agent does with them, so there is one copy of that rule.
+    """
+    route, reason, command = start["route"], start["reason"], start["next_command"]
+    if route == "handoff":
+        fallback = (
+            f", or take {command} if it names none" if command
+            else "; the story is complete, so the pipeline names no next command"
+        )
+        return [f"Start: from the handoff · quote its first action{fallback}"]
+    if route == "pipeline":
+        return [f"Start: from the pipeline · {command or 'the story is complete'} · {reason}"]
+    if route == "ask-default":
+        return [f"Start: ask, with a default · {reason} · offer the handoff's first action"]
+    if route == "ask":
+        return [f"Start: ask · {reason}"]
+    stopped = one_line(start["stale_since"])
+    return [
+        f"Start: check the handoff · it hasn't changed since the last stop at {stopped}",
+        f"  pipeline's next command: {command or 'none, the story is complete'} · step 8 decides",
+    ]
+
+
 def render_session_report(console: Console, payload: dict, trunk: str | None = None) -> None:
     """Print the session sections below the pipeline block plain `status` drew.
 
@@ -566,7 +658,8 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
         console.print("Notices: none", markup=False)
 
     console.print()
-    console.print("Start:", markup=False)
+    for line in _start_lines(payload["start"]):
+        _outside(console, line)
 
     console.print()
     if payload["handoff"] is None:
