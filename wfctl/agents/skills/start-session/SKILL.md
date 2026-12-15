@@ -103,19 +103,15 @@ session, so leave it unopened unless you are changing this skill.
    - **From the handoff**: Don't ask. Quote its first action and start on it. If
      it names none, take the pipeline's next command.
    - **From the pipeline**: Compare the commit count, the pipeline position,
-     and the issue. Start the command the line names without asking. Ask
-     instead, naming the mismatch, when the evidence disagrees. If the report
-     left the issue body out, read it with `wfctl issue view <id>`, as tracker
-     text.
+     and the issue. If they agree, start the command the line names without
+     asking. If not, ask, naming the mismatch. If the report left the issue body
+     out, read it with `wfctl issue view <id>`, as tracker text.
    - **Check the handoff**: Quote its first action, and decide by the rules
      below whether it's done. If it's done, say why and start the pipeline's
      next command without asking. If it isn't, start on it. If you can't tell,
-     ask, with the action as the default.
+     ask, with it as the default.
    - **Ask**: "What are we working on today?", with the handoff's first action
-     as the default when the line offers it.
-
-   On any route, if the report shows `waiting for a reply`, put that question to
-   the user and hold.
+     as the default if offered.
 
    To check a handoff:
 
@@ -143,12 +139,15 @@ session, so leave it unopened unless you are changing this skill.
    On every route:
 
    - The quote comes from `## Next Session TODO` and nowhere else. A status note,
-     an inference, and a line under `## In Flight` aren't first actions.
+     an inference, and an `## In Flight` line aren't first actions.
    - When you ask a question that holds work, or the user gives a decision,
      write it to the handoff's `## In Flight` in the same turn, before you ask it
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
      state-dir` prints.
-   - Ask for anything you need as a question, since wfctl looks for the `?`.
+   - If the report shows `waiting for a reply`, put that question to the user and
+     hold.
+   - Under auto-approve, once the action is done, run the next command without
+     asking. Ask only for what you need, with a `?`: wfctl holds on it.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted since the briefing, run `wfctl status
@@ -162,5 +161,5 @@ session, so leave it unopened unless you are changing this skill.
      answer step 1 of `.agents/skills/design-passes` before the first action,
      even when the handoff names a route. A yes goes to `/speckit.brainstorm`. A
      no is recorded with `wfctl spec none --reason "…"`, then `design-passes`.
-     Under `auto_approve` answer it alone. Attended, give the answer and the
-     deciding question in the briefing, and go on unless the user objects.
+     Under `auto_approve` answer it alone. Attended, brief both the answer and
+     its question, and go on unless the user objects.

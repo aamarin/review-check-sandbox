@@ -150,7 +150,8 @@ allowed-tools: Read Bash(wfctl status*) Bash(wfctl resume*) Bash(gh pr list*)
    question, ending in a question mark.** wfctl reads your last message to see
    whether you're waiting on the user. It misses a request with no question
    mark, such as "Let me know which one you want", and under auto-approve it
-   then sends you on without an answer.
+   then sends you on without an answer. Don't ask whether to run the next
+   command, since the question stops the run until the user replies.
 
    **Every branch below displays `warnings` first, and none of them changes
    because of it.** Each entry is a problem a check found after its step had
