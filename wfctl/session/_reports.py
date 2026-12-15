@@ -49,7 +49,6 @@ class ReportSync:
         self._differ = 0
         self._lines: list[str] = []
         self.pending: list[Report] = []
-        self.commit_sent = ""
         self.warned = False
         # With `GIT_DIR` or a variable like it set, git answers for another
         # repository, whose trunk may allow what this project's doesn't.
@@ -82,7 +81,6 @@ class ReportSync:
         self.warned = True
 
     def sent(self, commit: str) -> None:
-        self.commit_sent = commit
         n = len(self.pending)
         self._lines.append(
             f"✓ pushed {n} review report{'' if n == 1 else 's'} to {self._run.upstream} "

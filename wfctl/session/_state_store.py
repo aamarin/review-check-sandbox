@@ -19,21 +19,19 @@ history.
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import secrets
-import shutil
 import socket
 import subprocess
-import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
 from wfctl.evidence import is_sensitive
+from ._edits import restore_edits, saved_edits, set_edits_aside
+from ._protected import is_protected
 from ._release import Lookup, github_visibility
 from ._reports import ReportSync
 
@@ -51,10 +49,6 @@ FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
     "commit_failed", "reports_held", "addresses_changed", "release_changed", "reports_unsure",
 })
-
-# How long git may take to say whether a repository ignores the folder an
-# edited report is set aside in.
-_LOCAL_TIMEOUT = 15
 
 
 class StateStoreResult(NamedTuple):
@@ -475,7 +469,7 @@ def store_state(
     result = _store(run, repo_root, sync)
     notes = sync.lines + [
         f"ℹ an edit to {edit.path} from an interrupted run is saved at {edit.saved}"
-        for edit in _saved_edits(run)
+        for edit in saved_edits(run)
     ]
     if result.outcome != "reports_held":
         notes += _old_reports(run, sync)
@@ -496,7 +490,7 @@ def _store(run: Run, repo_root: Path | None, sync: ReportSync) -> StateStoreResu
         return run.result("detached")
     full = head.stdout.strip()
     check_repo(run.top)
-    _restore_edits(run)
+    restore_edits(run)
 
     stopped = _commit(run, repo_root, full)
     if stopped is not None:
@@ -553,26 +547,6 @@ def _store(run: Run, repo_root: Path | None, sync: ReportSync) -> StateStoreResu
     return _send(run, full, remote, merge, tracking, sync, _report_message(repo_root))
 
 
-# What may never be in a commit on the state repository's branch. A report that
-# reaches the remote can't be taken back, so the store leaves these paths out of
-# every commit it makes (`review-report-sync-opt-in`).
-#
-# A bundle holds review commits a rebase discarded (#1121). The second half of
-# its pattern covers a state dir pinned onto `kept-review-heads/` itself.
-_BUNDLE = re.compile(r"(?:.*/)?kept-review-heads/heads\.bundle[^/]*|heads\.bundle[^/]*", re.DOTALL)
-
-
-def _is_bundle(path: str) -> bool:
-    return _BUNDLE.fullmatch(path) is not None
-
-
-_PROTECTED: tuple[Callable[[str], bool], ...] = (is_sensitive, _is_bundle)
-
-
-def _is_protected(path: str) -> bool:
-    return any(rule(path) for rule in _PROTECTED)
-
-
 def _staged(run: Run) -> list[tuple[str, str]] | subprocess.CompletedProcess[str]:
     """The status and path of every staged file. A rename is listed as a
     deletion and an addition, so a report moved to a new name is seen as one."""
@@ -593,7 +567,7 @@ def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult |
         return run.failure(staged)
     # Unstaged rather than left out of the `add`, since the user or an earlier
     # wfctl can have staged one already. A deletion stays in the commit.
-    held = [path for status, path in staged if status != "D" and _is_protected(path)]
+    held = [path for status, path in staged if status != "D" and is_protected(path)]
     if held:
         unstaged = run.paths(
             "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",
@@ -755,7 +729,7 @@ def _protected_files(
     run: Run, upstream: str, commit: str,
 ) -> list[tuple[str, str]] | str:
     files = _outgoing_files(run, upstream, commit)
-    return files if isinstance(files, str) else [f for f in files if _is_protected(f[0])]
+    return files if isinstance(files, str) else [f for f in files if is_protected(f[0])]
 
 
 class _Outgoing:
@@ -928,12 +902,12 @@ def _send(
         # The fetch can bring in a report another machine sent.
         sync.find(held)
     if sync.pending:
-        stopped = _send_reports(run, remote, addresses, merge, held, sync, message)
-        if stopped is not None:
-            return stopped
-        if sync.pending:
-            _join(run, branch, sync.commit_sent)
-            _track(run, tracking, sync.commit_sent)
+        sent = _send_reports(run, remote, addresses, merge, held, sync, message)
+        if isinstance(sent, StateStoreResult):
+            return sent
+        if sent:
+            _join(run, branch, sent)
+            _track(run, tracking, sent)
             return usual
     if nothing_else:
         return usual
@@ -951,27 +925,25 @@ def _send(
 def _send_reports(
     run: Run, remote: str, addresses: _Addresses, merge: str, held: str,
     sync: ReportSync, message: str,
-) -> StateStoreResult | None:
-    """Push `held` with the reports on top, or return the outcome that stops the
-    store. When the reports can't go, `sync.pending` is empty afterwards, and
-    the caller pushes the rest alone."""
+) -> str | StateStoreResult:
+    """Push `held` with the reports on top, and return the commit that went out,
+    or the outcome that stops the store. It's "" when the reports stay and the
+    caller can push the rest alone."""
     reason = sync.refusal(addresses.push)
     if reason is not None:
         sync.stay(reason)
-        return None
+        return ""
     commit = sync.commit(held, message)
     if not isinstance(commit, str):
         sync.stay(f"git couldn't commit them ({_reason(commit)})")
-        return None
+        return ""
     # A repository can go public, or the setting can change, while the store
     # works. Nothing goes out then, and the next store sends the rest.
     reason = sync.refusal(addresses.push)
     if reason is not None:
-        sync.pending = []
         return run.result("release_changed", reason=reason)
     changed = _changed(run, remote, addresses)
     if changed is not None:
-        sync.pending = []
         return changed
 
     [address] = addresses.push
@@ -981,19 +953,17 @@ def _send_reports(
         # address says where the reports are.
         now = _branch_at(run, address, merge)
         if not isinstance(now, str):
-            sync.pending = []
             return run.result("reports_unsure", reason=_reason(now))
         if now != commit:
             if now and not run.exists(f"{now}^{{commit}}"):
-                sync.pending = []
                 return run.result(
                     "reports_unsure",
                     reason=f"its branch is at {now[:7]}, a commit this machine doesn't have",
                 )
             sync.stay(f"the push failed ({_reason(pushed)})")
-            return run.failure(pushed) if pushed.returncode == _TIMED_OUT else None
+            return run.failure(pushed) if pushed.returncode == _TIMED_OUT else ""
     sync.sent(commit)
-    return None
+    return commit
 
 
 def _join(run: Run, branch: str, commit: str) -> None:
@@ -1037,81 +1007,6 @@ def _push(
     )
 
 
-class _Edit(NamedTuple):
-    """An edited report set aside: its path in the repository, and the copy."""
-
-    path: str
-    saved: Path
-
-
-def _edits_folder(run: Run) -> Path:
-    """Where this state repository's edits are set aside. It's in the private
-    folder, since the copy is a report too."""
-    own = hashlib.sha256(os.fsencode(run.top)).hexdigest()[:16]
-    return core.private_root() / ".edits" / own
-
-
-def _saved_edits(run: Run) -> list[_Edit]:
-    """Every edit still set aside, the newest first. Each save has its own
-    folder, named for when it was made."""
-    folder = _edits_folder(run)
-    if not folder.is_dir():
-        return []
-    return [
-        _Edit(str(path.relative_to(save)), path)
-        for save in sorted(folder.iterdir(), reverse=True)
-        for path in sorted(save.rglob("*")) if path.is_file()
-    ]
-
-
-def _set_edits_aside(run: Run) -> StateStoreResult | None:
-    """Save each edited tracked report and put the committed version back, or
-    return the outcome that stopped it. The commit leaves these edits out, and
-    git refuses to rebase over a changed file."""
-    changed = run.paths("diff", "--name-only", "--no-renames", "-z")
-    if isinstance(changed, subprocess.CompletedProcess):
-        return run.failure(changed)
-    edited = [p for p in changed if _is_protected(p) and os.path.isfile(os.path.join(run.top, p))]
-    if not edited:
-        return None
-    save = _edits_folder(run) / f"{time.time_ns():020d}-{secrets.token_hex(3)}"
-    try:
-        for path in edited:
-            copy = save / path
-            core.open_private_folder(copy.parent, Path(run.top), _LOCAL_TIMEOUT)
-            shutil.copy2(os.path.join(run.top, path), copy)
-    except (core.PrivateFolderRefused, OSError) as e:
-        shutil.rmtree(save, ignore_errors=True)
-        return run.result("rebase_stopped", reason=str(e))
-    back = run.paths(
-        "--literal-pathspecs", "checkout", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",
-        given=edited,
-    )
-    if isinstance(back, subprocess.CompletedProcess):
-        return run.failure(back)
-    return None
-
-
-def _restore_edits(run: Run) -> None:
-    """Put back each edit that's set aside, unless the report has been edited
-    since. Both are the user's then, so the older one stays where it is, and
-    the store prints its path."""
-    for edit in _saved_edits(run):
-        report = Path(run.top, edit.path)
-        if report.exists() or report.is_symlink():
-            unchanged = run("--literal-pathspecs", "diff", "--quiet", "HEAD", "--", edit.path)
-            tracked = run("--literal-pathspecs", "ls-files", "--error-unmatch", "--", edit.path)
-            if unchanged.returncode or tracked.returncode:
-                continue
-        report.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(edit.saved, report)
-        edit.saved.unlink()
-        for folder in edit.saved.parents:
-            if folder == _edits_folder(run) or any(folder.iterdir()):
-                break
-            folder.rmdir()
-
-
 def _rebased(run: Run, upstream: str, branch: str, held: str) -> StateStoreResult | str:
     """Rebase the branch onto the upstream and return its new tip, or the
     outcome that stopped the run.
@@ -1131,11 +1026,11 @@ def _rebased(run: Run, upstream: str, branch: str, held: str) -> StateStoreResul
     # rebase.
     if run("symbolic-ref", "-q", "HEAD").stdout.strip() != branch:
         return run.result("busy")
-    stopped = _set_edits_aside(run) or _rebase(run, upstream, branch.removeprefix("refs/heads/"))
+    stopped = set_edits_aside(run) or _rebase(run, upstream, branch.removeprefix("refs/heads/"))
     # Undoing a rebase resets every tracked file, so an edit put back while one
     # is unfinished would be lost when the user undoes it.
     if not _in_progress(run, _REBASE_FOLDERS):
-        _restore_edits(run)
+        restore_edits(run)
     if stopped is not None:
         return stopped
     tip = run("rev-parse", "-q", "--verify", f"{branch}^{{commit}}")
