@@ -29,7 +29,12 @@ from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
                  "layer", "wfctl_version", "content_hash", "source_kind", "source_commit",
-                 "inconclusive")
+                 "inconclusive", "dirty")
+
+# Read later than the rest, so they stay out of an event's ID. With them in it, a
+# verify stored without one would get a second record when it's read again.
+_OUTSIDE_ID = ("inconclusive", "dirty")
+
 # Kept for `review-authorize` only. Another event's reason can hold a path or a
 # command, such as what a host said when it refused a push.
 _AUTHORIZATION_FIELDS = ("authorization", "delivery", "added", "approved", "reason")
@@ -61,10 +66,8 @@ def event_records(events: list[dict]) -> list[dict]:
         if name == "session-restart-send":
             kept["restart"] = event.get("text") == "/clear" and event.get("exit") == 0
         # The ID hashes the fields kept before #1180, so a stored event and its
-        # re-read stay one record. `inconclusive` was read later than the rest
-        # too, so a verify stored without it merges with its re-read. The
-        # fields below are kept outside the hash.
-        named = {field: value for field, value in kept.items() if field != "inconclusive"}
+        # re-read stay one record. The fields below are kept outside the hash.
+        named = {field: value for field, value in kept.items() if field not in _OUTSIDE_ID}
         digest = hashlib.sha256(json.dumps(named, sort_keys=True).encode()).hexdigest()[:8]
         kept = finite(kept)
         kept.pop("step", None)

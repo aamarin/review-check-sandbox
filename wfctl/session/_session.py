@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from wfctl.core import append_event, write_atomic
-from wfctl.evidence import identity, last_stop_event
+from wfctl.evidence import identity, last_stop_event, read_events
 
 
 class Observations(NamedTuple):
@@ -103,6 +103,10 @@ NEXT_ACTION_PLACEHOLDER = "- [ ] (fill in)"
 # could sit either side of that heading without reaching its scan.
 IN_FLIGHT = "## In Flight"
 IN_FLIGHT_PLACEHOLDER = "- (fill in)"
+# What `end-session` writes when nothing was cut off. It's the section's
+# ordinary answer, so the session report gives no notice for it (#434).
+NOTHING_IN_FLIGHT = "Nothing; between tasks"
+_LIST_MARKER = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+")
 
 
 def in_flight_unfilled(summary: str) -> bool:
@@ -145,6 +149,46 @@ def in_flight_unfilled(summary: str) -> bool:
         if stripped and stripped != IN_FLIGHT_PLACEHOLDER:
             return False
     return True
+
+
+def in_flight_entries(summary: str) -> int:
+    """How many entries In Flight holds that the next session has to hear about.
+
+    Zero for a section holding only `NOTHING_IN_FLIGHT`, the ordinary answer,
+    with or without its list marker or a sentence after it, and zero for a
+    section that is missing. Every handoff is read, not only one `end` wrote,
+    since step 8 of `start-session` saves its question in whichever one the
+    branch has.
+
+    A line that isn't indented starts an entry when it's a list item or follows
+    a blank line, and other lines belong to the entry above them. The ordinary
+    answer has nothing to belong to it but the rest of its own sentence, so an
+    indented list item or paragraph under it is an entry too. So is a line right
+    under it that isn't indented, when the answer is a list item.
+    """
+    entries: list[str] = []
+    inside = after_blank = ordinary = listed = False
+    for line in summary.splitlines():
+        if line.startswith("## "):
+            inside = line.rstrip() == IN_FLIGHT
+            continue
+        if not inside or line.strip() == IN_FLIGHT_PLACEHOLDER:
+            continue
+        marker = _LIST_MARKER.match(line)
+        text = line[marker.end():].strip() if marker else line.strip()
+        if not text:
+            after_blank = True
+            continue
+        separate = marker is not None or after_blank
+        after_blank = False
+        if not entries or not line[0].isspace():
+            if not entries or separate or (ordinary and listed):
+                entries.append(text)
+                ordinary, listed = text.startswith(NOTHING_IN_FLIGHT), marker is not None
+        elif ordinary and separate:
+            entries.append(text)
+    return sum(1 for entry in entries if not entry.startswith(NOTHING_IN_FLIGHT))
+
 
 # The line that says `end` wrote this file: the title `_render_session_summary`
 # opens with, which `end-session`'s own fill-in template repeats verbatim.
@@ -291,7 +335,7 @@ def _is_note_line(line: str) -> bool:
 _NOTE_ENTRY = re.compile(r"- \S+ — ")
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
@@ -303,12 +347,37 @@ def restart_note_entry(ts: object, action: object) -> str:
     and the note would count as a refresh. Control characters print escaped,
     and whitespace goes from the timestamp, whose slot `\\S+` matches.
     """
-    stamp = "".join(_one_line(str(ts)).split()) or "?"
-    return f"- {stamp} — {_one_line(str(action))}"
+    stamp = "".join(one_line(str(ts)).split()) or "?"
+    return f"- {stamp} — {one_line(str(action))}"
 
 
-def _handoff_body(text: str) -> str:
-    """The handoff without the restart's notes, and without trailing newlines.
+def _without_in_flight(lines: list[str]) -> list[str]:
+    """The lines with every `## In Flight` section left out, up to the next
+    `## ` heading.
+
+    The agent writes a question it asks, or a decision it's given, to In Flight
+    in the same turn (#434 FR-015). If that write counted, recording an open
+    question would make an outdated handoff read as current, and the next
+    session would quote its stale first action. The maintainer ruled that In
+    Flight is left out of the check (#434 PR-041). A digest `end` recorded
+    before this rule is matched by `legacy_handoff_digest` instead.
+    """
+    kept: list[str] = []
+    skipping = False
+    for line in lines:
+        if line == IN_FLIGHT:
+            skipping = True
+            continue
+        if skipping and line.startswith("## "):
+            skipping = False
+        if not skipping:
+            kept.append(line)
+    return kept
+
+
+def _handoff_body(text: str, *, keep_in_flight: bool = False) -> str:
+    """The handoff without the restart's notes or In Flight, and without
+    trailing newlines. `keep_in_flight` gives the body an older wfctl hashed.
 
     Only the notes at the end of the file go, from the earliest heading that
     nothing but note lines follows. A note left by an earlier session stays put
@@ -323,7 +392,8 @@ def _handoff_body(text: str) -> str:
             break
         if lines[i] == RESTART_NOTE_HEADING:
             cut = i
-    return "\n".join(lines[:cut]).rstrip("\n")
+    body = lines[:cut] if keep_in_flight else _without_in_flight(lines[:cut])
+    return "\n".join(body).rstrip("\n")
 
 
 def handoff_digest(text: str) -> str:
@@ -334,6 +404,19 @@ def handoff_digest(text: str) -> str:
     The design record is `354-end-records-the-handoff-hash`.
     """
     return hashlib.sha256(_handoff_body(text).encode("utf-8")).hexdigest()
+
+
+def legacy_handoff_digest(text: str) -> str:
+    """The digest a stop recorded before In Flight was left out (#434).
+
+    Without it, a stop recorded by an older wfctl matches no handoff, and the
+    first session after the upgrade loses the stale warning on every branch
+    whose handoff was kept. It matches only an unchanged file, so an In Flight
+    edit after such a stop reads as a refresh, as it did before. The fallback
+    stops mattering once every branch's last stop is newer, and can go then.
+    """
+    body = _handoff_body(text, keep_in_flight=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def _read_handoff(summary_file: Path) -> str | None:
@@ -381,7 +464,96 @@ def stale_handoff_since(agent_dir: Path, branch: str) -> str | None:
     text = _read_handoff(agent_dir / "session-summary.md")
     if text is None or not _handoff_body(text).strip():
         return None
-    if names_no_first_action(text) or handoff_digest(text) != recorded:
+    if names_no_first_action(text):
+        return None
+    if recorded not in (handoff_digest(text), legacy_handoff_digest(text)):
         return None
     ts = stop.get("ts")
     return ts if isinstance(ts, str) else None
+
+
+# The event kinds that show work a commit doesn't. `notify-action` is a push
+# reported with `wfctl report-action`, and each tracker, change, or store write
+# that landed.
+_LOGGED_WORK = (
+    "notify-action", "review-complete", "review-sign-off", "review-first-sign-off",
+    "review-agent-sign-off", "sign-off",
+)
+
+
+def _readable_time(ts: object) -> bool:
+    """Whether `ts` is a full date and time. git reads any other text as some
+    time near now, which would leave a window that hides the commits in it."""
+    if not isinstance(ts, str):
+        return False
+    try:
+        return datetime.fromisoformat(ts).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def _window(agent_dir: Path, branch: str) -> tuple[str | None, list[dict]]:
+    """The `ts` of the stop the window starts at, and the events after it.
+
+    That stop is the latest `end` that recorded a different handoff from the one
+    on disk, or that wrote the handoff. The session after it is the one that
+    left the handoff unchanged, so its work is what the handoff may have missed.
+    Both digests of the current handoff count as unchanged, since a stop an
+    older wfctl recorded hashed In Flight in.
+
+    With no such stop the start is None and every event on the branch is inside.
+    A stop with no digest, or with a time git can't read, is passed over, which
+    only makes the window longer.
+    """
+    events = [e for e in read_events(agent_dir) if e.get("branch") in (None, branch)]
+    text = _read_handoff(agent_dir / "session-summary.md") or ""
+    unchanged = (handoff_digest(text), legacy_handoff_digest(text))
+    for i in range(len(events) - 1, -1, -1):
+        event = events[i]
+        digest = event.get("summary_sha256")
+        if event.get("event") != "end" or not isinstance(digest, str):
+            continue
+        if digest in unchanged and event.get("summary_written") is not True:
+            continue
+        if _readable_time(event.get("ts")):
+            return event["ts"], events[i + 1:]
+    return None, events
+
+
+def window_since(agent_dir: Path, branch: str) -> str | None:
+    """When the session before the stale one ended, or None for the whole branch."""
+    return _window(agent_dir, branch)[0]
+
+
+def window_began(agent_dir: Path, branch: str) -> str | None:
+    """`window_since`, or the branch's first event when the window has no start.
+    None when the log holds no time git can read."""
+    since, events = _window(agent_dir, branch)
+    return since or next((e["ts"] for e in events if _readable_time(e.get("ts"))), None)
+
+
+def window_actions(agent_dir: Path, branch: str) -> list[tuple[str, str]]:
+    """`(ts, name)` for each piece of logged work in the window, newest first.
+
+    The order is the log's, since its times are only exact to the second. An
+    event in the same second as the stop belongs to the session that stopped.
+
+    The review events carry no branch. When another branch writes to the same
+    log, an entry with none could be that branch's, so its name says so and the
+    agent can ask rather than take it as this branch's work.
+    """
+    since, events = _window(agent_dir, branch)
+    shared = any(e.get("branch") not in (None, branch) for e in read_events(agent_dir))
+    found = []
+    for event in events:
+        kind, ts = event.get("event"), event.get("ts")
+        if kind not in _LOGGED_WORK or (since is not None and ts == since):
+            continue
+        if kind == "notify-action":
+            name = str(event.get("action"))
+        else:
+            name = " ".join(str(part) for part in (kind, event.get("group")) if part)
+        if shared and event.get("branch") is None:
+            name += " (branch not recorded)"
+        found.append((str(ts), name))
+    return found[::-1]

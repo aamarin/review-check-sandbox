@@ -1,6 +1,6 @@
 ---
-description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER findings the last review left open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER and undecided MAJOR findings the last review left open, either in a run of its own or as the continuation of a review that left no BLOCKER open, and record each review in a scan file in the spec folder.
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(git show origin/*:wfctl.json) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -17,8 +17,10 @@ This command runs in one of three modes, and section 1 chooses which:
    writes `testing-review.md` and the test plan's `Assessment` section. It then
    reads the plan with the `plan-review` method and writes three things: the
    report, a byte copy of the plan it read, and one section of the scan file.
-2. A **revision** edits `plan.md` against the BLOCKER findings the last review
-   left open. When a BLOCKER also cites `test-plan.md`, it runs
+2. A **revision** edits `plan.md` against the open BLOCKER findings and the
+   undecided MAJOR findings the last review left. It runs when section 1
+   chooses it, or as the continuation of a review run whose report has no
+   open BLOCKER (section 8). When a finding also cites `test-plan.md`, it runs
    `/test-planning` for that half.
 3. A **scan** writes the scan file section the last review should have left,
    from that review's report, and runs no review.
@@ -42,25 +44,29 @@ resolve outside the working tree.
 
 Run `wfctl status --json`. Take the entry in `steps` whose `name` is `plan`, then
 the entry in its `sub_steps` whose `name` is `plan-review`, and read that entry's
-`state` and `annotation`. Choose the mode from this table:
+`state` and `annotation`. From the same payload, read `auto_approve`. Anything
+other than `true`, including an absent key or a failed command, means
+auto-approve is off, and section 3's approval step reads it. Choose the mode
+from this table:
 
 | The pass reads | Mode |
 | --- | --- |
 | `in_progress` or `done`, annotation `no scan file`, `scan file has no verdict`, or `scan file has no coverage rows` | scan |
-| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and the handoff holds a `rejected` entry for every open BLOCKER at the current `plan.md` identity | none: say the rejected BLOCKERs wait on the maintainer, as section 3 says, write nothing, and stop without handing back |
-| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and an open BLOCKER has no `rejected` entry at the current `plan.md` identity | revise |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, every open BLOCKER either has a `rejected` entry at the current `plan.md` identity or is an unanswered "Open for the maintainer" item, and no undecided MAJOR is open | none: name the rejected BLOCKERs and the "Open for the maintainer" items that wait on the maintainer, as section 3 says, write nothing, and stop without handing back |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, and either (a) an open BLOCKER that isn't an unanswered "Open for the maintainer" item has no `rejected` entry at the current `plan.md` identity, or (b) an undecided MAJOR is open | revise |
 | `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER cites `test-plan.md` and not `plan.md` | review |
 | `in_progress`, annotation `N BLOCKER findings open`, and a checked input row does not match its file now | review |
 | `in_progress` with no annotation, or with `no review recorded`, `the review records no plan.md identity`, `stale; plan.md changed since the review`, or `the review records no BLOCKER count` | review |
-| `done` with no annotation, every checked input row matches its file now, and no testing review is owed | none: say nothing changed since the last review, write nothing, and hand back |
+| `done` with no annotation, every checked input row matches its file now, no testing review is owed, and no undecided MAJOR is open | none: say nothing changed since the last review, write nothing, and hand back |
+| `done` with no annotation, every checked input row matches its file now, no testing review is owed, and an undecided MAJOR is open | revise |
 | `done` with no annotation, and a checked input row does not match its file now or a testing review is owed | review of the same plan, which the method runs as a re-review when the plan copy matches and in full otherwise |
 | `skipped`, `pending`, or no `plan-review` entry at all | review |
 
-The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`
-and `stands` entries are the lines under `## In Flight` that section 3 writes.
-An entry belongs to an open BLOCKER only when its feature is the last folder
-of this run's `FEATURE_DIR`, and its ID and title both match that finding in
-the report. Every branch shares one handoff when `WFCTL_STATE_DIR` is set, and
+The handoff is `$(wfctl state-dir)/session-summary.md`, and its `rejected`,
+`stands`, and `deferred` entries are the lines under `## In Flight` that
+section 3 writes. An entry belongs to an open finding only when its feature is
+the last folder of this run's `FEATURE_DIR`, and its ID and title both match
+that finding in the report. Every branch shares one handoff when `WFCTL_STATE_DIR` is set, and
 IDs are unique only within one feature, so another feature's `PR-001` must not
 carry its ruling over to this one. An entry whose ID matches but whose title
 doesn't is about a different finding, so it doesn't count, and you tell the
@@ -73,6 +79,20 @@ changed since that rejection. A `stands` entry counts whatever the `plan.md`
 identity, since it records the maintainer's ruling on the BLOCKER and not on
 one version of the plan. A BLOCKER with a `stands` entry has no `rejected`
 entry, so it chooses revise.
+
+A `rejected` entry counts only at the `plan.md` identity it names, whether it
+is for a BLOCKER or a MAJOR, so a rejected MAJOR is checked again after any
+edit to the plan. A `deferred` entry counts at any identity, since the
+follow-up issue it names holds the finding whatever the plan now says.
+
+An *undecided* MAJOR is a MAJOR finding whose status in the report is `open`
+and that has no counting `deferred` or `rejected` entry and isn't named by an
+unanswered "Open for the maintainer" item in `plan.md`. Once the maintainer
+answers the item, the MAJOR is undecided again, so a revise run applies the
+answer. The revise rows, the
+continuation in section 8, and the table in section 3 read only undecided
+MAJORs, so a deferred MAJOR that stays open in later reports isn't filed
+again.
 
 `no review recorded` means `tasks.md` was written before any review of the
 plan, and the review runs as for any other `in_progress` reading. A feature
@@ -88,7 +108,9 @@ has, so the scan mode writes the section from `FEATURE_DIR/plan-review.md` as
 section 7 describes and goes to section 8. It makes no plan copy and edits no
 report.
 
-Only the `revise` row revises.
+The two `revise` rows are one way into section 3. The other is the
+continuation in section 8, which a review run takes when its report has no
+open BLOCKER and an undecided MAJOR is open.
 
 A `done` pass reviews again only when the input check below finds something
 the last review didn't read: a changed input, or a test plan no testing
@@ -113,7 +135,7 @@ count. Without this check, the person who fixed that input and ran this command
 to have the fix reviewed would get an agent edit to `plan.md` instead.
 
 On a `done` pass, the same check decides whether the last review missed
-anything. So on the three `N BLOCKER findings open` rows and the two `done`
+anything. So on the three `N BLOCKER findings open` rows and the three `done`
 rows, read `FEATURE_DIR/plan-review.md` and its `## Reviewed inputs` table
 before choosing. The scan row never runs this check, since a scan reviews
 nothing, and a changed input mustn't turn writing a missing scan section into a
@@ -229,15 +251,36 @@ those three rules true.
 
 ## 3. The revise mode
 
-Reached only when section 1 chose it.
+Reached when section 1 chooses a `revise` row, or through the continuation in
+section 8 after a review run.
 
 1. Read `FEATURE_DIR/plan-review.md`, and take each finding under `## Findings`
-   whose priority is BLOCKER and whose status is `open`.
+   whose priority is BLOCKER and whose status is `open`, and each undecided
+   MAJOR (section 1). This mode takes BLOCKER and MAJOR findings only. A MINOR
+   finding stays recorded in the report, and this mode gives it no
+   disposition.
 2. Check each such finding before editing, by
    `.agents/skills/resolving-engineering-findings/SKILL.md`. Its checking,
-   materiality, and disposition steps apply here, and its commit trailers
-   don't. Edit `FEATURE_DIR/plan.md` so that each finding's evidence no longer
-   holds, following its suggested response where it gives one.
+   materiality, and disposition steps apply to BLOCKERs and MAJORs alike, and
+   its commit trailers don't. Edit `FEATURE_DIR/plan.md` so that each
+   BLOCKER's evidence no longer holds, following its suggested response where
+   it gives one.
+
+   For an undecided MAJOR, the materiality step decides what happens:
+
+   1. A material MAJOR is fixed in `plan.md`, or put to the user when the fix
+      needs a decision this run can't make.
+   2. A nonmaterial MAJOR is deferred or rejected. To defer it, file a
+      follow-up issue through `.agents/skills/writing-an-issue/SKILL.md`, then
+      append `deferred: plan review <feature> <ID> "<title>" to #<n>` under
+      `## In Flight`, with `<n>` the issue it filed. To reject it, append the
+      `rejected` line below, with the check that settled it.
+   3. A security MAJOR is fixed in this round or put to the user. This run
+      never defers or rejects one alone.
+
+   A rejected MAJOR doesn't make the run stop instead of handing back. Only
+   rejected BLOCKERs do that. Before acting on any MAJOR, follow the approval
+   step below.
 
    A BLOCKER the check doesn't bear out is `rejected` with the check that
    settled it, and this run's first edits leave it out. Don't clear it
@@ -263,14 +306,23 @@ Reached only when section 1 chose it.
    plan review <feature> <ID> "<title>": <who said so, and where>`. A revise
    run edits `plan.md` for a BLOCKER with a `stands` entry, without rejecting
    it again.
-3. Edit `plan.md`, and the handoff's `## In Flight` for a rejected BLOCKER, and
-   nothing else. Reading an input a finding cites, such as
+3. Edit `plan.md`, the handoff's `## In Flight` for `rejected` and `deferred`
+   lines, the follow-up issues a deferral files, and the one `plan.md` row of
+   the test plan's `Inputs` table that "A decision only the maintainer makes" names, and
+   nothing else.
+   Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
    file, `spec.md`, `design.md`, the design records, and every other planning
    artifact exactly as they are.
-   A BLOCKER that cites both `plan.md` and `test-plan.md` is the one exception:
-   edit `plan.md` for its `plan.md` half, and run `/test-planning` with that
-   finding's ID for the test plan's half.
+   A BLOCKER, or a MAJOR this run fixes, that cites both `plan.md` and
+   `test-plan.md` is the one exception: edit `plan.md` for its `plan.md` half,
+   and run `/test-planning` with that finding's ID for the test plan's half. An undecided MAJOR that cites
+   `test-plan.md` and not `plan.md` goes to `/test-planning` with that
+   finding's ID, and this run edits `plan.md` for none of it, except its
+   "Open for the maintainer" item when the finding needs a decision only the
+   maintainer makes, such as one whose `Decides` names the maintainer. Add the
+   item before running `/test-planning`, so the test plan records the edited
+   `plan.md`.
 4. Do not run `setup-plan.sh`, and do not run `/speckit.plan`. `setup-plan.sh`
    copies the plan template over `plan.md`, which deletes the plan this run is
    revising.
@@ -278,10 +330,121 @@ Reached only when section 1 chose it.
    `spec.md` that contradicts a design record, is one this run cannot fix. Leave
    it, and say which finding it is, where its fix belongs, and that a person
    fixes it there and runs `/plan-review` again, which then reviews because an
-   input changed.
-6. Do not review the edit. The pass now reads stale, and the next run reviews it
-   with the method, in a fresh context where the host allows one (section 6).
+   input changed. An open BLOCKER about an unanswered "Open for the
+   maintainer" item is another finding this run can't fix. Leave it, and say
+   it waits on the maintainer.
+6. Do not review the edit. A fix makes the pass read stale, and the next run
+   reviews it with the method, in a fresh context where the host allows one
+   (section 6), and counts toward the review cap of 3. A run that only
+   deferred or rejected MAJORs leaves `plan.md` unchanged, so the pass reads
+   `done` and the plan goes on to tasks with no extra round.
 7. Go to section 8.
+
+### A defect that keeps coming back
+
+Before editing for a finding, count the `fixed` findings in its `Repeats`
+family, as `.agents/skills/plan-review/references/report-format.md` defines the
+family and its count. A link to an ID that isn't in the report adds nothing,
+and tell the user which link dangles. To that count, add each finding of the
+family that this run has already fixed, or will fix ahead of this one, since
+the report keeps them `open` until the next review.
+
+When the count reaches two, write the reassessment before the third fix. Add a
+`## Reassessment` section at the end of `plan.md` if it has none, with one
+`### <first ID in the family>` subsection holding the five answers from
+`.agents/skills/resolving-engineering-findings/references/reassessment.md` and
+the choice of continue, redesign, or escalate. Write it before the approval
+table, so the table's row can carry its choice. If auto-approve is off and
+the finding is a MAJOR, write the five answers and the choice into the table's
+row instead, and add the section to `plan.md` once the user answers, since an
+attended run edits `plan.md` for no MAJOR before the user answers. A BLOCKER
+has no row in the table, so its reassessment goes into `plan.md` before the
+third fix in either mode. A finding that is deferred or
+rejected owes no reassessment, since nothing is fixed a third time.
+
+A security family's subsection follows the rule under "What a security finding
+puts in the plan files", below.
+
+Item 3 of those answers reads the earlier findings in the family, and the
+plan identities in the `Reviewed` lines of the earlier sections in
+`FEATURE_DIR/scans/plan-review.md`. The report keeps only the latest review's
+identities, and plan edits are not commits, so `wfctl corrections` counts
+nothing for a plan. A redesign that moves a boundary or changes an accepted
+record goes to `.agents/skills/design-levels/SKILL.md` before any other edit
+to `plan.md` for the finding. An `escalate` choice goes to the maintainer, as
+"A decision only the maintainer makes" says.
+
+### Approving MAJOR dispositions
+
+Read `auto_approve` from `wfctl status --json` again before this step, and
+read it the way section 1 does. The third plan review turns auto-approve off
+while the pass is outstanding, so the value section 1 read before the review
+can be out of date.
+
+If auto-approve is off, show the user one table before acting, with a row for
+each undecided MAJOR: the finding, the proposed disposition, and the reason or
+check behind it. BLOCKERs stay out of the table, since the steps above edit
+for them without asking. Act on no row until the user answers. The user
+answers each row in one of three ways:
+
+1. Accept: act on the row as proposed.
+2. A different disposition: act on that one instead.
+3. "Stands": treat the finding as material, and fix it or ask how.
+
+If the user hasn't answered yet, end the turn with the table and don't hand
+back. The next turn acts on the answer.
+
+When a reassessment was written for a finding, its row also carries the
+reassessment's choice, and the agent waits for the user's answer before acting
+on that choice.
+
+If auto-approve is on, set each disposition without asking, except a decision
+only the maintainer makes, which the next step reserves. The PR body doesn't
+list dispositions until #1159's finding record exists. Until then, each one
+stays traceable in an artifact that outlasts the session: the finding stays
+in `plan-review.md` under its ID, a deferral is a filed issue, and a
+reassessment is the `## Reassessment` section of `plan.md`. `wfctl store
+specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is the
+exception, since it stays only in the handoff line, which `wfctl store specs`
+doesn't push.
+
+### A decision only the maintainer makes
+
+wfctl holds the pass only on an open BLOCKER, so this step turns each decision
+only the maintainer can make into one, whatever the approval mode:
+
+1. When this run puts a finding to the maintainer, or a reassessment chooses
+   `escalate`, and the conversation holds no answer, add an item to
+   `plan.md`'s "Open for the maintainer" section. The item names the finding's
+   ID or the reassessment's heading, and what the maintainer decides. Add the item even when the finding cites only `test-plan.md`,
+   since the pass holds on this section and not on the test plan's
+   `Escalations`. Such an item says what the maintainer decides in one
+   sentence and points to the test plan's entry instead of repeating it. A
+   security finding follows the rule at the end of this section instead.
+
+   Read the test plan's `Escalations` after every `/test-planning` run this
+   command makes, and in a review before the testing reviewer starts. Each
+   entry whose `Decides` names the maintainer, with no `answered:` line and no
+   item, needs an item, whichever run wrote it. After adding one, update the
+   `plan.md` row of the test plan's `Inputs` table, so the testing reviewer
+   doesn't read the test plan as written from an older plan. In a review,
+   these items are the only edit to `plan.md` before the report.
+2. That edit makes the pass read stale, so the next review reads the item and
+   grades it a BLOCKER, and the pipeline holds on wfctl's BLOCKER count.
+3. Never answer an item, edit `plan.md` to make one moot, or run `wfctl step
+   sign-off` to clear its BLOCKER, with auto-approve on or off. A revise run
+   leaves such a BLOCKER, as step 5 says. Once these items and rejected
+   BLOCKERs are the only open BLOCKERs and no undecided MAJOR is open, section
+   1's stop row matches, and the run names the items that wait on the
+   maintainer.
+4. When the maintainer answers, whichever session hears it records the answer
+   under the item, with who gave it and where, such as the conversation or an
+   issue comment. An issue comment counts only when the maintainer's own
+   account posted it, since anyone can comment on a public tracker. If the
+   item points to an `Escalations` entry, add its `answered:` line under the
+   test plan's `Open clarifications` too, since later steps read only that. The next
+   review reads the answer, and a revise run applies it, since the MAJOR the
+   item names is undecided again.
 
 A revise run that could not change `plan.md` at all still hands back. The pass
 then reads the same BLOCKER count, and the pipeline's stall count is what stops
@@ -293,9 +456,53 @@ nothing again. A later run on the same plan stops at section 1 the same way. If
 the run edited `plan.md` for some BLOCKERs and rejected others, it hands back as
 usual, and the next review reads the edited plan.
 
+When every open BLOCKER has a counting `rejected` entry and an undecided MAJOR
+is open, the revise row matches and the run revises for the MAJORs. If those
+dispositions edited `plan.md`, the run hands back, and the next review reads
+the edit. If they left `plan.md` unchanged, the run stops for the rejected
+BLOCKERs.
+
 Nothing checks that a revise run left the report alone. The rule is prose, and
 a revise run that rewrote the report would change the report's hash, which the
 review cap counts as a review.
+
+### What a security finding puts in the plan files
+
+First read the setting from the trunk, never from the working tree, since a
+branch can edit its own copy:
+
+```bash
+git show origin/HEAD:wfctl.json
+```
+
+If that copy's `trunk` names another branch, read `git show
+origin/<trunk>:wfctl.json` too. This rule is off only when every copy you read
+sets `file_security_findings` to `true`. It stays on for anything else: a
+missing file or key, any other value, such as `"yes"`, or a read that fails or
+can't run.
+
+Where the rule is off, write a security finding in these two files like any
+other, since the maintainer merged the setting that allows it. This covers only
+`plan.md` and `test-plan.md`. Step 6 of
+`.agents/skills/resolving-engineering-findings/SKILL.md` still keeps the
+details out of every other place it names.
+
+Where the rule is on, follow the list below. `plan.md` and `test-plan.md` are
+both pushed to `specs-trunk`, so neither one describes a weakness that isn't
+fixed:
+
+1. The "Open for the maintainer" item names only the finding's ID.
+2. The `Escalations` entry gives the ID in place of the question, and keeps
+   `Decides: maintainer` and a `Held` that doesn't describe the weakness, since
+   the testing reviewer looks for both.
+3. The reassessment holds only the finding IDs, the choice, and a line saying
+   the maintainer has the five answers.
+4. The maintainer's answer, whether under the item or on the test plan's
+   `answered:` line, says only that it was answered, by whom, and where.
+
+Give the maintainer everything left out in the conversation. A session that
+finds such an answer and wasn't in that conversation asks the maintainer for it
+again, and never infers it.
 
 ## 4. What this pipeline names that the method does not
 
@@ -333,7 +540,9 @@ The method names no pipeline, so the review run supplies these to it:
    open in `testing-review.md`. For a changed input or an open BLOCKER, pass
    `/test-planning` the IDs of the open BLOCKERs that cite `test-plan.md`, so
    it fixes those and no other finding. A planned part that no longer matches means the refinement already
-   ran and only its review is owed, so don't refine it again. Section 6 still
+   ran and only its review is owed, so don't refine it again. Either way, add
+   an item for each open maintainer escalation, as section 3's step on
+   maintainer decisions says, before the testing reviewer starts. Section 6 still
    starts the testing reviewer in a fresh context, so the session that wrote
    the test plan doesn't judge it.
 7. The testing review's report, `FEATURE_DIR/testing-review.md`, with the role
@@ -350,6 +559,13 @@ The method names no pipeline, so the review run supplies these to it:
    the method's own ID. The `testing-review.md` row changes on every review,
    since the testing reviewer rewrites the file first, so a changed row there
    is expected and isn't a finding.
+8. The plan's "Open for the maintainer" section is where the plan reserves a
+   decision for the maintainer, the named decision-maker the rubric's BLOCKER
+   test reads.
+9. The plan's `## Complexity Tracking` table is its table of justified
+   complexity, which lens 8 reads first.
+10. The materiality test the rubric's security BLOCKER test follows is step 2
+    of `.agents/skills/resolving-engineering-findings/SKILL.md`.
 
 ## 5. Where the review writes
 
@@ -435,7 +651,11 @@ adequacy` row says why.
 
 This matters most after a revise run, when the conversation now reviewing has
 just written the changes the review is about to judge. Where the host cannot
-start one, run the plan review here. A session that wrote or refined
+start one, run the plan review here. That run loaded the skill, so section 8's
+continuation doesn't run after an in-place review (`plan-review-boundaries`).
+The run hands back with the undecided MAJORs listed, and the next
+`/plan-review` resolves them, since section 1 chooses a `revise` row for a
+`done` pass with an undecided MAJOR. A session that wrote or refined
 `test-plan.md` never runs the testing reviewer, as the testing review skill's
 `### Independence` says. If it can't start one, the testing review is
 unavailable: leave `Assessment` as it is, and write the scan file's `Testing
@@ -570,12 +790,30 @@ Don't commit it. Check that wfctl read it as `writing-a-scan-file` says.
 
 ## 8. Hand back
 
-Invoke `speckit-orchestrate` once the scan file section is written, or, in the
-revise mode, once `plan.md` is edited. A revise run that rejected every open
+In the review mode, once the scan file section is written, read the report the
+reviewer left. If it has no open BLOCKER and an undecided MAJOR is open, and
+the review ran in a fresh context (section 6), continue into section 3 for the
+undecided MAJORs in this session before handing back. This continuation is the
+second way into section 3, since the pipeline would otherwise send the plan
+straight to tasks. If the report has an open BLOCKER, hand back as usual, and
+the revise row then takes the BLOCKERs and the undecided MAJORs together.
+
+Invoke `speckit-orchestrate` once the scan file section is written and any
+continuation is done, or, in the revise mode or the continuation, once its
+dispositions are done. A revise run that rejected every open
 BLOCKER and edited nothing doesn't hand back, as section 3 says. On a `done`
 pass where nothing changed since the last review, invoke it right away, once
 the run has said so. Whether the pipeline stops before `tasks` is the
 payload's answer, not this command's.
+
+Every review-mode or revise-mode hand-back that leaves an open BLOCKER or MAJOR
+lists each one with its disposition: fixed in this run, deferred to its
+issue, rejected with its check, put to the user, waiting on the maintainer,
+or still undecided. The review cap needs no step of its own. wfctl turns
+auto-approve off at the third plan review while the pass is outstanding, so
+the third review's hand-back is the table the user reads at the cap. The hold
+stays wfctl's, on an open BLOCKER, and the rubric's BLOCKER tests turn a
+material security weakness and an unanswered maintainer decision into one.
 
 ## What this command does not say
 

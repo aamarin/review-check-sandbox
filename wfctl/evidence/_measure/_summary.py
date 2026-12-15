@@ -412,10 +412,20 @@ def _dispositions(table: dict | None, own: list[dict], reviewers: list[dict]) ->
     return result
 
 
+def _on_committed_code(verify: dict) -> bool:
+    """Whether a verify event says its run started with no uncommitted changes.
+
+    An event written before wfctl recorded the flag (#1199) can't say which code
+    it ran on, so it doesn't count. The same goes for a value that isn't a
+    boolean, since only an edited log holds one.
+    """
+    return verify.get("dirty") is False
+
+
 def _verified(finding: dict, findings: dict[str, dict], by_kind: dict[str, list[dict]]) -> bool:
     """Whether every correcting commit was checked afterwards: by a later run of
     the group that covered it and didn't raise the defect again, or by a full
-    verify that passed after the commit."""
+    verify that passed on committed code after the commit."""
     made = {c["sha"]: c["ts"] for c in by_kind["commit"]}
     # Only a table whose reports still match can show the defect wasn't raised
     # again. A partial one may number findings in a report that has changed.
@@ -457,7 +467,7 @@ def _verified(finding: dict, findings: dict[str, dict], by_kind: dict[str, list[
         # `inconclusive` can't say it didn't.
         return sha in made and any(
             e["event"] == "verify" and e.get("verify_kind") == "full" and e.get("exit") == 0
-            and e.get("inconclusive") is False and e["ts"] >= made[sha]
+            and e.get("inconclusive") is False and _on_committed_code(e) and e["ts"] >= made[sha]
             and holds(e.get("sha"), sha)
             for e in by_kind["event"])
 

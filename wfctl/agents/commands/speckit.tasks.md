@@ -9,7 +9,7 @@ handoffs:
     agent: speckit.implement
     prompt: Start the implementation in phases
     send: true
-allowed-tools: Read Glob Write Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl feature-paths*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
+allowed-tools: Read Glob Write Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(git show origin/*:wfctl.json) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*)
 ---
 
 ## User Input
@@ -34,11 +34,41 @@ them, which is below.
 is a defect `/speckit.analyze` reports as pass G; writing it and catching it one
 step later is worse than not writing it.
 
+## Resolve undecided MAJORs before generating tasks
+
+Before generating tasks, read `FEATURE_DIR/plan-review.md`,
+`FEATURE_DIR/plan.md`, and the `## In Flight` lines of the handoff,
+`$(wfctl state-dir)/session-summary.md`.
+
+If `plan.md` has an unanswered "Open for the maintainer" item, generate no
+tasks, with auto-approve on or off. An answer that doesn't name who gave it
+and where counts as no answer. Name each unanswered item and stop, since only
+the maintainer can answer it. Once the answer is recorded under the item, run
+`/plan-review`, which reads the answer, and then `/speckit.tasks` again. An
+answer about a security finding follows "What a security finding puts in the
+plan files" in the `/plan-review` command, since `plan.md` is pushed.
+
+An `Escalations` entry in `test-plan.md` whose `Decides` names the maintainer
+stops this step the same way while it has no `answered:` line and no answered
+item. A plan sign-off answers neither.
+
+With no unanswered item, an open
+MAJOR finding in the report needs a counting `deferred` or `rejected` line in
+the handoff, as section 1 of the `/plan-review` command defines them. A MAJOR
+whose item the maintainer has answered needs a line like any other. If an open
+MAJOR has none, run `/plan-review` first and generate no tasks. That run
+resolves the MAJOR, by revising or by a review that continues into revising,
+so run `/speckit.tasks` again once it hands back. Everything this step reads is on disk,
+so it works the same after a restart or a context compaction. It's an
+instruction rather than a wfctl check, and nothing else stops tasks on an
+undecided MAJOR until the durable finding record in #1159 exists.
+
 ## Carry the test plan's obligations
 
 Read `FEATURE_DIR/test-plan.md` before generating tasks. First recompute each row of its
 `Inputs` table, as its contract says, and if a row doesn't match, a planning file has no row, or there's
-no `test-plan.md`, run `/test-planning` and come back.
+no `test-plan.md`, run `/test-planning` and come back. After that run, check
+its `Escalations` again as the section above says, and stop if one is open.
 
 1. Each test task names the obligation IDs it carries, after its story label,
    as `[O1, O4]`. A reviewer reads that tag to trace a test back to the

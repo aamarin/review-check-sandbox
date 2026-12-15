@@ -18,12 +18,24 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 
 from rich.console import Console
 
 from wfctl import _review
+
+from ._session import (
+    in_flight_entries,
+    in_flight_unfilled,
+    names_no_first_action,
+    one_line,
+    stale_handoff_since,
+    window_actions,
+    window_began,
+    window_since,
+)
 
 # With no trunk to measure from, the report can't tell which commits are the
 # branch's, so it shows the most recent ones and marks none.
@@ -88,6 +100,19 @@ def _mention_pattern(key: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(token)}(?!\w)")
 
 
+def _branch_base(repo_root: Path) -> str | None:
+    """The commit the branch left its trunk at, or None when the trunk can't be
+    found. A trunk with no common ancestor is one the commits can't be counted
+    from, so it reads as not found too."""
+    trunk = commit_range(repo_root)
+    if trunk is None:
+        return None
+    try:
+        return _git(repo_root, "merge-base", trunk, "HEAD").strip()
+    except _GIT_ERRORS:
+        return None
+
+
 def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Commit]]:
     """How many commits the branch is ahead of its trunk, and those commits.
 
@@ -95,17 +120,8 @@ def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Com
     last `_FALLBACK_COMMITS` commits with none of them marked. `key` is the
     branch's issue key, or None on a trunk branch, which marks nothing either.
     """
-    trunk = commit_range(repo_root)
     fmt = f"--format=%h{_FIELD}%s{_FIELD}%b{_RECORD}"
-    base = None
-    if trunk is not None:
-        # A trunk with no common ancestor is a trunk the commits can't be
-        # counted from, so it reads as trunk not found and lists the same
-        # fallback commits.
-        try:
-            base = _git(repo_root, "merge-base", trunk, "HEAD").strip()
-        except _GIT_ERRORS:
-            trunk = None
+    base = _branch_base(repo_root)
     try:
         if base is None:
             out = _git(repo_root, "log", fmt, f"-{_FALLBACK_COMMITS}")
@@ -114,7 +130,7 @@ def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Com
     except _GIT_ERRORS:
         return None, []
 
-    pattern = _mention_pattern(key) if key and trunk is not None else None
+    pattern = _mention_pattern(key) if key and base is not None else None
     commits = []
     for record in out.split(_RECORD):
         record = record.strip("\n")
@@ -126,13 +142,85 @@ def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Com
     return (len(commits) if base is not None else None), commits
 
 
-def read_uncommitted(repo_root: Path) -> list[str]:
-    """`git status --short`, one line per changed path."""
+def read_uncommitted(repo_root: Path) -> list[str] | None:
+    """`git status --short`, one line per changed path. None when git didn't
+    answer, since an empty list says the tree is clean."""
     try:
         out = _git(repo_root, "status", "--short")
     except _GIT_ERRORS:
-        return []
+        return None
     return [line for line in out.splitlines() if line.strip()]
+
+
+def read_window_commits(
+    repo_root: Path, since: str | None, *, on_issue: bool,
+) -> tuple[str, list[Commit] | None]:
+    """The commits made since `since`, newest first, and which range they're from.
+
+    On an issue branch the range is the branch's own commits. On a trunk branch
+    it's everything `HEAD` reaches, because the merge base with the trunk is
+    `HEAD` itself once the work is pushed, and counting from it would hide that
+    work. An issue branch with no trunk has no range of its own, so it gets the
+    last few commits, and the scope says so.
+
+    The list is None when git didn't answer.
+    """
+    if not on_issue:
+        scope, revisions = "trunk", ["HEAD"]
+    elif base := _branch_base(repo_root):
+        scope, revisions = "branch", [f"{base}..HEAD"]
+    else:
+        scope, revisions = "last-20", [f"-{_FALLBACK_COMMITS}", "HEAD"]
+    if since is not None:
+        # As epoch seconds, so git doesn't interpret the text itself.
+        revisions.insert(0, f"--since=@{int(datetime.fromisoformat(since).timestamp())}")
+    try:
+        out = _git(repo_root, "log", f"--format=%h{_FIELD}%s", *revisions)
+    except _GIT_ERRORS:
+        return scope, None
+    rows = (line.partition(_FIELD) for line in out.split("\n") if line)
+    return scope, [Commit(sha, subject, None) for sha, _, subject in rows]
+
+
+def read_merged(repo_root: Path, began: str | None) -> bool:
+    """Whether the trunk may hold this branch's work from inside the window.
+
+    An issue branch's range starts where it left the trunk, so a commit that was
+    merged is no longer in it. A trunk commit made since the window began could
+    be one of those. Someone else's commit reads the same way, which costs a
+    question instead of work done twice. True too when git or the log can't say.
+    """
+    base = _branch_base(repo_root)
+    if base is None or began is None:
+        return True
+    since = f"--since=@{int(datetime.fromisoformat(began).timestamp())}"
+    try:
+        return bool(_git(repo_root, "log", "-1", "--format=%h", since, base).strip())
+    except _GIT_ERRORS:
+        return True
+
+
+def read_push_state(repo_root: Path) -> str:
+    """How `HEAD` stands against its upstream, in the words the report prints.
+
+    Read from `git status`, which names a missing upstream and an upstream that
+    is gone in one call and in a fixed format. `git rev-list @{upstream}...HEAD`
+    fails for both with the same exit code, and only its translated message
+    tells them apart.
+    """
+    try:
+        out = _git(
+            repo_root, "status", "--porcelain=v2", "--branch", "--ahead-behind",
+            "--untracked-files=no",
+        )
+    except _GIT_ERRORS:
+        return "unknown"
+    counts = re.search(r"^# branch\.ab \+(\d+) -(\d+)$", out, re.MULTILINE)
+    if counts is None:
+        return "unknown" if "\n# branch.upstream " in out else "no upstream"
+    ahead, behind = (int(n) for n in counts.groups())
+    parts = [f"{n} {word}" for n, word in ((ahead, "ahead"), (behind, "behind")) if n]
+    return ", ".join(parts) or "pushed"
 
 
 # The three tracker reads the report makes on an issue branch, by payload key.
@@ -145,6 +233,10 @@ _TRACKER_READS = (
 # The newest commits the report prints. Older ones print only when they don't
 # mention the issue, since step 6 of the skill reports those by name.
 _SHOWN_COMMITS = 5
+
+# The most entries each of the check route's lists shows. A window with a start
+# usually fits (#434 research R3), and one that doesn't prints its total.
+_WINDOW_ENTRIES = 20
 
 # Handoff sections the report leaves out, because the `Commits` and
 # `Uncommitted` lines above it already show the same work. The JSON keeps the
@@ -164,6 +256,67 @@ _FENCE_CLOSE = re.compile(r" {0,3}(`{3,}|~{3,}) *")
 
 
 @dataclass(frozen=True)
+class Notice:
+    """One fact that isn't in its ordinary state, in words the agent can repeat
+    to the user (`session-briefing-covers-notices`)."""
+
+    kind: str
+    text: str
+
+
+@dataclass(frozen=True)
+class LoggedAction:
+    """One entry of the event log that shows work a commit doesn't, such as a
+    push, an issue comment, or a completed review."""
+
+    ts: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Window:
+    """What happened since the session before the one that left the handoff
+    unchanged, before the report cuts either list short.
+
+    `commits` is None when git didn't answer. An empty list says no commit was
+    made, which is a different fact.
+    """
+
+    since: str | None = None
+    scope: str = "branch"
+    commits: list[Commit] | None = field(default_factory=list)
+    actions: list[LoggedAction] = field(default_factory=list)
+    push_state: str = "unknown"
+    # Whether work merged to the trunk may be missing from `commits`.
+    merged: bool = False
+
+
+@dataclass(frozen=True)
+class StartRoute:
+    """How the session starts, as the payload's `start` key carries it.
+
+    The fields after `next_command` hold the evidence of the `check` route, and
+    stay null or empty on every other route.
+    """
+
+    route: str
+    reason: str
+    next_command: str | None
+    stale_since: str | None = None
+    window_since: str | None = None
+    window_scope: str = ""
+    window_commits: list[dict] = field(default_factory=list)
+    # None when git didn't answer, so the count isn't known.
+    window_commit_total: int | None = 0
+    window_actions: list[dict] = field(default_factory=list)
+    window_action_total: int = 0
+    window_complete: bool = False
+    # Whether work merged to the trunk may be missing from `window_commits`.
+    window_merged: bool = False
+    push_state: str | None = None
+
+
+@dataclass(frozen=True)
 class Readers:
     """Where each part of the report comes from.
 
@@ -173,12 +326,18 @@ class Readers:
 
     tracker: Callable[[str, str, dict], tuple[str | None, str]]
     commits: Callable[[str | None], tuple[int | None, list[Commit]]]
-    uncommitted: Callable[[], list[str]]
+    uncommitted: Callable[[], list[str] | None]
     handoff: Callable[[], str | None]
     last_stop: Callable[[], str]
     # (accepted, applying): every accepted record, and how many bind the branch
     # when the set was narrowed, else None.
     records: Callable[[], tuple[int, int | None]]
+    # When the last stop was, if it left the handoff unchanged, else None.
+    stale_since: Callable[[], str | None] = lambda: None
+    # What happened since the session before that one. The argument says whether
+    # this is an issue branch, which decides the range of commits. Only the
+    # `check` route calls it, so no other session start pays for its git calls.
+    window: Callable[[bool], Window] = lambda on_issue: Window()
 
 
 def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
@@ -198,6 +357,13 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         except OSError:
             return None
 
+    def window(on_issue: bool) -> Window:
+        since = window_since(agent_dir, branch)
+        scope, commits = read_window_commits(repo_root, since, on_issue=on_issue)
+        actions = [LoggedAction(ts, name) for ts, name in window_actions(agent_dir, branch)]
+        merged = on_issue and read_merged(repo_root, window_began(agent_dir, branch))
+        return Window(since, scope, commits, actions, read_push_state(repo_root), merged)
+
     return Readers(
         tracker=lambda section, verb, params: tracker.read_text(repo_root, section, verb, params),
         commits=lambda key: read_commits(repo_root, key),
@@ -205,6 +371,8 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         handoff=handoff,
         last_stop=lambda: evidence.last_stop(agent_dir, branch),
         records=records,
+        stale_since=lambda: stale_handoff_since(agent_dir, branch),
+        window=window,
     )
 
 
@@ -215,7 +383,7 @@ def trunk_label(repo_root: Path) -> str | None:
 
 
 def build_session_report(base: dict, readers: Readers) -> dict:
-    """The `status --json` payload in `base`, plus the eleven session keys.
+    """The `status --json` payload in `base`, plus the thirteen session keys.
 
     On a branch whose issue is `unknown`, no tracker read runs and every tracker
     line is `not-applicable`. On an issue branch the three reads run at once, so
@@ -255,7 +423,188 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
     })
+    stale_since = readers.stale_since()
+    payload["notices"] = [asdict(n) for n in notices(payload, stale_since)]
+    start = start_route(
+        on_issue=on_issue,
+        handoff=payload["handoff"],
+        last_stop=payload["last_stop"],
+        stale_since=stale_since,
+        issue_read=answers["issue_view"],
+        next_command=base.get("next_command"),
+    )
+    if start.route == "check":
+        start = _with_window(start, readers.window(on_issue))
+    payload["start"] = asdict(start)
     return payload
+
+
+def _with_window(start: StartRoute, window: Window) -> StartRoute:
+    """The check route with its evidence, each list cut to `_WINDOW_ENTRIES`.
+
+    `window_complete` is what lets the agent conclude an action was not done, so
+    it's false whenever something the window should hold may be missing.
+    """
+    commits = window.commits or []
+    return replace(
+        start,
+        window_since=window.since,
+        window_scope=window.scope,
+        window_commits=[
+            {"sha": c.sha, "subject": c.subject} for c in commits[:_WINDOW_ENTRIES]
+        ],
+        window_commit_total=None if window.commits is None else len(commits),
+        window_actions=[asdict(a) for a in window.actions[:_WINDOW_ENTRIES]],
+        window_action_total=len(window.actions),
+        window_complete=(
+            window.commits is not None and window.scope != "last-20" and not window.merged
+            and max(len(commits), len(window.actions)) <= _WINDOW_ENTRIES
+        ),
+        window_merged=window.merged,
+        push_state=window.push_state,
+    )
+
+
+def _why_no_first_action(handoff: str | None) -> str | None:
+    """Why the handoff gives the session nothing to start on, or None when it
+    names something. Whether what it names is a usable action is the agent's
+    call, since wfctl reads only that the section was filled in."""
+    if handoff is None:
+        return "no handoff on this branch"
+    if not handoff.strip():
+        return "the handoff is empty"
+    if names_no_first_action(handoff):
+        return "the handoff names no first action"
+    return None
+
+
+def _issue_body_empty(text: str) -> bool:
+    """Whether the issue has no body, for a backend that prints a `--` line above
+    it. Without that line the shape isn't known, so nothing reads as empty."""
+    lines = text.splitlines()
+    return "--" in lines and not "".join(lines[lines.index("--") + 1:]).strip()
+
+
+def start_route(
+    *, on_issue: bool, handoff: str | None, last_stop: str, stale_since: str | None,
+    issue_read: tuple[str | None, str], next_command: str | None,
+) -> StartRoute:
+    """How the session starts. The first rule that holds decides
+    (`session-report-names-start-route`).
+
+    With no first action there is nothing to quote or to check, so that comes
+    before the stale handoff. A trunk branch whose last session finished asks
+    whatever its handoff holds, since `main` names no work of its own.
+    """
+    def route(name: str, reason: str, stale: str | None = None) -> StartRoute:
+        return StartRoute(name, reason, next_command, stale_since=stale)
+
+    missing = _why_no_first_action(handoff)
+    if missing and on_issue:
+        text, code = issue_read
+        if code != "ok":
+            return route("ask", f"the issue read has no answer ({code})")
+        if _issue_body_empty(text or ""):
+            return route("ask", "the issue body is empty")
+        return route("pipeline", missing)
+    if missing:
+        what = "no handoff" if handoff is None else "no first action in the handoff"
+        return route("ask", f"trunk branch, {what}")
+    if not on_issue and last_stop != "continued":
+        return route("ask-default", f"trunk branch, last stop {last_stop}")
+    if stale_since is not None:
+        return route("check", "the handoff hasn't changed since the last stop", stale_since)
+    return route("handoff", "the handoff names the work")
+
+
+# What each holder other than `self` means for the session, since the briefing
+# reads the notice and not wfctl's own state names.
+_HOLDER_NOTICES = {
+    "other": "another conversation holds this branch, so `wfctl resume` and `wfctl end` "
+             "will refuse this one",
+    "none": "no conversation holds this branch, so `wfctl resume` and `wfctl end` will "
+            "refuse until `wfctl start` runs",
+    "unknown": "wfctl can't tell which conversation this is, because WFCTL_SESSION_ID isn't "
+               "set and WFCTL_AGENT is unset or names an agent with no session variable",
+}
+
+# A tracker read with one of these codes was answered. `none` is a branch with no
+# parent or PR, and `not-applicable` is a trunk branch, which makes no read.
+_ANSWERED = ("ok", "none", "not-applicable")
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _mention(issue: str | None) -> str | None:
+    """How a commit names the issue: `#432`, or a key such as `PROJ-123` as is."""
+    return f"#{issue}" if issue and issue.isdigit() else issue
+
+
+def _commits_unread(payload: dict) -> bool:
+    """Whether `git log` failed. `HEAD` always has a commit, so no count and no
+    list can't mean a branch with none."""
+    return payload["commits_ahead"] is None and not payload["commits"]
+
+
+def notices(payload: dict, stale_since: str | None) -> list[Notice]:
+    """Every fact in the report that isn't in its ordinary state, in the order
+    the contract gives. The agent's briefing includes each one, so what counts
+    as routine is decided here and not by whoever writes the shorter text
+    (`session-briefing-covers-notices`).
+    """
+    found: list[Notice] = []
+    if stale_since is not None:
+        found.append(Notice(
+            "stale-handoff",
+            f"the handoff hasn't changed since the last stop at {one_line(stale_since)}",
+        ))
+    handoff = payload["handoff"] or ""
+    if in_flight_unfilled(handoff):
+        found.append(Notice(
+            "in-flight-unfilled",
+            "the last handoff left In Flight unfilled, so whatever that session was in the "
+            "middle of wasn't recorded",
+        ))
+    elif entries := in_flight_entries(handoff):
+        count = "1 entry" if entries == 1 else f"{entries} entries"
+        found.append(Notice(
+            "in-flight",
+            f"In Flight has {count} from the last session, quoted in the handoff below",
+        ))
+    holder = _HOLDER_NOTICES.get(payload.get("session_holder") or "")
+    if holder:
+        found.append(Notice("session-holder", holder))
+    for key, label, name in (
+        ("issue_view", "Issue", "issue"), ("parent", "Parent", "parent"), ("change", "PR", "PR"),
+    ):
+        code = payload["tracker_status"][key]
+        if code not in _ANSWERED:
+            found.append(Notice("tracker", f"{label}: {code}, so the {name}'s state is unknown"))
+    untracked = sum(1 for c in payload["commits"] if c["mentions_issue"] is False)
+    if untracked:
+        verb = "doesn't" if untracked == 1 else "don't"
+        found.append(Notice(
+            "untracked-commits",
+            f"{_count(untracked, 'commit')} {verb} mention {_mention(payload.get('issue'))}",
+        ))
+    elif _commits_unread(payload) and payload.get("issue") not in (None, "unknown"):
+        # A trunk branch checks no mentions, so it has none to miss.
+        found.append(Notice(
+            "untracked-commits",
+            "git didn't list the branch's commits, so any that don't mention "
+            f"{_mention(payload['issue'])} are unknown",
+        ))
+    if payload["uncommitted"] is None:
+        found.append(Notice(
+            "uncommitted", "git didn't answer, so whether there are uncommitted changes is unknown",
+        ))
+    elif payload["uncommitted"]:
+        found.append(Notice(
+            "uncommitted", _count(len(payload["uncommitted"]), "uncommitted change"),
+        ))
+    return found
 
 
 def _outside(console: Console, text: str) -> None:
@@ -325,11 +674,81 @@ def _trim_issue(text: str, *, keep_body: bool) -> tuple[str, bool]:
     return "\n".join(header), True
 
 
+def _window_lines(start: dict) -> list[str]:
+    """The check route's commits and logged actions, each under its count.
+
+    A commit subject and the log are text anyone can write, so each entry goes
+    through `one_line`, and none of it can start a line of its own.
+    """
+    since = start["window_since"]
+    within = f"since {one_line(since)}" if since else "on this branch"
+    last_few = start["window_scope"] == "last-20"
+
+    def listed(noun: str, total: int, entries: list[str]) -> list[str]:
+        if not total:
+            return [f"  no {noun}s {within}"]
+        cut = total > len(entries)
+        counted = f"{len(entries)} of {_count(total, noun)}" if cut else _count(total, noun)
+        lines = [f"  {counted} {within}", *(f"    {one_line(entry)}" for entry in entries)]
+        return [*lines, "  incomplete: older entries left out"] if cut else lines
+
+    total = start["window_commit_total"]
+    if total is None:
+        commits = ["  commits: unknown, git didn't answer"]
+    else:
+        commits = listed(
+            "commit", total, [f"{c['sha']} {c['subject']}" for c in start["window_commits"]],
+        )
+        if last_few and total:
+            commits[0] = f"  {total} of the last {_FALLBACK_COMMITS} commits"
+            commits[0] += f" {within}" if since else ""
+    if last_few:
+        commits.append("  incomplete: no trunk found")
+    elif start["window_merged"]:
+        commits.append(
+            "  incomplete: the trunk has commits from this window, and merged work may be "
+            "among them"
+        )
+    actions = listed(
+        "logged action", start["window_action_total"],
+        [f"{a['ts']} {a['name']}" for a in start["window_actions"]],
+    )
+    return commits + actions
+
+
+def _start_lines(start: dict) -> list[str]:
+    """The `Start` line for each route, worded as the contract gives it.
+
+    It carries facts only. Step 8 of `start-session` holds the rule for what the
+    agent does with them, so there is one copy of that rule.
+    """
+    route, reason, command = start["route"], start["reason"], start["next_command"]
+    if route == "handoff":
+        fallback = (
+            f", or take {command} if it names none" if command
+            else "; the story is complete, so the pipeline names no next command"
+        )
+        return [f"Start: from the handoff · quote its first action{fallback}"]
+    if route == "pipeline":
+        return [f"Start: from the pipeline · {command or 'the story is complete'} · {reason}"]
+    if route == "ask-default":
+        return [f"Start: ask, with a default · {reason} · offer the handoff's first action"]
+    if route == "ask":
+        return [f"Start: ask · {reason}"]
+    stopped = one_line(start["stale_since"])
+    return [
+        f"Start: check the handoff · it hasn't changed since the last stop at {stopped}",
+        *_window_lines(start),
+        f"  push state: {start['push_state']}",
+        f"  pipeline's next command: {command or 'none, the story is complete'} · step 8 decides",
+    ]
+
+
 def render_session_report(console: Console, payload: dict, trunk: str | None = None) -> None:
     """Print the session sections below the pipeline block plain `status` drew.
 
     `trunk` names the branch the commits are counted from, for the console line
-    only. It isn't one of the payload's keys, since `contracts/cli.md` lists eleven.
+    only. It isn't one of the payload's keys, since the contracts list thirteen.
     """
     status = payload["tracker_status"]
     issue = payload.get("issue")
@@ -389,13 +808,15 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
             console.print(f"{label}: {status[key]}", markup=False)
 
     console.print()
-    if payload["commits_ahead"] is None:
+    if _commits_unread(payload):
+        console.print("Commits: unknown, git didn't answer", markup=False)
+    elif payload["commits_ahead"] is None:
         console.print("Commits: trunk not found", markup=False)
     else:
         console.print(
             f"Commits: {payload['commits_ahead']} ahead of {trunk or 'the trunk'}", markup=False,
         )
-    mention = f"#{issue}" if issue and issue.isdigit() else issue
+    mention = _mention(issue)
     hidden = 0
     for i, c in enumerate(payload["commits"]):
         unmarked = c["mentions_issue"] is False
@@ -403,19 +824,35 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
             hidden += 1
             continue
         mark = f"  ← doesn't mention {mention}" if unmarked else ""
-        _outside(console, f"  {c['sha']} {c['subject']}{mark}")
+        # On one line, so a commit message can't print a `Start` line the agent
+        # would follow.
+        _outside(console, f"  {one_line(c['sha'])} {one_line(c['subject'])}{mark}")
     if hidden:
         # Every hidden commit mentions the issue when mentions were checked,
         # since an unmarked one always prints.
         checked = any(c["mentions_issue"] is not None for c in payload["commits"])
         tail = f", each mentions {mention}" if checked else ""
         _outside(console, f"  … {hidden} more{tail}")
-    if payload["uncommitted"]:
+    if payload["uncommitted"] is None:
+        console.print("Uncommitted: unknown, git didn't answer", markup=False)
+    elif payload["uncommitted"]:
         console.print("Uncommitted", markup=False)
         for line in payload["uncommitted"]:
             _outside(console, f"  {line}")
     else:
         console.print("Uncommitted: none", markup=False)
+
+    console.print()
+    if payload["notices"]:
+        console.print("Notices", markup=False)
+        for notice in payload["notices"]:
+            _outside(console, f"  ⚠ {notice['text']}")
+    else:
+        console.print("Notices: none", markup=False)
+
+    console.print()
+    for line in _start_lines(payload["start"]):
+        _outside(console, line)
 
     console.print()
     if payload["handoff"] is None:

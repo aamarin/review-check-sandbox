@@ -21,8 +21,9 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from wfctl.session import _session
+from wfctl.session import _session, _session_report
 from wfctl.cli import app
+from tests.test_session_report import _BASE, _readers
 
 REPO = Path(__file__).resolve().parent.parent
 END_SESSION = REPO / "wfctl" / "agents" / "skills" / "end-session" / "SKILL.md"
@@ -135,22 +136,24 @@ def test_start_session_reports_what_was_in_flight() -> None:
     """A section written and never read is the same loss one level along: the user
     re-asks their question because the session that could see it said nothing."""
     step_7 = _step(START_SESSION, 7)
-    assert f"the summary's `{_session.IN_FLIGHT}`, verbatim" in step_7
+    assert "In Flight has entries, quote them word for word" in step_7
 
 
-def test_step_7_routes_the_placeholder_to_the_check_not_to_silence() -> None:
+def test_the_placeholder_reaches_the_briefing_as_a_notice_not_as_a_request() -> None:
     """Two failures one step apart, and the fix for the first opened the second.
 
     Reported as content, the scaffold's `- (fill in)` reaches the user as an
     outstanding request nobody made. Suppressed, the session that dropped a real
-    request leaves nobody who knows it was asked — which is #397's own loss, one
-    turn later. Neither is step 7's to judge: `wfctl start` observes the artifact
-    and step 7 carries what it printed.
+    request leaves nobody who knows it was asked, which is #397's own loss one
+    turn later. Step 7 used to carry a sentence for each. The report now gives
+    the placeholder a notice of its own, and step 7 includes every notice.
     """
     step_7 = _step(START_SESSION, 7)
-    assert "still `(fill in)`" in step_7
-    assert "none of the three is a request" in step_7
-    assert "`wfctl start` in step 1 prints a `⚠`" in step_7
+    assert "every line under `Notices`" in step_7
+    assert "(fill in)" not in step_7
+
+    payload = _session_report.build_session_report(_BASE, _readers(handoff=_scaffold))
+    assert [n["kind"] for n in payload["notices"]] == ["in-flight-unfilled"]
 
 
 def test_an_unfilled_in_flight_is_observed_rather_than_stated() -> None:

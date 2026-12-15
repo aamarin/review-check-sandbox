@@ -22,7 +22,8 @@ named person, a policy, an example, implementation behavior, or a prior record.
 5. Ask which rules reject or change each step.
 6. Find the information each rule needs at the moment it decides.
 7. Retell the story in the candidate language.
-8. Sketch the behavior and the boundaries.
+8. Sketch the behavior or the boundaries where a sketch answers a question.
+   `visual-language.md` says which one.
 9. Replay a counterexample and a correction.
 10. Revise the language, the rules or the boundaries, and test with code or a
     worked example.
@@ -71,7 +72,9 @@ For each relationship between contexts, answer:
 - What evidence supports all of this?
 
 Only then name the relationship — `ddd-heuristics.md` lists the nine. Record the
-team relationship and the technical one separately.
+team relationship and the technical one separately. If an event carries the
+relationship, section 4's *When something else has to react* says what to write
+for it, at any depth.
 
 ## 4. Tactical design
 
@@ -94,6 +97,34 @@ process, reporting convenience, or an implementation shortcut?
 
 Choose each building block by its responsibility. `ddd-heuristics.md` has the
 palette and the rules for telling them apart.
+
+### When something else has to react
+
+Name a domain event when a fact in this model makes another Aggregate, another
+context, or a person act later. If nothing reacts to the fact, it's a state
+change, and it needs no event. A log line or an audit row isn't a domain event.
+The events in section 2 are facts in the story. The model keeps only the ones
+something reacts to.
+
+For each event, write:
+
+1. A past-tense name in the language, such as `Booking confirmed`.
+2. The identity of what it happened to, and when it happened.
+3. The facts a consumer needs, as they were at that moment. A consumer that
+   asks back later can read newer state than the event describes.
+4. Who consumes it, and what they do.
+
+Then ask what the consumer does when the event arrives late, twice, or out of
+order, and what happens if the change is saved and the event is lost. Each
+answer is a business rule or an open question, so the person who knows the
+domain decides it.
+
+An event that crosses a context is a contract. Answer section 3's relationship
+questions for that one crossing, and put the event on the Context Map.
+
+Naming an event doesn't require a message broker or Event Sourcing. If a
+quality such as latency or durability decides how it's delivered, that question
+goes to `architecture-design`.
 
 ## 5. Implementation feedback
 
