@@ -84,10 +84,17 @@ def set_edits_aside(run: Run) -> StateStoreResult | None:
 def restore_edits(run: Run) -> None:
     """Put back each edit that's set aside, unless the report has been edited
     since. Both are the user's then, so the older one stays where it is, and
-    the store prints its path."""
+    the store prints its path.
+
+    It also stays when a link is in the way. The rebase checks out what the
+    remote sent, and writing through its link would overwrite a file outside
+    the repository, or put the report where the next store would push it."""
+    top = Path(run.top).resolve()
     for edit in saved_edits(run):
         report = Path(run.top, edit.path)
-        if report.exists() or report.is_symlink():
+        if report.is_symlink() or report.parent.resolve() != (top / edit.path).parent:
+            continue
+        if report.exists():
             unchanged = run("--literal-pathspecs", "diff", "--quiet", "HEAD", "--", edit.path)
             tracked = run("--literal-pathspecs", "ls-files", "--error-unmatch", "--", edit.path)
             if unchanged.returncode or tracked.returncode:
