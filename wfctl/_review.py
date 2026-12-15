@@ -117,8 +117,9 @@ class NoRun(ReviewError):
 
 
 class RoundsUncountable(ReviewError):
-    """The issue's delivery record or tally is lost or broken. `remedy` is the
-    step that fixes it, printed under the reason."""
+    """The issue's delivery record or tally is lost or broken, or git can't read
+    the branch's earlier names. `remedy` is the step that fixes it, printed
+    under the reason."""
 
     def __init__(self, cause: _deliveries.DeliveryError) -> None:
         self.remedy = cause.remedy
@@ -146,7 +147,12 @@ class RoundCapReached(ReviewError):
     0 don't read as "run 4 of 3".
     """
 
-    def __init__(self, group: str, rounds: int, cap: int, since: str | None = None) -> None:
+    def __init__(
+        self, group: str, rounds: int, cap: int, since: str | None = None,
+        earlier: Mapping[str, int] | None = None,
+    ) -> None:
+        # The rounds among them that ran under each earlier name of the branch.
+        self.earlier = earlier or {}
         self.group = group
         self.rounds = rounds
         self.cap = cap
@@ -1459,7 +1465,7 @@ def start(
     with _start_lock(agent_dir, group.name), (
         _deliveries.issue_lock(issue) if issue else nullcontext()
     ):
-        ledger = round_ledger(agent_dir, tally_dir, issue)
+        ledger = round_ledger(repo_root, branch, agent_dir, tally_dir, issue, timeout)
         stands = ledger.standing(group.name, cap)
         rounds, limit, delivery = stands.used, stands.limit, ledger.delivery
         number_open = delivery.number if delivery else None
@@ -1478,7 +1484,7 @@ def start(
             tips = tuple(t for t in (signed, by_agent.sha if by_agent else None) if t)
             present = present_tips(repo_root, tips, timeout)
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
-                raise RoundCapReached(group.name, rounds, limit, since)
+                raise RoundCapReached(group.name, rounds, limit, since, stands.earlier)
             alone = next(
                 (
                     t for t in present
@@ -1755,6 +1761,8 @@ def read_sign_off(agent_dir: Path) -> _deliveries.SignOff | None:
 
     An older sign-off has no `authorization` either. No authorization existed
     when it was made, so it reads as 0, and so does one that isn't a whole count.
+    A missing or malformed `earlier` reads as none, so every run under an earlier
+    name still counts.
     """
     path = sign_off_path(agent_dir)
     if not path.exists():
@@ -1764,10 +1772,16 @@ def read_sign_off(agent_dir: Path) -> _deliveries.SignOff | None:
     if not isinstance(sha, str) or not sha:
         raise ReviewError(f"can't read {path}: no sha")
     rounds, authorization = record.get("rounds"), record.get("authorization")
+    earlier = record.get("earlier")
+    well_formed = isinstance(earlier, dict) and all(
+        isinstance(runs, dict) and all(_is_count(n) for n in runs.values())
+        for runs in earlier.values()
+    )
     return _deliveries.SignOff(
         sha,
         {g: n for g, n in rounds.items() if _is_count(n)} if isinstance(rounds, dict) else None,
         authorization if _is_count(authorization) else 0,
+        earlier if well_formed and isinstance(earlier, dict) else {},
     )
 
 
@@ -1785,8 +1799,7 @@ def latest_sign_off(agent_dir: Path) -> tuple[str | None, Mapping[str, int] | No
 @dataclass(frozen=True)
 class RoundLedger:
     """What decides how many rounds each group has left, read once for a
-    command. `delivery` is the issue's open one, or None for a branch with no
-    deliveries.
+    command. `deliveries` is empty for a branch with none.
 
     `review start`, status, and the agent's sign-off all ask `standing`, so
     they can't disagree about a group.
@@ -1794,14 +1807,38 @@ class RoundLedger:
 
     agent_dir: Path
     rounds_dir: Path
-    delivery: _deliveries.Delivery | None
+    branch: str | None
+    deliveries: tuple[_deliveries.Delivery, ...]
     signed: _deliveries.SignOff | None
+    names: tuple[_deliveries.EarlierName, ...]
+
+    @property
+    def delivery(self) -> _deliveries.Delivery | None:
+        """The open one."""
+        return self.deliveries[-1] if self.deliveries else None
 
     def standing(self, group: str, cap: int) -> _deliveries.Standing:
         return _deliveries.standing(
             group, _rounds_used(self.agent_dir, self.rounds_dir, group), cap,
             delivery=self.delivery, signed=self.signed,
+            earlier=_deliveries.runs_still_counted(
+                group, self.branch, self.names, deliveries=self.deliveries, signed=self.signed,
+            ),
         )
+
+    def unaccepted_names(self) -> list[str]:
+        """Each earlier name with a run the person's latest sign-off didn't
+        record, for this issue or another.
+
+        The agent can't sign off past one, since its check of the last run reads
+        only the current name's folder. Opening a delivery doesn't count here,
+        since it accepts nothing.
+        """
+        accepted = self.signed.earlier if self.signed else {}
+        return [
+            n.name for n in self.names
+            if any(runs > accepted.get(n.name, {}).get(group, 0) for group, runs in n.runs.items())
+        ]
 
     def since(self, group: str) -> str | None:
         """The sign-off `group`'s window starts at, or None when it starts at
@@ -1815,15 +1852,18 @@ class RoundLedger:
 
 
 def round_ledger(
-    agent_dir: Path, rounds_dir: Path, issue: _deliveries.Issue | None,
+    repo_root: Path, branch: str | None, agent_dir: Path, rounds_dir: Path,
+    issue: _deliveries.Issue | None, timeout: float | None = None,
 ) -> RoundLedger:
-    """Read the sign-off and the open delivery. Raises `RoundsUncountable` when
-    the issue's record or tally is lost or broken."""
+    """Read the sign-off, the deliveries, and the branch's earlier names. Raises
+    `RoundsUncountable` when the issue's record or tally is lost or broken, or
+    when git can't read the names."""
     try:
-        delivery = _deliveries.read_deliveries(issue)[-1] if issue else None
+        deliveries = _deliveries.read_deliveries(issue) if issue else ()
+        names = _deliveries.earlier_name_runs(repo_root, branch, timeout=timeout)
     except _deliveries.DeliveryError as e:
         raise RoundsUncountable(e) from e
-    return RoundLedger(agent_dir, rounds_dir, delivery, read_sign_off(agent_dir))
+    return RoundLedger(agent_dir, rounds_dir, branch, deliveries, read_sign_off(agent_dir), names)
 
 
 def signed_off(agent_dir: Path) -> str | None:
@@ -1853,6 +1893,7 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
 def sign_off(
     agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None, *,
     branch: str | None = None, authorization: int | None = None,
+    earlier: Mapping[str, Mapping[str, int]] | None = None,
 ) -> None:
     """Record a person's sign-off through `sha`, replacing any earlier one.
 
@@ -1867,7 +1908,9 @@ def sign_off(
     `rounds`, they are counted now in `agent_dir` alone.
 
     `authorization` is the issue's latest one, read with the counts, and the
-    rounds it added end here. None leaves the field out.
+    rounds it added end here. `earlier` is the runs under the branch's earlier
+    names, read then too, and they stop counting here. None leaves either field
+    out.
     """
     counts = dict(round_counts(agent_dir) if rounds is None else rounds)
     path = sign_off_path(agent_dir)
@@ -1875,6 +1918,8 @@ def sign_off(
     record: dict[str, object] = {"sha": sha, "at": utc_now(), "rounds": counts}
     if authorization is not None:
         record["authorization"] = authorization
+    if earlier is not None:
+        record["earlier"] = {name: dict(runs) for name, runs in earlier.items()}
     write_atomic(path, json.dumps(record, indent=2) + "\n")
     # The event log carries the counts too, so an edit to the file disagrees
     # with what the person signed, as a deleted run record leaves its
@@ -2357,14 +2402,19 @@ def pending_at_head(
                 pending=pending, since={}, capped=(), trunk_ref=trunk_ref,
                 error=None, remedy=None, first=first,
             )
-        cap, capped = _capped(repo_root, branch, agent_dir, pending, timeout)
+        cap, capped, past_a_rename = _capped(repo_root, branch, agent_dir, pending, timeout)
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
-        may_sign = bool(capped) and agent_may_sign(agent_dir, groups, pending, rounds_dir)
+        # Only the person's sign-off accepts runs under an earlier name, so no
+        # round leads to the agent's sign-off on such a branch either.
+        may_sign = bool(capped) and not past_a_rename and agent_may_sign(
+            agent_dir, groups, pending, rounds_dir,
+        )
         # A capped group never runs again, so another group's round can't
         # clear its blocker, and that round would be spent before the run
         # stops for the user anyway.
-        sign_off_open = bool(capped) and agent_sign_off_open(agent_dir) and not _capped_blocker(
-            agent_dir, groups, capped, rounds_dir,
+        sign_off_open = (
+            bool(capped) and not past_a_rename and agent_sign_off_open(agent_dir)
+            and not _capped_blocker(agent_dir, groups, capped, rounds_dir)
         )
         if may_sign and cap is not None and set(pending) <= set(capped):
             # The command recounts from the review notes too, and status
@@ -2474,9 +2524,10 @@ def _capped(
     agent_dir: Path,
     pending: Mapping[str, tuple[str, ...]],
     timeout: float | None,
-) -> tuple[int | None, tuple[str, ...]]:
-    """The trunk's round cap, and the pending groups that have started as many
-    rounds as it allows, counted the way `start` counts them.
+) -> tuple[int | None, tuple[str, ...], bool]:
+    """The trunk's round cap, the pending groups that have started as many
+    rounds as they may, counted the way `start` counts them, and whether the
+    branch has runs under an earlier name that the person hasn't accepted.
 
     The round folder is resolved with `create=False`, since status reads review
     state and never writes it. A sign-off covering a group's commits has
@@ -2491,13 +2542,14 @@ def _capped(
     finish and clear the group.
     """
     if not pending:
-        return None, ()
+        return None, (), False
     cap = trunk_rounds(repo_root, timeout, branch=branch).cap
     rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
     issue = _deliveries.issue_of(repo_root, branch, timeout=timeout)
-    ledger = round_ledger(agent_dir, rounds_dir, issue)
+    ledger = round_ledger(repo_root, branch, agent_dir, rounds_dir, issue, timeout)
     standings = {group: ledger.standing(group, cap) for group in pending}
-    return cap, tuple(g for g, stands in standings.items() if stands.used >= stands.limit)
+    capped = tuple(g for g, stands in standings.items() if stands.used >= stands.limit)
+    return cap, capped, bool(ledger.unaccepted_names())
 
 
 def _since(

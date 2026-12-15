@@ -377,8 +377,11 @@ def test_a_round_that_starts_while_a_delivery_opens_belongs_to_one_of_them(
 
     def slow_counts(*args: Any, **kwargs: Any) -> Any:
         found = counts(*args, **kwargs)
-        counted.set()
-        tallied.wait(timeout=1)
+        # Only the opening passes the issue's folder. Its look at the branch's
+        # earlier names calls this too, before it takes the lock.
+        if len(args) > 1:
+            counted.set()
+            tallied.wait(timeout=1)
         return found
 
     def watched_tally(*args: Any, **kwargs: Any) -> Any:

@@ -9079,6 +9079,8 @@ def review_start_cmd(
         raise typer.Exit(1)
     except _review.RoundCapReached as e:
         _say(f"✗ {e}")
+        for name, ran in e.earlier.items():
+            _say(f"  {ran} of them ran while this branch was named {name}")
         # An ordinary sign-off would also waive security and code, which a
         # first group stuck at the cap has no reason to cost.
         if any(g.first and g.name == e.group for g in groups):
@@ -9528,37 +9530,47 @@ def review_sign_off_cmd(
     rounds = _review.round_counts(
         agent_dir, resolve_round_dir(repo_root, branch, create=False),
     )
-    authorization = _latest_authorization(repo_root, branch)
+    authorization, earlier = _ended_by_sign_off(repo_root, branch)
     if not prompted:
         _typed_head_or_exit(head)
     # Under the lock the agent's sign-off takes for its last reads and its
     # write, so this one lands before those reads or after that write, never
     # between them. The prompt stays outside, since a person can take minutes.
     with holding_mode(agent_dir):
-        _review.sign_off(agent_dir, head, rounds, branch=branch, authorization=authorization)
+        _review.sign_off(
+            agent_dir, head, rounds, branch=branch, authorization=authorization, earlier=earlier,
+        )
     _say(f"✓ signed off through {head[:7]}")
     if _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)
 
 
-def _latest_authorization(repo_root: Path, branch: str) -> int | None:
-    """The number of the issue's latest authorization, which a person's
-    sign-off ends, or None for a branch with no deliveries.
+def _ended_by_sign_off(
+    repo_root: Path, branch: str,
+) -> tuple[int | None, dict[str, dict[str, int]] | None]:
+    """What a person's sign-off ends beside the rounds in its window: the
+    issue's latest authorization, and the runs under the branch's earlier names.
 
-    A record that can't be read gives None and a warning, not a refusal. The
-    user's decision about the commits doesn't depend on it.
+    Either one is None when there is none to end or it can't be read. The second
+    case warns and doesn't refuse, since the user's decision about the commits
+    doesn't depend on it.
     """
-    from wfctl.evidence import DeliveryError, issue_of, read_deliveries
+    from wfctl.evidence import DeliveryError, earlier_name_runs, issue_of, read_deliveries, runs_by_name
 
+    authorization, earlier = None, None
     issue = issue_of(repo_root, branch)
-    if issue is None:
-        return None
     try:
-        return max(d.last_authorization for d in read_deliveries(issue))
+        if issue is not None:
+            authorization = max(d.last_authorization for d in read_deliveries(issue))
     except DeliveryError as e:
         _say(f"⚠ {e}, so this sign-off couldn't end any added rounds")
         _say(f"  {e.remedy}")
-        return None
+    try:
+        earlier = runs_by_name(earlier_name_runs(repo_root, branch))
+    except DeliveryError as e:
+        _say(f"⚠ {e}, so the earlier rounds still count")
+        _say(f"  {e.remedy}")
+    return authorization, earlier
 
 
 def _say_review_error(error: Exception) -> None:
@@ -9677,7 +9689,14 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
         rounds_dir = resolve_round_dir(repo_root, branch, create=False)
-        ledger = _review.round_ledger(agent_dir, rounds_dir, issue_of(repo_root, branch))
+        ledger = _review.round_ledger(
+            repo_root, branch, agent_dir, rounds_dir, issue_of(repo_root, branch),
+        )
+        if names := ledger.unaccepted_names():
+            refuse(
+                f"✗ this branch ran reviews as {' and '.join(names)}, so a person has to sign off",
+                stop,
+            )
         since = f" since the sign-off at {person[:7]}" if person else " on this branch"
         for g in groups:
             if g.name not in owing:

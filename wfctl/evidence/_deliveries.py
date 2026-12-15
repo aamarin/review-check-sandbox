@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator, Mapping
+import re
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -25,6 +26,10 @@ from wfctl import core
 from wfctl.core import write_atomic
 
 RECORD_FILE = "deliveries.json"
+# What `git branch -m` and `git branch -c` write to the new name's reflog. The
+# rename tests run both commands, so they fail if git rewords these.
+_RENAME_ENTRY = re.compile(r"Branch: (renamed|copied) refs/heads/(\S+) to refs/heads/\S+")
+
 # In a tally folder, naming the round's delivery and branch.
 ROUND_FILE = "round.json"
 # In a run folder, naming the run's issue and delivery.
@@ -101,12 +106,28 @@ class SignOff:
 class Standing:
     """Where one group stands against the round cap. `count` is every round it
     started, `start` is where its window begins, and `used` and `limit` are what
-    a start compares."""
+    a start compares. `used` includes the rounds in `earlier`, by the name this
+    branch had when it ran them."""
 
     count: int
     start: int
     used: int
     limit: int
+    earlier: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class EarlierName:
+    """A name this branch had before, and the runs each group started under it.
+
+    `same_issue` runs are already in the issue's tally. `renamed` is False for a
+    name on the far side of a copy, since that branch can still be in use.
+    """
+
+    name: str
+    runs: Mapping[str, int]
+    same_issue: bool
+    renamed: bool
 
 
 def issue_of(
@@ -126,6 +147,100 @@ def issue_of(
     if key == "unknown":
         return None
     return Issue(key, core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout))
+
+
+# --- the branch's earlier names -------------------------------------------------------
+
+
+def _rename_entries(repo_root: Path, branch: str, timeout: float | None) -> list[tuple[str, str]]:
+    """Each rename or copy that led to `branch`, newest first, as what git did
+    and the name it did it from.
+
+    A name with no local branch has none, such as a detached HEAD. Git prints
+    nothing and exits 0 for a reflog it can't open, so a file that isn't empty
+    has to have printed something.
+    """
+    from wfctl import _review
+
+    ref = f"refs/heads/{branch}"
+    remedy = f"Fix what `git reflog show {branch}` reports, then run it again."
+    try:
+        exists = _review.git(
+            repo_root, "show-ref", "--verify", "--quiet", ref, timeout=timeout, answers=(0, 1),
+        )
+        if exists.returncode:
+            return []
+        shown = _review.git(repo_root, "reflog", "show", "--format=%gs", ref, "--", timeout=timeout)
+        if not shown.stdout.strip():
+            named = _review.git(repo_root, "rev-parse", "--git-path", f"logs/{ref}", timeout=timeout)
+            log = repo_root / named.stdout.strip()
+            if log.exists() and log.read_bytes().strip():
+                raise OSError(f"git read no entries from {log}")
+    except (_review.ReviewError, OSError) as e:
+        raise DeliveryError(f"can't read the earlier names of {branch}: {e}", remedy) from e
+    found = (_RENAME_ENTRY.fullmatch(line.strip()) for line in shown.stdout.splitlines())
+    return [(m.group(1), m.group(2)) for m in found if m]
+
+
+def earlier_name_runs(
+    repo_root: Path, branch: str | None, *, timeout: float | None = None,
+) -> tuple[EarlierName, ...]:
+    """Every name `branch` had before, with the runs stored under it.
+
+    Skips the current name, which a rename back can leave in the reflog, and any
+    name that shares the current branch's state folder, since those runs are
+    already counted.
+    """
+    from wfctl import _review, tracker
+
+    if branch is None:
+        return ()
+    pattern = tracker.load_key_pattern(repo_root)
+    issue = core.extract_issue_key(branch, pattern)
+    own = core.resolve_agent_dir(repo_root, branch, create=False, timeout=timeout)
+    found: dict[str, EarlierName] = {}
+    renamed = True
+    for change, name in _rename_entries(repo_root, branch, timeout):
+        # Everything older than a copy belongs to the branch it was copied from.
+        renamed = renamed and change == "renamed"
+        folder = core.resolve_agent_dir(repo_root, name, create=False, timeout=timeout)
+        if name == branch or name in found or folder == own:
+            continue
+        found[name] = EarlierName(
+            name, _review.round_counts(folder),
+            same_issue=issue != "unknown" and core.extract_issue_key(name, pattern) == issue,
+            renamed=renamed,
+        )
+    return tuple(found.values())
+
+
+def runs_by_name(names: Sequence[EarlierName]) -> dict[str, dict[str, int]]:
+    """What a sign-off or an opening records as `earlier`."""
+    return {n.name: dict(n.runs) for n in names if n.runs}
+
+
+def runs_still_counted(
+    group: str, branch: str | None, names: Sequence[EarlierName], *,
+    deliveries: Sequence[Delivery], signed: SignOff | None,
+) -> dict[str, int]:
+    """`group`'s runs under each earlier name that no decision by the user has
+    ended, leaving out those the issue's tally holds.
+
+    The user's sign-off ends the runs it recorded, and so does every delivery
+    this branch opened, under this name or one it was renamed from.
+    """
+    own_names = {branch, *(n.name for n in names if n.renamed)}
+    ended = [d.earlier for d in deliveries if d.branch in own_names]
+    if signed is not None:
+        ended.append(signed.earlier)
+    left = {
+        n.name: n.runs.get(group, 0) - max((e.get(n.name, {}).get(group, 0) for e in ended), default=0)
+        for n in names if not n.same_issue
+    }
+    return {name: runs for name, runs in left.items() if runs > 0}
+
+
+# --- the record -----------------------------------------------------------------------
 
 
 @contextmanager
@@ -148,9 +263,6 @@ def issue_lock(issue: Issue) -> Iterator[None]:
     finally:
         # Closing the descriptor is what releases the lock.
         os.close(fd)
-
-
-# --- the record ---------------------------------------------------------------------
 
 
 class _Broken(Exception):
@@ -319,7 +431,7 @@ def open_first(issue: Issue) -> Delivery:
 
 def open_delivery(repo_root: Path, branch: str) -> Delivery:
     """Open the next delivery of the issue `branch` names, starting at each
-    group's count now.
+    group's count now, and ending the rounds it ran under earlier names.
 
     The tally is brought up to those counts first. A branch reviewed before the
     tally existed has more runs than the tally shows, and the next start would
@@ -331,6 +443,7 @@ def open_delivery(repo_root: Path, branch: str) -> Delivery:
     if issue is None:
         raise ValueError(f"{branch!r} has no deliveries")
     agent_dir = core.resolve_agent_dir(repo_root, branch)
+    names = earlier_name_runs(repo_root, branch)
     with issue_lock(issue):
         deliveries = read_deliveries(issue)
         counts = _review.round_counts(agent_dir, issue.folder)
@@ -339,6 +452,7 @@ def open_delivery(repo_root: Path, branch: str) -> Delivery:
         opened = Delivery(
             deliveries[-1].number + 1, _utc_now(), counts,
             authorization=max(d.last_authorization for d in deliveries) + 1, branch=branch,
+            earlier=runs_by_name(names),
         )
         _write(issue, (*deliveries, opened))
     return opened
@@ -362,9 +476,11 @@ def name_run(folder: Path, issue: Issue, delivery: Delivery) -> None:
 
 def standing(
     group: str, count: int, cap: int, *, delivery: Delivery | None, signed: SignOff | None,
+    earlier: Mapping[str, int] | None = None,
 ) -> Standing:
     """Where `group` stands after `count` rounds. `delivery` is the open one, or
     None for a branch with no deliveries, which counts every round it started.
+    `earlier` is what `runs_still_counted` returns.
 
     A sign-off count above `count` is ignored. No path in wfctl writes one, since
     both only grow, and read as written it would give the group a window the cap
@@ -377,4 +493,6 @@ def standing(
     start = max(opened_at, signed_at if signed_at <= count else 0)
     ended = signed.authorization if signed else 0
     added = sum(a.rounds for a in delivery.added if a.authorization > ended) if delivery else 0
-    return Standing(count, start, count - start, cap + added if cap else 0)
+    earlier = earlier or {}
+    used = count - start + sum(earlier.values())
+    return Standing(count, start, used, cap + added if cap else 0, earlier)

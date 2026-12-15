@@ -538,11 +538,11 @@ def test_a_rename_before_any_review_costs_nothing(repo: Path) -> None:
 
 
 def test_a_branch_with_no_reflog_counts_as_before(repo: Path) -> None:
-    """C74 of #1207. Git recorded no rename, so wfctl can't see one."""
+    """C74 of #1207. Git forgets a rename when its entry expires, and wfctl can't
+    see one that git doesn't record."""
     start_rounds(2)
-    git(repo, "config", "core.logAllRefUpdates", "false")
-    git(repo, "reflog", "expire", "--expire=now", "--all")
     git(repo, "branch", "-m", NEW)
+    git(repo, "reflog", "expire", "--expire=now", "--all")
 
     assert "round 1 of 4" in run("review", "start", "security").output
 
