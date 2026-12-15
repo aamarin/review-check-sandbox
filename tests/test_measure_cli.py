@@ -231,19 +231,20 @@ def test_a_shared_state_folder_counts_only_the_measured_branchs_installs_and_ver
 
 
 def test_a_shared_state_folder_keeps_every_kind_of_event_the_summary_reads(
-        measured: Measured) -> None:
+        measured: Measured, monkeypatch: pytest.MonkeyPatch) -> None:
     """Leaving out other branches' events must not cost the branch its own
     step, stop, and sign-off events, nor its PR, which the tracker names and
     no log does."""
     own = ("start", "resume", "end", "sign-off", "review-start", "review-sign-off",
            "review-first-sign-off", "review-agent-sign-off", "session-restart-send")
     b.write_events(measured.state, [_event(i + 2, name, b.BRANCH) for i, name in enumerate(own)])
+    monkeypatch.setattr(_sources, "read_text", lambda *args: ("#41 title", 0))
 
     measured.run()
 
     rows = [json.loads(line) for line in
             (measured.folder / "measurement-records.jsonl").read_text().splitlines()[1:]]
-    assert sorted(r["event"] for r in rows if r["kind"] == "event") == sorted(own)
+    assert sorted(r["event"] for r in rows if r["kind"] == "event") == sorted((*own, "pr-open"))
 
 
 @pytest.mark.parametrize("unnamed", [{}, {"branch": None}, {"branch": 7}], ids=["absent", "null", "number"])
