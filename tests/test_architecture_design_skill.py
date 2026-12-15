@@ -98,6 +98,7 @@ _NO_LAYERS = r"(without requiring|(doesn't|does not) require) its layers"
 _NO_ADAPTER = rf"{_NOT} ask for an adapter test where no adapter exists"
 _NO_SUBSTITUTE = r"one check (doesn't|does not|can't) stand in for another"
 _UNRUN = r"check nobody has run stays an assumption"
+_ADDS_CHECKS = r"add to the fitness function above and never replace it"
 _NO_RECORD = r"moves no boundary[^.]*needs no level-2 record"
 
 
@@ -174,11 +175,14 @@ def test_step_5_pairs_each_approach_with_its_own_checks() -> None:
 
 def test_step_5_asks_only_for_the_checks_the_approach_owes() -> None:
     """An adapter test demanded of a design with no adapter is how the guidance
-    would grow the structure it tells agents to leave out.
+    would grow the structure it tells agents to leave out. The limit covers this
+    list only, since a bare "no others" would also cancel the fitness function
+    the paragraph above asks for.
     """
     text = " ".join(_checking())
 
-    assert _says(r"what the chosen approach uses, and no others", text)
+    assert _says(r"from this list, name only the checks for what the chosen approach uses", text)
+    assert _says(_ADDS_CHECKS, text)
     assert _says(_NO_ADAPTER, text)
     assert _says(_NO_SUBSTITUTE, text)
     assert _says(_UNRUN, text)
@@ -237,6 +241,7 @@ def test_step_3_says_separating_a_rule_needs_no_level_2_record() -> None:
         (_NO_LAYERS, "Dependencies point toward the rule, requiring its layers."),
         (_NO_ADAPTER, "Ask for an adapter test where no adapter exists."),
         (_NO_SUBSTITUTE, "One check can stand in for another."),
+        (_ADDS_CHECKS, "Name the checks for what the chosen approach uses, and no others."),
         (_UNRUN, "A check nobody has run counts as evidence."),
         (
             _NO_RECORD,

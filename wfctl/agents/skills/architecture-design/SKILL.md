@@ -299,7 +299,8 @@ breaks it, or say why none can exist and the rule stays prose
 who writes the test for it, the provider or the consumer. The term is Ford,
 Parsons, Kua, and Sadalage's, *Building Evolutionary Architectures*, ch. 2.
 
-Name the checks for what the chosen approach uses, and no others:
+From this list, name only the checks for what the chosen approach uses. They add
+to the fitness function above and never replace it:
 
 1. **Functional separation**: the rule on its own, and its integration with the
    surrounding application.
