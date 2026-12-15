@@ -10,6 +10,7 @@ through".
 from __future__ import annotations
 
 import json
+import subprocess
 import types
 from pathlib import Path
 
@@ -468,6 +469,89 @@ def test_the_bare_command_reads_on_a_branch_that_names_no_issue(
     _refuse_the_issue(monkeypatch, *_NO_KEY)
 
     assert _show()[0] == "auto-approve off"
+
+
+# --- an approval that doesn't count for this branch (#1212) ---
+
+_AGAIN = "  Run wfctl auto-approve on to turn it on for this branch."
+
+
+def _save_approvals(storyctl_dir: types.SimpleNamespace, reason: str) -> None:
+    """Save an auto-approve and a sign-off that don't count, for `reason`."""
+    repo, own = storyctl_dir.repo_root, storyctl_dir.agent_dir
+    fields = {"branch_id": "b" * 32} if reason == "earlier-branch" else {}
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "branch.418-storyctl.wfctl-id", "a" * 32], check=True,
+    )
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    _write_mode_event(own, auto_approve=True, session="me", **fields)
+    (own / evidence.MODE_NAME).write_text(json.dumps({"auto_approve": True, **fields}))
+    (own / "reviews").mkdir()
+    (own / "reviews" / "sign-off.json").write_text(
+        json.dumps({"sha": head, "rounds": {"code": 4}, **fields}))
+
+
+@pytest.mark.parametrize("reason, why", [
+    ("earlier-branch", "it was turned on for an earlier branch with this name"),
+    ("no-branch-id", "it was turned on before wfctl recorded which branch it was for"),
+])
+def test_the_bare_command_says_why_a_saved_grant_doesnt_count(
+    storyctl_dir: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reason: str, why: str,
+) -> None:
+    """C41 and C60. Without the reason, the mode looks like it turned itself off.
+    `turned off outside wfctl` and `no grant on record` are both untrue here, so
+    neither prints."""
+    _session(monkeypatch, "me")
+    _save_approvals(storyctl_dir, reason)
+
+    assert _show() == [f"auto-approve off — {why}", _AGAIN]
+
+
+@pytest.mark.parametrize("reason, grant, sign_off", [
+    ("earlier-branch", "it was turned on for an earlier branch with this name",
+     "it was for an earlier branch with this name"),
+    ("no-branch-id", "it was turned on before wfctl recorded which branch it was for",
+     "it doesn't record which branch it was for"),
+])
+def test_status_says_why_each_saved_approval_doesnt_count(
+    storyctl_dir: types.SimpleNamespace, reason: str, grant: str, sign_off: str,
+) -> None:
+    """C41."""
+    _save_approvals(storyctl_dir, reason)
+
+    lines = runner.invoke(app, ["status"]).output.splitlines()
+
+    assert f"auto-approve off — {grant}" in lines
+    assert lines[lines.index(f"auto-approve off — {grant}") + 1] == _AGAIN
+    assert (
+        "The last sign-off covers its commits but opens no more review rounds, since "
+        f"{sign_off}."
+    ) in lines
+
+
+@pytest.mark.parametrize("reason", ["earlier-branch", "no-branch-id"])
+def test_the_status_payload_lists_each_approval_that_doesnt_count(
+    storyctl_dir: types.SimpleNamespace, reason: str,
+) -> None:
+    """C58. An agent reads the payload and not the screen, and has to be able to
+    tell the user why the run stopped being unattended."""
+    _save_approvals(storyctl_dir, reason)
+
+    assert _payload().get("uncounted_approvals") == [
+        {"approval": "auto-approve", "reason": reason},
+        {"approval": "sign-off", "reason": reason},
+    ]
+
+
+def test_the_status_payload_lists_nothing_when_every_approval_counts(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C58. An empty list, so a reader can tell it from a wfctl too old to say."""
+    runner.invoke(app, ["auto-approve", "on"])
+
+    assert _payload().get("uncounted_approvals") == []
 
 
 # --- User Story 4: find out an existing repo is missing the grant line ---

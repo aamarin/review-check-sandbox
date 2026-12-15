@@ -14,7 +14,10 @@ status prints rather than over a hand-made dict.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
+import time
 import types
 from pathlib import Path
 from typing import Callable
@@ -515,3 +518,29 @@ def test_a_cwd_outside_any_repository_lets_the_stop_through(tmp_path: Path) -> N
     """[O1]. A session opened outside a git repository has no state dir, so
     auto-approve can't be on there."""
     assert _run(tmp_path, _no_status) is None
+
+
+def test_an_id_lookup_that_hangs_lets_the_stop_through_and_says_so(
+    repo: types.SimpleNamespace, tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C48 of #1212 [O37]. The hook reads the branch's ID at every reply end. Git
+    stuck there would hold the session, and reading that as "off" in silence would
+    leave the run idle with no reason given. Only that lookup hangs, so the test
+    can't pass on another git call's failure."""
+    tools = tmp_path_factory.mktemp("tools")
+    (tools / "git").write_text(
+        '#!/bin/sh\ncase "$*" in *wfctl-id*) exec sleep 30;; esac\n'
+        f'exec "{shutil.which("git")}" "$@"\n'
+    )
+    (tools / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    before = time.monotonic()
+
+    out = _run(repo.repo_root, _status(_payload()))
+
+    assert out == {"systemMessage": (
+        "Stopped: the auto-continue hook couldn't read this branch's git settings "
+        "within 2 seconds."
+    )}
+    assert time.monotonic() - before < 10

@@ -122,6 +122,25 @@ def test_at_the_cap_it_signs_off_writes_its_note_and_sends_it(
     assert _review.pending_at_head(repo, "637-x").pending == {}
 
 
+def test_a_deleted_branchs_grant_signs_nothing_off_on_a_new_one(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """C35 of #1212. The old grant is still the newest mode event in the folder the
+    new `637-x` inherits. The new branch has run its rounds, so the grant is the
+    only thing left to refuse on."""
+    assert run("auto-approve", "on").exit_code == 0
+    git(repo, "checkout", "-q", "main")
+    git(repo, "branch", "-D", "637-x")
+    git(repo, "checkout", "-q", "-b", "637-x")
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert "runs only while auto-approve is on, and it's off" in result.output
+    assert not (state(tmp_path) / "reviews" / "agent-sign-off.json").exists()
+
+
 def test_the_agents_sign_off_names_its_branch_in_the_log(tmp_path: Path, repo: Path) -> None:
     """`wfctl timings` groups events by the branch each one names, so a sign-off
     that names none counts for no branch (#1196)."""

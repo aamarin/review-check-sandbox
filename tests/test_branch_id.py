@@ -1,0 +1,550 @@
+"""An approval counts only for the branch it was given to (#1212).
+
+A state folder is named after its branch, and deleting a branch leaves the folder
+behind. A new branch with the same name got the old one's auto-approve and its
+extra review rounds. Each approval now saves the branch's ID, which git deletes
+with the branch and moves with a rename (`approvals-carry-branch-id`).
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import types
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from tests.conftest import git_repo
+from tests.test_review import commit, git, push_to_main
+from wfctl import _review
+from wfctl.cli import app
+from wfctl.core import _paths
+
+pytestmark = pytest.mark.usefixtures("ask_rules_installed")
+
+BRANCH = "11-aaa"
+WFCTL = str(Path(sys.executable).parent / "wfctl")
+
+
+@pytest.fixture
+def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+
+
+@pytest.fixture(params=["shared", "default"])
+def worktrees(
+    request: pytest.FixtureRequest, shared_worktrees: types.SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> types.SimpleNamespace:
+    """`shared_worktrees` with `WFCTL_STATE_DIR` set and unset, since the folder
+    outlives its branch in both setups."""
+    if request.param == "default":
+        monkeypatch.delenv("WFCTL_STATE_DIR")
+    return shared_worktrees
+
+
+def state(found: types.SimpleNamespace, branch: str = BRANCH) -> Path:
+    return _paths.resolve_agent_dir(found.repo, branch)
+
+
+def recreate(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    """Delete `branch` and make a new one with its name, on the same commit."""
+    path = found.paths[branch]
+    git(found.repo, "worktree", "remove", "--force", str(path))
+    git(found.repo, "branch", "-D", branch)
+    git(found.repo, "worktree", "add", "-q", "-b", branch, str(path), found.head)
+
+
+def ok(found: types.SimpleNamespace, branch: str, *args: str, input: str | None = None) -> str:
+    result = found.run(branch, *args, input=input)
+    assert result.exit_code == 0, result.output
+    output: str = result.output
+    return output
+
+
+def auto_approve(found: types.SimpleNamespace, branch: str = BRANCH) -> object:
+    return json.loads(ok(found, branch, "status", "--json"))["auto_approve"]
+
+
+def use_the_rounds(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    for _ in range(4):
+        ok(found, branch, "review", "start", "code")
+
+
+def sign_off(found: types.SimpleNamespace, branch: str = BRANCH) -> str:
+    head = git(found.paths[branch], "rev-parse", "HEAD")
+    return ok(found, branch, "review", "sign-off", input=f"{head[:7]}\n")
+
+
+def refused_at_the_cap(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    result = found.run(branch, "review", "start", "code")
+    assert result.exit_code == 1, result.output
+    assert "code has run 4 of 4 rounds" in result.output
+
+
+def owed(found: types.SimpleNamespace, branch: str = BRANCH) -> tuple[str, ...]:
+    """The commits `code` still has to review at the branch's tip."""
+    return _review.pending_at_head(found.paths[branch], branch).pending.get("code", ())
+
+
+def saved_id(repo: Path, branch: str = BRANCH) -> str | None:
+    found = subprocess.run(
+        ["git", "-C", str(repo), "config", "--local", f"branch.{branch}.wfctl-id"],
+        capture_output=True, text=True,
+    )
+    return found.stdout.strip() or None
+
+
+@contextmanager
+def locked_settings(repo: Path) -> Iterator[None]:
+    """Leave git's settings locked, as a writer that was killed does."""
+    lock = repo / ".git" / "config.lock"
+    lock.touch()
+    try:
+        yield
+    finally:
+        lock.unlink()
+
+
+@contextmanager
+def read_only(path: Path) -> Iterator[None]:
+    mode = path.stat().st_mode
+    path.chmod(0o555 if path.is_dir() else 0o444)
+    try:
+        if os.access(path, os.W_OK):
+            pytest.skip("this user can write to a read-only path")
+        yield
+    finally:
+        path.chmod(mode)
+
+
+# --- a reused name ----------------------------------------------------------------
+
+
+def test_a_new_branch_with_a_deleted_ones_name_has_auto_approve_off(
+    worktrees: types.SimpleNamespace,
+) -> None:
+    """C31. Nobody turned it on for this branch."""
+    ok(worktrees, BRANCH, "auto-approve", "on")
+    assert auto_approve(worktrees) is True
+
+    recreate(worktrees)
+
+    assert auto_approve(worktrees) is False
+
+
+def test_a_branch_renamed_to_a_deleted_ones_name_gets_none_of_its_approvals(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C32. The renamed branch has an ID of its own, so a check for any ID at all
+    would let the old approvals through."""
+    found = shared_worktrees
+    ok(found, BRANCH, "auto-approve", "on")
+    use_the_rounds(found)
+    sign_off(found)
+    git(found.repo, "worktree", "remove", "--force", str(found.paths[BRANCH]))
+    git(found.repo, "branch", "-D", BRANCH)
+    ok(found, "22-bbb", "auto-approve", "on")
+    git(found.paths["22-bbb"], "branch", "-m", BRANCH)
+    commit(found.paths["22-bbb"], "later")
+
+    assert auto_approve(found, "22-bbb") is False
+    refused_at_the_cap(found, "22-bbb")
+
+
+def test_a_reused_name_gets_no_rounds_from_the_old_sign_off(
+    worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C33. The sign-off still covers the commit it named, since a person did
+    approve that commit."""
+    use_the_rounds(worktrees)
+    sign_off(worktrees)
+    recreate(worktrees)
+
+    assert worktrees.head not in owed(worktrees)
+    commit(worktrees.paths[BRANCH], "later")
+    refused_at_the_cap(worktrees)
+
+
+def test_one_project_name_in_two_places_shares_no_auto_approve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C36. Both repositories are named `app`, so they get the same folder."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "shared"))
+    for name in ("WFCTL_BRANCH", "WFCTL_REPO_ROOT", "WFCTL_SPEC_DIR", "WFCTL_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    answers = []
+    repos = [git_repo(tmp_path / parent / "app") for parent in ("one", "two")]
+    for repo in repos:
+        git(repo, "checkout", "-q", "-b", BRANCH)
+    monkeypatch.chdir(repos[0])
+    assert CliRunner().invoke(app, ["auto-approve", "on"]).exit_code == 0
+    for repo in repos:
+        monkeypatch.chdir(repo)
+        result = CliRunner().invoke(app, ["status", "--json"])
+        answers.append(json.loads(result.output)["auto_approve"])
+
+    assert answers == [True, False]
+
+
+# --- approvals with no usable ID --------------------------------------------------
+
+
+def write_approvals(found: types.SimpleNamespace, **fields: object) -> None:
+    """Save an auto-approve and a sign-off with `fields` added to each."""
+    own = state(found)
+    (own / "reviews").mkdir(parents=True, exist_ok=True)
+    (own / "mode.json").write_text(json.dumps({"auto_approve": True, **fields}))
+    with (own / "events.jsonl").open("a") as log:
+        log.write(json.dumps({
+            "ts": "2026-12-01T00:00:00Z", "event": "mode", "auto_approve": True, **fields,
+        }) + "\n")
+    (own / "reviews" / "sign-off.json").write_text(json.dumps({
+        "sha": found.head, "at": "2026-12-01T00:00:00Z", "rounds": {"code": 4}, **fields,
+    }))
+
+
+@pytest.mark.parametrize("has_id", [True, False])
+def test_an_approval_that_names_no_branch_is_given_again(
+    shared_worktrees: types.SimpleNamespace, has_id: bool,
+) -> None:
+    """C34. An older wfctl saved it, and wfctl can't tell which branch it was
+    for."""
+    found = shared_worktrees
+    if has_id:
+        git(found.repo, "config", f"branch.{BRANCH}.wfctl-id", "a" * 32)
+    use_the_rounds(found)
+    write_approvals(found)
+
+    assert auto_approve(found) is False
+    assert found.head not in owed(found)
+    commit(found.paths[BRANCH], "later")
+    refused_at_the_cap(found)
+    ok(found, BRANCH, "auto-approve", "on")
+    assert auto_approve(found) is True
+
+
+@pytest.mark.parametrize("in_git", ["a" * 32, ""])
+@pytest.mark.parametrize("value", [None, 7, ""])
+def test_a_value_that_is_no_id_grants_nothing(
+    shared_worktrees: types.SimpleNamespace, value: object, in_git: str,
+) -> None:
+    """C54. An empty ID in both places would match if they were only compared."""
+    found = shared_worktrees
+    git(found.repo, "config", f"branch.{BRANCH}.wfctl-id", in_git)
+    use_the_rounds(found)
+    write_approvals(found, branch_id=value)
+
+    assert auto_approve(found) is False
+    commit(found.paths[BRANCH], "later")
+    refused_at_the_cap(found)
+
+
+@pytest.mark.parametrize("name", ["mode.json", "reviews/sign-off.json"])
+def test_an_approval_that_isnt_json_grants_nothing_and_crashes_nothing(
+    shared_worktrees: types.SimpleNamespace, terminal: None, name: str,
+) -> None:
+    """C54. `wfctl status` now reads the sign-off to say why it doesn't count,
+    and a damaged file mustn't stop the screen that reports it."""
+    found = shared_worktrees
+    ok(found, BRANCH, "auto-approve", "on")
+    use_the_rounds(found)
+    sign_off(found)
+    (state(found) / name).write_text("{")
+    commit(found.paths[BRANCH], "later")
+
+    ok(found, BRANCH, "status")
+    ok(found, BRANCH, "start")
+    if name == "mode.json":
+        assert auto_approve(found) is False
+    else:
+        assert found.run(BRANCH, "review", "start", "code").exit_code == 1
+        assert _review.runs_started(state(found), "code") == 4
+
+
+# --- the same branch keeps its approvals ------------------------------------------
+
+
+@pytest.mark.parametrize("change", ["rebase", "restart", "add the worktree again"])
+def test_a_branch_keeps_its_own_approvals(
+    shared_worktrees: types.SimpleNamespace, terminal: None, tmp_path: Path, change: str,
+) -> None:
+    """C37. A check that asked again after any of these would stop an unattended
+    run halfway."""
+    found, path = shared_worktrees, shared_worktrees.paths[BRANCH]
+    ok(found, BRANCH, "auto-approve", "on")
+    use_the_rounds(found)
+    sign_off(found)
+    if change == "rebase":
+        push_to_main(tmp_path, found.repo, "upstream")
+        git(path, "rebase", "-q", "origin/main")
+    elif change == "restart":
+        ok(found, BRANCH, "start")
+    else:
+        git(found.repo, "worktree", "remove", "--force", str(path))
+        git(found.repo, "worktree", "add", "-q", str(path), BRANCH)
+    commit(path, "later")
+
+    assert auto_approve(found) is True
+    assert "round 1 of 4" in ok(found, BRANCH, "review", "start", "code")
+
+
+def test_auto_approve_from_the_creation_hook_counts_for_the_new_branch(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """C38. The hook runs before the branch has had any session."""
+    ok(shared_worktrees, BRANCH, "auto-approve", "on")
+    ok(shared_worktrees, BRANCH, "start")
+
+    assert auto_approve(shared_worktrees) is True
+
+
+# --- an ID that can't be saved ----------------------------------------------------
+
+
+@pytest.mark.parametrize("cause", ["locked", "read-only"])
+def test_auto_approve_stays_off_when_the_id_cant_be_saved(
+    shared_worktrees: types.SimpleNamespace, cause: str,
+) -> None:
+    """C39. A grant with no ID would read as on here and as off everywhere else."""
+    found = shared_worktrees
+    blocked = (
+        locked_settings(found.repo) if cause == "locked" else read_only(found.repo / ".git")
+    )
+    with blocked:
+        result = found.run(BRANCH, "auto-approve", "on")
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[0] == (
+        "✗ Couldn't turn auto-approve on: wfctl can't save this branch's ID in git's settings"
+    )
+    assert "could not lock config file" in result.output
+    assert auto_approve(found) is False
+
+
+def release_branch(found: types.SimpleNamespace, name: str, start: str) -> str:
+    """Push `name` and leave it checked out nowhere, and return its tip."""
+    tip = git(found.repo, "rev-parse", start)
+    git(found.repo, "branch", "-f", name, tip)
+    git(found.repo, "push", "-q", "-f", "origin", name)
+    found.paths["main"] = found.repo
+    return tip
+
+
+def test_a_release_sign_off_covers_its_commits_with_no_id(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C40. A release must not wait on git's settings."""
+    found = shared_worktrees
+    tip = release_branch(found, "release/v9.9.9", BRANCH)
+    with locked_settings(found.repo):
+        ok(found, "main", "review", "sign-off", "--branch", "release/v9.9.9",
+           input=f"{tip[:7]}\n")
+
+    assert _review.pending_at_head(found.repo, "release/v9.9.9", head=tip).pending == {}
+
+
+def test_a_sign_off_with_no_id_covers_its_commits_and_opens_no_rounds(
+    worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C53. The blocker from the first plan review. The user has to hear that no
+    round opened, or the next refusal looks like a lost sign-off."""
+    use_the_rounds(worktrees)
+    with locked_settings(worktrees.repo):
+        said = sign_off(worktrees)
+
+        assert f"✓ signed off through {worktrees.head[:7]}" in said
+        warned = [
+            line for line in said.splitlines()
+            if line.startswith("⚠ This sign-off covers its commits but opens no more review rounds: ")
+        ]
+        assert len(warned) == 1, said
+        assert "could not lock config file" in warned[0]
+        saved = json.loads((state(worktrees) / "reviews" / "sign-off.json").read_text())
+        assert "branch_id" not in saved
+        assert worktrees.head not in owed(worktrees)
+        commit(worktrees.paths[BRANCH], "later")
+        refused_at_the_cap(worktrees)
+
+
+def test_a_sign_off_that_cant_be_saved_covers_nothing_and_says_so(
+    worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C53. The command must not name a commit as covered when no file says it."""
+    use_the_rounds(worktrees)
+    with read_only(state(worktrees) / "reviews"):
+        result = worktrees.run(BRANCH, "review", "sign-off", input=f"{worktrees.head[:7]}\n")
+
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    failed = [line for line in result.output.splitlines() if line.startswith("✗ ")]
+    assert len(failed) == 1 and "Couldn't save the sign-off" in failed[0], result.output
+    assert "Permission denied" in failed[0]
+    assert "signed off through" not in result.output
+    assert worktrees.head in owed(worktrees)
+
+
+def test_a_sign_off_saved_without_its_event_says_which_part_failed(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C53. The file is what wfctl reads, so the sign-off stands. Saying it
+    failed would send the user to sign off again."""
+    found = shared_worktrees
+    use_the_rounds(found)
+    with read_only(state(found) / "events.jsonl"):
+        result = found.run(BRANCH, "review", "sign-off", input=f"{found.head[:7]}\n")
+
+    assert result.exit_code == 0, result.output
+    assert f"✓ signed off through {found.head[:7]}" in result.output
+    assert "⚠ The sign-off is saved, but its event isn't: " in result.output
+    assert found.head not in owed(found)
+    commit(found.paths[BRANCH], "later")
+    assert "round 1 of 4" in ok(found, BRANCH, "review", "start", "code")
+
+
+def test_a_sign_off_for_another_branch_saves_that_branchs_id(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """The `main` checkout signs off for `11-aaa`. With the ID of the branch
+    checked out there, the rounds would never open."""
+    found = shared_worktrees
+    use_the_rounds(found)
+    git(found.paths[BRANCH], "push", "-q", "-u", "origin", BRANCH)
+    found.paths["main"] = found.repo
+    ok(found, "main", "review", "sign-off", "--branch", BRANCH, input=f"{found.head[:7]}\n")
+    commit(found.paths[BRANCH], "later")
+
+    assert "round 1 of 4" in ok(found, BRANCH, "review", "start", "code")
+    saved = json.loads((state(found) / "reviews" / "sign-off.json").read_text())
+    assert saved.get("branch_id") is not None
+    assert saved["branch_id"] == saved_id(found.repo)
+    assert saved_id(found.repo, "main") is None
+
+
+# --- no ID for a branch that doesn't exist ----------------------------------------
+
+
+@pytest.mark.parametrize("where", ["a branch not made yet", "a detached HEAD"])
+def test_auto_approve_needs_a_branch_that_exists(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, where: str,
+) -> None:
+    """C50. Git saves a setting for a branch that doesn't exist, and a branch made
+    later with that name would start with the approval."""
+    found = shared_worktrees
+    if where == "a detached HEAD":
+        git(found.paths[BRANCH], "checkout", "-q", "--detach")
+    else:
+        monkeypatch.setenv("WFCTL_BRANCH", "11-later")
+
+    result = found.run(BRANCH, "auto-approve", "on")
+
+    assert result.exit_code == 1, result.output
+    assert "wfctl-id" not in (found.repo / ".git" / "config").read_text()
+
+
+def test_a_sign_off_on_a_detached_head_covers_its_commits_and_opens_no_rounds(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """C50. There's no branch to give the rounds to."""
+    found = shared_worktrees
+    git(found.paths[BRANCH], "checkout", "-q", "--detach")
+
+    said = sign_off(found)
+
+    assert "⚠ This sign-off covers its commits but opens no more review rounds: " in said
+    name = _paths.resolve_branch(found.paths[BRANCH])
+    assert found.head not in owed_at(found, name)
+    assert "wfctl-id" not in (found.repo / ".git" / "config").read_text()
+
+
+def owed_at(found: types.SimpleNamespace, name: str) -> tuple[str, ...]:
+    return _review.pending_at_head(found.paths[BRANCH], name).pending.get("code", ())
+
+
+# --- approvals saved at the same moment -------------------------------------------
+
+
+def outside(**over: str) -> dict[str, str]:
+    """The environment of a wfctl in another terminal, with no agent's marker."""
+    agents = ("CLAUDECODE", "BOBSHELL_CLI", "WFCTL_AGENT", "WFCTL_SESSION_ID")
+    return {**{k: v for k, v in os.environ.items() if k not in agents}, **over}
+
+
+def test_auto_approve_turned_on_for_twenty_branches_at_once_all_count(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """C46. `git config` fails at once when another writer holds the lock, and
+    creating several worktrees together runs this for each."""
+    root = shared_worktrees.use(BRANCH)
+    names = [f"11-b{n:02d}" for n in range(20)]
+    for name in names:
+        git(shared_worktrees.repo, "branch", name)
+    started = [
+        subprocess.Popen(
+            [WFCTL, "auto-approve", "on"], cwd=root, env=outside(WFCTL_BRANCH=name),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        ) for name in names
+    ]
+    failed = [out for p in started for out in [p.communicate()[0]] if p.returncode]
+    assert failed == []
+
+    for name in names:
+        asked = subprocess.run(
+            [WFCTL, "status", "--json"], cwd=root, env=outside(WFCTL_BRANCH=name),
+            capture_output=True, text=True,
+        )
+        assert json.loads(asked.stdout)["auto_approve"] is True, name
+
+
+def test_two_first_approvals_on_one_branch_save_one_id(
+    shared_worktrees: types.SimpleNamespace, terminal: None, tmp_path: Path,
+) -> None:
+    """C47. With nothing held between reading the ID and saving it, each command
+    creates one, and the approval that saved first stops counting. Git is paused
+    at its first save, which is where the second command has to wait."""
+    found = shared_worktrees
+    real, tools = shutil.which("git"), tmp_path / "tools"
+    paused, go = tmp_path / "paused", tmp_path / "go"
+    tools.mkdir()
+    # Only a save passes the ID as an argument after the setting's name.
+    (tools / "git").write_text(
+        "#!/bin/sh\n"
+        f'case "$*" in *wfctl-id\\ ?*) touch "{paused}"\n'
+        f'  n=0; while [ ! -e "{go}" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done;; esac\n'
+        f'exec "{real}" "$@"\n'
+    )
+    (tools / "git").chmod(0o755)
+    root = found.use(BRANCH)
+    first = subprocess.Popen(
+        [WFCTL, "auto-approve", "on"], cwd=root,
+        env=outside(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}"),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    for _ in range(100):
+        if paused.exists() or first.poll() is not None:
+            break
+        time.sleep(0.1)
+    second = subprocess.Popen(
+        [WFCTL, "auto-approve", "on"], cwd=root, env=outside(),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    time.sleep(1)
+    go.touch()
+    outputs = [p.communicate(timeout=30)[0] for p in (first, second)]
+
+    assert [first.returncode, second.returncode] == [0, 0], outputs
+    grants = [
+        json.loads(line).get("branch_id")
+        for line in (state(found) / "events.jsonl").read_text().splitlines()
+        if json.loads(line)["event"] == "mode"
+    ]
+    assert saved_id(found.repo) is not None
+    assert set(grants) == {saved_id(found.repo)}
+    assert auto_approve(found) is True
