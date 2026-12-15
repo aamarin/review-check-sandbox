@@ -625,7 +625,9 @@ There is one exception. wfctl refuses `issue create`, `comment`, and `edit`
 when they carry `--security`, unless the trunk's `wfctl.json` sets
 `"file_security_findings": true` (`security-findings-filing-opt-in`). That
 refusal comes from wfctl, not the host, so don't report it with `wfctl
-report-block`. The finding stays unfiled, and the user decides where it goes.
+report-block`. Save the finding with `wfctl review hold`, which keeps it on this
+machine, and tell the user the path it prints. `"sync_security_findings"` is a
+separate setting for whether review reports sync with the state dir.
 
 **The review and record checks are the refusals wfctl makes.** The worktree
 guard is a hook wfctl installs. While a review group has commits it hasn't

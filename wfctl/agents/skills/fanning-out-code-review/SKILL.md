@@ -124,10 +124,10 @@ s3 codex  codex exec --sandbox read-only
 
 wfctl writes a run record, `run.json`, at the path on the `run:` line. The
 reports go in a different folder, the one on the `reports:` line, which no
-repository can commit. The record lists the reviewers it expects, the run's head, and the commits the run covers, which
-are every commit since the group last completed a run. Each reviewer reads the
-commits from that file, so every reviewer reviews the same commits and wfctl
-counts the same ones.
+repository can commit. The record lists the reviewers it expects, the run's
+head, and the commits the run covers, which are every commit since the group
+last completed a run. Each reviewer reads the commits from that file, so every
+reviewer reviews the same commits and wfctl counts the same ones.
 
 When the group has nothing new to review, `review start` prints
 `security is up to date at 9f8e7d6` and writes nothing. Go on to the next group.
@@ -183,10 +183,11 @@ change the model on your own. Pass each `⚠` override line on to the user too,
 since an override can mean a smaller panel than the repository asked for.
 
 Launch one reviewer per id `review start` printed, and give each one only three
-values: its id, the path on the `run:` line, and the reports folder. Don't give a reviewer a commit range or a
-trunk branch to build one from. `run.json` already holds the commits, and a
-range built with `git diff` or `git log` includes merge commits and the commits
-a merge brought in from the trunk, which wfctl leaves out.
+values: its id, the path on the `run:` line, and the reports folder. Don't give
+a reviewer a commit range or a trunk branch to build one from. `run.json`
+already holds the commits, and a range built with `git diff` or `git log`
+includes merge commits and the commits a merge brought in from the trunk, which
+wfctl leaves out.
 
 Each reviewer also gets what the change is supposed to do, such as its spec,
 plan, or issue, and the

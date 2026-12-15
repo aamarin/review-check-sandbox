@@ -131,9 +131,9 @@ otherwise. Never leave `--security` off to get past a refusal, and never file
 the finding with another client.
 
 A caller that never files security findings, such as the review round cap in
-`fanning-out-code-review`, gets the finding back unfiled. Stop there, save it with `wfctl review hold`,
-report it as held, and let the caller ask the user what to do with it, even in a
-repository that opted in.
+`fanning-out-code-review`, gets the finding back unfiled. Stop there, save it
+with `wfctl review hold`, report it as held, and let the caller ask the user what
+to do with it, even in a repository that opted in.
 
 ## 6. Search for an existing issue
 

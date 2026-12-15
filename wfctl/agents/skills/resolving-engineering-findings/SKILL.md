@@ -188,10 +188,11 @@ whether the repository has opted in to filing security findings:
    guard refuses the command because the details quote one it blocks, write
    them to your scratch folder, pass that file as standard input, and delete
    it. If `wfctl review hold` itself refuses, tell the maintainer the details
-   in the conversation, along with what it said. Under `## In Flight`, write only a pointer naming this branch, the date,
-   and a number, such as `private, until fixed: 1167-x, 2026-12-14 1`, so the
-   next session knows a finding is open and asks the maintainer for it. Use a
-   pointer that says nothing about the defect, since the handoff is pushed.
+   in the conversation, along with what it said. Under `## In Flight`, write
+   only a pointer naming this branch, the date, and a number, such as
+   `private, until fixed: 1167-x, 2026-12-14 1`, so the next session knows a
+   finding is open and asks the maintainer for it. Use a pointer that says
+   nothing about the defect, since the handoff is pushed.
    Carry the pointer into each later handoff until the finding is fixed,
    rejected with the check that settled it, or filed where the maintainer
    said.

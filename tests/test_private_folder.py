@@ -186,7 +186,7 @@ def recorded(repo: Path, state: Path, *, complete: bool) -> None:
         assert started.run is not None
         if complete:
             for rid in started.expected:
-                (started.run.path / f"{rid}.md").write_text(report(started.head))
+                (folders.run_dir("security", started.run.number) / f"{rid}.md").write_text(report(started.head))
             assert _review.check(folders, "security").complete
 
 

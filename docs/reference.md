@@ -451,7 +451,14 @@ The store then sends this project's reports only if all of these are true:
 
 When reports stay on the machine, the rest of the state still syncs. The store
 prints `⚠ review reports stayed on this machine: <reason>` and exits 1. A
-worktree removal prints the same line and goes ahead.
+worktree removal prints the same line and goes ahead. Reports from a run that
+isn't complete yet are only counted, and the store exits 0, since they sync once
+the run completes.
+
+The store needs Git 2.31 or later. It also leaves out files on a branch whose
+name has a `reviews` or `held-findings` part after the first one, such as
+`a/reviews/b`, and lists them, because it can't tell them from branch `a`'s
+reviews.
 
 If the state repository's unpushed commits already hold reports, such as ones an
 older wfctl committed, the store pushes nothing, whatever the setting says. It

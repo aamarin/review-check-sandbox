@@ -927,7 +927,7 @@ def test_start_writes_the_run_record(repo: Path, state: Path) -> None:
     started = _review.start(repo, folders_of(state), group, which=lambda _: "/bin/codex", cap=9)
 
     path = state / "reviews" / "security" / "runs" / "001" / "run.json"
-    assert started.run is not None and started.run.path == path.parent
+    assert started.run is not None and started.run.folders.run_file(started.run.group, started.run.number) == path
     record = json.loads(path.read_text())
     assert record == {
         "group": "security",
@@ -1481,14 +1481,14 @@ def test_check_completes_a_run_only_when_every_reviewer_reported(
     commit(repo, "a")
     started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
-    before = (started.run.path / "run.json").read_text()
+    before = started.run.folders.run_file("security", started.run.number).read_text()
 
     for r in started.expected:
         started.run.new_file(f"{r}.md").write_text(report(started.head))
     checked = _review.check(folders_of(state), "security")
 
     assert checked.complete
-    after = json.loads((started.run.path / "run.json").read_text())
+    after = json.loads(started.run.folders.run_file("security", started.run.number).read_text())
     assert after["completed_at"].endswith("Z")
     assert {**after, "completed_at": None} == json.loads(before)
     last = json.loads((state / "reviews/security/last-reviewed.json").read_text())
@@ -1525,7 +1525,7 @@ def test_one_uncounted_report_leaves_the_run_incomplete(
     assert not checked.complete
     assert checked.missing == 1
     assert [e.note for e in checked.entries if not e.counted] == [reason.format(head=head)]
-    assert json.loads((started.run.path / "run.json").read_text())["completed_at"] is None
+    assert json.loads(started.run.folders.run_file("security", started.run.number).read_text())["completed_at"] is None
     assert not (state / "reviews/security/last-reviewed.json").exists()
 
 
@@ -1610,12 +1610,12 @@ def test_checking_a_complete_run_again_changes_nothing(repo: Path, state: Path) 
     commit(repo, "a")
     started = complete(repo, state)
     assert started.run is not None
-    record = (started.run.path / "run.json").read_text()
+    record = started.run.folders.run_file("security", started.run.number).read_text()
     last = (state / "reviews/security/last-reviewed.json").read_text()
 
     assert _review.check(folders_of(state), "security").complete
 
-    assert (started.run.path / "run.json").read_text() == record
+    assert started.run.folders.run_file("security", started.run.number).read_text() == record
     assert (state / "reviews/security/last-reviewed.json").read_text() == last
     assert len((state / "events.jsonl").read_text().splitlines()) == 2
 
@@ -1796,7 +1796,7 @@ def test_a_model_whose_command_is_not_on_path_is_recorded_unavailable(
     started = _review.start(repo, folders_of(state), MIXED, which=lambda _: None, cap=9)
 
     assert started.run is not None
-    reviewers = json.loads((started.run.path / "run.json").read_text())["reviewers"]
+    reviewers = json.loads(started.run.folders.run_file("security", started.run.number).read_text())["reviewers"]
     assert reviewers[2:] == [
         {"id": f"s{i}", "model": "codex", "state": "unavailable", "command": CODEX,
          "reason": "`codex` not found on PATH"}
@@ -1950,7 +1950,7 @@ def test_a_completion_cut_off_partway_is_finished_by_the_next_check(
     monkeypatch.setattr(_review, "write_atomic", real)
 
     assert _review.check(folders_of(state), "security").complete
-    assert json.loads((started.run.path / "run.json").read_text())["completed_at"]
+    assert json.loads(started.run.folders.run_file("security", started.run.number).read_text())["completed_at"]
     assert _review.last_reviewed(state, "security") == started.head
 
 

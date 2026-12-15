@@ -1071,11 +1071,6 @@ class Run:
     number: int
     record: dict[str, object]
 
-    @property
-    def path(self) -> Path:
-        """The run's folder in the state dir."""
-        return self.folders.run_dir(self.group, self.number)
-
     def find(self, name: str) -> Path | None:
         """The run's report or built file called `name`, or None."""
         return self.folders.find(self.group, self.number, name)
