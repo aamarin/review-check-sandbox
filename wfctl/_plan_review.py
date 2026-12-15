@@ -6,10 +6,10 @@ them is defined here, once, and a test holds these constants against the example
 the same wheel ships in the skill's `references/report-format.md`
 (`required-sections-are-wfctls`, research R6).
 
-This module reads two lines of the report:
+This module reads two parts of the report:
 
-1. The `plan.md` row of the `## Reviewed inputs` table, which says which plan
-   this review read.
+1. The `## Reviewed inputs` table. Its `plan.md` row says which plan this
+   review read, and its other rows show whether a fix changed its file.
 2. The `BLOCKER: <n>` line under `## Summary`, which counts the findings of
    priority BLOCKER still open in this report.
 
