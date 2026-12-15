@@ -441,9 +441,13 @@ def _document_problems(
     # fixed test plan since, and its report then lists this same identity.
     if _is_document_fix(stored) and stored["evidence"].get("ref") == ref:
         return []
+    # A security finding's identity was checked and then left out of the record,
+    # so there is nothing here to compare this one with.
+    keep = (f". The round already has a fix for {finding}, so leave {finding} out of the table to keep it"
+            if _is_document_fix(stored) and "ref" not in stored["evidence"] else "")
     if given == _plan_review.reviewed_identities(text).get(row):
         return [f"{finding}: {given} is the {name} the review read, as {source}.md lists it, so it "
-                "shows no change"]
+                f"shows no change{keep}"]
     if given != now:
-        return [f"{finding}: {given} isn't {name}'s current identity, which is {now}"]
+        return [f"{finding}: {given} isn't {name}'s current identity, which is {now}{keep}"]
     return []
