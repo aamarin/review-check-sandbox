@@ -22,7 +22,8 @@ it through (`stop-hook-continues-autonomous-run`). The checks run in the order
    orchestrate skill refuses to run there.
 9. The story is complete: let through.
 10. Status reports a reason a person is needed: let through, naming it. An
-    open question is named only at the first stop after it was asked.
+    open question is named only once, and one from `wfctl ask` waits for the
+    first stop that can print it.
 11. The agent was sent back 3 times and the pipeline didn't move: let through,
     saying so.
 12. Otherwise block, and log the send.
@@ -275,12 +276,14 @@ def record_question(state_dir: Path, branch: str, session: str, asked: str) -> N
 def _record_from_message(
     payload: dict, session: str, repo_root: Path, state_dir: Path,
 ) -> bool:
-    """Log the question this stop asks, and say whether to print it.
+    """Log the question this stop asks, and say whether the open one still has
+    to be printed.
 
     A question from `wfctl ask` stays as recorded until the user replies,
     whatever the message asks. The agent wrote it to be the question, while
     `asked_question` keeps only a message's last sentence, such as "Sound
-    good?". The first stop after the command prints it.
+    good?". Nothing is logged for it here, because this stop can still print
+    another hold, or nothing. `_mark_shown` logs it once it prints.
 
     Otherwise a message that repeats the open question, or only the end of it,
     logs nothing. A reworded or longer one is logged, so status shows the newest
@@ -292,13 +295,7 @@ def _record_from_message(
     branch = resolve_branch(repo_root)
     opened = open_question_event(state_dir, branch)
     if opened is not None and "shown" in opened:
-        if opened["shown"] is not False:
-            return False
-        append_event(
-            state_dir, QUESTION_EVENT,
-            session=session, branch=branch, text=opened["text"], shown=True,
-        )
-        return True
+        return opened["shown"] is False
     asked = asked_question(payload.get("last_assistant_message"))
     if asked is None:
         return False
@@ -308,6 +305,20 @@ def _record_from_message(
             return False
     append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
     return opened is None
+
+
+def _mark_shown(session: str, repo_root: Path, state_dir: Path) -> None:
+    """Log that the user has now seen the question `wfctl ask` recorded."""
+    from wfctl.core import append_event, resolve_branch
+    from wfctl.evidence import open_question_event
+
+    branch = resolve_branch(repo_root)
+    opened = open_question_event(state_dir, branch)
+    if opened is not None and opened.get("shown") is False:
+        append_event(
+            state_dir, QUESTION_EVENT,
+            session=session, branch=branch, text=opened["text"], shown=True,
+        )
 
 
 def _malformed(payload: object) -> bool:
@@ -386,7 +397,7 @@ def _decide(
     from wfctl.core import append_event
     from wfctl.evidence import WAITING, read_events
 
-    first_asked = _record_from_message(payload, session, repo_root, state_dir)
+    unprinted = _record_from_message(payload, session, repo_root, state_dir)
     transcript = payload.get("transcript_path")
     tasks = payload.get("background_tasks")
     if tasks is None:
@@ -424,8 +435,10 @@ def _decide(
     if attention:
         kind, detail = attention.get("kind"), attention.get("detail")
         waiting = kind == "approval" and str(detail).startswith(WAITING)
-        if waiting and not first_asked:
+        if waiting and not unprinted:
             return None
+        if waiting:
+            _mark_shown(session, repo_root, state_dir)
         return _message(f"Stopped: {kind} at {attention.get('step')}: {detail}")
     now = digest(status)
     recent = sends[-CAP:]
