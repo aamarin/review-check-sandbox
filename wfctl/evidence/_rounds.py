@@ -40,8 +40,9 @@ _FINDING = {
     # A hyphen ends no word here, so `fixed-in-part` isn't read as `fixed`.
     TESTING: re.compile(r"### (TR-\d+) · (\w+) · (\w+)(?![\w-])"),
 }
-# A testing finding written some other way, such as in bold or in a list item.
-_LOOSE_TESTING = re.compile(r"[\W_]*TR-\d+\W+(?:BLOCKER|MAJOR|MINOR)\W+(?:open|fixed)\b", re.IGNORECASE)
+# A line that opens with a finding's ID, after any heading, list, bold, or table marks.
+_OPENS_WITH_ID = {review: re.compile(rf"((?:[\W_]|\d+[.)])*)({prefix}-\d+)(.*)")
+                  for review, prefix in _PREFIX.items()}
 _FIELD = re.compile(r"- (Priority|Status):\s*(\w+)(?![\w-])")
 _COUNT = re.compile(r"(BLOCKER|MAJOR|MINOR):\s*(\d+)\s*$")
 _NOT_RUN = re.compile(r"Review state:\s*not run\b")
@@ -119,13 +120,11 @@ def read_findings(review: str, text: str) -> list[Reported]:
         section.append(i)
     problems += [f"{name} line {i + 1} is a finding outside `## Findings`: {lines[i].strip()}"
                  for i in free if i not in section and named.match(lines[i])]
-    if review == TESTING:
-        # This review states no counts, so nothing else would show one was lost.
-        # An indented line is checked too, since a finding can sit in a list.
-        end = section[-1] if section else start
-        problems += [f"{name} line {i + 1} isn't a heading for one finding: {lines[i].strip()}"
-                     for i in outside if start < i <= end and _LOOSE_TESTING.match(lines[i])
-                     and not named.match(lines[i])]
+    # An indented line is checked too, since a finding can sit in a list.
+    headed = {found_id.group(2) for i in free if named.match(lines[i])
+              and (found_id := _OPENS_WITH_ID[review].match(lines[i]))}
+    problems += [f"{name} line {i + 1} isn't a heading for one finding: {lines[i].strip()}"
+                 for i in outside if _raises_unheaded(review, lines[i], headed)]
     headings = [i for i in section
                 if re.match(r"###?\s", lines[i]) or named.match(lines[i])]
     for i, until in zip(headings, [*headings[1:], len(lines)]):
@@ -153,6 +152,21 @@ def read_findings(review: str, text: str) -> list[Reported]:
     if problems:
         raise FindingsRefused(problems, _REPORT_HINT)
     return found
+
+
+def _raises_unheaded(review: str, line: str, headed: set[str]) -> bool:
+    """Whether a line raises a finding that has no heading in the report.
+
+    It looks for the missing ID and not for a form, since a report can write a
+    finding in more forms than a pattern can list. A plain line can be prose
+    that wrapped at an ID, so it also needs a priority and a status.
+    """
+    match = _OPENS_WITH_ID[review].match(line)
+    if match is None or match.group(2) in headed:
+        return False
+    words = {word.lower() for word in re.findall(r"\w+", match.group(3))}
+    return bool(match.group(1).strip()) or not (
+        words.isdisjoint(PRIORITIES) or words.isdisjoint(STATUSES))
 
 
 def _count_problems(name: str, lines: list[str], found: list[Reported]) -> list[str]:
