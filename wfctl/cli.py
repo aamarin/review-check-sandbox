@@ -9980,13 +9980,12 @@ def review_agent_sign_off_cmd(
                     f"✗ {g.name} has run {stands.used} of {stands.limit} rounds{since}.",
                     f"  Run wfctl review start {g.name} for its next round, then ask again.",
                 )
-        if unrun := _review.ran_no_review(agent_dir, [g.name for g in groups if g.name in owing]):
-            after = f" since the sign-off at {person[:7]}" if person else ""
-            refuse(
-                f"✗ {unrun[0]} has used its rounds, but none of them ran on this branch{after}, "
-                "so a person has to sign off",
-                stop,
-            )
+        for g in groups:
+            if g.name not in owing:
+                continue
+            place = ledger.place(repo_root, issue, g.name, ledger.standing(g.name, cap), head)
+            if place is not None and place.ran_elsewhere:
+                refuse(f"✗ {place.line(g.name)}, so a person has to sign off", stop)
         for g in groups:
             latest = _review.latest_run(agent_dir, g.name)
             if g.name in owing and latest is not None and not latest.record.get("completed_at"):

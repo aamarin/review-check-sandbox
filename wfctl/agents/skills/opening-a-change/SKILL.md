@@ -181,7 +181,9 @@ steps instead:
 
 The command refuses when a group still has rounds left, when a group's last
 run didn't complete, or when a group's last completed run reports a blocker
-or any security finding. Each refusal says what to do next. A blocker or a
+or any security finding. It also refuses when another branch for the issue ran
+any of a group's rounds, or when this branch ran reviews under an earlier name
+that the user hasn't signed off on. Each refusal says what to do next. A blocker or a
 security finding stops the run even after you fix it, and so does a second
 agent sign-off. The guard leaves the agent's command alone, so it runs in auto
 mode too.
