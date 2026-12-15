@@ -268,9 +268,11 @@ def test_a_testing_finding_in_another_form_is_refused_by_line(heading: str) -> N
     "| {id} | BLOCKER | open |", "{id} (BLOCKER, open): no test", "## Notes\n\n**{id} · BLOCKER · open**",
     "**BLOCKER {id} open**: no test", "Finding {id} · BLOCKER · open", "[blocker] {id} open",
     "{id}: the secret has no test", "The secret has no test, which is __{id}__.",
+    "**tr-002 · BLOCKER · open**", "**Tr-002 · BLOCKER · open**",
+    "**TR\N{NON-BREAKING HYPHEN}002 · BLOCKER · open**",
 ], ids=["numbered", "numbered bold", "a title between", "status first", "fields below", "a table row",
         "a plain line", "another section", "the priority first", "a word first", "a tag first",
-        "no priority or status", "the ID last"])
+        "no priority or status", "the ID last", "lower case", "mixed case", "a non-breaking hyphen"])
 def test_a_finding_wfctl_has_no_entry_for_is_refused_in_any_form(lost: str) -> None:
     """C60. Each form a pattern missed was dropped with no message, so wfctl
     looks for an ID that no heading gives, wherever the line has it."""
@@ -303,6 +305,20 @@ def test_a_finding_that_mentions_another_is_still_read(prose: str) -> None:
         "- About: O1\n", f"- About: O1\n{prose}", 1)
 
     assert [f.id for f in _rounds.read_findings("testing-review", text)] == ["TR-001", "TR-002"]
+
+
+def test_a_repeats_link_can_name_a_finding_the_report_dropped() -> None:
+    """C64. `/plan-review` tells the user which link names a finding that's
+    gone, so refusing the report would leave that round unrecorded."""
+    heading = "### PR-002: A gap\n\n"
+    text = plan_report(("PR-002", "MAJOR", "open"))
+    assert heading in text
+
+    linked = text.replace(heading, heading + "- Repeats: PR-001 (stale cross-reference)\n")
+    named = text.replace(heading, heading + "- Cause: as PR-001 says\n")
+
+    assert [f.id for f in _rounds.read_findings("plan-review", linked)] == ["PR-002"]
+    assert any("PR-001" in p for p in problems(named))
 
 
 @pytest.mark.parametrize("review, text", [
