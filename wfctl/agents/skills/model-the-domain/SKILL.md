@@ -136,9 +136,11 @@ moves no boundary, whatever its kind or size. Such a change skips this method
 and goes on to level 3 of the skill that sent it here. A bug fix that changes
 what a modeled term means belongs here, and `.agents/skills/design-passes`
 sends one. Not for work whose language and boundaries an accepted record or
-spec already settles. Not for a capability the table above leaves in the right
-column. Not for quality drivers, which go to `architecture-design`. Not for how
-code expresses a settled model, which is `.agents/skills/clean-code`.
+spec already settles, except to update the domain page, which
+`references/evidence.md` covers in *Keeping an accepted page current*. Not for a
+capability the table above leaves in the right column. Not for quality drivers,
+which go to `architecture-design`. Not for how code expresses a settled model,
+which is `.agents/skills/clean-code`.
 
 ## Authority
 

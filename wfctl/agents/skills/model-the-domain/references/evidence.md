@@ -75,11 +75,17 @@ Update the page in the same PR as the change that makes it out of date:
    settles it. Then update the entries it affects and the `Last checked against
    the code` line, naming the part you checked.
 2. If the change adds, renames, or removes a context or an outside party, ask
-   the person who knows the domain to accept it first. Then add an `Amended`
-   line with the date, what changed, and who accepted it. Records and branches
-   use these names, so list the records that still use an old one in the PR
-   body. wfctl can't place a record with an unknown name, so it prints that
-   record on every branch.
+   the person who knows the domain to accept it first. Then update the
+   `Contexts` or `Outside parties` line, the Bounded Contexts table, and the
+   Context Map, and add an `Amended` line with the date, what changed, and who
+   accepted it. Rename or remove the context's component view too, if the
+   repository keeps one.
+
+   Records use these names in their `governs` field. Until a record names a
+   listed context, `wfctl doctor` reports an error for it, and wfctl prints it
+   on every branch. Update `governs` in the same PR, with an `amended` `Log`
+   line. An accepted record then waits for a person to accept it again, so ask
+   for that. If a record can't change in this PR, name it in the PR body.
 3. If the change alters none of these, or the repository has no domain page,
    there's nothing to update.
 

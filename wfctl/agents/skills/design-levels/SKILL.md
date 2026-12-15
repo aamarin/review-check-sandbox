@@ -196,7 +196,9 @@ Skip the method when an accepted record or an existing spec already settles the
 boundary, naming the one that does, or when the change moves no boundary at all.
 The test is whether a boundary moves, not how large the change is. A skipped
 method sends the change on to level 3 here, which is what its **Not for** line
-says too.
+says too. If the settled change alters a modeled term or a context name, update
+the domain page as `.agents/skills/model-the-domain/references/evidence.md` says
+in *Keeping an accepted page current*.
 
 **Decide which contexts the branch changes before writing any record.** When
 the domain page under `wfctl arch-root` has a `Contexts` or `Outside parties`

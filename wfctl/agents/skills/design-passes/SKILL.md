@@ -148,7 +148,10 @@ likely to check either one, and without this step it can redraw a boundary the
 model already settled.
 
 1. If the change alters what a modeled term means, run
-   `.agents/skills/model-the-domain` first.
+   `.agents/skills/model-the-domain` first. If an accepted record or spec
+   already settles the new meaning, skip the round and update the domain page as
+   `.agents/skills/model-the-domain/references/evidence.md` says in *Keeping an
+   accepted page current*.
 2. Ask step 1's design-decision and ownership questions again against what you just read: whether the change
    redraws or edits a boundary, such as who owns a piece of truth, a published
    contract, a data boundary, or a deployment relationship.
