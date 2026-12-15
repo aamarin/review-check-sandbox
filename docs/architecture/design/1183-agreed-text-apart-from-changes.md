@@ -31,7 +31,7 @@ One file holds the agreed text, with a list of judged edits below it.
 The spec folder holds three files:
 
 1. `agreed-scope.md` is the issue text as the tracker printed it. It changes only when the maintainer amends the scope.
-2. `scope-changes.md` has one row for each outcome: the date, the issue's hash, the outcome, who decided, where they said it, what it keeps out of the branch, and the reason.
+2. `scope-changes.md` has one row for each outcome: the date, the issue's hash, the outcome, who decided, where they said it, and the reason.
 3. `judged-scope.md` is the issue text the newest row covers, so the check can show only the lines that are new since then.
 
 The check treats the issue as settled when its hash matches `agreed-scope.md` or any row since the scope was last agreed or amended.
