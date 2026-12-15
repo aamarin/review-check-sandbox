@@ -387,6 +387,8 @@ class _Removal:
         self._failure: Reason | None = None
 
     def run(self) -> KeptHeads:
+        # Named before git runs, so the list has the earlier heads even when git
+        # can't start.
         self._seen = self._in_place()
         self._heads |= _header(self._seen).heads
         deadline = time.monotonic() + _GIT_TIMEOUT
@@ -524,7 +526,7 @@ class _Removal:
         with contextlib.suppress(_Stopped):
             self._read_bundle(scratch)
 
-    def _state(self, sha: str) -> Head:
+    def _outcome(self, sha: str) -> Head:
         if sha in self._on_main:
             return Head(sha, "on-main")
         if sha in self._held:
@@ -542,7 +544,7 @@ class _Removal:
 
     def _record(self) -> KeptHeads:
         """Write the list, and return what it says."""
-        heads = tuple(self._state(sha) for sha in sorted(self._heads))
+        heads = tuple(self._outcome(sha) for sha in sorted(self._heads))
         data = {
             "version": 1,
             "bundle": f"{FOLDER}/{BUNDLE_FILE}" if self._held else None,
