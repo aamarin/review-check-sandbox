@@ -15,9 +15,18 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from ._paths import main_checkout, project_name, without_git_location
+from ._paths import (
+    boolean_setting_problems,
+    main_checkout,
+    project_name,
+    without_git_location,
+)
 
 PRIVATE_FOLDER = "wfctl-private"
+
+# Off unless the trunk's `wfctl.json` sets it to `true`, since a report that
+# reached a remote can't be taken back (`review-report-sync-opt-in`).
+SYNC_FINDINGS_KEY = "sync_security_findings"
 
 # `git check-ignore` reads its paths literally and exits 128 with any of these
 # set, which would refuse a folder the repository does ignore.
@@ -36,6 +45,11 @@ class PrivateFolderRefused(Exception):
 
 def _state_home() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
+
+
+def sync_findings_problems(repo_root: Path) -> list[str]:
+    """What's wrong with the working tree's setting, for `check config`."""
+    return boolean_setting_problems(repo_root, SYNC_FINDINGS_KEY)
 
 
 def private_root() -> Path:

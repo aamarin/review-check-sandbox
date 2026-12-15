@@ -59,7 +59,6 @@ if TYPE_CHECKING:
         is_in_tree,
         is_main_checkout,
         is_moved_save,
-        parse_security_findings,
         security_findings_problems,
         is_own_spec_dir,
         main_checkout,
@@ -90,6 +89,7 @@ if TYPE_CHECKING:
     )
     from ._private import (
         CHECKOUTS_FILE,
+        SYNC_FINDINGS_KEY,
         PrivateFolderRefused,
         checkout_id,
         open_private_folder,
@@ -97,6 +97,7 @@ if TYPE_CHECKING:
         private_root,
         record_checkout,
         recorded_checkouts,
+        sync_findings_problems,
     )
 
 # Each public name, and the module and attribute it comes from.
@@ -130,7 +131,6 @@ _LAZY = {
     "claim_conflicts": ("._paths", "claim_conflicts"),
     "decided_on_this_branch": ("._paths", "decided_on_this_branch"),
     "declared_trunk": ("._paths", "declared_trunk"),
-    "parse_security_findings": ("._paths", "parse_security_findings"),
     "security_findings_problems": ("._paths", "security_findings_problems"),
     "declared_trunk_problems": ("._paths", "declared_trunk_problems"),
     "design_record_checks": ("._paths", "design_record_checks"),
@@ -177,6 +177,8 @@ _LAZY = {
     "checkout_id": ("._private", "checkout_id"),
     "record_checkout": ("._private", "record_checkout"),
     "recorded_checkouts": ("._private", "recorded_checkouts"),
+    "SYNC_FINDINGS_KEY": ("._private", "SYNC_FINDINGS_KEY"),
+    "sync_findings_problems": ("._private", "sync_findings_problems"),
 }
 
 __all__ = [
@@ -210,7 +212,6 @@ __all__ = [
     "decided_on_this_branch",
     "declared_trunk",
     "declared_trunk_problems",
-    "parse_security_findings",
     "security_findings_problems",
     "design_record_checks",
     "design_record_checks_problems",
@@ -256,6 +257,8 @@ __all__ = [
     "checkout_id",
     "record_checkout",
     "recorded_checkouts",
+    "SYNC_FINDINGS_KEY",
+    "sync_findings_problems",
 ]
 
 

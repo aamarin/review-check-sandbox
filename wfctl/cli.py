@@ -10686,6 +10686,7 @@ def check_config_cmd() -> None:
     _, problems = _declared.load(repo_root, is_installed=_is_installed(repo_root))
     problems += core.declared_trunk_problems(repo_root)
     problems += core.security_findings_problems(repo_root)
+    problems += core.sync_findings_problems(repo_root)
     problems += design_checks
     from wfctl import session as _session
 

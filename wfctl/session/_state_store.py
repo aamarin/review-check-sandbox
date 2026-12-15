@@ -23,11 +23,13 @@ import os
 import re
 import socket
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
+from wfctl.evidence import is_sensitive
 
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
@@ -267,6 +269,24 @@ class _Run:
     def __call__(self, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         return self.git(*args, timeout=timeout)
 
+    def paths(
+        self, *args: str, given: list[str] | None = None,
+    ) -> list[str] | subprocess.CompletedProcess[str]:
+        """The NUL-separated fields git prints, or the call when it failed.
+
+        Read as bytes and decoded the way Python names files, since a file name
+        that isn't UTF-8 would raise in the middle of a store. `given` is
+        written to git's input in the same form."""
+        raw = subprocess.run(
+            ["git", "-C", self.git.root, *args], capture_output=True, env=self.git.env,
+            input=b"".join(os.fsencode(p) + b"\0" for p in given or ()),
+        )
+        if raw.returncode:
+            return subprocess.CompletedProcess(
+                raw.args, raw.returncode, os.fsdecode(raw.stdout), os.fsdecode(raw.stderr),
+            )
+        return [field for field in os.fsdecode(raw.stdout).split("\0") if field]
+
     def result(self, outcome: Outcome, **values: object) -> StateStoreResult:
         fields: dict[str, object] = {
             "path": self.path, "top": self.top, "files": self.files, "sha": self.sha,
@@ -394,16 +414,45 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     return _send(run, full, remote, merge, tracking)
 
 
+# What may never be in a commit on the state repository's branch. A report that
+# reaches the remote can't be taken back, so the store leaves these paths out of
+# every commit it makes (`review-report-sync-opt-in`).
+_PROTECTED: tuple[Callable[[str], bool], ...] = (is_sensitive,)
+
+
+def _is_protected(path: str) -> bool:
+    return any(rule(path) for rule in _PROTECTED)
+
+
+def _staged(run: _Run) -> list[tuple[str, str]] | subprocess.CompletedProcess[str]:
+    """The status and path of every staged file. A rename is listed as a
+    deletion and an addition, so a report moved to a new name is seen as one."""
+    fields = run.paths("diff", "--cached", "--name-status", "--no-renames", "-z")
+    if isinstance(fields, subprocess.CompletedProcess):
+        return fields
+    return list(zip(fields[::2], fields[1::2]))
+
+
 def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
     """Stage every change in the repository and commit it, or return the
     outcome that stopped the commit."""
     added = run("add", "-A")
     if added.returncode:
         return run.failure(added)
-    staged = run("diff", "--cached", "--name-only", "-z")
-    if staged.returncode:
+    staged = _staged(run)
+    if isinstance(staged, subprocess.CompletedProcess):
         return run.failure(staged)
-    run.files = len([name for name in staged.stdout.split("\0") if name])
+    # Unstaged rather than left out of the `add`, since the user or an earlier
+    # wfctl can have staged one already. A deletion stays in the commit.
+    held = [path for status, path in staged if status != "D" and _is_protected(path)]
+    if held:
+        unstaged = run.paths(
+            "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",
+            given=held,
+        )
+        if isinstance(unstaged, subprocess.CompletedProcess):
+            return run.failure(unstaged)
+    run.files = len(staged) - len(held)
     if not run.files:
         run.sha = run.short(branch)
         return None

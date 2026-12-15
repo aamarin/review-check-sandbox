@@ -16,6 +16,7 @@ in the other, and say "no report" for a review that finished.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from wfctl import core
 
 RUN_FILE = "run.json"
 FINDINGS_FILE = "findings.json"
+# The branch's security findings the project wouldn't let wfctl file.
+HELD_FOLDER = "held-findings"
 
 # How long git may take to say whether a repository ignores the private folder.
 _IGNORE_CHECK_TIMEOUT = 10
@@ -114,6 +117,33 @@ class ReviewFolders:
     def recorded_runs(self) -> list[tuple[str, int]]:
         """The group and number of every run with a `run.json`, sorted."""
         return [(g, n) for g in groups_run(self.state) for n in run_numbers(self.state, g)]
+
+
+# What may sync from a `reviews/` folder: commits, counts, and locks. Matched
+# against the rest of the path, so `runs/s1-scratch/run.json`, a file a reviewer
+# left, isn't taken for a run's record.
+_NOT_SENSITIVE = re.compile(
+    r"(?:agent-|first-)?sign-off\.json"
+    r"|[^/]+/(?:last-reviewed\.json|start\.lock)"
+    r"|[^/]+/runs/[0-9]+/run\.json"
+)
+
+
+def is_sensitive(path: str) -> bool:
+    """Whether the file at `path`, relative to any folder above `reviews/`, can
+    hold what a review found.
+
+    It lists what's safe rather than what isn't, so a file nobody thought of,
+    such as a reviewer's probe script, stays on the machine. A branch with a
+    `reviews/` part in its own name keeps its whole state dir local, which is
+    the safe side.
+    """
+    parts = path.split("/")
+    if HELD_FOLDER in parts[:-1]:
+        return True
+    if "reviews" not in parts[:-1]:
+        return False
+    return _NOT_SENSITIVE.fullmatch("/".join(parts[parts.index("reviews") + 1:])) is None
 
 
 def review_folders(

@@ -70,7 +70,7 @@ if TYPE_CHECKING:
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._findings import FindingsRefused, finding_reader, record_findings
-    from ._folders import ReviewFolders, review_folders
+    from ._folders import ReviewFolders, is_sensitive, review_folders
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
@@ -137,6 +137,7 @@ _LAZY = {
     "record_findings": "._findings",
     "finding_reader": "._findings",
     "ReviewFolders": "._folders",
+    "is_sensitive": "._folders",
     "review_folders": "._folders",
     "collect": "._measure",
     "collect_if_enrolled": "._measure",
@@ -210,6 +211,7 @@ __all__ = [
     "record_findings",
     "finding_reader",
     "ReviewFolders",
+    "is_sensitive",
     "review_folders",
     "collect",
     "collect_if_enrolled",

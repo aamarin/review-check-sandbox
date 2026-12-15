@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
@@ -589,12 +590,38 @@ def trunk_rounds(
 
 
 @dataclass(frozen=True)
-class TrunkSecurityFindings:
-    """Whether the trunk allows filing a security finding, and why not when it
-    doesn't."""
+class TrunkSetting:
+    """A key only the trunk can turn on, with what to say when the checkout
+    can't be trusted to name the trunk. Each key has its own words, so a line
+    about syncing reports never tells the user to file a finding."""
 
-    allowed: bool
-    reason: str | None
+    key: str
+    detached: str
+    elsewhere: str
+
+
+FILE_FINDINGS = TrunkSetting(
+    core.SECURITY_FINDINGS_KEY,
+    "HEAD is detached; check out a branch to file a security finding",
+    "file security findings from another branch",
+)
+SYNC_FINDINGS = TrunkSetting(
+    core.SYNC_FINDINGS_KEY,
+    "HEAD is detached; check out a branch to sync review reports",
+    "sync review reports from another branch",
+)
+
+
+@dataclass(frozen=True)
+class TrunkAnswer:
+    """What the trunk says about a setting. `reason` says why it isn't on."""
+
+    state: Literal["on", "off", "invalid", "unreadable"]
+    reason: str | None = None
+
+    @property
+    def allowed(self) -> bool:
+        return self.state == "on"
 
 
 NO_DEFAULT_BRANCH = (
@@ -605,20 +632,25 @@ NARROW_FETCH = (
     "origin doesn't fetch every branch, so its default branch can't be trusted; "
     "run git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' and git fetch"
 )
-DETACHED = "HEAD is detached; check out a branch to file a security finding"
 
 
-def trunk_security_findings(
-    repo_root: Path, timeout: float | None = None,
-) -> TrunkSecurityFindings:
-    """`file_security_findings` from `wfctl.json` on the trunk, never the branch.
+def trunk_security_findings(repo_root: Path, timeout: float | None = None) -> TrunkAnswer:
+    """Whether the trunk allows filing a security finding on the tracker
+    (`security-findings-filing-opt-in`)."""
+    return trunk_allows(repo_root, FILE_FINDINGS, timeout)
+
+
+def trunk_allows(
+    repo_root: Path, setting: TrunkSetting, timeout: float | None = None,
+) -> TrunkAnswer:
+    """`setting` from `wfctl.json` on the trunk, never the branch.
 
     The agent can edit the branch's copy, so a setting read there is one the
     agent could turn on for itself (`security-findings-filing-opt-in`, E1).
-    Only `true` allows filing. A missing key or file, `false`, any other value,
-    and a file that can't be read all refuse.
+    Only `true` is on. A missing key or file and `false` are off, any other
+    value is invalid, and a file or a trunk wfctl can't read is unreadable.
 
-    It refuses when `review_trunk` has no `source`, unlike `trunk_rounds`,
+    It's unreadable when `review_trunk` has no `source`, unlike `trunk_rounds`,
     which falls back to a default. No source means the clone has no default
     branch on `origin`, or `origin` doesn't fetch every branch, so the trunk
     came from the working tree's resolution, and a branch can name its own
@@ -626,56 +658,64 @@ def trunk_security_findings(
     would be a guess. The two causes get their own message, since
     `set-head --auto` fixes only the first.
 
-    It refuses when the trunk is the branch checked out, and on a detached
+    It's never on when the trunk is the branch checked out, or on a detached
     HEAD, where there is no branch name to compare. Otherwise, `git remote
     set-head origin <branch>` after pushing the branch reads the branch's own
     setting (E4). The trunk's own checkout has the same shape, so it's refused
-    too. It also refuses when origin's default branch is the branch checked
+    too. It's also never on when origin's default branch is the branch checked
     out, whatever trunk that branch's `wfctl.json` declares: the agent wrote
     that file, so a `trunk` key there can name a local branch that turns the
     setting on, and the trunk check alone would pass. The branch comes from
     git, not `WFCTL_BRANCH`, because the agent sets that variable as easily as
     it runs `set-head`.
 
-    `NoTrunk`, `ReviewError`, and a git failure are refusals too, each with
-    its own message, since the caller has nothing better to do with them.
+    In those checkouts it's off unless the trunk's copy says `true`. A caller
+    that prints a line only when the setting can't be used then says nothing to
+    a user who never turned it on.
     """
     try:
         branch = _git(repo_root, "branch", "--show-current", timeout=timeout).stdout.strip()
         if not branch:
-            return TrunkSecurityFindings(False, DETACHED)
+            return _untrusted(repo_root, setting, setting.detached, timeout)
         found = review_trunk(repo_root, timeout, branch=branch)
         if found.source is None:
             fetches_all = _origin_fetches_every_branch(repo_root, timeout)[0]
-            return TrunkSecurityFindings(False, NO_DEFAULT_BRANCH if fetches_all else NARROW_FETCH)
+            return TrunkAnswer("unreadable", NO_DEFAULT_BRANCH if fetches_all else NARROW_FETCH)
         if found.name.removeprefix("origin/") == branch:
-            return TrunkSecurityFindings(
-                False,
-                f"the trunk, {branch}, is the branch checked out; "
-                "file security findings from another branch",
+            return _untrusted(
+                repo_root, setting,
+                f"the trunk, {branch}, is the branch checked out; {setting.elsewhere}", timeout,
             )
         if found.source.removeprefix("origin/") == branch:
-            return TrunkSecurityFindings(
-                False,
-                f"origin's default branch, {branch}, is the branch checked out; "
-                "file security findings from another branch",
+            return _untrusted(
+                repo_root, setting,
+                f"origin's default branch, {branch}, is the branch checked out; {setting.elsewhere}",
+                timeout,
             )
         short, _, data, reason = _trunk_config(repo_root, timeout, branch)
     except (ReviewError, subprocess.SubprocessError, OSError) as e:
-        return TrunkSecurityFindings(False, str(e) or type(e).__name__)
-    key = core.SECURITY_FINDINGS_KEY
+        return TrunkAnswer("unreadable", str(e) or type(e).__name__)
+    key = setting.key
     if reason is not None:
-        return TrunkSecurityFindings(
-            False, f"can't read {_review_config.CONFIG_PATH} on {short} ({reason})",
+        return TrunkAnswer(
+            "unreadable", f"can't read {_review_config.CONFIG_PATH} on {short} ({reason})",
         )
-    if data is None or key not in data:
-        return TrunkSecurityFindings(False, f"{key} isn't true on {short}")
-    value, problem = core.parse_security_findings(data[key])
-    if problem is not None:
-        return TrunkSecurityFindings(False, f"{key} on {short} must be true or false")
-    if not value:
-        return TrunkSecurityFindings(False, f"{key} isn't true on {short}")
-    return TrunkSecurityFindings(True, None)
+    value = False if data is None else data.get(key, False)
+    if not isinstance(value, bool):
+        return TrunkAnswer("invalid", f"{key} on {short} must be true or false")
+    return TrunkAnswer("on") if value else TrunkAnswer("off", f"{key} isn't true on {short}")
+
+
+def _untrusted(
+    repo_root: Path, setting: TrunkSetting, reason: str, timeout: float | None,
+) -> TrunkAnswer:
+    """The answer for a checkout that can't be trusted to name the trunk."""
+    try:
+        data = _trunk_config(repo_root, timeout, None)[2]
+    except (ReviewError, subprocess.SubprocessError, OSError):
+        data = None
+    asked = data is not None and data.get(setting.key) is True
+    return TrunkAnswer("unreadable" if asked else "off", reason)
 
 
 @dataclass(frozen=True)
