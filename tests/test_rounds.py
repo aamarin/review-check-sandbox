@@ -702,33 +702,36 @@ def test_a_test_plan_with_no_later_section_is_all_planned(repo: Path, spec: Path
 
 
 def test_a_plan_review_fix_cant_cite_an_unchanged_test_plan(repo: Path, spec: Path) -> None:
-    """C36. The plan review lists the whole file's hash, which the planned
-    part never equals."""
+    """C36. The other outcome is a planned part that changed since the review."""
     path = spec / "test-plan.md"
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
-    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
-             "testing-review")
-    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md (planned part)": planned_part(spec)}))
 
     assert "the review read" in refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
 
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
+    record(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+    assert entries(spec)["PR-001"]["disposition"] == "applied"
 
-@pytest.mark.parametrize("by", ["no testing report", "a testing report with no row", "an edited assessment"])
-def test_a_test_plan_fix_needs_the_identity_a_review_read(by: str, repo: Path, spec: Path) -> None:
-    """C65. A plan review can run when the testing reviewer can't. wfctl had
-    nothing to compare the planned part with, and took the file as fixed. The
-    plan review's whole-file hash can't stand in, since a new assessment changes
-    it and leaves the planned part as it was."""
+
+@pytest.mark.parametrize("testing", ["none", "no row", "another round's row"])
+def test_a_test_plan_fix_needs_the_planned_part_its_own_review_read(
+    testing: str, repo: Path, spec: Path,
+) -> None:
+    """C65. A plan review report from before it listed the planned part gives the
+    whole file's hash, which an edit to `Assessment` changes. No testing report
+    can stand in for the missing row, since it can be from another round."""
     path = spec / "test-plan.md"
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
     reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
-    if by == "a testing report with no row":
-        reviewed(spec, tr_report(), "testing-review")
-    elif by == "an edited assessment":
-        path.write_text(TEST_PLAN.format(cases="C1", assessment="none"))
+    if testing != "none":
+        rows = {"test-plan.md (planned part)": "a" * 40} if testing == "another round's row" else {}
+        reviewed(spec, tr_report(inputs=rows), "testing-review")
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="none"))
 
     said = refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
 
+    assert "no row in plan-review.md" in said
     assert "can't tell whether test-plan.md changed" in said and "leave PR-001 out" in said
     assert files(spec) == []
     record(repo, spec, [])
@@ -746,7 +749,7 @@ def test_a_plan_fix_needs_the_identity_the_review_read(repo: Path, spec: Path) -
 
 def test_a_test_plan_the_review_found_absent_can_be_the_fix(repo: Path, spec: Path) -> None:
     """C65. The other outcome: the file didn't exist, so writing it is a change."""
-    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": "absent"}))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md (planned part)": "absent"}))
     (spec / "test-plan.md").write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
 
     record(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
@@ -754,22 +757,23 @@ def test_a_test_plan_the_review_found_absent_can_be_the_fix(repo: Path, spec: Pa
     assert entries(spec)["PR-001"]["disposition"] == "applied"
 
 
-def test_an_earlier_rounds_testing_report_cant_vouch_for_a_test_plan_fix(repo: Path, spec: Path) -> None:
-    """C69. A plan review runs when the testing reviewer can't, and the earlier
-    testing report stays. The test plan was refined between the two, so the
-    planned part differed from that report's row with nothing fixed."""
+def test_an_earlier_testing_report_and_a_later_assessment_dont_show_a_fix(repo: Path, spec: Path) -> None:
+    """C72. wfctl compared the planned part with the testing report's row, which
+    can be from an earlier round, and the whole file with the plan review's row,
+    which any edit below the planned part changes. Both differed here with
+    nothing fixed."""
     path = spec / "test-plan.md"
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
-    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
-             "testing-review")
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}), "testing-review")
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
-    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md (planned part)": planned_part(spec)}))
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="edited by hand"))
 
     said = refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
 
     assert "the review read" in said and "plan-review.md" in said
     assert files(spec) == []
-    path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="gaps"))
+    path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="edited by hand"))
     record(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
     assert entries(spec)["PR-001"]["disposition"] == "applied"
 
@@ -790,7 +794,7 @@ def test_a_testing_finding_cant_use_the_plan_reviews_absent_row(repo: Path, spec
     """C69. The testing review read a test plan, whatever an earlier plan review
     found, so a report with no row for it can't show a change."""
     (spec / "test-plan.md").write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
-    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": "absent"}))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md (planned part)": "absent"}))
     reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
 
     assert "can't tell whether test-plan.md changed" in refused(
@@ -803,19 +807,16 @@ def test_a_stored_test_plan_fix_survives_the_next_testing_review(repo: Path, spe
     whole table, saying the fix showed no change."""
     path = spec / "test-plan.md"
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
-    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
-             "testing-review")
-    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md (planned part)": planned_part(spec)}))
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
     fixed = fix("PR-001", "test-plan.md", planned_part(spec))
     record(repo, spec, [fixed])
-    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
-             "testing-review")
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}), "testing-review")
 
-    record(repo, spec, [fixed, decided("PR-002")])
+    record(repo, spec, [fixed, {**fixed, "id": "PR-003"}])
 
-    assert entries(spec)["PR-001"]["evidence"] == fixed["evidence"]
-    assert "testing-review.md" in refused(repo, spec, [{**fixed, "id": "PR-003"}])
+    found = entries(spec)
+    assert found["PR-001"]["evidence"] == found["PR-003"]["evidence"] == fixed["evidence"]
 
 
 @pytest.mark.parametrize("by_commit", [False, True], ids=["rejected", "fixed by a commit"])
@@ -837,27 +838,24 @@ def test_an_identity_stored_unchecked_doesnt_show_a_fix(repo: Path, spec: Path, 
 def test_a_withheld_fix_recorded_again_says_to_leave_it_out(
     repo: Path, spec: Path, tmp_path: Path,
 ) -> None:
-    """C59. wfctl doesn't keep a security fix's identity, so it can't match the
-    one given again. The refusal said the fix showed no change, and gave no way
+    """C59. wfctl doesn't keep a security fix's identity, so once the file
+    changes again it can't match the one given before. The refusal gave no way
     to record the rest of the table."""
     withheld_off(tmp_path, repo)
     path = spec / "test-plan.md"
     path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
-    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
-             "testing-review")
-    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md (planned part)": planned_part(spec)}))
     path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
     fixed = fix("PR-001", "test-plan.md", planned_part(spec), security=True)
     record(repo, spec, [fixed])
     before = entries(spec)["PR-001"]
-    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
-             "testing-review")
+    record(repo, spec, [fixed])
+    assert entries(spec)["PR-001"] == before
+    path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="gaps"))
     way_out = "leave PR-001 out of the table"
 
     assert way_out in refused(repo, spec, [fixed, decided("PR-002")])
     assert "out of the table" not in refused(repo, spec, [{**fixed, "id": "PR-003"}])
-    path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="gaps"))
-    assert way_out in refused(repo, spec, [fixed, decided("PR-002")])
 
     record(repo, spec, [decided("PR-002")])
     assert entries(spec)["PR-001"] == before

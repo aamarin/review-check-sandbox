@@ -368,6 +368,20 @@ def test_the_input_check_names_its_rows_and_never_the_scan_row() -> None:
     assert "scan row never runs" in check
 
 
+def test_the_report_lists_the_test_plan_by_its_planned_part() -> None:
+    """The report gave the whole file's hash, which any edit to `Assessment`
+    changes. `wfctl review findings` then had to compare a test plan fix with
+    another review's report, and took an unchanged test plan as the fix (#1182).
+    The input check has to skip the new row, since its name isn't a path."""
+    text = " ".join(_wrapper().split())
+    item = text[text.index("6. The test plan, `FEATURE_DIR/test-plan.md`"):text.index("7. The testing review's report")]
+    skipped = text[text.index("The checked rows are every row except four"):text.index("For each checked row")]
+
+    assert "`test-plan.md (planned part)`" in item and "planned part command in section 1" in item
+    assert "`absent`" in item
+    assert "`test-plan.md (planned part)`" in skipped
+
+
 def test_a_done_pass_with_nothing_changed_reviews_nothing() -> None:
     """#1065 item 1 (C2). The one `done` row chose review on every run, so a
     restarted session replaying `/plan-review` from its handoff spent a review
