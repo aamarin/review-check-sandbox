@@ -669,6 +669,16 @@ def planned_part(spec: Path) -> str:
                           text=True).stdout.strip()
 
 
+def linked(spec: Path, name: str, text: str) -> Path:
+    """Make `name` a link to a file elsewhere in the spec folder, and return that file."""
+    path = spec / "versions" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    (spec / name).unlink(missing_ok=True)
+    (spec / name).symlink_to(Path("versions") / name)
+    return path
+
+
 def test_a_test_plan_fix_is_identified_by_its_planned_part(repo: Path, spec: Path) -> None:
     """C35. The reviewer writes `Assessment` after it reads the plan, so the
     whole file always differs from the one reviewed."""
@@ -775,6 +785,74 @@ def test_an_earlier_testing_report_and_a_later_assessment_dont_show_a_fix(repo: 
     assert files(spec) == []
     path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="edited by hand"))
     record(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+    assert entries(spec)["PR-001"]["disposition"] == "applied"
+
+
+@pytest.mark.parametrize("cited", ["plan.md", "versions/plan.md"])
+def test_a_linked_plan_needs_a_change_to_be_the_fix(cited: str, repo: Path, spec: Path) -> None:
+    """C74. A plan can be a link to a version of it elsewhere in the spec folder.
+    wfctl looked for a row naming that other file, found none, and took the
+    unchanged plan as one the fix had added."""
+    path = linked(spec, "plan.md", "# Plan\n\nThe first version.\n")
+    reviewed(spec, plan_report(*THREE, inputs={"plan.md": identity(path)}))
+
+    assert "the review read" in refused(repo, spec, [fix("PR-001", cited, identity(path))])
+    assert files(spec) == []
+
+    path.write_text("# Plan\n\nThe second version.\n")
+    record(repo, spec, [fix("PR-001", cited, identity(path))])
+    assert entries(spec)["PR-001"]["disposition"] == "applied"
+
+
+@pytest.mark.parametrize("cited", ["test-plan.md", "versions/test-plan.md"])
+@pytest.mark.parametrize("review, name", [("plan-review", "PR-001"), ("testing-review", "TR-001")])
+def test_a_linked_test_plan_needs_a_changed_planned_part_to_be_the_fix(
+    review: str, name: str, cited: str, repo: Path, spec: Path,
+) -> None:
+    """C74. The same for the test plan. wfctl also took the whole file's
+    identity, which a new assessment changes with nothing fixed."""
+    path = linked(spec, "test-plan.md", TEST_PLAN.format(cases="C1", assessment="gaps"))
+    inputs = {"test-plan.md (planned part)": planned_part(spec)}
+    reviewed(spec, plan_report(*THREE, inputs=inputs) if review == "plan-review"
+             else tr_report(("TR-001", "MAJOR", "open"), inputs=inputs), review)
+
+    assert "the review read" in refused(repo, spec, [fix(name, cited, planned_part(spec))], review)
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="none"))
+    assert "the review read" in refused(repo, spec, [fix(name, cited, planned_part(spec))], review)
+    assert "current identity" in refused(repo, spec, [fix(name, cited, identity(path))], review)
+    assert files(spec) == []
+
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="none"))
+    record(repo, spec, [fix(name, cited, planned_part(spec))], review)
+    assert entries(spec, 1, review)[name]["disposition"] == "applied"
+
+
+@pytest.mark.parametrize("listed", ["plan.md", "versions/plan.md"])
+@pytest.mark.parametrize("cited", ["plan.md", "versions/plan.md"])
+def test_a_link_and_its_file_share_the_row_a_report_gives_either(
+    listed: str, cited: str, repo: Path, spec: Path,
+) -> None:
+    """C74. A testing report doesn't have to list `plan.md`, so a missing row
+    isn't refused there. The row for the file it links to has to count."""
+    path = linked(spec, "plan.md", "# Plan\n\nThe first version.\n")
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open"), inputs={listed: identity(path)}), "testing-review")
+
+    assert "the review read" in refused(
+        repo, spec, [fix("TR-001", cited, identity(path))], "testing-review")
+
+
+def test_a_linked_plan_leaves_the_check_on_other_files_alone(repo: Path, spec: Path) -> None:
+    """C74. The other outcome: a file the review listed still needs a change, and
+    one it didn't list can still be one the fix added."""
+    path = linked(spec, "plan.md", "# Plan\n\nThe first version.\n")
+    for name in ("research.md", "added.md"):
+        (spec / name).write_text(f"# {name}\n")
+    research, added = identity(spec / "research.md"), identity(spec / "added.md")
+    reviewed(spec, plan_report(*THREE, inputs={"plan.md": identity(path), "research.md": research}))
+
+    assert "the review read" in refused(repo, spec, [fix("PR-001", "research.md", research)])
+
+    record(repo, spec, [fix("PR-001", "added.md", added)])
     assert entries(spec)["PR-001"]["disposition"] == "applied"
 
 
