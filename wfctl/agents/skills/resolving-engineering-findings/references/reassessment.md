@@ -19,6 +19,15 @@ change the code again.
 4. The alternatives and why you chose one, including keeping the approach.
 5. The verification obligations the choice affects, and the tests that change.
 
+Two questions help with items 3 and 4:
+
+1. **Which component should own the rule?** The fixes might keep failing because
+   this component can't see what it needs, or because another one already
+   enforces the rule.
+2. **Does the outcome need all of the evaluation?** Check whether the
+   evaluation is larger than the outcome needs, such as a test matrix that
+   covers setups no criterion names.
+
 ## Choose one
 
 - **Continue.** The approach is right and the cases were gaps in it. Say why

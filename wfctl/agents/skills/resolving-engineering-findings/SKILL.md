@@ -44,6 +44,26 @@ Read the whole finding, and the rest of the set, before changing anything.
   disposition and its evidence. A reply is public, so leave an unfixed
   security case out of it, as step 6 says.
 
+Before another review of the same work, settle every finding you already have,
+whatever its priority. Correct material defects and missing evidence, defer
+valid findings that aren't material, and reject unsupported ones with the check
+that settled them. Name each finding that waits on the maintainer, and don't
+count it as settled. This doesn't mean fixing every finding, and a review that's
+already required isn't held back.
+
+Read `references/delivery-convergence.md` in any of these situations:
+
+1. You're about to recommend a review round that no rule requires, or any other
+   verification that no rule requires.
+2. On this branch, corrections have caused two material defects, in one rule or
+   several.
+3. The review rounds ran out with commits unread, or a check still misses cases
+   after a fix.
+4. You're about to make another correction and the correction history is missing
+   or incomplete.
+5. Work might have to wait because a finding, an approval, or a dependency is
+   unresolved.
+
 ## 2. Decide whether it's material
 
 A finding is material when leaving it unresolved does any of these:
