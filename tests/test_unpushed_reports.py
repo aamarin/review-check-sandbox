@@ -8,6 +8,7 @@ and says which commit it found.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -399,7 +400,8 @@ def test_a_file_wfctl_cant_tell_from_a_report_stays_and_is_listed(
     be taken back. The usual line alone would say the remote has everything
     (C82)."""
     if events:
-        env.write(f"{path.split('/reviews')[0]}/events.jsonl", "{}\n")
+        above = re.split("/(?:reviews|held-findings)/", path, flags=re.IGNORECASE)[0]
+        env.write(f"{above}/events.jsonl", "{}\n")
     env.write(path)
     handoff = env.handoff()
 
