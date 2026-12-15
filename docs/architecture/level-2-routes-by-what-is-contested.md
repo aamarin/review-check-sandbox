@@ -122,11 +122,12 @@ engagement by scale would reinstate the test that sentence refuses.
   mirrored and cross-reference-tested. Nothing here has shown the two cannot be
   ordered, and that is the only finding that would earn it — see Consequences.
 - **A lifecycle sub-step under `brainstorm`.** `a-repo-concern-earns-a-step-hook-or-method`
-  refuses it: no pipeline step reads the model itself today. wfctl reads only the
-  page's header, for the names of its contexts and outside parties. That changes
-  if `specify` starts reading the model's language the way it reads the UI
-  design contract. Then something downstream *is* different, and the concern
-  moves to the lifecycle-step arm.
+  refuses it: it stays a method, since nothing downstream depends on its output yet.
+  Brainstorm reads the model at level 2, and wfctl reads the page's header for
+  the names of its contexts and outside parties. No step after brainstorm reads
+  the model's language. That changes if `specify` starts reading it the way it
+  reads the UI design contract. Then something downstream *is* different, and
+  the concern moves to the lifecycle-step arm.
 - **A stage after `/speckit.implement`**, which was #464's first plan.
   `speckit.plan` Phase 1 names the fields in `data-model.md` and `contracts/`,
   and the Ubiquitous Language is what names them. A model built after the code
