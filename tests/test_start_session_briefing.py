@@ -137,3 +137,36 @@ def test_step_eight_holds_each_check_route_rule(opening: str, words: tuple[str, 
     item = _item(opening)
     for word in words:
         assert word in item, (word, item)
+
+
+def test_the_briefing_comes_before_any_work() -> None:
+    """In a walkthrough over a fresh handoff, the agent wrote and committed the
+    code and never briefed. A notice read after the work can't stop it."""
+    step = " ".join(_step_seven().split())
+    assert "before step 8 starts any work" in step
+
+
+def test_a_hook_does_not_end_the_wait_for_an_answer() -> None:
+    """The auto-continue hook names the pipeline's next command. In three
+    walkthroughs the agent asked its question, then ran that command and started
+    a review panel. Saying a nudge isn't an answer didn't stop it, since the
+    command wasn't the one it had asked about."""
+    item = _item("After you ask, hold")
+    for part in ("a hook tells you to continue", "reply in one line", "run nothing",
+                 "not even the command it names", "until the user answers"):
+        assert part in item
+
+
+def test_a_commit_that_questions_the_action_asks() -> None:
+    """In a walkthrough, a commit said the file might be replaced and nobody had
+    decided. The agent saw it, added to the file anyway, and mentioned it later."""
+    item = _item("If the evidence is missing, contradictory, or inconclusive")
+    assert "A commit or an entry that puts the action in doubt counts, even when it isn't done" in item
+
+
+@pytest.mark.parametrize("opening", ["**From the pipeline**", "**Check the handoff**"])
+def test_a_route_that_names_a_command_starts_it_without_asking(opening: str) -> None:
+    """In a walkthrough, the agent worked out that the action was done and named
+    the pipeline's next command, then asked whether to run it. That stops a
+    restarted session with nobody at the prompt."""
+    assert "without asking" in _item(opening)
