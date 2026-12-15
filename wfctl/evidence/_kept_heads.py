@@ -327,7 +327,10 @@ class _Scratch:
         """
         if not self.left():
             raise _Stopped("timed-out")
-        command = ["git", "-c", "core.hooksPath=/dev/null", *args]
+        # Git refuses a bare repository it finds on its own when the user sets
+        # `safe.bareRepository=explicit`, so the temporary one is named.
+        named = [f"--git-dir={cwd}"] if cwd == self._repo else []
+        command = ["git", "-c", "core.hooksPath=/dev/null", *named, *args]
         try:
             proc = subprocess.Popen(
                 command, cwd=cwd, env=_git_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

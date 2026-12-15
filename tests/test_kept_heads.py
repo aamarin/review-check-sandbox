@@ -706,6 +706,22 @@ def test_a_subject_on_main_adds_nothing_to_the_list(split: str, co: Checkout) ->
     assert co.states() == {sha: "kept"}
 
 
+def test_a_git_that_refuses_unnamed_bare_repositories_still_keeps_a_head(
+    co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`safe.bareRepository=explicit` is a setting a careful user turns on. With
+    it, Git refused the temporary repository, and no commit was kept."""
+    sha = co.dropped("fix.txt")
+    config = tmp_path / "gitconfig"
+    config.write_text("[safe]\n\tbareRepository = explicit\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+
+    co.remove()
+
+    assert co.states() == {sha: "kept"}
+    assert _bundled(co.bundle) == {sha}
+
+
 def test_a_restore_without_a_needed_commit_names_one_on_the_list(
     co: Checkout, tmp_path: Path,
 ) -> None:
