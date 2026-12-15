@@ -394,15 +394,22 @@ def _round_counts(own: list[dict]) -> dict:
     """One round's counts, or every round's together.
 
     Only an open finding is raised, since a report carries each fixed one
-    forward for good. Fixed and undecided count a finding once, by its latest
-    round, so one decided later doesn't stay undecided in the total.
+    forward for good. Fixed and undecided come from the latest round that has
+    the defect, under whatever ID, so one decided later doesn't stay undecided
+    in the total. Two findings linked within that round each count, since each
+    needs its own decision.
     """
-    latest = {f["id"].split("/")[2]: f for f in sorted(own, key=lambda f: f["run"])}
+    by_id = {f["id"]: f for f in own}
+    roots = {name: _root(by_id, name) for name in by_id}
+    last: dict[str, int] = {}
+    for name, finding in by_id.items():
+        last[roots[name]] = max(finding["run"], last.get(roots[name], 0))
+    latest = [f for name, f in by_id.items() if f["run"] == last[roots[name]]]
     return {
         **_counts([f for f in own if f["status"] == "open"]),
         "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
-        "fixed": sum(1 for f in latest.values() if f["status"] == "fixed"),
-        "undecided": sum(1 for f in latest.values()
+        "fixed": sum(1 for f in latest if f["status"] == "fixed"),
+        "undecided": sum(1 for f in latest
                          if f["status"] == "open" and not f.get("disposition")),
     }
 
