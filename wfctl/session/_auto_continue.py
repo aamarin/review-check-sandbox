@@ -285,9 +285,10 @@ def _record_from_message(
     good?". Nothing is logged for it here, because this stop can still print
     another hold, or nothing. `_mark_shown` logs it once it prints.
 
-    Otherwise a message that repeats the open question, or only the end of it,
-    logs nothing. A reworded or longer one is logged, so status shows the newest
-    wording, but isn't printed again.
+    Otherwise a message that repeats the open question, or only part of it, logs
+    nothing. Any other is logged, so status shows the newest wording, but isn't
+    printed again. That includes one that adds words to the open question, since
+    they can name something else the user would be approving.
     """
     from wfctl.core import append_event, resolve_branch
     from wfctl.evidence import open_question_event
@@ -299,10 +300,8 @@ def _record_from_message(
     asked = asked_question(payload.get("last_assistant_message"))
     if asked is None:
         return False
-    if opened is not None:
-        already = opened["text"]
-        if asked.endswith(already.removeprefix("…")) or asked in already:
-            return False
+    if opened is not None and asked in opened["text"]:
+        return False
     append_event(state_dir, QUESTION_EVENT, session=session, branch=branch, text=asked)
     return opened is None
 
