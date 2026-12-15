@@ -188,10 +188,14 @@ def renamed(env: Env) -> None:
 
 
 def replaced(env: Env) -> None:
-    """A replace ref makes every ordinary git command read a clean commit."""
+    """A replace ref makes every ordinary git command read a clean commit. It
+    isn't the tip, since the store would commit the difference from that one."""
     clean = env.committed("notes.md")
     git(env.state, "reset", "-q", "--hard", "HEAD~1")
-    git(env.state, "replace", env.committed(OLD), clean)
+    report = env.committed(OLD)
+    git(env.state, "rm", "-q", OLD)
+    env.committed("notes.md")
+    git(env.state, "replace", report, clean)
 
 
 def signed(env: Env) -> None:

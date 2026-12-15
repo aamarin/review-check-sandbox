@@ -245,7 +245,7 @@ def test_an_address_changed_around_the_fetch_gets_nothing(env: Env, when: str) -
 
     stored = env.store(wrapper=f'case " $* " in *" ls-remote "*) {body};; esac')
 
-    assert (stored.lines, stored.code) == ([CHANGED], 1)
+    assert (stored.lines[0], stored.code) == (CHANGED, 1)
     assert (tip(env.remote), tip(new)) == (before, "")
 
 
