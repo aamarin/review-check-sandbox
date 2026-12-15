@@ -142,12 +142,13 @@ def read_commits(repo_root: Path, key: str | None) -> tuple[int | None, list[Com
     return (len(commits) if base is not None else None), commits
 
 
-def read_uncommitted(repo_root: Path) -> list[str]:
-    """`git status --short`, one line per changed path."""
+def read_uncommitted(repo_root: Path) -> list[str] | None:
+    """`git status --short`, one line per changed path. None when git didn't
+    answer, since an empty list says the tree is clean."""
     try:
         out = _git(repo_root, "status", "--short")
     except _GIT_ERRORS:
-        return []
+        return None
     return [line for line in out.splitlines() if line.strip()]
 
 
@@ -325,7 +326,7 @@ class Readers:
 
     tracker: Callable[[str, str, dict], tuple[str | None, str]]
     commits: Callable[[str | None], tuple[int | None, list[Commit]]]
-    uncommitted: Callable[[], list[str]]
+    uncommitted: Callable[[], list[str] | None]
     handoff: Callable[[], str | None]
     last_stop: Callable[[], str]
     # (accepted, applying): every accepted record, and how many bind the branch
@@ -581,7 +582,22 @@ def notices(payload: dict, stale_since: str | None) -> list[Notice]:
             "untracked-commits",
             f"{_count(untracked, 'commit')} {verb} mention {_mention(payload.get('issue'))}",
         ))
-    if payload["uncommitted"]:
+    elif (
+        # `HEAD` always has a commit, so no count and no list means `git log`
+        # failed. A trunk branch checks no mentions, so it has none to miss.
+        payload["commits_ahead"] is None and not payload["commits"]
+        and payload.get("issue") not in (None, "unknown")
+    ):
+        found.append(Notice(
+            "untracked-commits",
+            "git didn't list the branch's commits, so any that don't mention "
+            f"{_mention(payload['issue'])} are unknown",
+        ))
+    if payload["uncommitted"] is None:
+        found.append(Notice(
+            "uncommitted", "git didn't answer, so whether there are uncommitted changes is unknown",
+        ))
+    elif payload["uncommitted"]:
         found.append(Notice(
             "uncommitted", _count(len(payload["uncommitted"]), "uncommitted change"),
         ))
@@ -817,7 +833,9 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
         checked = any(c["mentions_issue"] is not None for c in payload["commits"])
         tail = f", each mentions {mention}" if checked else ""
         _outside(console, f"  … {hidden} more{tail}")
-    if payload["uncommitted"]:
+    if payload["uncommitted"] is None:
+        console.print("Uncommitted: unknown, git didn't answer", markup=False)
+    elif payload["uncommitted"]:
         console.print("Uncommitted", markup=False)
         for line in payload["uncommitted"]:
             _outside(console, f"  {line}")
