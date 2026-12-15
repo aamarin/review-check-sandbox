@@ -399,6 +399,14 @@ def test_a_ref_that_isnt_the_fixed_file_is_refused(repo: Path, spec: Path) -> No
     assert files(spec) == []
 
 
+def test_a_file_name_the_system_cant_look_up_is_refused(repo: Path, spec: Path) -> None:
+    """C48. Looking it up raises, and a traceback would name no finding."""
+    review_of_plan(spec)
+
+    assert "PR-001: can't read" in refused(repo, spec, [fix("PR-001", "plan\0.md", "a" * 40)])
+    assert files(spec) == []
+
+
 def test_an_identity_already_stored_survives_a_later_plan_edit(repo: Path, spec: Path) -> None:
     """C19. The plan is edited again for the next finding."""
     review_of_plan(spec)
