@@ -110,10 +110,10 @@ class Checkout:
         _git(self.main, "merge", "-q", "--no-ff", "--no-edit", sha)
         _git(self.main, "push", "-q", "origin", "main")
 
-    def advance_main(self, name: str) -> str:
+    def advance_main(self, name: str, subject: str | None = None) -> str:
         (self.main / name).write_text(f"{name}\n")
         _git(self.main, "add", name)
-        _git(self.main, "commit", "-q", "-m", name)
+        _git(self.main, "commit", "-q", "-m", subject or name)
         _git(self.main, "push", "-q", "origin", "main")
         return _git(self.main, "rev-parse", "HEAD")
 
@@ -687,6 +687,23 @@ def test_the_list_names_the_commits_git_requires(co: Checkout, tmp_path: Path) -
     named = {w for w in refused.split() if len(w) == 40}
     assert len(named) == 2
     assert set(co.list()["needs"]) == named
+
+
+@pytest.mark.parametrize("split", ["\r", "\v", "\f", "\x1c", "\x85", "\N{LINE SEPARATOR}"])
+def test_a_subject_on_main_adds_nothing_to_the_list(split: str, co: Checkout) -> None:
+    """A bundle's header gives the subject of each commit it needs. Python's
+    `splitlines` also ends a line at these characters, so a subject holding one
+    could add a commit to the list that no review read."""
+    needed = co.advance_main("feature.txt", f"one{split}{GONE} two{split}-{'b' * 40} three")
+    co.drop()
+    sha = co.dropped("fix.txt")
+
+    co.remove()
+    assert co.list()["needs"] == [needed]
+
+    # The second removal reads its earlier heads from the bundle.
+    co.remove()
+    assert co.states() == {sha: "kept"}
 
 
 def test_a_restore_without_a_needed_commit_names_one_on_the_list(

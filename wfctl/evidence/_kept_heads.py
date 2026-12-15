@@ -208,7 +208,9 @@ class _Header(NamedTuple):
 def _header(data: bytes) -> _Header:
     if not data.startswith(b"# v"):
         return _Header()
-    lines = data.partition(b"\n\n")[0].decode("utf-8", "replace").splitlines()[1:]
+    # Not `splitlines`, which also ends a line at characters a needed commit's
+    # subject can hold, and would read the rest of the subject as another commit.
+    lines = data.partition(b"\n\n")[0].decode("utf-8", "replace").split("\n")[1:]
     needs = [line[1:].split(" ")[0] for line in lines if line.startswith("-")]
     heads = [line.split(" ")[0] for line in lines if line[:1] not in ("-", "@")]
     return _Header(
