@@ -274,7 +274,8 @@ This section is for the agent that started the reviewer, not the reviewer,
 which doesn't decide what happens to a finding. Each review overwrites
 `testing-review.md`, so wfctl keeps one record per round in the spec folder's
 `findings/testing-review/`. wfctl reads the report and writes an entry for
-every `TR` finding in it. Record at two points:
+every `TR` finding in it. A reassessment is a round of its own, so record it
+too. Record at two points:
 
 1. **Once the review finishes**, with the table `[]` when nothing is decided
    yet.

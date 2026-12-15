@@ -201,7 +201,8 @@ holds wherever this step or step 5 runs the reviewer again, where the stop
 comes before the refactor instead.
 
 Record each round's findings, here and wherever this step or step 5 runs the
-reviewer again, as the testing review skill's `### Recording the round` says:
+reviewer again, as the testing review skill's `### Recording the round` says.
+A reassessment is a round of its own, so record it too:
 
 1. Once the review finishes, run
    `wfctl review findings --report testing-review --file <table>`, with the

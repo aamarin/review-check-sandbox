@@ -264,10 +264,11 @@ Reached only when section 1 chose it.
    run edits `plan.md` for a BLOCKER with a `stands` entry, without rejecting
    it again.
 3. Edit `plan.md`, and the handoff's `## In Flight` for a rejected BLOCKER, and
-   nothing else. Reading an input a finding cites, such as
-   the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
-   file, `spec.md`, `design.md`, the design records, and every other planning
-   artifact exactly as they are.
+   nothing else. Item 7's record is the only other thing this run writes.
+   Reading an input a finding cites, such as the requirement in `spec.md`, is
+   fine. Leave the report, the plan copy, the scan file, `spec.md`,
+   `design.md`, the design records, and every other planning artifact exactly
+   as they are.
    A BLOCKER that cites both `plan.md` and `test-plan.md` is the one exception:
    edit `plan.md` for its `plan.md` half, and run `/test-planning` with that
    finding's ID for the test plan's half.
@@ -283,8 +284,7 @@ Reached only when section 1 chose it.
    with the method, in a fresh context where the host allows one (section 6).
 7. Record what this run decided about each finding, as *Record each round's
    findings* says. Do this even when the run rejected every BLOCKER and edited
-   nothing. The record is a file of its own, so writing it isn't an edit item 3
-   rules out.
+   nothing.
 8. Go to section 8.
 
 A revise run that could not change `plan.md` at all still hands back. The pass
@@ -592,7 +592,8 @@ Record at two points:
    its findings. That covers a revise run, whether it edited the plan or
    rejected every BLOCKER. It also covers a `/test-planning` run that fixed
    `TR` findings, which you record before the testing reviewer starts. Skip a
-   report that doesn't exist yet.
+   report that doesn't exist yet, and one with no decision its round doesn't
+   already hold.
 
 Write the table to `round-table.json` in the folder `wfctl state-dir` prints,
 then run the command for the report it's about:
