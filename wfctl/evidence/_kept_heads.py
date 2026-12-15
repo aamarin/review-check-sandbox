@@ -41,8 +41,9 @@ REF_PREFIX = "refs/kept-review-heads/"
 # Seconds for every git call of one removal together, and for the lock.
 _GIT_TIMEOUT = 60.0
 _LOCK_TIMEOUT = 10.0
-# `trunk_refs` makes git calls of its own, each with this limit.
-_TRUNK_TIMEOUT = 10.0
+# `trunk_refs` and the lookup of the private folder make git calls of their
+# own, each with this limit.
+_LOOKUP_TIMEOUT = 10.0
 
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The temporary repository's name for the remote's `main`. A bundle's needed
@@ -105,7 +106,14 @@ def keep_review_heads(repo_root: Path, agent_dir: Path, branch: str) -> KeptHead
     never ran a review gets no file.
     """
     recorded, unreadable = _recorded_heads(agent_dir)
-    folder = core.private_dir(repo_root, branch) / FOLDER
+    try:
+        folder = core.private_dir(repo_root, branch, timeout=_LOOKUP_TIMEOUT) / FOLDER
+    except subprocess.TimeoutExpired:
+        if not recorded and not unreadable:
+            return None
+        # With no folder there's no bundle to read, and the heads are still listed.
+        nowhere = core.private_root() / FOLDER
+        return _Removal(repo_root, agent_dir, branch, nowhere, recorded, unreadable).stop("timed-out")
     if not recorded and not unreadable and not (folder / BUNDLE_FILE).exists():
         return None
     return _Removal(repo_root, agent_dir, branch, folder, recorded, unreadable).run()
@@ -392,6 +400,11 @@ class _Removal:
         self._incomplete: set[str] = set()
         self._failure: Reason | None = None
 
+    def stop(self, reason: Reason) -> KeptHeads:
+        """Keep nothing, and list every recorded head with `reason`."""
+        self._failure = reason
+        return self._record()
+
     def run(self) -> KeptHeads:
         # Named before git runs, so the list has the earlier heads even when git
         # can't start.
@@ -401,8 +414,7 @@ class _Removal:
         try:
             made = tempfile.TemporaryDirectory(prefix="wfctl-kept-", ignore_cleanup_errors=True)
         except OSError:
-            self._failure = "git-failed"
-            return self._record()
+            return self.stop("git-failed")
         # The lock is released last, once the list describes the bundle in place.
         with made as temporary, contextlib.ExitStack() as locked:
             scratch = _Scratch(self._repo_root, Path(temporary), deadline)
@@ -423,7 +435,7 @@ class _Removal:
         new is kept, but the earlier bundle is still read.
         """
         try:
-            refs = _review.trunk_refs(self._repo_root, _TRUNK_TIMEOUT, branch=self._branch)
+            refs = _review.trunk_refs(self._repo_root, _LOOKUP_TIMEOUT, branch=self._branch)
         except subprocess.TimeoutExpired:
             self._failure = "timed-out"
             return
