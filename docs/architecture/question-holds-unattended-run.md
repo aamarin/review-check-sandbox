@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: state
 governs: session-continuity, evidence-and-derivation
 ---
@@ -103,3 +103,4 @@ reads the answer from `wfctl status --json` like every other hold.
 ## Log
 
 - 2026-12-15  proposed    — #1104: the hook sent an agent past a question it had asked the user. The maintainer agreed to the rule the same day, and the record still waits for their accept
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/question-holds-unattended-run-state.svg sha256:d2b6df9b3ebe

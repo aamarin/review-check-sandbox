@@ -187,3 +187,4 @@ worktree guard and Claude Code's `ask` rules (`prompt-approves-person-commands.m
 - 2026-12-09  amended     — PR review: another conversation holding the branch lets the stop through, the diagram separates quiet stops from named ones, and the Claude-only reason names Bob Shell's unchecked Stop output
 - 2026-12-09  accepted    — approved at the permission prompt
 - 2026-12-15  amended     — #1104: the hook logs a question in the agent's last message, and status reports it as a fourth `approval` hold (`question-holds-unattended-run.md`)
+- 2026-12-15  accepted    — approved at the permission prompt

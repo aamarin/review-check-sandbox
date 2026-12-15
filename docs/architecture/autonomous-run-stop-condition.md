@@ -148,3 +148,4 @@ silently ignored.
   agent's stop. Still proposed
 - 2026-12-08  accepted    — approved at the permission prompt
 - 2026-12-15  amended     — #1104: a question the agent asks the user is a listed reason under `approval`, and only the user's reply clears it (`question-holds-unattended-run`)
+- 2026-12-15  accepted    — approved at the permission prompt
