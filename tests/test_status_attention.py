@@ -826,6 +826,13 @@ def _asked(d: types.SimpleNamespace) -> list[str]:
     return [e["text"] for e in read_events(d.agent_dir) if e.get("event") == "question"]
 
 
+def _run_ask(d: types.SimpleNamespace, text: str):
+    """`wfctl ask` on a file holding `text`, the way the skills say to run it."""
+    question = d.repo_root.parent / "question.txt"
+    question.write_text(text)
+    return runner.invoke(app, ["ask", "--from", str(question)])
+
+
 @pytest.mark.parametrize(
     "message",
     ["Let me know about the push.", "```\nShould I push?\n```", "Ready for a review slot.", ""],
@@ -837,7 +844,7 @@ def test_a_question_the_agent_records_holds_whatever_its_message_says(
     ordinary decision, so a request worded as a statement was sent on."""
     _prompt(unattended, "/speckit.implement")
 
-    result = runner.invoke(app, ["ask", QUESTION])
+    result = _run_ask(unattended, QUESTION)
 
     assert result.exit_code == 0, result.output
     assert WAITING in " ".join(result.output.split())
@@ -850,7 +857,8 @@ def test_only_the_users_reply_closes_a_recorded_question(
 ) -> None:
     """C41. A restart types `/start-session`, and `report-action` lifts a hold
     `report-block` filed. Neither is the user's answer."""
-    assert runner.invoke(app, ["ask", QUESTION]).exit_code == 0
+    _prompt(unattended, "/speckit.implement")
+    assert _run_ask(unattended, QUESTION).exit_code == 0
 
     _prompt(unattended, "/start-session")
     assert runner.invoke(app, ["report-action", QUESTION]).exit_code == 0
@@ -866,10 +874,24 @@ def test_asking_in_the_message_too_records_one_question(
     """C42. The skills tell the agent to do both, so this is the usual case."""
     _prompt(unattended, "/speckit.implement")
     for _ in range(2):
-        assert runner.invoke(app, ["ask", QUESTION]).exit_code == 0
+        assert _run_ask(unattended, QUESTION).exit_code == 0
 
     assert _stop(unattended, f"The work is done. {QUESTION}") is None
     assert _asked(unattended) == [QUESTION]
+
+
+def test_a_question_that_contains_the_open_one_is_recorded(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C47. The command printed ✓ over the longer question and logged nothing,
+    so after a restart a "yes" would have answered the shorter one."""
+    _prompt(unattended, "/speckit.implement")
+    longer = "Should I push? And should I delete the release tag?"
+    assert _run_ask(unattended, "Should I push?").exit_code == 0
+
+    assert _run_ask(unattended, longer).exit_code == 0
+
+    assert _held(unattended) == ("approval", f'waiting for a reply: "{longer}"')
 
 
 def test_asking_with_auto_approve_off_records_nothing(
@@ -877,7 +899,9 @@ def test_asking_with_auto_approve_off_records_nothing(
 ) -> None:
     """C43. The user is at the prompt. A question kept from an attended session
     would hold the run as soon as they turned auto-approve on."""
-    result = runner.invoke(app, ["ask", QUESTION])
+    _prompt(storyctl_dir, "/speckit.implement")
+
+    result = _run_ask(storyctl_dir, QUESTION)
 
     assert result.exit_code == 0, result.output
     assert "auto-approve is off" in result.output
@@ -888,7 +912,24 @@ def test_asking_with_auto_approve_off_records_nothing(
 def test_asking_nothing_is_refused(unattended: types.SimpleNamespace, text: str) -> None:
     """C44. Status skips an empty question, so exiting 0 would tell the agent
     the run is held when it isn't."""
-    assert runner.invoke(app, ["ask", text]).exit_code == 1
+    _prompt(unattended, "/speckit.implement")
+
+    result = _run_ask(unattended, text)
+
+    assert result.exit_code == 1 and "empty" in result.output
+    assert _asked(unattended) == []
+
+
+def test_a_question_file_that_cant_be_read_is_refused(
+    unattended: types.SimpleNamespace, tmp_path: Path,
+) -> None:
+    """C44, for a mistyped path and for bytes that aren't text."""
+    _prompt(unattended, "/speckit.implement")
+    (tmp_path / "binary").write_bytes(b"\xff\xfe\xff")
+
+    for name in ("missing", "binary"):
+        result = runner.invoke(app, ["ask", "--from", str(tmp_path / name)])
+        assert result.exit_code == 1 and "can't read" in result.output
     assert _asked(unattended) == []
 
 
@@ -896,22 +937,52 @@ def test_a_recorded_question_is_one_clean_line_of_200_characters(
     unattended: types.SimpleNamespace,
 ) -> None:
     """C45. Status prints it on a terminal, and `[/b]` is markup to rich."""
-    result = runner.invoke(app, ["ask", "Drop [/b]\n\x1b or " + "a" * 300 + "?"])
+    _prompt(unattended, "/speckit.implement")
+    result = _run_ask(unattended, "Drop [/b]\n\x1b or " + "a" * 300 + "?")
 
     assert result.exit_code == 0, result.output
     (text,) = _asked(unattended)
     assert len(text) == 200 and text.isprintable() and text.endswith("a?")
-    assert runner.invoke(app, ["ask", "Drop [/b]\n\x1bnow?"]).exit_code == 0
+    assert _run_ask(unattended, "Drop [/b]\n\x1bnow?").exit_code == 0
     assert _asked(unattended)[-1] == "Drop [/b] now?"
+
+
+@pytest.mark.parametrize("fields", [None, {}, {"reply": True, "branch": "500-other"}])
+def test_asking_where_no_reply_is_logged_is_refused(
+    unattended: types.SimpleNamespace, fields: dict | None,
+) -> None:
+    """C48. Only the prompt hook logs a reply. An agent without that hook, or
+    with one from an older wfctl, would hold the run with nothing able to close
+    the question."""
+    if fields is not None:
+        append_event(unattended.agent_dir, "prompt", session="s1", kind="user", **fields)
+
+    result = _run_ask(unattended, QUESTION)
+
+    assert result.exit_code == 1 and "reply" in result.output
+    assert _held(unattended) is None
+
+
+def test_a_question_typed_into_the_command_is_refused(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C49. Inside double quotes, the shell runs a command in backticks before
+    wfctl starts, so asking whether to push would push."""
+    _prompt(unattended, "/speckit.implement")
+
+    assert runner.invoke(app, ["ask", QUESTION]).exit_code != 0
+    assert _asked(unattended) == []
 
 
 @pytest.mark.parametrize("skill", ["start-session", "speckit-orchestrate"])
 def test_both_skills_tell_the_agent_to_record_its_question(skill: str) -> None:
     """C46. A command no skill names is never run, and one the skill may not
-    run stops at a permission prompt with nobody there."""
+    run stops at a permission prompt with nobody there. The question comes from
+    a file, for the reason C49 gives."""
     text = (
         Path(_auto_continue.__file__).parents[1] / "agents" / "skills" / skill / "SKILL.md"
     ).read_text()
 
-    assert 'wfctl ask "' in text
+    assert "wfctl ask --from <file>" in text
+    assert 'wfctl ask "' not in text
     assert "Bash(wfctl ask*)" in text.split("---")[1]
