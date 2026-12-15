@@ -591,6 +591,50 @@ def test_a_stored_test_plan_fix_survives_the_next_testing_review(repo: Path, spe
     assert "testing-review.md" in refused(repo, spec, [{**fixed, "id": "PR-003"}])
 
 
+@pytest.mark.parametrize("by_commit", [False, True], ids=["rejected", "fixed by a commit"])
+def test_an_identity_stored_unchecked_doesnt_show_a_fix(repo: Path, spec: Path, by_commit: bool) -> None:
+    """C58. wfctl checks an identity only on a fix with no commit. Any other
+    decision can store the identity the review read, and recording the finding
+    again as fixed then passed with the file unchanged."""
+    read = review_of_plan(spec, *THREE)
+    unchanged = fix("PR-001", "plan.md", read)
+    first = ({**unchanged, "commits": [commit(repo, "a fix")]} if by_commit
+             else {**unchanged, "disposition": "rejected"})
+    record(repo, spec, [first])
+    before = entries(spec)["PR-001"]
+
+    assert "the review read" in refused(repo, spec, [unchanged])
+    assert entries(spec)["PR-001"] == before
+
+
+def test_a_withheld_fix_recorded_again_says_to_leave_it_out(
+    repo: Path, spec: Path, tmp_path: Path,
+) -> None:
+    """C59. wfctl doesn't keep a security fix's identity, so it can't match the
+    one given again. The refusal said the fix showed no change, and gave no way
+    to record the rest of the table."""
+    withheld_off(tmp_path, repo)
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, plan_report(*THREE))
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
+    fixed = fix("PR-001", "test-plan.md", planned_part(spec), security=True)
+    record(repo, spec, [fixed])
+    before = entries(spec)["PR-001"]
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
+             "testing-review")
+    way_out = "leave PR-001 out of the table"
+
+    assert way_out in refused(repo, spec, [fixed, decided("PR-002")])
+    assert "out of the table" not in refused(repo, spec, [{**fixed, "id": "PR-003"}])
+    path.write_text(TEST_PLAN.format(cases="C1 to C3", assessment="gaps"))
+    assert way_out in refused(repo, spec, [fixed, decided("PR-002")])
+
+    record(repo, spec, [decided("PR-002")])
+    assert entries(spec)["PR-001"] == before
+    assert entries(spec)["PR-002"]["disposition"] == "rejected"
+
+
 def test_a_fix_to_a_file_no_row_names_needs_only_its_current_identity(repo: Path, spec: Path) -> None:
     """C43. A fix can add a file the review never read."""
     review_of_plan(spec)
