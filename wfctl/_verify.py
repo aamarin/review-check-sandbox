@@ -199,6 +199,9 @@ def code_identity(repo_root: Path) -> tuple[str, bool]:
 
     A repository with no commits yields an empty sha, which never matches a later
     read. That is honest: there is nothing to verify against yet.
+
+    If `git status` fails, the tree reads as dirty. It prints nothing when it
+    fails, so its output alone would read as a clean tree.
     """
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True
@@ -208,7 +211,7 @@ def code_identity(repo_root: Path) -> tuple[str, bool]:
         ["git", "status", "--porcelain", "--", ":/", *_measurement_excludes(repo_root)],
         cwd=repo_root, capture_output=True, text=True
     )
-    return sha, bool(porcelain.stdout.strip())
+    return sha, porcelain.returncode != 0 or bool(porcelain.stdout.strip())
 
 
 class CommandResult(NamedTuple):
