@@ -27,6 +27,17 @@ Say the question before the sketch and the conclusion or open tension after it.
 A sketch with no question in front of it is decoration, and a polished one hides
 uncertainty.
 
+Pick the sketch from the question, and draw the fewest that answer it:
+
+| The question | Draw |
+| --- | --- |
+| Where do meaning, authority, and translation change? | Context Map |
+| What happens, in what order, and what reacts to it? | Event timeline |
+| What must stay consistent together? | Aggregate and its invariants |
+| Which transitions are legal? | State diagram |
+| Which copy is authoritative, and which are derived? | Data flow |
+| What does one term mean, or what does one rule say? | nothing, since a sentence or a table answers it |
+
 When a boundary moves, keep the before and after sketches both, rather than
 replacing the first. The first one is the evidence of what was learned.
 

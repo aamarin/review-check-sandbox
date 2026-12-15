@@ -112,7 +112,7 @@ outside the capability, set `State` to `accepted` and fill the `Contexts` and
 lowercase letters and digits joined by single hyphens, such as
 `session-continuity`, because wfctl turns each name into a folder name. Don't
 fill the lines while the contexts are still proposed, since wfctl reads names
-only from an accepted page.
+only from an accepted page (`references/evidence.md`, *Which lines wfctl reads*).
 
 ## When to use
 
@@ -171,7 +171,7 @@ Depth sets how much of the loop runs. It never picks between this skill and
 
 | Depth | Use when | Smallest output | `process.md` sections |
 | --- | --- | --- | --- |
-| Explore | the problem or the language is unclear | scenarios, language tensions, one sketch, questions | 1–2 |
+| Explore | the problem or the language is unclear | scenarios, language tensions, a sketch if one answers a question, questions | 1–2 |
 | Strategic | scope, ownership or integration changes | contexts, Context Map, a record or `wfctl arch none` | 1–3, 5–6 |
 | Tactical | rules or transaction boundaries change | invariants, Aggregate candidates, code feedback | 1–2, 4–6 |
 | Review | a model already exists | evidence trace, challenged assumptions, corrected sketches | whichever the model covers |

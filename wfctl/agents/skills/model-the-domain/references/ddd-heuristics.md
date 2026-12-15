@@ -58,7 +58,7 @@ Choose by responsibility, not by matching nouns.
 | Entity | something whose identity continues while its attributes change, and which the domain has to track |
 | Value Object | something defined only by its attributes — immutable, and interchangeable with an equal one |
 | Aggregate | a consistency boundary around the invariants that must hold together, with one root |
-| Domain Event | a business fact that has happened, named in the past tense |
+| Domain Event | a business fact that has happened and that something reacts to, named in the past tense (`process.md` §4) |
 | Domain Service | domain behavior that belongs to no single Entity or Value Object |
 | Application Service | orchestration of a use case, with no business rules of its own |
 | Specification | a business rule as a named predicate — tested against an object, combined with others, or used to select |

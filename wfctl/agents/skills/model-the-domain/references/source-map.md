@@ -33,7 +33,7 @@ whether a chapter was covered or left out on purpose.
 | 12 Relating Design Patterns to the Model | not carried | `pattern-selection` and `software-design-decisions` own pattern choice. |
 | 13 Refactoring Toward Deeper Insight | `SKILL.md` step 8, `evidence.md` *What reopens a model* | |
 | 14 Maintaining Model Integrity | `process.md` §3, `ddd-heuristics.md`, `visual-language.md` | Bounded Context, Context Map, the seven relationships Evans names; Continuous Integration as keeping one context coherent. |
-| 15 Distillation | `SKILL.md` *Does this capability earn it?*, `process.md` §6, `domain-model-template.md` | Core Domain, generic subdomain, domain vision statement — the first two decide whether a round runs, the third is where its answer is written. Segregated and Abstract Core are whole-codebase moves and are left out. |
+| 15 Distillation | `SKILL.md` *Does this capability earn it?*, `process.md` §6, `domain-model-template.md` | Core Domain, generic subdomain, domain vision statement — the first two decide whether a round runs, the third is where its answer is written. Highlighted Core, Cohesive Mechanisms, and Segregated Core aren't carried yet, and wfctl #1096 tracks them. Abstract Core is a whole-codebase move and is left out. |
 | 16 Large-Scale Structure | not carried in this skill; `docs/architecture/views/current-state.md` in wfctl's own repo | Whole-system organization, above one feature's round. wfctl's own module bands are Responsibility Layers and cite them there. |
 | 17 Bringing the Strategy Together | `SKILL.md` | The skill's own ordering plays this role. |
 
@@ -46,7 +46,7 @@ whether a chapter was covered or left out on purpose.
 | 3 Subdomains | `SKILL.md` *Does this capability earn it?*, `process.md` §3, `ddd-heuristics.md` | Problem space against solution space; "Types of Subdomains" sets how much a round invests. |
 | 4 Context Mapping | `ddd-heuristics.md` | Partnership and Big Ball of Mud added to Evans' seven. Transport named abstractly (synchronous, asynchronous, batch, manual) rather than as RPC, REST or messaging. |
 | 5 Aggregates | `process.md` §4 | The four rules of thumb. |
-| 6 Domain Events | `ddd-heuristics.md` | Past-tense facts. Event Sourcing is a persistence technique and is left out. |
+| 6 Domain Events | `process.md` §4, `ddd-heuristics.md` | When to name an event, what it records, and what a consumer does with late, repeated, out-of-order, or lost ones. Event Sourcing is a persistence technique and is left out. |
 | 7 Acceleration and Management Tools | `ddd-heuristics.md` *Cautions* | Event-first discovery kept. Estimation, timeboxing and SWOT are process and are left out. |
 
 What the draft this skill was adapted from carried and wfctl already owns is

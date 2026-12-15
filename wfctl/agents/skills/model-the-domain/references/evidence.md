@@ -65,3 +65,37 @@ concurrency failure, drift between integrations, a change of ownership, or a
 scenario that cannot be told naturally in the language. Write the ones that
 apply into the model document, so the next reader knows what should bring them
 back.
+
+## Keeping an accepted page current
+
+Update the page in the same PR as the change that makes it out of date:
+
+1. If the change alters what a modeled term, rule, or relationship means, run a
+   round to decide the new meaning, unless an accepted record or spec already
+   settles it. Then update the entries it affects and the `Last checked against
+   the code` line, naming the part you checked.
+2. If the change adds, renames, or removes a context or an outside party, ask
+   the person who knows the domain to accept it first. Then add an `Amended`
+   line with the date, what changed, and who accepted it. Records and branches
+   use these names, so list the records that still use an old one in the PR
+   body. wfctl can't place a record with an unknown name, so it prints that
+   record on every branch.
+3. If the change alters none of these, or the repository has no domain page,
+   there's nothing to update.
+
+If the code contradicts the model and nobody decided that it should, reopen
+level 2 instead of editing the page to match.
+
+## Which lines wfctl reads
+
+Most of the page is for people. wfctl reads three lines, and only above the
+first `##` heading:
+
+- `State`: only the exact value `accepted` counts. With any other value,
+  including `reflects accepted records`, wfctl ignores the page's names.
+- `Contexts`: the names that records and branches can use for a context.
+- `Outside parties`: the same, for a party outside the capability.
+
+`SKILL.md` gives the format a name has to follow. A repository's own checks can
+read more of the page. If one does, say so on the page, next to the part it
+reads.

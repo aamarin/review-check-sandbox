@@ -9,6 +9,7 @@ State: exploratory | proposed | accepted | reflects accepted records
 Contexts: <short kebab-case name for each Bounded Context in the table below, comma-separated>
 Outside parties: <short kebab-case name for each party outside the capability, comma-separated>
 Person who knows the domain: <name or role>
+Amended: <optional: date, what changed, and who accepted it>
 Last checked against the code: <date and commit>
 Records this model draws on: <slugs, or none>
 
