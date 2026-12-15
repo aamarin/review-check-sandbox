@@ -353,11 +353,45 @@ def scope_lines(scope: Scope) -> list[str]:
 def agreed_scope(
     session: "GitSession", branch: str, head: str, trunk: str,
 ) -> list["Problem"]:
+    """The pre-open check. The agent can settle a change, so that one is a fix.
+    A scope nobody saved or compared needs a person, or a line in the PR body
+    under auto-approve.
+
+    Each subject is a phrase of its own, because `check-body` looks for it in
+    the PR body, and a body that only mentions the agreed scope shouldn't count
+    as naming the problem.
+    """
+    from wfctl.evidence._pre_open import Problem
+
+    found = scope_state(session.root, branch)
+    lines = tuple(scope_lines(found))
+    if found.state == "changed":
+        return [Problem("agreed-scope", "fix", "agreed scope changed", lines)]
+    if found.state == "unrecorded":
+        return [Problem("agreed-scope", "person", "agreed scope not recorded", lines)]
+    if found.state == "unknown":
+        return [Problem("agreed-scope", "person", "agreed scope not checked", lines)]
     return []
 
 
 def scope_reasons(spec_dir: Path) -> list[tuple[str, str]]:
-    return []
+    """(outcome, reason) for each decision the PR body has to repeat.
+
+    An ordinary first save has nothing to disagree with, so an `agreed` row
+    counts only when a person decided it. Only the newest row for a text
+    applies. A record that can't be read gives none, since pre-open already
+    reports it.
+    """
+    try:
+        text = _read(spec_dir / CHANGES)
+        rows = [] if text is None else _rows(text)
+    except _Damaged:
+        return []
+    newest = {row.text_id: row for row in rows}
+    return [
+        (row.outcome, row.reason) for row in newest.values()
+        if row.outcome != "agreed" or row.by.lower() != _AGENT
+    ]
 
 
 def _cell(value: str) -> str:

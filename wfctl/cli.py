@@ -11141,6 +11141,16 @@ def _exception_findings(body: str) -> list[str]:
     for reason in _plan_review.sign_off_reasons(agent_dir, branch):
         if flat(reason) not in carried:
             found.append(f"the plan sign-off's reason isn't in the body: \"{flat(reason)}\"")
+    # A decision about an edit to the issue is in the spec folder too, so the
+    # body is the only place a reviewer sees it. This reads the saved rows and
+    # never the tracker.
+    from wfctl.evidence import scope_reasons
+
+    for outcome, reason in scope_reasons(spec_dir):
+        if flat(reason) not in carried:
+            found.append(
+                f"the agreed scope's {outcome} reason isn't in the body: \"{flat(reason)}\""
+            )
     return found
 
 
