@@ -136,6 +136,11 @@ def _since_prompt(events: list[dict], session: str) -> tuple[str | None, list[di
     return kind, sends
 
 
+def asked_question(message: object) -> str | None:
+    """The question an agent's final message asks, or None."""
+    return message if isinstance(message, str) and "?" in message else None
+
+
 def _malformed(payload: object) -> bool:
     if not isinstance(payload, dict):
         return True

@@ -18,7 +18,8 @@ from typer.testing import CliRunner
 
 from wfctl._pipeline import _derive_attention, build_report
 from wfctl.core import append_event
-from wfctl.evidence import grant_auto_approve, record_blocked
+from wfctl.evidence import grant_auto_approve, read_events, record_blocked
+from wfctl.session import _auto_continue
 from wfctl.cli import app
 
 runner = CliRunner()
@@ -764,3 +765,55 @@ def test_the_log_prints_a_question_holding_markup(
 
     assert result.exit_code == 0, result.output
     assert "Drop [/b]?" in " ".join(result.output.split())
+
+
+# The two hooks together: one logs the question, the other logs the reply.
+
+
+def _prompt(d: types.SimpleNamespace, text: str) -> None:
+    stdin = json.dumps({"session_id": "s1", "cwd": str(d.repo_root), "prompt": text})
+    assert runner.invoke(app, ["hook", "user-prompt"], input=stdin).exit_code == 0
+
+
+def _stop(d: types.SimpleNamespace, message: str) -> dict | None:
+    stdin = json.dumps({
+        "session_id": "s1", "cwd": str(d.repo_root), "background_tasks": [],
+        "last_assistant_message": message,
+    })
+    out = _auto_continue.run_hook(
+        stdin, {},
+        read_status=lambda _r: json.loads(runner.invoke(app, ["status", "--json"]).output),
+    )
+    return None if out is None else json.loads(out)
+
+
+@pytest.mark.parametrize("answer", ["yes, push it", "/speckit.implement"])
+def test_the_users_reply_closes_the_question_and_the_run_goes_on(
+    unattended: types.SimpleNamespace, answer: str,
+) -> None:
+    """C9 [O6]. The reply alone closes it. After that the run has to move
+    again, or one question would end an unattended run for good."""
+    _prompt(unattended, "/speckit.implement")
+    _stop(unattended, QUESTION)
+    assert _held(unattended) == ("approval", WAITING)
+
+    _prompt(unattended, answer)
+    assert _held(unattended) is None
+
+    _prompt(unattended, "/speckit.implement")
+    out = _stop(unattended, "The first task is done.")
+    assert out is not None and out["decision"] == "block"
+    assert [e["event"] for e in read_events(unattended.agent_dir)].count("auto-continue") == 1
+
+
+def test_a_subagents_report_leaves_the_question_open(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C19 [O18]. Claude Code submits the report as a prompt, so a reviewer
+    finishing would otherwise answer the agent's question for the user."""
+    _prompt(unattended, "/speckit.implement")
+    _stop(unattended, QUESTION)
+
+    _prompt(unattended, "<task-notification>\n<task-id>a1</task-id>\n</task-notification>")
+
+    assert _held(unattended) == ("approval", WAITING)
