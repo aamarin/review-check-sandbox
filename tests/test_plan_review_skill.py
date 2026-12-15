@@ -744,6 +744,23 @@ def test_a_test_plan_only_major_goes_to_test_planning() -> None:
     assert "this run edits `plan.md` for none of it" in revise
 
 
+def test_a_test_plan_only_major_still_puts_its_maintainer_decision_in_the_plan() -> None:
+    """The C12 walkthrough's sixth run followed "edits `plan.md` for none of
+    it" and left a decision reserved for the maintainer in `test-plan.md`
+    alone. wfctl holds on the BLOCKER the reviewer grades from `plan.md`'s
+    "Open for the maintainer" section, so nothing was sure to hold it."""
+    revise = _revise()
+    route = revise[revise.index("An undecided MAJOR that cites `test-plan.md` and not `plan.md`") :]
+    route = route[: route.index("4. Do not run `setup-plan.sh`")]
+    step = revise[revise.index("### A decision only the maintainer makes") :]
+
+    assert "except its \"Open for the maintainer\" item" in route
+    assert "`Decides` names the maintainer" in route
+    assert "before running `/test-planning`" in route
+    assert "even when the finding cites only `test-plan.md`" in step
+    assert "points to the test plan's entry instead of repeating it" in step
+
+
 def test_a_done_pass_with_an_undecided_major_revises_only_when_nothing_is_owed() -> None:
     """C35 (O38, TR-034). A `done` pass with an undecided MAJOR left by a run
     that stopped early must revise, and a `done` pass with a changed input or
@@ -1054,8 +1071,21 @@ def test_an_answered_maintainer_item_sends_its_major_back_to_revise() -> None:
     tasks = " ".join(_TASKS_COMMAND.read_text().split())
 
     assert "Once the maintainer answers the item, the MAJOR is undecided again, so a revise run applies the answer" in section1
-    assert "unless an unanswered \"Open for the maintainer\" item in `plan.md` names it" in tasks
     assert "A MAJOR whose item the maintainer has answered needs a line like any other" in tasks
+
+
+def test_the_tasks_command_stops_on_an_unanswered_maintainer_item() -> None:
+    """`/speckit.tasks` let a MAJOR through when an unanswered item named it,
+    counting on the review to hold the pass. Run by hand, or after a review
+    that missed the item, it generated tasks with the decision still open."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    step = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+
+    assert "If `plan.md` has an unanswered \"Open for the maintainer\" item, generate no tasks" in step
+    assert "with auto-approve on or off" in step
+    assert "doesn't name who gave it and where counts as no answer" in step
+    assert "unless an unanswered" not in step
+    assert step.index("unanswered \"Open for the maintainer\" item") < step.index("counting `deferred` or `rejected` line")
 
 
 def test_an_attended_reassessment_waits_for_the_users_answer_before_editing_the_plan() -> None:
