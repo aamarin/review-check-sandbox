@@ -41,7 +41,7 @@ the heading.
 | Input | Identity |
 | --- | --- |
 | spec.md | 3f1c9e… |
-| issue #42 | 691d84… |
+| agreed-scope.md | 691d84… |
 | docs/architecture/testing-policy.md | a07e51… |
 ```
 
@@ -50,7 +50,15 @@ relative to the spec folder when it's there, such as `spec.md` or
 `contracts/cli.md`, and relative to the repository root otherwise, such as
 `README.md` or `docs/architecture/testing-policy.md`. Every file row is looked
 up in the spec folder first and then under the repository root, as
-`/plan-review` does for its own inputs. An issue is written `issue #<n>`.
+`/plan-review` does for its own inputs.
+
+The issue's row is `agreed-scope.md`, the copy of its title and body that
+`wfctl scope save` writes. It changes only when the maintainer amends the
+scope, so fixing a typo in the issue doesn't make a reviewed plan out of date.
+A plan written before that file existed lists the live issue instead, as
+`issue #<n>`. That row still counts and is checked the way item 2 below says.
+Don't replace it or add a second row for the same issue, since either edit
+would send a reviewed plan back to review.
 
 A file the change will edit gets no row, since the plan states what that file
 must do and isn't derived from it. Implement recomputes the rows once the code

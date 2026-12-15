@@ -1,6 +1,6 @@
 ---
 description: Execute the implementation plan by processing and executing all tasks defined in tasks.md
-allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(git rev-parse*) Bash(git branch --show-current) Bash(git diff*) Bash(git status*) Bash(git merge-base*) Bash(git log*) Bash(git interpret-trailers --parse) Bash(wfctl corrections*) Bash(git fetch --unshallow) Bash(git remote set-head origin --auto) Bash(wfctl feature-paths*) Bash(wfctl arch context*) Bash(wfctl arch-root*) Bash(wfctl verify*) Bash(wfctl step complete*) Bash(wfctl report-block*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(git rev-parse*) Bash(git branch --show-current) Bash(git diff*) Bash(git status*) Bash(git merge-base*) Bash(git log*) Bash(git interpret-trailers --parse) Bash(wfctl corrections*) Bash(git fetch --unshallow) Bash(git remote set-head origin --auto) Bash(wfctl feature-paths*) Bash(wfctl arch context*) Bash(wfctl arch-root*) Bash(wfctl verify*) Bash(wfctl step complete*) Bash(wfctl report-block*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d') Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*)
 ---
 
 ## User Input
@@ -12,6 +12,16 @@ $ARGUMENTS
 You **MUST** consider the user input before proceeding (if not empty).
 
 Read `.agents/skills/speckit-implement/SKILL.md` (or `../skills/speckit-implement/SKILL.md` relative to this file, if `.agents/skills` isn't present) for the complete implementation workflow.
+
+## Check the agreed scope first
+
+Run `wfctl scope check` before the first task, on every run. It compares the
+issue with what this branch agreed to deliver. If the issue changed, settle the
+change before you edit any code, as
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md` (or
+`../skills/resolving-engineering-findings/references/agreed-scope.md` relative to
+this file, if `.agents/skills` isn't present)
+says. That page also says what to do when the check can't tell.
 
 ## Read this feature's design records
 
