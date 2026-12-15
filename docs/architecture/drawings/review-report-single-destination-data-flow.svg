@@ -112,6 +112,8 @@
   <text x="710" y="356" text-anchor="middle" class="threat-code">T1</text>
   <circle cx="740" cy="352" r="12" class="threat-accepted"/>
   <text x="740" y="356" text-anchor="middle" class="threat-code">I11</text>
+  <circle cx="767" cy="352" r="12" class="threat-caught"/>
+  <text x="767" y="356" text-anchor="middle" class="threat-code">I14</text>
   <path d="M405,104 H365 V423 H403" class="edge" marker-end="url(#arrow)"/>
   <text x="396" y="146" text-anchor="start" class="label">sync is off</text>
   <circle cx="365" cy="142" r="12" class="threat-caught"/>

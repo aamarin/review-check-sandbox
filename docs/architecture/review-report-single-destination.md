@@ -13,6 +13,8 @@ Review reports and held security findings stay on the machine where they were wr
 
 wfctl keeps these files in a private folder outside the state repository, `$XDG_STATE_HOME/wfctl-private/<project>/<branch>`. wfctl picks the folder, creates it so only the user can read it, and tells each reviewer where to write. If every check passes, `wfctl store state` copies this project's files into the state repository and pushes them. If one fails, the reports stay on the machine and wfctl prints why.
 
+wfctl pushes only to the exact address it checked. It doesn't let git look the address up again. If the push addresses change after the check, wfctl pushes nothing, keeps the reports on the machine, and says why.
+
 wfctl pushes the rest of the state only if it can establish that no report would go with it, including one committed earlier. If it can't, it refuses that push and says why.
 
 `sync_security_findings` is a separate setting from `file_security_findings`, which still controls only the tracker. Both are off by default, and turning one on doesn't turn on the other.
@@ -59,6 +61,7 @@ The control covers only the pushes wfctl makes. It doesn't stop another program 
 9. (I7) The store runs from a project that allows sync, while the machine also holds another project's reports: `$XDG_STATE_HOME/wfctl-private/other/41-y/reviews/security/runs/001/s1.md`
 10. (I8) A pinned state dir or a link puts the private folder inside the state repository: `WFCTL_STATE_DIR=$XDG_STATE_HOME`
 11. (I13) A push address lacks commits that hold old reports, so pushing the rest of the state would send them too: `git remote set-url --add --push origin https://github.com/o/public.git`
+12. (I14) The push addresses, or git's rules for rewriting them, change after wfctl checks them: `git config url.https://github.com/o/public.git.pushInsteadOf https://github.com/o/private.git`
 
 ### Accepts
 

@@ -41,6 +41,8 @@ The branch never holds a report this version of wfctl hasn't sent. As a result, 
 
 The check reads what each push address already holds, rather than only the fetch address, since a push sends an empty address the whole history. The store runs the check before it rebases, and again on the rebased commit, since a rebase can bring in a report another machine sent. If the history holds a report and an address can't be read, the store pushes nothing.
 
+The store pushes each commit to the exact address it checked, under a random name that only that command maps to the address. Git reads a remote's addresses again when it pushes, so pushing by the remote's name could reach one nobody checked.
+
 The list of files a push would send comes from one helper that #1121 shares for its review commit bundles. Both kinds of file go in one list of protected paths, and one check refuses a push that would send any of them.
 
 One function in `wfctl/session/_release.py` still answers whether reports can leave, and the function that asks GitHub is still a parameter. `_review.py` still reads the trunk for both settings.
