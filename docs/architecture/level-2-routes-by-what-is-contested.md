@@ -1,17 +1,18 @@
 ---
-status: proposed
+status: accepted
 diagram: component
+governs: design-method
 ---
 
 # Level 2 routes by the capability: one that earns domain modeling to `model-the-domain`, everything else to `architecture-design`
 
 ## Context
 
-Level 2 has had exactly one method. `design-levels` says "Use
+Before #464, level 2 had exactly one method. `design-levels` said "Use
 `.agents/skills/architecture-design` for one iteration", and nothing else at
-that level runs a design loop.
+that level ran a design loop.
 
-#464 adds a second one. `model-the-domain` is a Domain-Driven Design method —
+#464 added a second one. `model-the-domain` is a Domain-Driven Design method —
 knowledge crunching over concrete scenarios, a Ubiquitous Language, Bounded
 Contexts and a Context Map, then invariants and the Aggregates that protect
 them. It ends where `architecture-design` ends: a proposed record under
@@ -98,30 +99,7 @@ part, and a term doing two jobs is not one part yet.
 
 ## Boundary
 
-```mermaid
-flowchart TB
-    Q["a level-2 question"]
-    subgraph dl["design-levels — owns the routing"]
-        R{"does the capability earn domain modeling?"}
-    end
-    subgraph mtd["model-the-domain"]
-        M["a capability that earns domain modeling<br>language, contexts, invariants"]
-    end
-    subgraph ad["architecture-design"]
-        A["a quality, or ownership where rules are simple<br>ranked drivers, credible approaches"]
-    end
-    subgraph adr["architecture-decisions"]
-        W["one proposed record"]
-    end
-    Q --> R
-    R -->|"earns it"| M
-    R -->|"anything else"| A
-    M -->|"a crossing that carries a quality driver"| A
-    M -->|"a boundary with no quality in contention"| W
-    A --> W
-    A -. "run over the same question again" .-x M
-    R -. "the size of the change" .-x M
-```
+![A capability that earns domain modeling goes to model-the-domain, and anything else goes to architecture-design](drawings/level-2-routes-by-what-is-contested-component.svg)
 
 Two refusals. `architecture-design` never hands a question back into a second
 loop over the same meaning — once the contexts are named, the ranking is its
@@ -144,15 +122,16 @@ engagement by scale would reinstate the test that sentence refuses.
   mirrored and cross-reference-tested. Nothing here has shown the two cannot be
   ordered, and that is the only finding that would earn it — see Consequences.
 - **A lifecycle sub-step under `brainstorm`.** `a-repo-concern-earns-a-step-hook-or-method`
-  refuses it: nothing downstream reads the modeling document today. That changes
-  if `specify` starts reading the model's language the way it reads the UI
-  design contract. Then something downstream *is* different, and the concern
-  moves to the lifecycle-step arm.
+  refuses it: it stays a method, since it says how level 2 is performed and no
+  pipeline step needs its output. A step that finds a domain page can use its
+  terms and context names, but a repository with no page runs the same steps, and
+  none of them waits for one. If `specify` starts to need the model the way it
+  needs the UI design contract, the concern moves to the lifecycle-step arm.
 - **A stage after `/speckit.implement`**, which was #464's first plan.
   `speckit.plan` Phase 1 names the fields in `data-model.md` and `contracts/`,
   and the Ubiquitous Language is what names them. A model built after the code
-  exists describes whatever got built, which `design-levels` lists as a red
-  flag. Implementation evidence is still welcome. The skill's step 8 feeds it
+  exists describes whatever got built. `design-levels` lists a record put off
+  until the design settles as a red flag for the same reason. Implementation evidence is still welcome. The skill's step 8 feeds it
   back, and it lands in *The descent is not one-directional*. The difference is
   between reopening level 2 and following it.
 
@@ -171,15 +150,12 @@ goes to `software-design-decisions` when credible alternatives were weighed, and
 to nothing when they were not.
 
 The modeling document is a description, not a decision. It lands under
-`<arch-root>/domain/`, one file per capability, and that subtree joins
-`non_record_subtrees`. Left out of that list, a modeling round that wrote a
-document and decided nothing would satisfy the design gate, whose only question
-is whether the boundary was put. It cannot go in `FEATURE_DIR`: `specs/` is
-gitignored and `spec_root` resolves outside the tree, so a reviewer reading the
-PR never opens it (`the-scan-is-attested-where-the-reviewer-reads`). It cannot
-go in `views/` either: `views/` is not in that list, so a view touched on a
-branch already counts as a level-2 answer. That is a pre-existing gap and is
-left where it was found.
+`<arch-root>/domain/`, one file per capability, and that subtree is in
+`non_record_subtrees`, the list of folders wfctl never reads as records. If it
+weren't on that list, a modeling round that wrote a document and decided nothing
+would satisfy the design gate. The document can't go in `FEATURE_DIR`, since
+`specs/` is gitignored and `spec_root` can resolve outside the tree, so a
+reviewer reading the PR never opens it.
 
 The skill ships as wfctl's own, not as a derived one, and
 `vendor-upstream-skills` says so in the same change. The draft it came from was
@@ -192,11 +168,24 @@ What the candidate skill carried that wfctl already owns is given up rather
 than kept beside it. Its eight pass/fail promotion gates go: `design-levels`
 owns every gate, and #100 is where a gate's shape is decided. Its
 `not applicable - <reason>` prose, where it stood for a boundary, goes to
-`wfctl arch none`; a row of the model document that does not apply still says
+`wfctl arch none`; an entry of the model document that does not apply still says
 `none — <reason>`, because that is a description and not a gate. Its
 per-engagement visual mandate goes to `the-drawing-is-required-at-acceptance`
-and `design-levels`' rendering rules. Its paired human and agent views are #86's
-dual-representation principle, and are not minted a second time here.
+and `design-levels`' rendering rules. Its paired human and agent views, and its
+stable IDs such as `SCN-` and `INV-`, are #86's
+dual-representation principle, and are not minted a second time here. The
+template numbers its entries within one page instead.
+
+The vision statement the Decision names is the product's own page,
+`domain/vision.md`, when one exists. A capability's document links to it rather
+than repeating it.
+
+#1096 finishes the comparison #464 started. The skill's
+`references/source-map.md` lists, chapter by chapter, what the skill carries from
+each book and what it leaves out. This record lists what the draft carried that
+wfctl already owned. Three parts of Evans' distillation are still open:
+Highlighted Core, Cohesive Mechanisms, and Segregated Core. They're a later work
+package in #1096.
 
 The routing has no check behind it, and `a-rule-is-expressed-as-a-check`
 explains why that is not a gap. A violation is a question sent to the wrong
@@ -216,3 +205,13 @@ gate, so an edit that drops either pointer fails.
 - 2026-09-24  amended     — routes by whether the capability earns domain
   modeling (Evans ch. 4 and 15, Vernon ch. 2–3), not by whether a meaning is
   contested, which stays one signal among several
+- 2026-12-15  amended     — #1096: the routing is unchanged. Added `governs`,
+  replaced the mermaid drawing with an SVG, removed the claim that `views/`
+  counts as a level-2 answer, which is no longer true, corrected what reads the
+  model, listed the stable IDs among what was given up, and named where the
+  finished #464 comparison is kept
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/level-2-routes-by-what-is-contested-component.svg sha256:1b9204309f60
+- 2026-12-15  amended     — #1096 review: the lifecycle sub-step option says no
+  pipeline step needs the model, instead of listing what reads it. The decision
+  is unchanged
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/level-2-routes-by-what-is-contested-component.svg sha256:1b9204309f60

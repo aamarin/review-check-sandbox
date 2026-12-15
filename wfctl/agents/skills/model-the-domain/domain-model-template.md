@@ -3,12 +3,15 @@
 <!-- Lands at <arch-root>/domain/<capability>.md — ask `wfctl arch-root`.
      This document describes; the records under the arch root decide. Link to
      a record rather than restating it. Keep a `none — <reason>` entry rather
-     than deleting a section that does not apply. -->
+     than deleting a section that does not apply. Drop a drawing that answers
+     no question. `references/evidence.md` in the `model-the-domain` skill says
+     how to keep this page current, and which of its lines wfctl reads. -->
 
 State: exploratory | proposed | accepted | reflects accepted records
 Contexts: <short kebab-case name for each Bounded Context in the table below, comma-separated>
 Outside parties: <short kebab-case name for each party outside the capability, comma-separated>
 Person who knows the domain: <name or role>
+Amended: <optional: date, what changed, and who accepted it>
 Last checked against the code: <date and commit>
 Records this model draws on: <slugs, or none>
 
@@ -105,7 +108,7 @@ Aggregates:
 
 - **<aggregate>**, rooted at <root>, protects <I entries> inside <transaction
   boundary>. It refers to <other Aggregates> by identity only, and emits
-  <events>.
+  <events, each with the facts it carries and who consumes it>.
 
 ### Aggregate
 
