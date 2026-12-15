@@ -8,8 +8,10 @@ report back in the state repository, which syncs.
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,7 @@ from tests.test_review import SECURITY, commit, git, review_repo
 from wfctl import _review, evidence
 from wfctl.cli import app
 from wfctl.core import private_dir
-from wfctl.evidence import review_folders
+from wfctl.evidence import is_sensitive, review_folders
 from wfctl.evidence._measure import _sources
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -356,3 +358,72 @@ def test_an_older_record_is_rewritten_in_the_private_folder_only(
     assert "the token is in the log" not in written.read_text()
     read = review_folders(repo, "637-x", state).find("code", 1, "findings.json")
     assert read == written
+
+
+# --- which paths can hold a report --------------------------------------------------
+
+_NAMES = ("a", "reviews", "held-findings", "unsaved", "unsaved.staging", "runs")
+_BRANCHES = ["/".join(parts) for n in (1, 2, 3) for parts in itertools.product(_NAMES, repeat=n)]
+# Every place an older wfctl or a reviewer leaves a file that can hold a finding.
+_LEFT = (
+    "reviews/r1.md", "reviews/security/runs/001/s1.md", "reviews/security/runs/001/findings.json",
+    "reviews/security/runs/s1-scratch/probe.py", "reviews/security/runs/s1-scratch/run.json",
+    "reviews/security/scratch-s1/x", "reviews/security/runs/001/scratch/src/reviews/x.ts",
+    "held-findings/001-3fa9c2.md", "held-findings/notes.txt",
+)
+
+
+class _Disk:
+    """Stands in for the state repository, with a file at each path in `files`.
+    Real folders would take minutes over this many paths."""
+
+    def __init__(self, files: tuple[str, ...], at: str = "") -> None:
+        self._files, self._at = files, at
+
+    def joinpath(self, *parts: str) -> _Disk:
+        return _Disk(self._files, "/".join(p for p in (self._at, *parts) if p))
+
+    __truediv__ = joinpath
+
+    def is_file(self) -> bool:
+        return self._at in self._files
+
+    exists = is_file
+
+    def glob(self, pattern: str) -> list[Path]:
+        return []
+
+
+def _logs_around(path: str) -> Iterator[tuple[str, ...]]:
+    """No `events.jsonl`, one at each level above `path`, and each two."""
+    parts = path.split("/")
+    spots = ["/".join([*parts[:i], "events.jsonl"]) for i in range(2, len(parts))]
+    for n in range(3):
+        yield from itertools.combinations(spots, n)
+
+
+def test_no_file_beside_a_report_makes_it_safe_to_send() -> None:
+    """The store once looked for `events.jsonl` to tell where a branch's name
+    ends, so a file on disk decided whether a report could leave. Only the path
+    may decide (C76)."""
+    found = {
+        path for branch in _BRANCHES for left in _LEFT for path in [f"work/{branch}/{left}"]
+        if not all(is_sensitive(path, _Disk(logs)) for logs in _logs_around(path))  # type: ignore[arg-type]
+    }
+    assert not found, f"{len(found)} of {len(_BRANCHES) * len(_LEFT)}, such as {min(found)}"
+
+
+@pytest.mark.parametrize("path", ["work/a/Reviews/r1.md", "work/a/HELD-FINDINGS/001.md"])
+def test_the_folders_letter_case_doesnt_matter(tmp_path: Path, path: str) -> None:
+    """A Mac's disk gives back the case a folder was first created with (C76)."""
+    assert is_sensitive(path, tmp_path)
+
+
+@pytest.mark.parametrize("name", [
+    "sign-off.json", "first-sign-off.json", "agent-sign-off.json", "security/last-reviewed.json",
+    "security/start.lock", "security/runs/001/run.json",
+])
+def test_commits_and_counts_arent_reports(tmp_path: Path, name: str) -> None:
+    """The control: a rule that kept everything would pass the cases above, and
+    the next machine would lose its round counts (C76)."""
+    assert not is_sensitive(f"work/a/reviews/{name}", tmp_path)

@@ -16,13 +16,13 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.state_repo import (
-    BRANCH, OLD, PRIVATE, PROJECT, Env, another_project, files_at, make_env, run, sent, tip,
+    BRANCH, OLD, PRIVATE, PROJECT, PUBLIC, Env, another_project, files_at, make_env, run, sent, tip,
 )
 from tests.test_review import commit, git, push_to_main
 from wfctl.cli import app
 from wfctl.core import private_root
 from wfctl.evidence import is_sensitive
-from wfctl.session import report_line, store_state
+from wfctl.session import Visibility, report_line, store_state
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -240,7 +240,7 @@ def test_only_this_projects_own_reports_are_sent(env: Env, monkeypatch: pytest.M
 
     log = git(env.state, "log", "--all", "--name-only", "--format=").splitlines()
     assert {f for f in log if is_sensitive(f)} == sent()
-    assert not [f for f in log if "bundle" in f or ".checkouts" in f or f.startswith("other/")
+    assert not [f for f in log if "bundle" in f or ".written-by" in f or f.startswith("other/")
                 and f.endswith(".md")]
 
 
@@ -452,85 +452,78 @@ def test_a_checkout_with_no_id_still_counts_as_another_one(
     assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
 
 
-def test_a_list_saved_with_no_final_newline_still_names_both_checkouts(
-    env: Env, monkeypatch: pytest.MonkeyPatch,
+def no_edit(marks: Path) -> None:
+    pass
+
+
+def empty_one(marks: Path) -> None:
+    next(marks.iterdir()).write_text("")
+
+
+def empty_all(marks: Path) -> None:
+    for mark in marks.iterdir():
+        mark.write_text("")
+
+
+def add_a_stray_file(marks: Path) -> None:
+    (marks / "x~").write_text("")
+
+
+def drop_the_last_newlines(marks: Path) -> None:
+    for mark in marks.iterdir():
+        mark.write_text(mark.read_text().rstrip("\n"))
+
+
+@pytest.mark.parametrize("edit", [
+    no_edit, empty_one, empty_all, add_a_stray_file, drop_the_last_newlines, shutil.rmtree,
+], ids=lambda f: f.__name__)
+def test_no_edit_to_the_marks_hides_another_checkout(
+    env: Env, monkeypatch: pytest.MonkeyPatch, edit: Callable[[Path], None],
 ) -> None:
-    """The store asks the user to edit the list by hand, and an editor can leave
-    off the last newline. The next checkout's line was then joined to the first
-    one's, and the store sent its held finding."""
+    """Every mark is another checkout unless its name is this one's, whatever
+    is written inside it. Deleting them all comes before the other checkout
+    writes, since a new mark then names only that one (C80)."""
     env.sync()
     env.review()
-    listed = env.private / ".checkouts"
-    listed.write_text(listed.read_text().rstrip("\n"))
-    theirs = another_project(env, monkeypatch, PROJECT)
+    marks = env.private / ".written-by"
+    if edit is shutil.rmtree:
+        edit(marks)
+    another_project(env, monkeypatch, PROJECT)
     held = CliRunner().invoke(app, ["review", "hold", "--title", "theirs"], input="details\n")
     assert held.exit_code == 0, held.output
     monkeypatch.chdir(env.repo)
+    if edit is not shutil.rmtree:
+        edit(marks)
 
     stored = env.store(PRIVATE)
 
     assert stored.code == 1, stored.text
-    assert (
-        f"⚠ {STAYED}another checkout, {theirs.repo}, also wrote to {BRANCH}'s private folder"
-        in stored.lines
-    )
     assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
 
 
-def test_a_list_saved_with_no_final_newline_still_sends_its_own_reports(env: Env) -> None:
-    """The control: one checkout's list stays one checkout's after that edit."""
+def test_an_edit_inside_the_only_mark_changes_nothing(env: Env) -> None:
+    """The control: the mark's name is this checkout's ID, so its own reports
+    still go (C80)."""
     env.sync()
     env.review()
-    listed = env.private / ".checkouts"
-    listed.write_text(listed.read_text().rstrip("\n"))
-    env.new_review()
+    empty_all(env.private / ".written-by")
 
     assert_sent(env)
 
 
-def test_an_indented_line_still_names_its_checkout(
-    env: Env, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("where", [
+    "reviews/security/runs/001/scratch-s1", "reviews/security/runs/s1-scratch",
+    "reviews/security/scratch-s1", "reviews/s1-scratch", "held-findings/scratch",
+])
+def test_a_review_folder_in_a_scratch_copy_stays_without_failing_the_store(
+    env: Env, where: str,
 ) -> None:
-    """The store asks the user to edit the list by hand. A line that started
-    with a space was skipped, so the store sent the other checkout's finding."""
-    env.sync()
-    env.review()
-    theirs = another_project(env, monkeypatch, PROJECT)
-    held = CliRunner().invoke(app, ["review", "hold", "--title", "theirs"], input="details\n")
-    assert held.exit_code == 0, held.output
-    monkeypatch.chdir(env.repo)
-    listed = env.private / ".checkouts"
-    ours, other = listed.read_text().splitlines()
-    listed.write_text(f"{ours}\n {other}\n")
-
-    stored = env.store(PRIVATE)
-
-    assert stored.code == 1, stored.text
-    assert (
-        f"⚠ {STAYED}another checkout, {theirs.repo}, also wrote to {BRANCH}'s private folder"
-        in stored.lines
-    )
-    assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
-
-
-def test_the_printed_line_works_with_the_space_before_it(env: Env) -> None:
-    """The store prints the line after a colon and a space, and copying the
-    space too made it refuse the folder again with the same line."""
-    env.sync()
-    env.review()
-    listed = env.private / ".checkouts"
-    listed.write_text(f" {listed.read_text()}")
-
-    assert_sent(env)
-
-
-def test_a_review_folder_in_a_scratch_copy_stays_without_failing_the_store(env: Env) -> None:
     """A reviewer's copy of the source can hold a `reviews` folder. The store
-    took the copy for a branch, exited 1 every time, and printed a fix that
-    would have sent the copy."""
+    took one outside a numbered run for a branch, and exited 1 every time
+    (C79)."""
     env.sync()
-    folder = env.review()
-    copied = folder / "scratch-s1" / "src" / "reviews" / "x.ts"
+    env.review()
+    copied = env.private / where / "src" / "reviews" / "x.ts"
     copied.parent.mkdir(parents=True)
     copied.write_text("x\n")
 
@@ -539,8 +532,55 @@ def test_a_review_folder_in_a_scratch_copy_stays_without_failing_the_store(env: 
     assert stored.code == 0, stored.text
     there = files_at(env.remote)
     assert sent() <= there and not [f for f in there if f.endswith("x.ts")]
-    assert any(x.startswith(f"ℹ {STAYED}") and "scratch-s1/src" in x for x in stored.lines)
-    assert ".checkouts" not in stored.text
+    assert f"  1 file, such as {PROJECT}/{BRANCH}/{where}/src/reviews/x.ts" in stored.lines
+
+
+def test_a_copied_private_folder_stays_without_failing_the_store(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copy brings the other checkout's marks with it, and they say nothing
+    about who wrote to this branch's folder (C79)."""
+    env.sync()
+    env.review()
+    theirs = another_project(env, monkeypatch, PROJECT)
+    git(theirs.repo, "checkout", "-q", "-b", "other")
+    theirs.review()
+    inside = "reviews/security/runs/001/scratch/other"
+    shutil.move(private_root() / PROJECT / "other", env.private / inside)
+    monkeypatch.chdir(env.repo)
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 0, stored.text
+    there = files_at(env.remote)
+    assert sent() <= there
+    assert not [f for f in there if f.startswith(f"{PROJECT}/{BRANCH}/{inside}/")]
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_a_copy_of_this_checkouts_folder_doesnt_release_anothers(
+    env: Env, monkeypatch: pytest.MonkeyPatch, deleted: bool,
+) -> None:
+    """Another checkout's reviewer can copy this one's private folder, marks and
+    all. The folder around the copy is still the other checkout's, or nobody's
+    once its marks are deleted (C81)."""
+    env.sync()
+    env.review()
+    theirs = another_project(env, monkeypatch, PROJECT)
+    git(theirs.repo, "checkout", "-q", "-b", "other")
+    theirs.review()
+    folder = private_root() / PROJECT / "other"
+    shutil.copytree(env.private, folder / "reviews/security/runs/001/scratch/637-x")
+    if deleted:
+        shutil.rmtree(folder / ".written-by")
+    monkeypatch.chdir(env.repo)
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    there = files_at(env.remote)
+    assert sent() <= there
+    assert review_files({f for f in there if f.startswith(f"{PROJECT}/other/")}) == set()
 
 
 def test_reports_from_before_a_deleted_list_stay_local(env: Env) -> None:
@@ -548,7 +588,7 @@ def test_reports_from_before_a_deleted_list_stay_local(env: Env) -> None:
     the store took every older report for that checkout's."""
     env.sync()
     env.review()
-    (env.private / ".checkouts").unlink()
+    shutil.rmtree(env.private / ".written-by")
     env.new_review()
 
     stored = env.store(PRIVATE)
@@ -575,14 +615,17 @@ def test_files_that_arent_this_branchs_reports_dont_stop_a_first_review(env: Env
     assert sent() <= files_at(env.remote), stored.text
 
 
-@pytest.mark.parametrize("path", [
-    "b/held-findings/001.md",
-    "reviews/b/held-findings/001.md",
-    "reviews/b/reviews/security/scratch-s1/probe.py",
+@pytest.mark.parametrize(("path", "code"), [
+    ("b/held-findings/001.md", 1),
+    ("reviews/b/held-findings/001.md", 0),
+    ("reviews/b/reviews/security/scratch-s1/probe.py", 0),
 ])
-def test_a_branch_with_no_list_doesnt_use_the_one_above_it(env: Env, path: str) -> None:
-    """Branch `637-x/b`'s folder is inside `637-x`'s. With no list of its own,
-    the store judged it by who wrote to `637-x`."""
+def test_a_branch_with_no_marks_doesnt_use_the_ones_above_it(
+    env: Env, path: str, code: int,
+) -> None:
+    """Branch `637-x/b`'s folder is inside `637-x`'s. With no marks of its own,
+    the store judged it by who wrote to `637-x`. The last two could also be a
+    reviewer's copy inside `637-x`'s reviews, which doesn't fail the store."""
     env.sync()
     env.review()
     finding = env.private / path
@@ -591,7 +634,7 @@ def test_a_branch_with_no_list_doesnt_use_the_one_above_it(env: Env, path: str) 
 
     stored = env.store(PRIVATE)
 
-    assert stored.code == 1, stored.text
+    assert stored.code == code, stored.text
     assert sent() <= files_at(env.remote)
     assert f"{PROJECT}/{BRANCH}/{path}" not in files_at(env.remote)
 
@@ -647,19 +690,18 @@ def test_a_folder_that_names_no_checkout_stays_local(env: Env) -> None:
     """Nothing shows who wrote there (C44)."""
     env.sync()
     env.review()
-    (env.private / ".checkouts").unlink()
+    shutil.rmtree(env.private / ".written-by")
 
     stored = env.store(PRIVATE)
 
     assert not sent() & files_at(env.remote), stored.text
 
 
-@pytest.mark.parametrize("deleted", [False, True])
-def test_the_printed_fix_for_a_moved_checkout_works(
-    env: Env, monkeypatch: pytest.MonkeyPatch, deleted: bool,
+def test_a_checkout_moved_to_another_disk_keeps_its_older_reports(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A move to another disk gives the checkout a new ID. The store told the
-    user to delete the old one, and then refused a folder that named none."""
+    """The move gives it a new ID, and wfctl can't tell it from a copy whose
+    trunk allows what the first one's doesn't."""
     env.review()
     original = env.repo
     env.repo = env.tmp / "other-disk" / PROJECT
@@ -667,17 +709,11 @@ def test_the_printed_fix_for_a_moved_checkout_works(
     shutil.rmtree(original)
     monkeypatch.chdir(env.repo)
     env.sync()
-    file = env.private / ".checkouts"
-    if deleted:
-        file.unlink()
 
     stored = env.store(PRIVATE)
 
-    assert stored.code == 1
-    start = f"  If this project wrote every report there, make this the only line in {file}: "
-    line = next(x for x in stored.lines if x.startswith(start))
-    file.write_text(line.removeprefix(start) + "\n")
-    assert_sent(env)
+    assert stored.code == 1, stored.text
+    assert not sent() & files_at(env.remote)
 
 
 def test_a_project_called_reviews_syncs_its_reports(
@@ -697,7 +733,7 @@ def test_a_project_called_reviews_syncs_its_reports(
 
 def test_a_branch_called_reviews_sends_its_reports_and_nothing_else(env: Env) -> None:
     """On a branch called `a/reviews/b`, every private file is under a
-    `reviews` folder. The list of checkouts and #1121's bundle were taken for
+    `reviews` folder. The marks and #1121's bundle were taken for
     reports, and the reports for another branch's."""
     branch = "a/reviews/b"
     git(env.repo, "checkout", "-q", "-b", branch)
@@ -713,7 +749,119 @@ def test_a_branch_called_reviews_sends_its_reports_and_nothing_else(env: Env) ->
     assert result.exit_code == 0, report_line(result)
     there = files_at(env.remote)
     assert sent(branch=branch) <= there
-    assert not [f for f in there if "bundle" in f or ".checkouts" in f]
+    assert not [f for f in there if "bundle" in f or ".written-by" in f]
+
+
+@pytest.mark.parametrize("branch", ["a/reviews/b", "a/reviews", "feat/unsaved"])
+def test_a_branch_named_like_one_of_wfctls_folders_sends_its_own_reports(
+    env: Env, branch: str,
+) -> None:
+    """The control for every report that stays. The path names more than one
+    folder that could be the branch's, and a review leaves a mark in each
+    (C78)."""
+    git(env.repo, "checkout", "-q", "-b", branch)
+    env.sync()
+    env.review()
+
+    result = store_state(env.repo, branch, env.lookup(PRIVATE))
+
+    assert result.exit_code == 0, report_line(result)
+    assert sent(branch=branch) <= files_at(env.remote)
+
+
+# --- what the store says about the files that stay -------------------------------------------
+
+# Words for a step that could send a file the store kept.
+A_WAY_AROUND = (
+    "make this", "only line", "only file", "delete", "rename", "move ", "copy ", "edit ",
+    "git add", "git push", ".written-by",
+)
+THREE = f"  3 files, such as {OLD}"
+
+
+def another_checkout_wrote(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    another_project(env, monkeypatch, PROJECT)
+    run("review", "start", "code")
+    monkeypatch.chdir(env.repo)
+
+
+def the_marks_are_gone(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    shutil.rmtree(env.private / ".written-by")
+
+
+def a_reviewer_left_a_copy(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    copied = env.private / "reviews/s1-scratch/src/reviews/x.ts"
+    copied.parent.mkdir(parents=True)
+    copied.write_text("x\n")
+
+
+def nothing_more(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    pass
+
+
+def two_push_addresses(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (env.remote, env.bare("second.git")):
+        git(env.state, "remote", "set-url", "--add", "--push", "origin", str(name))
+
+
+def the_state_dir_is_pinned(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(env.state))
+
+
+def git_dir_is_set(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_DIR", str(env.repo / ".git"))
+
+
+def the_setting_isnt_a_boolean(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.sync("yes")
+
+
+def in_the_state_dir(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.write(f"{PROJECT}/{BRANCH}/unsaved/src/reviews/x.ts")
+
+
+def in_an_unpushed_commit(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.committed(f"{PROJECT}/{BRANCH}/reviews/r1.md")
+
+
+STAYS: list[tuple[Callable[..., None], Visibility, str, str, int]] = [
+    (another_checkout_wrote, PRIVATE, "another checkout, ", THREE, 1),
+    (the_marks_are_gone, PRIVATE, "nothing says which checkout wrote to ", THREE, 1),
+    (a_reviewer_left_a_copy, PRIVATE, "wfctl can't tell whose they are",
+     f"  1 file, such as {PROJECT}/{BRANCH}/reviews/s1-scratch/src/reviews/x.ts", 0),
+    (nothing_more, PUBLIC, "the repository is public", THREE, 1),
+    (two_push_addresses, PRIVATE, "address", THREE, 1),
+    (the_state_dir_is_pinned, PRIVATE, "WFCTL_STATE_DIR is set", THREE, 1),
+    (git_dir_is_set, PRIVATE, "GIT_DIR is set", THREE, 0),
+    (the_setting_isnt_a_boolean, PRIVATE, "sync_security_findings", THREE, 0),
+    (in_the_state_dir, PRIVATE, "wfctl can't tell it from a review finding",
+     f"  {PROJECT}/{BRANCH}/unsaved/src/reviews: 1 file", 0),
+    (in_an_unpushed_commit, PRIVATE, "unpushed commits hold review reports",
+     f"  {PROJECT}: 1 report, such as {PROJECT}/{BRANCH}/reviews/r1.md", 1),
+]
+
+
+@pytest.mark.parametrize(
+    ("arrange", "answer", "reason", "what", "code"), STAYS, ids=[s[0].__name__ for s in STAYS],
+)
+def test_the_store_says_what_stayed_and_no_way_around_the_check(
+    env: Env, monkeypatch: pytest.MonkeyPatch, arrange: Callable[..., None],
+    answer: Visibility, reason: str, what: str, code: int,
+) -> None:
+    """The store once told the user how to name this checkout as the only
+    writer, and following that could send another checkout's reports (C83,
+    C84)."""
+    env.sync()
+    env.review()
+    arrange(env, monkeypatch)
+
+    stored = env.store(answer)
+
+    said = [line for line in stored.lines if reason in line]
+    assert said, stored.text
+    assert what in stored.lines, stored.text
+    assert not [words for words in A_WAY_AROUND if words in stored.text], stored.text
+    assert stored.code == code
 
 
 def test_a_file_wfctl_is_still_writing_isnt_sent(env: Env) -> None:

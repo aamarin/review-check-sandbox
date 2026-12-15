@@ -8,6 +8,9 @@ and says which commit it found.
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -21,7 +24,7 @@ from wfctl.session import Visibility, _state_store
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
 STOPPED = "⚠ nothing was pushed, because unpushed commits hold review reports"
-LEFT = "  wfctl doesn't rewrite commits, so what to do with them is up to you"
+LEFT = "  wfctl doesn't rewrite commits, and pushing them without wfctl would send the reports"
 RUNS = f"{PROJECT}/{BRANCH}/reviews/security/runs"
 
 
@@ -39,6 +42,11 @@ def assert_stopped(env: Env, named: str, answer: Visibility = PRIVATE) -> None:
     assert stored.code == 1
     assert (env.head, tip(env.remote)) == (branch, remote)
     assert env.asked == []
+
+
+def ever_sent(env: Env) -> set[str]:
+    """Every path in any commit on the upstream's branch."""
+    return set(git(env.remote, "log", "--name-only", "--format=", "main").split())
 
 
 @pytest.mark.parametrize(("sync", "answer"), [(False, PRIVATE), (True, PUBLIC), (True, PRIVATE)])
@@ -89,6 +97,51 @@ def test_an_unpushed_commit_with_no_report_is_pushed(env: Env) -> None:
 
     assert stored.code == 0, stored.text
     assert tip(env.remote) == env.head
+
+
+# --- doing what the store says ---------------------------------------------------------
+
+
+def undo_a_rebase(env: Env) -> Callable[[], object]:
+    with env.elsewhere() as other:
+        (other / "notes.md").write_text("theirs\n")
+    env.committed("notes.md")
+    git(env.state, "fetch", "-q")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(env.state, "rebase", "-q", "origin/main")
+    return lambda: git(env.state, "rebase", "--abort")
+
+
+def delete_a_lock(env: Env) -> Callable[[], object]:
+    lock = env.state / ".git" / "index.lock"
+    lock.touch()
+    env.handoff()
+    return lock.unlink
+
+
+def give_the_branch_an_upstream(env: Env) -> Callable[[], object]:
+    git(env.state, "branch", "-q", "--unset-upstream")
+    return lambda: git(env.state, "branch", "-q", "--set-upstream-to=origin/main")
+
+
+@pytest.mark.parametrize("arrange", [
+    undo_a_rebase, delete_a_lock, give_the_branch_an_upstream,
+], ids=lambda f: f.__name__)
+def test_a_step_the_store_prints_leaves_every_check_in_place(
+    env: Env, arrange: Callable[[Env], Callable[[], object]],
+) -> None:
+    """A user who follows the line and runs the store again must not send a
+    report the first store kept (C85)."""
+    env.committed(OLD)
+    step = arrange(env)
+    first = env.store()
+    assert STOPPED not in first.lines, first.text
+
+    step()
+    stored = env.store()
+
+    assert (stored.lines[0], stored.code) == (STOPPED, 1)
+    assert OLD not in ever_sent(env)
 
 
 # --- reports the remote already has ------------------------------------------------
@@ -263,15 +316,35 @@ AWKWARD = [
     f"{PROJECT}/{BRANCH}/unsaved/reviews/security/runs/001/s1.md",
     f"{PROJECT}/{BRANCH}/unsaved/held-findings/001-3fa9c2.md",
 ]
-# Files that aren't review files, though a folder above them is called `reviews`.
-ORDINARY = [
+# Files that can't be told from a review file by their path. A saved file's folder
+# is usually source code, and a branch can be called `a/reviews/b`.
+UNSURE = [
     f"{PROJECT}/{BRANCH}/unsaved/src/reviews/index.ts",
     f"{PROJECT}/{BRANCH}/unsaved/reviews/index.ts",
     f"{PROJECT}/{BRANCH}/unsaved.staging/src/reviews/index.ts",
     f"{PROJECT}/{BRANCH}/unsaved-20261215T101010123456Z/src/reviews/index.ts",
+    f"{PROJECT}/feat/unsaved/reviews/r1.md",
+    f"{PROJECT}/a/reviews/b/session-summary.md",
+    f"{PROJECT}/a/held-findings/b/session-summary.md",
+    f"{PROJECT}/a/reviews/session-summary.md",
+    f"{PROJECT}/{BRANCH}/unsaved/src/Reviews/index.ts",
+]
+# Files that aren't review files. The first part of a branch's name, and the
+# project's, can be `reviews`.
+ORDINARY = [
+    f"{PROJECT}/{BRANCH}/unsaved/src/x.py",
     "reviews/637-x/session-summary.md",
     f"{PROJECT}/reviews/x/session-summary.md",
 ]
+
+
+def listed(*folders: str) -> list[str]:
+    """The lines that name the files a store kept, one in each of `folders`."""
+    n = len(folders)
+    what = ("1 file stayed on this machine, because wfctl can't tell it from a review finding:"
+            if n == 1 else
+            f"{n} files stayed on this machine, because wfctl can't tell them from review findings:")
+    return [f"ℹ {what}", *(f"  {folder}: 1 file" for folder in sorted(folders))]
 
 
 @pytest.mark.parametrize("path", [*SENSITIVE, HELD, *AWKWARD])
@@ -302,10 +375,9 @@ def test_a_sensitive_file_in_an_unpushed_commit_stops_the_push(env: Env, path: s
 
 @pytest.mark.parametrize("path", ORDINARY)
 @pytest.mark.parametrize("unpushed", [False, True])
-def test_a_folder_that_only_shares_the_name_still_syncs(env: Env, path: str, unpushed: bool) -> None:
-    """A worktree's unsaved `src/reviews/` was left out of the push while the
-    store said the remote had everything. The worktree is gone by then, so this
-    machine had the only copy."""
+def test_a_file_outside_any_review_folder_still_syncs(env: Env, path: str, unpushed: bool) -> None:
+    """The control for the files that stay. This machine has the only copy of a
+    removed worktree's saved files (C82)."""
     env.write(f"{PROJECT}/{BRANCH}/events.jsonl", "{}\n")
     if unpushed:
         env.committed(path)
@@ -316,6 +388,57 @@ def test_a_folder_that_only_shares_the_name_still_syncs(env: Env, path: str, unp
 
     assert stored.code == 0, stored.text
     assert path in files_at(env.remote)
+
+
+@pytest.mark.parametrize("path", UNSURE)
+@pytest.mark.parametrize("events", [False, True])
+def test_a_file_wfctl_cant_tell_from_a_report_stays_and_is_listed(
+    env: Env, path: str, events: bool,
+) -> None:
+    """Nothing is lost while the file is still here, and a pushed report can't
+    be taken back. The usual line alone would say the remote has everything
+    (C82)."""
+    if events:
+        env.write(f"{path.split('/reviews')[0]}/events.jsonl", "{}\n")
+    env.write(path)
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    there = files_at(env.remote)
+    assert handoff in there and path not in there
+    assert stored.lines[-2:] == listed(os.path.dirname(path))
+
+
+@pytest.mark.parametrize("path", UNSURE)
+def test_a_file_wfctl_cant_tell_from_a_report_stops_the_push(env: Env, path: str) -> None:
+    """The same files, in a commit the push would send."""
+    env.committed(path)
+
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+
+
+@pytest.mark.parametrize(("gone", "left", "path"), [
+    ("a", "a/reviews", "a/reviews/r1.md"),
+    ("feat/unsaved", "feat", "feat/unsaved/reviews/r1.md"),
+    ("feat/unsaved", "feat", "feat/unsaved/reviews/security/runs/s1-scratch/probe.py"),
+])
+def test_an_unpushed_report_stays_when_the_state_on_disk_changes(
+    env: Env, gone: str, left: str, path: str,
+) -> None:
+    """The commit doesn't change when a branch's folder is deleted, so the
+    store's answer about it can't either (C77)."""
+    path = f"{PROJECT}/{path}"
+    env.committed(f"{PROJECT}/{gone}/events.jsonl", path)
+    assert env.store().code == 1
+    shutil.rmtree(env.state / PROJECT / gone)
+    env.write(f"{PROJECT}/{left}/events.jsonl", "{}\n")
+
+    stored = env.store()
+
+    assert (stored.lines[0], stored.code) == (STOPPED, 1)
+    assert path not in ever_sent(env)
 
 
 @pytest.mark.parametrize("branch", ["feat/unsaved", "feat/unsaved/x", "feat/unsaved.staging"])
@@ -343,41 +466,9 @@ def test_a_branch_named_like_a_save_keeps_its_review_files(
     assert handoff in files_at(env.remote) and path not in files_at(env.remote)
 
 
-def test_a_save_that_no_branch_is_beside_stays_and_is_listed(env: Env) -> None:
-    """With no `events.jsonl` on disk, `feat/unsaved` can be a branch or a save
-    of `feat`'s. A pushed report can't be taken back, and a file that stays is
-    still here to send."""
-    path = f"{PROJECT}/feat/unsaved/reviews/r1.md"
-    env.write(path)
-
-    stored = env.store()
-
-    assert path not in files_at(env.remote)
-    assert any(x.startswith("ℹ 1 file stayed on this machine") and path in x for x in stored.lines)
-
-
-@pytest.mark.parametrize("name", ["a/reviews/b", "a/held-findings/b", "a/reviews"])
-def test_a_branch_with_the_folders_name_in_it_still_syncs(env: Env, name: str) -> None:
-    """A branch called `a/reviews/b` was taken for a review of branch `a`, so
-    its handoff was never backed up (FR-013). The first fix missed a name that
-    ends there, such as `a/reviews`."""
-    branch = f"{PROJECT}/{name}"
-    env.write(f"{branch}/events.jsonl", "{}\n")
-    env.write(f"{branch}/session-summary.md")
-    env.write(f"{branch}/unsaved/src/x.py")
-    report = env.write(f"{branch}/reviews/security/runs/001/s1.md")
-
-    stored = env.store()
-
-    assert stored.code == 0, stored.text
-    there = files_at(env.remote)
-    assert {f"{branch}/session-summary.md", f"{branch}/unsaved/src/x.py"} <= there
-    assert str(report.relative_to(env.state)) not in there
-
-
 def test_a_branch_that_ends_in_held_findings_stays_and_is_listed(env: Env) -> None:
-    """A file directly in `held-findings/` is a finding whatever is on disk,
-    so this branch's handoff stays. The line is how the user finds out."""
+    """Its handoff stays with its other state. The lines are how the user finds
+    out."""
     branch = f"{PROJECT}/a/held-findings"
     env.write(f"{branch}/events.jsonl", "{}\n")
     env.write(f"{branch}/session-summary.md")
@@ -385,7 +476,7 @@ def test_a_branch_that_ends_in_held_findings_stays_and_is_listed(env: Env) -> No
     stored = env.store()
 
     assert f"{branch}/session-summary.md" not in files_at(env.remote)
-    assert any(x.startswith("ℹ 2 files stayed on this machine") for x in stored.lines), stored.text
+    assert f"  {branch}: 2 files" in stored.lines, stored.text
 
 
 @pytest.mark.parametrize("also", [
@@ -419,28 +510,26 @@ def test_an_events_file_beside_a_report_doesnt_hide_it(env: Env, folder: str) ->
 
 
 def test_a_report_in_a_branch_with_the_folders_name_still_stops_the_push(env: Env) -> None:
-    """The control for an unpushed commit."""
-    path = f"{PROJECT}/a/reviews/b/reviews/security/runs/001/s1.md"
-    env.committed(f"{PROJECT}/a/reviews/b/events.jsonl", path)
+    """The control for an unpushed commit. The branch's log counts too, since
+    its path doesn't show that it isn't a report."""
+    branch = f"{PROJECT}/a/reviews/b"
+    env.committed(f"{branch}/events.jsonl", f"{branch}/reviews/security/runs/001/s1.md")
 
-    assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+    assert_stopped(env, f"{PROJECT}: 2 reports, such as {branch}/events.jsonl")
 
 
-def test_a_file_the_store_leaves_out_by_its_folders_name_is_listed(env: Env) -> None:
-    """Nothing beside this one shows that it's a branch's, so it stays. The
-    store's usual line would say the remote has everything."""
-    path = f"{PROJECT}/a/reviews/b/session-summary.md"
-    env.write(path)
-    env.write(OLD)
+def test_every_folder_with_a_file_that_stayed_is_listed(env: Env) -> None:
+    """An older wfctl's report in the state dir is named too. With one path and
+    a count, the user couldn't tell which files aren't backed up (C82)."""
+    for path in (OLD, UNSURE[0], f"{PROJECT}/a/reviews/b/session-summary.md"):
+        env.write(path)
 
     stored = env.store()
 
     assert stored.code == 0, stored.text
-    assert path not in files_at(env.remote)
-    assert (
-        "ℹ 1 file stayed on this machine, because wfctl takes a `reviews` or `held-findings` "
-        f"folder for review findings: {path}"
-    ) in stored.lines
+    assert stored.lines[-4:] == listed(
+        os.path.dirname(OLD), os.path.dirname(UNSURE[0]), f"{PROJECT}/a/reviews/b",
+    )
 
 
 def test_commits_counts_and_sign_offs_still_sync(env: Env) -> None:

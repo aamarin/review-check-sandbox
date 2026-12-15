@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import types
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from typer.testing import CliRunner
@@ -2055,3 +2055,21 @@ def test_store_state_prints_the_line_and_exits_with_its_code(
 
     assert result.exit_code == 1
     assert "but the push failed (" in result.output
+
+
+@pytest.mark.parametrize("files", [0, 1])
+@pytest.mark.parametrize("outcome", get_args(_state_store.Outcome))
+def test_no_outcome_prints_a_credential(outcome: _state_store.Outcome, files: int) -> None:
+    """A remote can be given as a URL with a token in it, and git repeats it in
+    the upstream's name and in its errors. What the store prints ends up in
+    agent logs (C86)."""
+    url = "https://me:ghp_secret@github.com/o/r.git"
+    result = StateStoreResult(
+        outcome, path=url, top=url, files=files, sha="abc1234", upstream=f"{url}/main", file=url,
+        reason=f"unable to access '{url}'", lock_file=url, address=url, held=(url,), notes=(url,),
+    )
+
+    printed = "\n".join(report_line(result))
+
+    assert "github.com/o/r.git" in printed
+    assert "ghp_secret" not in printed and "me:" not in printed
