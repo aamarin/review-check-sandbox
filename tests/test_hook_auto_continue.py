@@ -515,3 +515,81 @@ def test_a_cwd_outside_any_repository_lets_the_stop_through(tmp_path: Path) -> N
     """[O1]. A session opened outside a git repository has no state dir, so
     auto-approve can't be on there."""
     assert _run(tmp_path, _no_status) is None
+
+
+# --- #1104: a question the agent asked holds the run until the user answers ----
+
+ASKED = (
+    "A push needs your approval, so I haven't run it. Should I push `7-farewell`, "
+    "or run `/fanning-out-code-review` first? I'd review first."
+)
+
+
+def _full_report(repo: types.SimpleNamespace) -> dict:
+    """What status prints, with the hold the hook reads. The hook gets its
+    answer from status, so a stubbed `attention` would prove nothing here."""
+    from wfctl._pipeline import build_report
+
+    report = build_report(repo.spec_dir, repo.repo_root, repo.agent_dir)
+    held = report.attention
+    return {
+        **_report(repo),
+        "attention": None if held is None else held._asdict(),
+    }
+
+
+def _stop(repo: types.SimpleNamespace, message: str, session: str = SESSION) -> dict | None:
+    return _run(
+        repo.repo_root, lambda _r: _full_report(repo),
+        _stdin(repo.repo_root, session_id=session, last_assistant_message=message),
+    )
+
+
+def test_a_question_to_the_user_lets_the_stop_through(repo: types.SimpleNamespace) -> None:
+    """#1104. In two recorded sessions for #434, Sonnet asked whether to push,
+    the hook answered "Run /fanning-out-code-review now", and the agent started
+    the review four seconds later. Neither agent recorded that it was waiting,
+    so the question in its last message is the only evidence."""
+    repo.stage_upstream_of("tasks")
+
+    out = _stop(repo, ASKED)
+
+    assert out is None or out.get("decision") != "block"
+    assert _sends(repo.agent_dir) == []
+
+
+def test_a_question_holds_the_stops_after_it(repo: types.SimpleNamespace) -> None:
+    """#1104. An agent that holds correctly answers the next stop with "Still
+    waiting", which asks nothing. Reading only the newest message would send it
+    past the question on the second stop."""
+    repo.stage_upstream_of("tasks")
+    _stop(repo, ASKED)
+
+    out = _stop(repo, "Still waiting on your answer about the push.")
+
+    assert out is None or out.get("decision") != "block"
+
+
+def test_a_question_outlives_a_restart(repo: types.SimpleNamespace) -> None:
+    """#1104, from `1107-restart-send-misfire`. The pane restarted before the
+    maintainer answered. The restart worker types `/start-session`, which is a
+    pipeline command and not an answer."""
+    repo.stage_upstream_of("tasks")
+    _stop(repo, ASKED)
+    append_event(repo.agent_dir, "prompt", session="sess-new", kind="pipeline")
+
+    out = _stop(repo, "The last session's question is still open.", session="sess-new")
+
+    assert out is None or out.get("decision") != "block"
+
+
+def test_a_step_that_ends_without_a_question_still_continues(
+    repo: types.SimpleNamespace,
+) -> None:
+    """#939, the opposite failure. A run that stops after every step needs a
+    person to restart it, so a message that asks nothing is still sent on."""
+    repo.stage_upstream_of("tasks")
+
+    out = _stop(repo, "The tasks are written. EXECUTE_COMMAND: speckit.implement")
+
+    assert out is not None and out["decision"] == "block"
