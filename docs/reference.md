@@ -494,7 +494,9 @@ the run completes.
 
 The store needs Git 2.31 or later. If you've had both a branch `a` and a branch
 `a/reviews/b`, the store takes the second one's state for `a`'s reviews, so it
-leaves those files out and lists them.
+leaves those files out and lists them. It does the same for a branch whose
+name ends in `held-findings`, since every file directly in a folder of that
+name counts as a finding.
 
 If the state repository's unpushed commits already hold reports, such as ones an
 older wfctl committed, the store pushes nothing, whatever the setting says. It

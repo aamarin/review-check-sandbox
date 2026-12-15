@@ -193,7 +193,7 @@ def _branch_end(parts: list[str], at: int, root: Path) -> int | None:
     if "runs" in parts[at + 2:at + 3]:
         return None
     return next(
-        (end for end in range(at + 2, len(parts))
+        (end for end in range(at + 1, len(parts))
          if root.joinpath(*parts[:end], _EVENTS_FILE).is_file()),
         None,
     )
@@ -211,7 +211,8 @@ def is_sensitive(path: str, root: Path | None = None) -> bool:
 
     The files a worktree's removal saves are the user's own, and a folder
     called `reviews` among them is usually source code. The removal deletes the
-    original, so leaving one out could lose it.
+    original, so leaving one out could lose it. A branch can be called
+    `feat/unsaved` too, so `_holds_saved_work` looks for proof on disk.
     """
     parts = path.split("/")
     first = 2 if root else 0
@@ -220,7 +221,7 @@ def is_sensitive(path: str, root: Path | None = None) -> bool:
     at = _review_folder_at(parts, root)
     if at is None:
         return False
-    saved = next((i for i in range(first, at) if _is_saved_work(parts[i])), None)
+    saved = next((i for i in range(first, at) if _holds_saved_work(parts, i, at, root)), None)
     if saved is not None:
         return _IN_SAVED_WORK.fullmatch("/".join(parts[saved + 1:])) is not None
     if HELD_FOLDER in parts[at:-1]:
@@ -241,9 +242,24 @@ def _is_finding_by_shape(parts: list[str], first: int) -> bool:
     )
 
 
-def _is_saved_work(name: str) -> bool:
-    """Whether a folder's name is one a worktree's removal saves files under."""
-    return name in (core.SAVED_WORK_DIR, core.SAVED_WORK_STAGING_DIR) or core.is_moved_save(name)
+def _holds_saved_work(parts: list[str], i: int, at: int, root: Path | None) -> bool:
+    """Whether `parts[i]` is a folder that a worktree's removal saved files in,
+    rather than part of a branch's name.
+
+    A removal saves them beside the branch's `events.jsonl`. A branch called
+    `feat/unsaved` or `feat/unsaved/x` has its own, at or below that folder.
+    With neither on disk it can't be told, and the files stay, since a pushed
+    report can't be taken back."""
+    name = parts[i]
+    if name not in (core.SAVED_WORK_DIR, core.SAVED_WORK_STAGING_DIR) and not core.is_moved_save(name):
+        return False
+    if root is None:
+        return True
+
+    def has_events(end: int) -> bool:
+        return root.joinpath(*parts[:end], _EVENTS_FILE).is_file()
+
+    return has_events(i) and not any(has_events(end) for end in range(i + 1, at + 1))
 
 
 def branch_folder_of(path: str) -> str | None:
