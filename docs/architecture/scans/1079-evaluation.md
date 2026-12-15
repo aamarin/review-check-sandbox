@@ -137,7 +137,7 @@ Installing Java took a person's approval. A download of a Java runtime into the 
 
 A decision table is enough for a change to a routing table, such as #1065 items 1 and 2, provided P5 is checked beside it. A TLA+ model is worth its cost for a change to who may continue past a BLOCKER, such as items 4 and 5, since every defect the table missed came from a sequence of steps involving a sign-off, an edit, or a second stop.
 
-proof-skills' `tlaplus-model` runner is the candidate worth evaluating for selective vendoring, since it runs TLC and reports its exit code. Vendoring it would mean a pinned commit, a jar from a fixed release checked against its hash, and no use of its installer. The `v1.8.0` release this evaluation used is a rolling release that GitHub rebuilds, so its digest stops matching after the next rebuild. Adopting any of it is the maintainer's decision, and the historical #1030 and #1048 models should wait until #1065 shows whether these properties prevent rework.
+proof-skills' `tlaplus-model` runner is the candidate worth evaluating for selective vendoring, since it runs TLC and reports its exit code. Vendoring it would mean a pinned commit, a jar from a fixed release checked against its hash, and no use of its installer. The `v1.8.0` release this evaluation used is a rolling release that GitHub rebuilds, so its digest stops matching after the next rebuild. The 2026-12-15 session reverses this recommendation, because running the runner showed it reports "no violation" for a broken model. Adopting any of it is the maintainer's decision, and the historical #1030 and #1048 models should wait until #1065 shows whether these properties prevent rework.
 
 ### Assumptions and limits
 
@@ -295,7 +295,7 @@ What the three share is narrower than an architecture: the critical rule is a de
 
 #### 7. A zero exit code doesn't mean the property holds
 
-Each row is a run we made, except the cells marked "Not run". In the first four, a tool exits 0 even though the property isn't established or the result is empty.
+Each row is a run we made, except the cells marked "Not run". The walkthrough doesn't rerun four of them: the TLC `-coverage 1` run, the Lean theorem that assumes something impossible, the `-simulate` run, and the exit code 151 on the `v1.8.0` jar. We ran those by hand. In the first four, a tool exits 0 even though the property isn't established or the result is empty.
 
 | Case | Lean | TLC |
 | --- | --- | --- |
@@ -315,7 +315,7 @@ As a result, any method we write has to record four things beside the exit code:
 | Project | Commit read | License | Maintenance and owner | Hosts | Verifier |
 | --- | --- | --- | --- | --- | --- |
 | leanprover/skills | `7d3da0282e7b` (2026-02-21) | Apache-2.0. The copyright line is the unfilled template. | 1 contributor, no releases. The official Lean organization. | Claude Code, Codex CLI, and Gemini CLI claimed. Plain skill files. | None. One of nine skills is about proving, and it has no check for `sorry` or axioms. |
-| tlaplus/AgentSkills | `f2adb5e4e2c6` (2026-02-03) | MIT, "TLA+" | 3 contributors, no releases. The `tlaplus` organization. | Any host with the TLA+ MCP server | Only through that server, "if available" |
+| tlaplus/AgentSkills | `f2adb5e4e2c6` (2026-02-04) | MIT, "TLA+" | 3 contributors, no releases. The `tlaplus` organization. | Any host with the TLA+ MCP server | Only through that server, "if available" |
 | opum-ai/proof-skills | `578749fd8baa` (2026-09-25) | MIT, Opum AI | 1 contributor, 2 tags. Created and last changed on the same day. | Claude Code only. Paths use `${CLAUDE_SKILL_DIR}`. | Yes, scripts for TLC and Lean |
 | specular-org/Specular, formerly Specula | `24a2a1d1e4a0` (2026-12-14) | Apache-2.0, "The Specular Authors" | 14 contributors, 7 releases, 17 commits since the last session | 8 agents through adapters. `specular-lite` works on any host. | Yes, for finding concurrency bugs in existing code |
 | quint-co/quint | `18a709556058` (2026-12-05) | Apache-2.0 | 92 contributors, frequent releases. Quint Co, formerly part of Informal Systems. | Claude Code, Cursor, Codex CLI, and Gemini CLI claimed. Plain skill files. | Through the `quint` command, Apalache, or Lean |

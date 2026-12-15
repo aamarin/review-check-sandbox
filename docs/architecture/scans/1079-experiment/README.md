@@ -30,7 +30,7 @@ You need a Java runtime (11 or later), TLC, and the `tlc.sh` runner from opum-ai
 
 Run it from the repository root. It downloads into a new temporary folder, outside the repository, and stops at the first step that fails, including a hash mismatch. The TLC output goes to the same folder, so delete it once you've read the results. While it runs, the runner writes `.sany.log` into this folder, and TLC can leave `ReviewRouting_TTrace_*` files here. The runner deletes both when it finishes. If a run is interrupted, delete them from this folder yourself. `PROOF_SKILLS_TOOLS` points the runner at the temporary folder, so it doesn't add a jar or a Java runtime from `~/.cache/proof-skills` to the run. `--config` is relative to this folder, since the runner changes into the spec's folder before it starts TLC.
 
-The `v1.8.0` release is a rolling release that GitHub rebuilds. The digest above matches the jar built on 2026-12-06, so the check fails after the next rebuild. To pin a jar, use the asset of a fixed tagged release and its digest.
+The `v1.8.0` release is a rolling release that GitHub rebuilds. The digest above matches the jar built on 2026-12-06. GitHub rebuilt the release on 2026-12-15, so the hash check in the command above now fails. To pin a jar, use the asset of a fixed tagged release and its digest, as the next paragraph does.
 
 On 2026-12-15 we ran all 46 configurations on TLC 1.7.4, the last tagged release before `v1.8.0`, and every result matched the tables below. Its jar hasn't changed since August 2024. The `tlc.sh` runner can't use it, because 1.7.4 has no `-dumpTrace` option, so run TLC directly:
 
