@@ -414,7 +414,6 @@ _ROUND_CAP_STOP = "a material finding that wasn't fixed or couldn't be checked"
         "README.md",
         "docs/reference.md",
         "docs/architecture/agent-signs-off-at-round-cap.md",
-        "changes/1167.change.md",
         "wfctl/agents/skills/fanning-out-code-review/SKILL.md",
         "wfctl/agents/skills/opening-a-change/SKILL.md",
     ],
