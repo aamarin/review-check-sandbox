@@ -229,7 +229,7 @@ def _readers(**over) -> Readers:
         tracker=tracker,
         commits=lambda key: (1, [Commit("706fc29", "feat: a (#432)", True)]),
         uncommitted=lambda: [],
-        handoff=lambda: "# Session Summary\n\n## In Flight\n- asked a question\n",
+        handoff=lambda: "# Session Summary\n\n## In Flight\n- Nothing; between tasks\n",
         last_stop=lambda: "continued",
         records=lambda: (27, None),
     )
@@ -297,7 +297,7 @@ def test_the_three_reads_run_at_once() -> None:
 
 def test_the_whole_handoff_prints_and_a_missing_one_says_so() -> None:
     out = _render(_session_report.build_session_report(_BASE, _readers()))
-    assert "Handoff (session-summary.md)\n# Session Summary\n\n## In Flight\n- asked a question" in out
+    assert "Handoff (session-summary.md)\n# Session Summary\n\n## In Flight\n- Nothing; between tasks" in out
     out = _render(_session_report.build_session_report(_BASE, _readers(handoff=lambda: None)))
     assert "Handoff: none on this branch" in out
 
@@ -934,13 +934,13 @@ def test_a_failed_git_status_is_not_a_clean_tree(tmp_path: Path) -> None:
 
     payload = _session_report.build_session_report(_BASE, _readers(uncommitted=lambda: None))
     assert payload["uncommitted"] is None
-    assert [k for k, _ in _notices(payload)] == ["in-flight", "uncommitted"]
+    assert [k for k, _ in _notices(payload)] == ["uncommitted"]
     assert "Uncommitted: unknown, git didn't answer" in _render(payload).splitlines()
 
 
 @pytest.mark.parametrize(("base", "kinds"), [
-    (_BASE, ["in-flight", "untracked-commits"]),
-    ({**_BASE, "issue": "unknown", "branch": "main"}, ["in-flight"]),
+    (_BASE, ["untracked-commits"]),
+    ({**_BASE, "issue": "unknown", "branch": "main"}, []),
 ])
 def test_a_failed_git_log_is_not_a_branch_whose_commits_all_mention_the_issue(
     base: dict, kinds: list[str],
