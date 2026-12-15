@@ -32,7 +32,7 @@ DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred", "es
 KINDS = ("test", "check", "code", "issue", "held", "doc", "none")
 VULNERABILITIES = ("confirmed", "weakness", "not-security")
 SEVERITIES = tuple(_WORDS.split("|"))
-_DECISION_FIELDS = ("disposition", "evidence", "same_as", "commits", "rule", "summary", "security",
+DECISION_FIELDS = ("disposition", "evidence", "same_as", "commits", "rule", "summary", "security",
                     "vulnerability")
 WITHHELD = ("summary", "evidence.ref", "rule", "commits")
 RULE = re.compile(r"[a-z0-9][a-z0-9/._-]{0,79}")
@@ -371,7 +371,7 @@ def shape_problems(row: object, named_by: tuple[str, ...] = ("slot", "n")) -> li
     if not isinstance(row, dict):
         return ["is not an object"]
     problems = [f"has an unknown field: {key}" for key in row
-                if key not in (*named_by, *_DECISION_FIELDS)]
+                if key not in (*named_by, *DECISION_FIELDS)]
     problems += [f"needs {key} as text" for key in (*named_by, "disposition")
                  if key != "n" and not isinstance(row.get(key), str)]
     n = row.get("n")

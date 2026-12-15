@@ -24,7 +24,7 @@ from wfctl.tracker import read_text
 from .._findings import (
     DISPOSITIONS, FORMAT, ID, KINDS, RULE, SEVERITIES, SHA, VULNERABILITIES, WITHHELD, finding_lines,
 )
-from .._rounds import GROUPS, REVIEWS, ROUND_ID, STATUSES, round_files
+from .._rounds import GROUPS, REVIEWS, ROUND_ID, round_files, round_problem
 from ._records import finite, instant, is_utc, step_name
 
 _EVENT_FIELDS = ("step", "group", "run", "head", "sha", "exit", "duration", "auto_approve", "continued",
@@ -478,24 +478,20 @@ def _round_records(spec_dir: Path) -> list[dict]:
             record = {"kind": "finding-table", "id": f"{group}/{number}", "ts": ts, "source": "review",
                       "group": group, "run": number}
             reason = None
-            findings: list[dict | None] = []
             if table.get("format", FORMAT) != FORMAT:
                 reason = "unknown-format"
             elif not isinstance(table.get("entries"), list) or (
                     table.get("format"), table.get("group"), table.get("run")) != (FORMAT, group, number):
                 reason = "unparsable"
-            else:
-                findings = [_round_finding(entry, group, number) for entry in table["entries"]]
-                ids = {finding["id"] for finding in findings if finding is not None}
-                if len(ids) != len(findings):
-                    # An entry that can't be read, or a second one for a finding,
-                    # makes every count of the round wrong.
-                    reason = "invalid-entry"
+            elif round_problem(review, number, table):
+                # One entry that can't be read makes every count of the round wrong.
+                reason = "invalid-entry"
             if reason:
                 records.append({**record, "availability": "unavailable", "reason": reason})
                 continue
             records.append({**record, "availability": "measured"})
-            records += [{**finding, "ts": ts} for finding in findings if finding is not None]
+            records += [{**finding, "status": entry["status"], "ts": ts} for entry in table["entries"]
+                        if (finding := _finding(entry, group, number, ROUND_ID)) is not None]
     return records
 
 
@@ -507,21 +503,6 @@ def _modified(path: Path) -> str:
     except OSError:
         at = 0
     return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _round_finding(entry: object, group: str, number: int) -> dict | None:
-    """One round entry's published fields, or None when a field its counts
-    read is missing or holds a value wfctl doesn't write."""
-    kept = _finding(entry, group, number, ROUND_ID)
-    if kept is None or not isinstance(entry, dict) or entry.get("status") not in STATUSES:
-        return None
-    named = ROUND_ID.fullmatch(kept["id"])
-    if (named is None or (named.group(1), int(named.group(2))) != (group, number)
-            or "severity" not in kept or ("same_as" in entry) != ("same_as" in kept)
-            or ("disposition" in entry) != ("disposition" in kept)
-            or ("disposition" in kept) != ("evidence_kind" in kept)):
-        return None
-    return {**kept, "status": entry["status"]}
 
 
 def _unchanged_slots(folder: Path, reports: object) -> list[str] | None:

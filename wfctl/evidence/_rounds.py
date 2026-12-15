@@ -23,8 +23,8 @@ from pathlib import Path
 from wfctl import _plan_review, _review, core
 
 from ._findings import (
-    DISPOSITIONS, FORMAT, KINDS, FindingsRefused, GroupRules, branch_commits, decision_fields,
-    read_table, resolve_commits, rule_problems, security_findings, shape_problems,
+    DECISION_FIELDS, FORMAT, SHA, WITHHELD, FindingsRefused, GroupRules, branch_commits,
+    decision_fields, read_table, resolve_commits, rule_problems, security_findings, shape_problems,
     withheld_fields, withhold, withhold_elsewhere,
 )
 
@@ -220,6 +220,19 @@ def _read_round(review: str, number: int, path: Path) -> dict:
     its decisions and its security marks can't be known."""
     try:
         record: dict = json.loads(path.read_text(encoding="utf-8") if path.is_file() else "")
+    except (OSError, ValueError) as e:
+        raise FindingsRefused([f"can't read {path}: {e}"], _ROUND_HINT) from e
+    if problem := round_problem(review, number, record):
+        raise FindingsRefused([f"can't read {path}: {problem}"], _ROUND_HINT)
+    return record
+
+
+def round_problem(review: str, number: int, record: dict) -> str | None:
+    """Why `record` isn't a round wfctl can have written, or None when it is.
+
+    Recording, status, and measurement all ask here, so a round one of them
+    refuses never counts in another."""
+    try:
         if (record["format"], record["group"], record["run"]) != (FORMAT, f"{review}.md", number):
             raise ValueError(f"it isn't {review} round {number:03d} in format {FORMAT}")
         if not isinstance(record["recorded_at"], str) or not isinstance(record["reports"], dict):
@@ -227,24 +240,47 @@ def _read_round(review: str, number: int, path: Path) -> dict:
         if not isinstance(record["entries"], list):
             raise ValueError("entries isn't a list")
         for entry in record["entries"]:
-            _check_stored(entry, f"{review}.md/{number:03d}")
+            _check_stored(entry, review, f"{review}.md/{number:03d}")
         if len({entry["id"] for entry in record["entries"]}) != len(record["entries"]):
             raise ValueError("a finding has two entries")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        raise FindingsRefused([f"can't read {path}: {e}"], _ROUND_HINT) from e
-    return record
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        return str(e)
+    return None
 
 
-def _check_stored(entry: dict, round_id: str) -> None:
+def _check_stored(entry: dict, review: str, round_id: str) -> None:
     if not (
         ROUND_ID.fullmatch(entry["id"]) and entry["id"] == f"{round_id}/{entry['finding']}"
         and entry["severity"] in PRIORITIES and entry["status"] in STATUSES
         and ("disposition" in entry) == ("evidence" in entry)
-        and entry.get("disposition", DISPOSITIONS[0]) in DISPOSITIONS
-        and ("evidence" not in entry or entry["evidence"]["kind"] in KINDS)
-        and isinstance(entry.get("same_as", ""), str)
+        and ("same_as" not in entry or ROUND_ID.fullmatch(entry["same_as"]))
+        and entry.get("security", True) is True
+        and all(field in WITHHELD for field in entry.get("withheld", []))
     ):
         raise ValueError(f"the entry for {entry['id']} isn't one wfctl writes")
+    if problems := _stored_decision_problems(entry, review) if "disposition" in entry else []:
+        raise ValueError("; ".join(problems))
+
+
+def _stored_decision_problems(entry: dict, review: str) -> list[str]:
+    """What a stored decision breaks of the rules its table had to pass. A
+    withheld one has no ref, and a count in place of its commits."""
+    name, withheld = entry["id"], tuple(entry.get("withheld", []))
+    row = {field: entry[field] for field in ("id", *DECISION_FIELDS) if field in entry}
+    if shape := shape_problems(row, ("id",)):
+        return [f"{name} {problem}" for problem in shape]
+    document_fix = _is_document_fix(entry)
+    if document_fix and "evidence.ref" not in withheld and not _DOCUMENT.fullmatch(
+            entry["evidence"].get("ref", "")):
+        return [f"{name} is a fix with no commit, and its evidence.ref names no identity"]
+    if not all(SHA.fullmatch(commit) for commit in entry.get("commits", [])):
+        return [f"{name} names a commit that isn't a SHA"]
+    row["commits"] = entry.get("commits") or entry.get("commit_count")
+    # A deferral stored before its finding was marked as security keeps its
+    # disposition, though a table can't give a security finding that one.
+    is_security = "security" in entry and entry["disposition"] != "deferred"
+    return rule_problems(name, row, GroupRules(escalation=review == TESTING, security=False),
+                         is_security, withheld, document_fix=document_fix)
 
 
 def missing_entries(reported: list[Reported], record: dict) -> list[str]:
