@@ -266,11 +266,14 @@ def test_a_testing_finding_in_another_form_is_refused_by_line(heading: str) -> N
     "1. {id} · BLOCKER · open", "2) **{id}** · BLOCKER · open", "**{id}: no test (BLOCKER, open)**",
     "**{id}** · open · BLOCKER", "**{id}**\n\n- Priority: BLOCKER\n- Status: open",
     "| {id} | BLOCKER | open |", "{id} (BLOCKER, open): no test", "## Notes\n\n**{id} · BLOCKER · open**",
+    "**BLOCKER {id} open**: no test", "Finding {id} · BLOCKER · open", "[blocker] {id} open",
+    "{id}: the secret has no test", "The secret has no test, which is __{id}__.",
 ], ids=["numbered", "numbered bold", "a title between", "status first", "fields below", "a table row",
-        "a plain line", "another section"])
+        "a plain line", "another section", "the priority first", "a word first", "a tag first",
+        "no priority or status", "the ID last"])
 def test_a_finding_wfctl_has_no_entry_for_is_refused_in_any_form(lost: str) -> None:
     """C60. Each form a pattern missed was dropped with no message, so wfctl
-    looks for an ID that no heading gives and not for the form."""
+    looks for an ID that no heading gives, wherever the line has it."""
     text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "BLOCKER", "open")).replace(
         "### TR-002 · BLOCKER · open", lost.format(id="TR-002"))
 
@@ -290,12 +293,12 @@ def test_a_fixed_plan_finding_in_another_form_is_refused(heading: str) -> None:
 
 
 @pytest.mark.parametrize("prose", [
-    "- Response: as TR-004 says.\n  TR-004 has the case.\n",
     "- Response: same cause as\n  TR-002 (MAJOR, fixed), which added it.\n",
     "1. TR-002 asked for the maintainer's answer.\n",
-], ids=["an unlisted ID in a wrapped line", "a listed ID with its priority", "a listed ID in a list"])
+    "- Response: STR-004 and TR-x aren't finding IDs.\n",
+], ids=["a listed ID with its priority", "a listed ID in a list", "a longer word"])
 def test_a_finding_that_mentions_another_is_still_read(prose: str) -> None:
-    """C51. The other outcome: naming a finding in prose isn't raising one."""
+    """C51. The other outcome: prose can name any finding the report lists."""
     text = tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "MAJOR", "fixed")).replace(
         "- About: O1\n", f"- About: O1\n{prose}", 1)
 
