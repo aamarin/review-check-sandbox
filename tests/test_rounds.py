@@ -1,0 +1,638 @@
+"""Round records: every finding of a plan review or testing review round has an
+entry, decided or not (#1182)."""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from tests.test_findings import WITHHELD, repo, sha_of, trunk_setting, withheld_off
+from tests.test_review import commit, git, push_to_main
+from wfctl._plan_review import identity
+from wfctl.cli import app
+from wfctl.evidence import _rounds
+from wfctl.evidence._findings import FindingsRefused
+
+__all__ = ["repo"]
+
+runner = CliRunner()
+ISSUE = {"kind": "issue", "ref": "#12"}
+CODE = {"kind": "code", "ref": "wfctl/cli.py:1"}
+
+
+@pytest.fixture
+def spec(repo: Path) -> Path:
+    found = repo / "specs" / "637-x"
+    found.mkdir(parents=True)
+    (found / "plan.md").write_text("# Plan\n\nThe first version.\n")
+    return found
+
+
+def plan_report(*findings: tuple[str, str, str], inputs: dict[str, str] | None = None,
+                counts: dict[str, int] | None = None, state: str = "completed") -> str:
+    """A report in the shape `plan-review/references/report-format.md` gives."""
+    counted = {p: sum(1 for _, q, s in findings if q == p and s.startswith("open"))
+               for p in ("BLOCKER", "MAJOR", "MINOR")} | (counts or {})
+    rows = "".join(f"| {name} | {value} | input |\n" for name, value in (inputs or {}).items())
+    body = "\n".join(
+        f"### {name}: A gap\n\n- Priority: {priority}\n- Category: Gap\n- Status: {status}\n"
+        for name, priority, status in findings) or "None identified.\n"
+    return (f"# Plan Review Report\n\nReview state: {state}\n\n## Reviewed inputs\n\n"
+            f"| Artifact | Content identity | Role |\n| --- | --- | --- |\n{rows}\n## Summary\n\n"
+            + "".join(f"{p}: {n}\n" for p, n in counted.items())
+            + f"\n## Findings\n\n{body}\n## Strengths worth preserving\n\n- None.\n")
+
+
+def tr_report(*findings: tuple[str, str, str], inputs: dict[str, str] | None = None) -> str:
+    rows = "".join(f"| {name} | {value} | input |\n" for name, value in (inputs or {}).items())
+    body = "\n".join(f"### {name} · {priority} · {status}\n\n- About: O1\n"
+                     for name, priority, status in findings) or "None.\n"
+    return (f"# Testing review\n\n## Reviewed inputs\n\n| Input | Identity | Role |\n"
+            f"| --- | --- | --- |\n{rows}\n## Findings\n\n{body}\n## Disagreements\n\nNone.\n")
+
+
+def reviewed(spec: Path, text: str, review: str = "plan-review") -> None:
+    (spec / f"{review}.md").write_text(text)
+
+
+def record(repo: Path, spec: Path, table: object, review: str = "plan-review") -> _rounds.RecordedRound:
+    path = repo.parent / "round-table.json"
+    path.write_text(json.dumps(table))
+    return _rounds.record_round(repo, spec, review, path)
+
+
+def refused(repo: Path, spec: Path, table: object, review: str = "plan-review") -> str:
+    with pytest.raises(FindingsRefused) as caught:
+        record(repo, spec, table, review)
+    return str(caught.value)
+
+
+def stored(spec: Path, number: int = 1, review: str = "plan-review") -> dict:
+    return json.loads((spec / "findings" / review / f"{number:03d}.json").read_text())
+
+
+def entries(spec: Path, number: int = 1, review: str = "plan-review") -> dict[str, dict]:
+    path = spec / "findings" / review / f"{number:03d}.json"
+    return {e["finding"]: e for e in stored(spec, number, review)["entries"]} if path.exists() else {}
+
+
+def files(spec: Path) -> list[str]:
+    return sorted(p.name for p in spec.glob("findings/*/*"))
+
+
+def decided(name: str, disposition: str = "rejected", evidence: dict | None = None, **extra: object) -> dict:
+    return {"id": name, "disposition": disposition, "evidence": evidence or CODE, **extra}
+
+
+def fix(name: str, path: str, value: str, **extra: object) -> dict:
+    return decided(name, "applied", {"kind": "doc", "ref": f"{path} {value}"}, **extra)
+
+
+THREE = (("PR-001", "BLOCKER", "open"), ("PR-002", "MAJOR", "open"), ("PR-003", "MINOR", "open"))
+
+
+# --- one entry for each finding ----------------------------------------------------
+
+
+def test_every_finding_has_an_entry_when_only_one_was_decided(repo: Path, spec: Path) -> None:
+    """C1. On #434, 14 findings stayed open and nothing showed that nobody had
+    decided them."""
+    reviewed(spec, plan_report(*THREE))
+
+    done = record(repo, spec, [decided("PR-001", "deferred", ISSUE)])
+
+    found = entries(spec)
+    assert [(n, e["severity"], e["status"]) for n, e in found.items()] == [
+        ("PR-001", "blocker", "open"), ("PR-002", "major", "open"), ("PR-003", "minor", "open")]
+    assert found["PR-001"]["disposition"] == "deferred" and found["PR-001"]["evidence"] == ISSUE
+    assert found["PR-001"]["id"] == "plan-review.md/001/PR-001"
+    assert "disposition" not in found["PR-002"] and "disposition" not in found["PR-003"]
+    assert (done.round, done.count, done.undecided) == (1, 3, 2)
+    assert (stored(spec)["format"], stored(spec)["group"], stored(spec)["run"]) == (
+        "findings 1", "plan-review.md", 1)
+
+
+def test_reconciling_names_the_finding_whose_entry_is_gone(repo: Path, spec: Path) -> None:
+    """C2. #1182's first criterion."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    reported = _rounds.read_findings("plan-review", (spec / "plan-review.md").read_text())
+    whole = stored(spec)
+    assert _rounds.missing_entries(reported, whole) == []
+
+    whole["entries"] = [e for e in whole["entries"] if e["finding"] != "PR-002"]
+
+    assert _rounds.missing_entries(reported, whole) == ["PR-002"]
+
+
+def test_a_testing_report_is_read_from_its_headings(repo: Path, spec: Path) -> None:
+    """C3."""
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open"), ("TR-002", "MINOR", "fixed")), "testing-review")
+
+    record(repo, spec, [], "testing-review")
+
+    assert [(n, e["severity"], e["status"]) for n, e in entries(spec, 1, "testing-review").items()] == [
+        ("TR-001", "major", "open"), ("TR-002", "minor", "fixed")]
+
+
+def test_only_a_testing_finding_can_be_escalated(repo: Path, spec: Path) -> None:
+    """C4."""
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
+    record(repo, spec, [decided("TR-001", "escalated", ISSUE)], "testing-review")
+    assert entries(spec, 1, "testing-review")["TR-001"]["disposition"] == "escalated"
+
+    reviewed(spec, plan_report(("PR-001", "MAJOR", "open")))
+    assert "escalated" in refused(repo, spec, [decided("PR-001", "escalated", ISSUE)])
+
+
+def test_an_empty_table_gives_no_finding_a_disposition(repo: Path, spec: Path) -> None:
+    """C5."""
+    reviewed(spec, plan_report(*THREE))
+
+    assert record(repo, spec, []).undecided == 3
+    assert not any("disposition" in e or "evidence" in e for e in entries(spec).values())
+
+
+def test_an_unknown_id_and_a_doubled_one_are_refused(repo: Path, spec: Path) -> None:
+    """C8."""
+    reviewed(spec, plan_report(*THREE))
+
+    assert "PR-009" in refused(repo, spec, [decided("PR-009")])
+    assert "PR-001 has 2 entries" in refused(repo, spec, [decided("PR-001"), decided("PR-001")])
+    assert "unknown field: slot" in refused(repo, spec, [decided("PR-001", slot="c1")])
+    assert files(spec) == []
+
+
+def test_a_report_with_no_findings_is_recorded_as_none(repo: Path, spec: Path) -> None:
+    """C31. It isn't the same as a round nobody recorded."""
+    reviewed(spec, plan_report())
+
+    assert record(repo, spec, []).count == 0
+    assert stored(spec)["entries"] == []
+
+
+# --- reading a report --------------------------------------------------------------
+
+
+def problems(text: str, review: str = "plan-review") -> list[str]:
+    with pytest.raises(FindingsRefused) as caught:
+        _rounds.read_findings(review, text)
+    return caught.value.problems
+
+
+@pytest.mark.parametrize("before, after, said", [
+    ("### PR-001: A gap", "### PR-001 to PR-012", "### PR-001 to PR-012"),
+    ("### PR-001: A gap", "#### PR-001: A gap", "#### PR-001: A gap"),
+    ("### PR-001: A gap", "## PR-001: A gap", "## PR-001: A gap"),
+    ("- Priority: BLOCKER\n", "", "Priority"),
+    ("- Priority: BLOCKER", "- Priority: HIGH", "Priority"),
+    ("- Status: open\n", "", "Status"),
+    ("- Status: open", "- Status: unsure", "Status"),
+], ids=["a range", "too deep", "too shallow", "no priority", "unknown priority", "no status", "unknown status"])
+def test_a_finding_wfctl_cant_read_is_refused_by_line(before: str, after: str, said: str) -> None:
+    """C9. Skipping it would leave a finding with no entry."""
+    text = plan_report(*THREE).replace(before, after, 1)
+    line = next(i for i, found in enumerate(text.splitlines(), 1) if "PR-001" in found)
+
+    found = problems(text)
+
+    assert any(f"plan-review.md line {line}" in p and said in p for p in found), found
+
+
+def test_a_doubled_id_is_refused_by_line() -> None:
+    """C9."""
+    text = plan_report(("PR-001", "MAJOR", "open"), ("PR-001", "MAJOR", "open"))
+
+    assert any("PR-001 appears twice" in p and "line" in p for p in problems(text))
+
+
+@pytest.mark.parametrize("heading", [
+    "### TR-001 to TR-004", "### TR-001: MAJOR, open", "### TR-001 · MAJOR", "### TR-001 · HIGH · open",
+])
+def test_a_testing_heading_wfctl_cant_read_is_refused(heading: str) -> None:
+    """C9."""
+    text = tr_report(("TR-001", "MAJOR", "open")).replace("### TR-001 · MAJOR · open", heading)
+
+    assert any(heading in p and "testing-review.md line" in p for p in problems(text, "testing-review"))
+
+
+def test_a_report_that_holds_no_whole_review_is_refused() -> None:
+    """C10. Each would otherwise record as a round with nothing to decide."""
+    assert "## Findings" in problems("# Plan Review Report\n\n## Summary\n")[0]
+    assert "didn't run" in problems(plan_report(state="not run"))[0]
+    found = problems(plan_report(*THREE, counts={"MINOR": 4}))
+    assert "MINOR: 4" in found[0] and "1" in found[0]
+
+
+def test_a_fenced_heading_is_an_example_and_status_is_its_first_word() -> None:
+    """C11. Three stored reports say what fixed a finding on its Status line."""
+    text = plan_report(("PR-001", "MAJOR", "fixed in 6c67500")).replace(
+        "- Category: Gap\n", "- Category: Gap\n\n```markdown\n### PR-002: An example\n```\n")
+
+    assert _rounds.read_findings("plan-review", text) == [_rounds.Reported("PR-001", "major", "fixed")]
+
+
+# --- which round -------------------------------------------------------------------
+
+
+def test_the_report_decides_the_round(repo: Path, spec: Path) -> None:
+    """C12."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    first = stored(spec)["recorded_at"]
+    record(repo, spec, [decided("PR-001")])
+    assert files(spec) == ["001.json"] and stored(spec)["recorded_at"] == first
+
+    reviewed(spec, plan_report(*THREE[:2]))
+    assert record(repo, spec, []).round == 2
+
+    assert files(spec) == ["001.json", "002.json"]
+    assert entries(spec)["PR-001"]["disposition"] == "rejected"
+
+
+def test_a_second_table_keeps_what_it_doesnt_mention(repo: Path, spec: Path) -> None:
+    """C13."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001"), decided("PR-002", summary="an old reason")])
+
+    record(repo, spec, [decided("PR-002", "deferred", ISSUE)])
+
+    found = entries(spec)
+    assert found["PR-001"]["disposition"] == "rejected"
+    assert found["PR-002"]["disposition"] == "deferred" and "summary" not in found["PR-002"]
+
+
+@pytest.mark.parametrize("text", [
+    "", '{"format": "findings 1", "entr', "[]",
+    '{"format": "findings 1", "group": "plan-review.md", "run": 1, "recorded_at": "x", "reports": [], "entries": 3}',
+    '{"format": "findings 9", "group": "plan-review.md", "run": 1, "reports": {}, "entries": []}',
+], ids=["empty", "truncated", "a list", "wrong types", "newer format"])
+def test_a_damaged_round_file_is_refused_and_left_alone(text: str, repo: Path, spec: Path) -> None:
+    """C37. Its decisions and its security marks can't be known."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    path = spec / "findings" / "plan-review" / "001.json"
+    path.write_text(text)
+
+    assert "001.json" in refused(repo, spec, [])
+    assert path.read_text() == text and files(spec) == ["001.json"]
+
+
+# --- repeats and links --------------------------------------------------------------
+
+
+def rounds(repo: Path, spec: Path, *reports: tuple, tables: list[list[dict]] | None = None) -> None:
+    for n, findings in enumerate(reports):
+        # The input row makes each report differ when its findings don't.
+        reviewed(spec, plan_report(*findings, inputs={"spec.md": f"{n:040d}"}))
+        record(repo, spec, tables[n] if tables else [])
+
+
+def test_a_finding_repeated_with_no_decision_links_back_every_time(repo: Path, spec: Path) -> None:
+    """C14. #1182's second criterion, from #434."""
+    major = (("PR-002", "MAJOR", "open"),)
+
+    rounds(repo, spec, major, major, major)
+
+    assert "same_as" not in entries(spec, 1)["PR-002"]
+    assert entries(spec, 2)["PR-002"]["same_as"] == "plan-review.md/001/PR-002"
+    assert entries(spec, 3)["PR-002"]["same_as"] == "plan-review.md/002/PR-002"
+    assert not any("disposition" in entries(spec, n)["PR-002"] for n in (1, 2, 3))
+
+
+def test_an_earlier_decision_isnt_carried_into_the_next_round(repo: Path, spec: Path) -> None:
+    """C15. It was made against an older plan."""
+    major = (("PR-002", "MAJOR", "open"),)
+
+    rounds(repo, spec, major, major, tables=[[decided("PR-002", "deferred", ISSUE)], []])
+
+    assert entries(spec, 1)["PR-002"]["disposition"] == "deferred"
+    assert "disposition" not in entries(spec, 2)["PR-002"]
+
+
+def test_same_as_links_to_an_earlier_round_first_and_then_this_one(repo: Path, spec: Path) -> None:
+    """C16."""
+    second = (("PR-001", "MAJOR", "open"), ("PR-008", "MAJOR", "open"), ("PR-009", "MINOR", "open"),
+              ("PR-010", "MINOR", "open"))
+
+    rounds(repo, spec, THREE[:1] + (("PR-004", "MAJOR", "open"),), second, tables=[
+        [], [decided("PR-008", same_as="PR-004"), decided("PR-009", same_as="PR-001"),
+             decided("PR-010", same_as="PR-008")]])
+
+    found = entries(spec, 2)
+    assert found["PR-008"]["same_as"] == "plan-review.md/001/PR-004"
+    assert found["PR-009"]["same_as"] == "plan-review.md/001/PR-001"
+    assert found["PR-010"]["same_as"] == "plan-review.md/002/PR-008"
+
+
+@pytest.mark.parametrize("table, said", [
+    ([decided("PR-008", same_as="PR-009"), decided("PR-009", same_as="PR-008")], "loop"),
+    ([decided("PR-008", same_as="PR-008")], "itself"),
+    ([decided("PR-001", same_as="PR-008")], "PR-001"),
+    ([decided("PR-008", same_as="PR-077")], "PR-077"),
+    ([decided("PR-008", same_as="TR-001")], "TR-001"),
+], ids=["a loop", "itself", "a repeated finding", "an unknown ID", "the other review's ID"])
+def test_a_link_that_cant_hold_is_refused(table: list[dict], said: str, repo: Path, spec: Path) -> None:
+    """C16."""
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
+    record(repo, spec, [], "testing-review")
+    rounds(repo, spec, THREE[:1])
+    reviewed(spec, plan_report(THREE[0], ("PR-008", "MAJOR", "open"), ("PR-009", "MAJOR", "open")))
+
+    assert said in refused(repo, spec, table)
+    assert not (spec / "findings" / "plan-review" / "002.json").exists()
+
+
+def test_a_loop_through_a_kept_decision_is_refused(repo: Path, spec: Path) -> None:
+    """C16. The first link is stored by an earlier recording of the same round."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001", same_as="PR-002")])
+
+    assert "loop" in refused(repo, spec, [decided("PR-002", same_as="PR-001")])
+
+
+# --- what a fix cites ----------------------------------------------------------------
+
+
+def review_of_plan(spec: Path, *findings: tuple[str, str, str]) -> str:
+    """Write a report that read the plan as it is now, and return that identity."""
+    before = identity(spec / "plan.md")
+    reviewed(spec, plan_report(*(findings or THREE), inputs={"plan.md": before}))
+    return before
+
+
+def test_a_plan_fix_cites_the_plans_new_identity(repo: Path, spec: Path) -> None:
+    """C17. #1182's third criterion."""
+    review_of_plan(spec)
+    (spec / "plan.md").write_text("# Plan\n\nThe second version.\n")
+    now = identity(spec / "plan.md")
+
+    record(repo, spec, [fix("PR-001", "plan.md", now)])
+
+    found = entries(spec)["PR-001"]
+    assert found["evidence"] == {"kind": "doc", "ref": f"plan.md {now}"}
+    assert "commits" not in found and "commit_count" not in found
+
+
+def test_a_ref_that_isnt_the_fixed_file_is_refused(repo: Path, spec: Path) -> None:
+    """C18."""
+    before = review_of_plan(spec)
+    assert "the review read" in refused(repo, spec, [fix("PR-001", "plan.md", before)])
+    assert "the review read" in refused(repo, spec, [fix("PR-001", "./plan.md", before)])
+
+    (spec / "plan.md").write_text("# Plan\n\nThe second version.\n")
+    assert "current" in refused(repo, spec, [fix("PR-001", "plan.md", "a" * 40)])
+    assert "PR-001" in refused(repo, spec, [decided("PR-001", "applied", {"kind": "doc", "ref": "plan.md"})])
+    assert "PR-001" in refused(repo, spec, [decided("PR-001", "applied", {"kind": "doc"})])
+    assert "gone.md" in refused(repo, spec, [fix("PR-001", "gone.md", "a" * 40)])
+
+    outside = spec.parent / "outside.md"
+    outside.write_text("elsewhere\n")
+    (spec / "link.md").symlink_to(outside)
+    for path in ("../outside.md", str(outside), "link.md"):
+        assert "spec folder" in refused(repo, spec, [fix("PR-001", path, identity(outside))])
+    assert files(spec) == []
+
+
+def test_an_identity_already_stored_survives_a_later_plan_edit(repo: Path, spec: Path) -> None:
+    """C19. The plan is edited again for the next finding."""
+    review_of_plan(spec)
+    (spec / "plan.md").write_text("second\n")
+    second = identity(spec / "plan.md")
+    record(repo, spec, [fix("PR-001", "plan.md", second)])
+    (spec / "plan.md").write_text("third\n")
+    third = identity(spec / "plan.md")
+
+    record(repo, spec, [fix("PR-001", "plan.md", second), fix("PR-002", "plan.md", third)])
+
+    found = entries(spec)
+    assert found["PR-001"]["evidence"]["ref"] == f"plan.md {second}"
+    assert found["PR-002"]["evidence"]["ref"] == f"plan.md {third}"
+    assert "current" in refused(repo, spec, [fix("PR-003", "plan.md", second)])
+
+
+TEST_PLAN = "# Test plan\n\n## Cases\n\n{cases}\n\n## Assessment\n\n{assessment}\n"
+
+
+def planned_part(spec: Path) -> str:
+    """What the testing review skill's own command prints."""
+    command = ("cat test-plan.md | sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' "
+               "-e '/^## Implementation$/,$d' | git hash-object --stdin")
+    skill = Path(__file__).parents[1] / "wfctl/agents/skills/testing-review/SKILL.md"
+    assert command in skill.read_text()
+    return subprocess.run(["sh", "-c", command], cwd=spec, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def test_a_test_plan_fix_is_identified_by_its_planned_part(repo: Path, spec: Path) -> None:
+    """C35. The reviewer writes `Assessment` after it reads the plan, so the
+    whole file always differs from the one reviewed."""
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="pending"))
+    before = planned_part(spec)
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open"), inputs={
+        "test-plan.md (planned part)": before}), "testing-review")
+
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    assert "the review read" in refused(
+        repo, spec, [fix("TR-001", "test-plan.md", planned_part(spec))], "testing-review")
+    assert "current" in refused(
+        repo, spec, [fix("TR-001", "test-plan.md", identity(path))], "testing-review")
+
+    path.write_text(TEST_PLAN.format(cases="C1 and C2", assessment="gaps"))
+    record(repo, spec, [fix("TR-001", "test-plan.md", planned_part(spec))], "testing-review")
+    assert entries(spec, 1, "testing-review")["TR-001"]["evidence"]["ref"].endswith(planned_part(spec))
+
+
+def test_a_plan_review_fix_cant_cite_an_unchanged_test_plan(repo: Path, spec: Path) -> None:
+    """C36. The plan review lists the whole file's hash, which the planned
+    part never equals."""
+    path = spec / "test-plan.md"
+    path.write_text(TEST_PLAN.format(cases="C1", assessment="gaps"))
+    reviewed(spec, tr_report(inputs={"test-plan.md (planned part)": planned_part(spec)}),
+             "testing-review")
+    reviewed(spec, plan_report(*THREE, inputs={"test-plan.md": identity(path)}))
+
+    assert "the review read" in refused(repo, spec, [fix("PR-001", "test-plan.md", planned_part(spec))])
+
+
+def test_a_fix_to_a_file_no_row_names_needs_only_its_current_identity(repo: Path, spec: Path) -> None:
+    """C43. A fix can add a file the review never read."""
+    review_of_plan(spec)
+    (spec / "contracts").mkdir()
+    added = spec / "contracts" / "cli.md"
+    added.write_text("# CLI\n")
+
+    assert "current" in refused(repo, spec, [fix("PR-001", "contracts/cli.md", "b" * 40)])
+    record(repo, spec, [fix("PR-001", "contracts/cli.md", identity(added))])
+
+    assert entries(spec)["PR-001"]["evidence"]["ref"] == f"contracts/cli.md {identity(added)}"
+
+
+def test_a_fix_nobody_can_trace_is_refused(repo: Path, spec: Path) -> None:
+    """C33."""
+    reviewed(spec, plan_report(*THREE))
+    git(repo, "checkout", "-q", "-b", "elsewhere", "main")
+    off_branch = commit(repo, "elsewhere")
+    git(repo, "checkout", "-q", "637-x")
+
+    assert "PR-001" in refused(repo, spec, [decided("PR-001", "applied")])
+    assert "isn't on this branch" in refused(repo, spec, [decided("PR-001", "applied", commits=[off_branch])])
+    assert "deferred needs evidence kind issue" in refused(repo, spec, [decided("PR-001", "deferred")])
+    assert files(spec) == []
+
+
+def test_a_fix_can_name_a_commit(repo: Path, spec: Path) -> None:
+    """C34."""
+    reviewed(spec, plan_report(*THREE))
+
+    record(repo, spec, [decided("PR-001", "applied", commits=[sha_of(repo)[:10]])])
+
+    assert entries(spec)["PR-001"]["commits"] == [sha_of(repo)]
+
+
+# --- security findings ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("setting", ["off", "branch", "unreadable"])
+def test_a_security_findings_details_are_refused_until_the_trunk_opts_in(
+    setting: str, tmp_path: Path, repo: Path, spec: Path,
+) -> None:
+    """C20."""
+    if setting == "unreadable":
+        push_to_main(tmp_path, repo, "wfctl.json", "{ nope")
+    else:
+        withheld_off(tmp_path, repo)
+    if setting == "branch":
+        commit(repo, "wfctl.json", json.dumps({"file_security_findings": True}))
+    reviewed(spec, plan_report(*THREE))
+
+    leaky = decided("PR-001", security=True, summary="the token leaks", rule="auth/token")
+    said = refused(repo, spec, [leaky])
+
+    assert all(name in said for name in ("summary", "evidence.ref", "rule"))
+    record(repo, spec, [decided("PR-001", "applied", {"kind": "test"}, security=True, commits=[sha_of(repo)])])
+    found = entries(spec)["PR-001"]
+    assert found["withheld"] == WITHHELD and found["commit_count"] == 1 and "commits" not in found
+
+
+def test_an_opted_in_trunk_stores_the_details(tmp_path: Path, repo: Path, spec: Path) -> None:
+    """C20."""
+    trunk_setting(tmp_path, repo, {"file_security_findings": True})
+    reviewed(spec, plan_report(*THREE))
+
+    record(repo, spec, [decided("PR-001", security=True, summary="the token leaks")])
+
+    found = entries(spec)["PR-001"]
+    assert found["summary"] == "the token leaks" and found["security"] is True and "withheld" not in found
+
+
+def test_a_security_mark_holds_across_tables_and_rounds(tmp_path: Path, repo: Path, spec: Path) -> None:
+    """C21."""
+    withheld_off(tmp_path, repo)
+    major = (("PR-002", "MAJOR", "open"), ("PR-003", "MINOR", "open"))
+    rounds(repo, spec, major, tables=[[
+        decided("PR-002", "unverified", {"kind": "test"}, security=True),
+        decided("PR-003", summary="a name")]])
+
+    assert "summary" in refused(repo, spec, [decided("PR-002", summary="now a detail")])
+    record(repo, spec, [decided("PR-002", "unverified", {"kind": "test"})])
+    assert entries(spec)["PR-002"]["security"] is True
+
+    reviewed(spec, plan_report(*major))
+    assert "summary" in refused(repo, spec, [decided("PR-002", summary="now a detail")])
+    record(repo, spec, [decided("PR-003", "unverified", {"kind": "test"}, vulnerability="confirmed")])
+
+    assert entries(spec, 2)["PR-002"]["withheld"] == WITHHELD
+    assert "summary" not in entries(spec, 1)["PR-003"] and "ref" not in entries(spec, 1)["PR-003"]["evidence"]
+
+
+def test_a_mark_reaches_a_decision_this_round_already_stored(tmp_path: Path, repo: Path, spec: Path) -> None:
+    """C21. The linked finding's details were stored before the mark."""
+    withheld_off(tmp_path, repo)
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001", summary="a detail", same_as="PR-002")])
+
+    record(repo, spec, [decided("PR-002", "unverified", {"kind": "test"}, security=True)])
+
+    found = entries(spec)["PR-001"]
+    assert "summary" not in found and "ref" not in found["evidence"] and found["withheld"] == WITHHELD
+
+
+def test_a_plan_fix_to_a_security_finding_stores_only_its_kind(
+    tmp_path: Path, repo: Path, spec: Path,
+) -> None:
+    """C42. Refused with its ref and refused without one, it couldn't be
+    recorded at all."""
+    withheld_off(tmp_path, repo)
+    before = review_of_plan(spec)
+    (spec / "plan.md").write_text("second\n")
+
+    assert "the review read" in refused(repo, spec, [fix("PR-001", "plan.md", before, security=True)])
+    assert "current" in refused(repo, spec, [fix("PR-001", "plan.md", "c" * 40, security=True)])
+    record(repo, spec, [fix("PR-001", "plan.md", identity(spec / "plan.md"), security=True)])
+
+    found = entries(spec)["PR-001"]
+    assert found["disposition"] == "applied" and found["evidence"] == {"kind": "doc"}
+    assert found["withheld"] == WITHHELD
+    (spec / "plan.md").write_text("third\n")
+    record(repo, spec, [decided("PR-002")])
+    assert entries(spec)["PR-001"] == found
+
+
+# --- the command ----------------------------------------------------------------------
+
+
+def command(repo: Path, monkeypatch: pytest.MonkeyPatch, *args: str, table: object = ()) -> tuple[int, str]:
+    monkeypatch.chdir(repo)
+    path = repo.parent / "command-table.json"
+    path.write_text(json.dumps(list(table) if isinstance(table, tuple) else table))
+    result = runner.invoke(app, ["review", "findings", *args, "--file", str(path)])
+    return result.exit_code, result.output
+
+
+def test_the_command_records_a_round_and_says_what_is_undecided(
+    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C6."""
+    reviewed(spec, plan_report(*THREE))
+
+    code, said = command(repo, monkeypatch, "--report", "plan-review", table=[decided("PR-001")])
+
+    assert code == 0, said
+    assert "✓ recorded 3 findings for plan-review round 001, 2 undecided" in said
+    assert "001.json" in said and entries(spec)["PR-001"]["disposition"] == "rejected"
+
+
+@pytest.mark.parametrize("args, said", [
+    (("code", "--report", "plan-review"), "not both"),
+    ((), "--report"),
+    (("--report", "plan-review", "--run", "1"), "--run"),
+    (("--report", "code"), "testing-review"),
+], ids=["both", "neither", "a run", "another name"])
+def test_the_command_takes_a_group_or_a_report(
+    args: tuple[str, ...], said: str, repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C6."""
+    reviewed(spec, plan_report(*THREE))
+
+    code, output = command(repo, monkeypatch, *args)
+
+    assert code == 1 and "✗" in output and said in output
+    assert files(spec) == []
+
+
+def test_the_command_names_every_problem_and_writes_nothing(
+    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C38."""
+    code, said = command(repo, monkeypatch, "--report", "plan-review")
+    assert code == 1 and said.count("✗") == 1 and "plan-review.md" in said
+
+    reviewed(spec, plan_report(*THREE).replace("- Status: open\n", ""))
+    code, said = command(repo, monkeypatch, "--report", "plan-review")
+
+    assert code == 1 and said.count("✗") >= 3 and files(spec) == []
