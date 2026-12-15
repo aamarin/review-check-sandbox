@@ -46,10 +46,11 @@ delete the refs.
 ## Decision
 
 wfctl creates a temporary bare repository that borrows the clone's objects. It
-fetches the branch's old bundle into it if there is one, adds one ref for each
-head it can fully read, and writes the new bundle beside the old one. Once
-`git bundle verify` accepts the new bundle and it lists every head, wfctl
-replaces the old one and deletes the temporary repository.
+reads the branch's old bundle into it if there is one, adds one ref for each
+head it can fully read, and writes the new bundle inside it. wfctl reads both
+bundles with `git bundle unbundle`, since `git bundle verify` accepts a bundle
+with damaged contents. Once the new bundle reads without an error and lists every
+head, wfctl replaces the old one and deletes the temporary repository.
 
 ## Diagram
 
@@ -102,3 +103,4 @@ fails its check.
 
 - 2026-12-15  proposed  — #1121: Git needs a ref for each commit it bundles, and the clone is shared
 - 2026-12-15  accepted  — the maintainer approved it in the orchestrator's session, which relayed the answer to the #1121 session
+- 2026-12-15  amended   — #1121: corrects two build steps and keeps the decision. wfctl reads bundles with `git bundle unbundle`, since `git bundle verify` accepted one cut in half. It writes the new bundle inside the temporary repository, so a stopped write leaves no lock beside the old one
