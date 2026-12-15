@@ -149,6 +149,7 @@ class AgentRecount:
     first_owed: str | None = None
     repeat: str | None = None
     no_cap: bool = False
+    limit: int | None = None
 
     @property
     def counted(self) -> bool:
@@ -167,6 +168,7 @@ def agent_sign_off_counts(
     *,
     branch: str | None = None,
     trunk: str | None = None,
+    adding: Sequence[str] = (),
 ) -> AgentRecount:
     """Whether the notes would count an agent sign-off on `candidate`, which
     doesn't have to carry the line yet. CI asks about each line it finds, and
