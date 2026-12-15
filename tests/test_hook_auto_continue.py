@@ -869,6 +869,8 @@ def test_a_hold_that_isnt_a_question_prints_on_every_stop(
         ("My question stands: Should I push?", 1),
         ('Status says: waiting for a reply: "Should I push?"', 1),
         ("Do you want the push now?", 2),
+        ("Should I push? and should I delete the release tag?", 2),
+        ("Should I push, and should I delete the release tag?", 2),
     ],
 )
 def test_asking_again_prints_nothing_and_sends_nothing_on(

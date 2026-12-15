@@ -920,6 +920,49 @@ def test_a_message_ending_on_part_of_the_question_keeps_the_rest(
     assert _held(unattended) == ("approval", f'waiting for a reply: "{asked}"')
 
 
+RECORDED = "The push deletes the release tag. Should I run git push?"
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Shall I go ahead?", "Should I run `git push`?", f"{RECORDED} Sound good?"],
+)
+def test_a_question_in_a_message_never_replaces_the_recorded_one(
+    unattended: types.SimpleNamespace, message: str,
+) -> None:
+    """C54. The hook stored the message's last question over the one the agent
+    recorded. After a restart, a "yes" to "Sound good?" would have approved a
+    push without the user reading about the tag."""
+    _prompt(unattended, "/speckit.implement")
+    assert _run_ask(unattended, RECORDED).exit_code == 0
+
+    out = _stop(unattended, message)
+
+    held = f'waiting for a reply: "{RECORDED}"'
+    assert out is not None and out["systemMessage"].endswith(held)
+    assert _held(unattended) == ("approval", held)
+    assert _stop(unattended, message) is None
+    assert _held(unattended) == ("approval", held)
+
+    _prompt(unattended, "yes, push it")
+    assert _held(unattended) is None
+
+
+def test_recording_the_question_a_message_asked_keeps_it_from_being_replaced(
+    unattended: types.SimpleNamespace,
+) -> None:
+    """C55. A new session repeats the open question and records it. The command
+    skipped a question that was already open, so the next message could still
+    replace it."""
+    _prompt(unattended, "/speckit.implement")
+    _stop(unattended, QUESTION)
+    assert _run_ask(unattended, QUESTION).exit_code == 0
+
+    assert _stop(unattended, "Sound good?") is None
+
+    assert _held(unattended) == ("approval", WAITING)
+
+
 def test_asking_with_auto_approve_off_records_nothing(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
