@@ -18,12 +18,14 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from rich.console import Console
 
 from wfctl import _review
+
+from ._session import in_flight_entries, in_flight_unfilled, one_line, stale_handoff_since
 
 # With no trunk to measure from, the report can't tell which commits are the
 # branch's, so it shows the most recent ones and marks none.
@@ -246,8 +248,6 @@ class Readers:
 def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
     from wfctl import _evidence, evidence, tracker
 
-    from ._session import stale_handoff_since
-
     def records() -> tuple[int, int | None]:
         # `applying` is None whenever nothing was left out, whether the branch's
         # contexts covered every record or wfctl fell back to printing them all.
@@ -280,7 +280,7 @@ def trunk_label(repo_root: Path) -> str | None:
 
 
 def build_session_report(base: dict, readers: Readers) -> dict:
-    """The `status --json` payload in `base`, plus the eleven session keys.
+    """The `status --json` payload in `base`, plus the thirteen session keys.
 
     On a branch whose issue is `unknown`, no tracker read runs and every tracker
     line is `not-applicable`. On an issue branch the three reads run at once, so
@@ -319,9 +319,82 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         "applying_records": applying,
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
-        "notices": [],
     })
+    payload["notices"] = [asdict(n) for n in notices(payload, readers.stale_since())]
     return payload
+
+
+# What each holder other than `self` means for the session, since the briefing
+# reads the notice and not wfctl's own state names.
+_HOLDER_NOTICES = {
+    "other": "another conversation holds this branch, so `wfctl resume` and `wfctl end` "
+             "will refuse this one",
+    "none": "no conversation holds this branch, so `wfctl resume` and `wfctl end` will "
+            "refuse until `wfctl start` runs",
+    "unknown": "wfctl can't tell which conversation this is, because WFCTL_SESSION_ID isn't "
+               "set and WFCTL_AGENT is unset or names an agent with no session variable",
+}
+
+# A tracker read with one of these codes was answered. `none` is a branch with no
+# parent or PR, and `not-applicable` is a trunk branch, which makes no read.
+_ANSWERED = ("ok", "none", "not-applicable")
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _mention(issue: str | None) -> str | None:
+    """How a commit names the issue: `#432`, or a key such as `PROJ-123` as is."""
+    return f"#{issue}" if issue and issue.isdigit() else issue
+
+
+def notices(payload: dict, stale_since: str | None) -> list[Notice]:
+    """Every fact in the report that isn't in its ordinary state, in the order
+    the contract gives. The agent's briefing includes each one, so what counts
+    as routine is decided here and not by whoever writes the shorter text
+    (`session-briefing-covers-notices`).
+    """
+    found: list[Notice] = []
+    if stale_since is not None:
+        found.append(Notice(
+            "stale-handoff",
+            f"the handoff hasn't changed since the last stop at {one_line(stale_since)}",
+        ))
+    handoff = payload["handoff"] or ""
+    if in_flight_unfilled(handoff):
+        found.append(Notice(
+            "in-flight-unfilled",
+            "the last handoff left In Flight unfilled, so whatever that session was in the "
+            "middle of wasn't recorded",
+        ))
+    elif entries := in_flight_entries(handoff):
+        count = "1 entry" if entries == 1 else f"{entries} entries"
+        found.append(Notice(
+            "in-flight",
+            f"In Flight has {count} from the last session, quoted in the handoff below",
+        ))
+    holder = _HOLDER_NOTICES.get(payload.get("session_holder") or "")
+    if holder:
+        found.append(Notice("session-holder", holder))
+    for key, label, name in (
+        ("issue_view", "Issue", "issue"), ("parent", "Parent", "parent"), ("change", "PR", "PR"),
+    ):
+        code = payload["tracker_status"][key]
+        if code not in _ANSWERED:
+            found.append(Notice("tracker", f"{label}: {code}, so the {name}'s state is unknown"))
+    untracked = sum(1 for c in payload["commits"] if c["mentions_issue"] is False)
+    if untracked:
+        verb = "doesn't" if untracked == 1 else "don't"
+        found.append(Notice(
+            "untracked-commits",
+            f"{_count(untracked, 'commit')} {verb} mention {_mention(payload.get('issue'))}",
+        ))
+    if payload["uncommitted"]:
+        found.append(Notice(
+            "uncommitted", _count(len(payload["uncommitted"]), "uncommitted change"),
+        ))
+    return found
 
 
 def _outside(console: Console, text: str) -> None:
@@ -395,7 +468,7 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
     """Print the session sections below the pipeline block plain `status` drew.
 
     `trunk` names the branch the commits are counted from, for the console line
-    only. It isn't one of the payload's keys, since `contracts/cli.md` lists eleven.
+    only. It isn't one of the payload's keys, since the contracts list thirteen.
     """
     status = payload["tracker_status"]
     issue = payload.get("issue")
@@ -461,7 +534,7 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
         console.print(
             f"Commits: {payload['commits_ahead']} ahead of {trunk or 'the trunk'}", markup=False,
         )
-    mention = f"#{issue}" if issue and issue.isdigit() else issue
+    mention = _mention(issue)
     hidden = 0
     for i, c in enumerate(payload["commits"]):
         unmarked = c["mentions_issue"] is False
@@ -482,6 +555,14 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
             _outside(console, f"  {line}")
     else:
         console.print("Uncommitted: none", markup=False)
+
+    console.print()
+    if payload["notices"]:
+        console.print("Notices", markup=False)
+        for notice in payload["notices"]:
+            _outside(console, f"  ⚠ {notice['text']}")
+    else:
+        console.print("Notices: none", markup=False)
 
     console.print()
     if payload["handoff"] is None:

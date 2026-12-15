@@ -149,7 +149,35 @@ def in_flight_unfilled(summary: str) -> bool:
             return False
     return True
 
-# The line that says `end` wrote this file: the title `_render_session_summary`
+
+def in_flight_entries(summary: str) -> int:
+    """How many entries In Flight holds that the next session has to hear about.
+
+    Zero for a section holding only `NOTHING_IN_FLIGHT`, the ordinary answer,
+    with or without its list marker or a sentence after it. Zero too for a
+    section that is missing, and for a file `end` didn't write, which has its
+    own shape (`in_flight_unfilled` gives the reason).
+
+    An entry is a list item, and lines under it belong to it. Text with no list
+    marker counts as one entry, since it's still something someone wrote down.
+    """
+    if _TEMPLATE_MARK not in summary:
+        return 0
+    body: list[str] = []
+    inside = False
+    for line in summary.splitlines():
+        if line.startswith("## "):
+            inside = line.rstrip() == IN_FLIGHT
+        elif inside and line.strip() and line.strip() != IN_FLIGHT_PLACEHOLDER:
+            body.append(line)
+    entries = [line for line in body if line.startswith(("- ", "* "))] or body[:1]
+    return sum(
+        1 for line in entries
+        if not line.removeprefix("- ").removeprefix("* ").startswith(NOTHING_IN_FLIGHT)
+    )
+
+
+# The line that says `end` wrote this file:the title `_render_session_summary`
 # opens with, which `end-session`'s own fill-in template repeats verbatim.
 #
 # Not `**Step**:`, which this was first and is too weak to carry it. That is an
@@ -294,7 +322,7 @@ def _is_note_line(line: str) -> bool:
 _NOTE_ENTRY = re.compile(r"- \S+ — ")
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
@@ -306,8 +334,8 @@ def restart_note_entry(ts: object, action: object) -> str:
     and the note would count as a refresh. Control characters print escaped,
     and whitespace goes from the timestamp, whose slot `\\S+` matches.
     """
-    stamp = "".join(_one_line(str(ts)).split()) or "?"
-    return f"- {stamp} — {_one_line(str(action))}"
+    stamp = "".join(one_line(str(ts)).split()) or "?"
+    return f"- {stamp} — {one_line(str(action))}"
 
 
 def _without_in_flight(lines: list[str]) -> list[str]:

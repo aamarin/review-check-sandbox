@@ -363,7 +363,7 @@ def test_plain_status_makes_no_tracker_call_and_writes_nothing(
     assert _state_snapshot(storyctl_dir) == before
 
 
-def test_session_json_adds_the_eleven_keys_and_keeps_every_status_key(
+def test_session_json_adds_its_own_keys_and_keeps_every_status_key(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
     """A consumer of `status --json` reads the session JSON without change, so
@@ -375,7 +375,7 @@ def test_session_json_adds_the_eleven_keys_and_keeps_every_status_key(
     assert set(session) - set(plain) == {
         "last_stop", "handoff", "commits_ahead", "commits", "uncommitted",
         "accepted_records", "applying_records", "issue_view", "parent", "change",
-        "tracker_status",
+        "tracker_status", "notices",
     }
 
 

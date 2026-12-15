@@ -488,17 +488,19 @@ def test_an_empty_handoff_means_no_warning(
         assert STALE not in _start(storyctl_dir), repr(handoff)
 
 
-def test_status_session_does_not_repeat_the_warning(
+def test_status_session_lists_the_stale_handoff_once_as_a_notice(
     storyctl_dir: types.SimpleNamespace,
 ) -> None:
-    """C15. Start-session prints both `start` and `status --session`; the line
-    belongs to one of them (spec § Clarifications)."""
-    _stop_over(storyctl_dir, HANDOFF)
+    """C15 said the line belongs to `start` alone. Since #434 the briefing is
+    written from `status --session`, so the report lists the fact too, once, as
+    a notice. `start`'s own sentence still prints only there."""
+    stop = _stop_over(storyctl_dir, HANDOFF)
     runner.invoke(app, ["start"])
 
     result = runner.invoke(app, ["status", "--session"])
 
-    assert STALE not in result.output
+    assert result.output.count(f"  ⚠ {STALE} {stop['ts']}\n") == 1
+    assert "so it may be from before that session" not in result.output
 
 
 def test_a_timestamp_carrying_markup_prints_as_written(
