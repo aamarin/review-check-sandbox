@@ -25,8 +25,10 @@ affects first. Then give the `**Recommended:**` line and the options table that
 step 4 requires. A question the repository can't settle still carries no
 recommendation, as the next section says.
 
-The next section also decides what happens when no answer arrives. The rules'
-section on waiting doesn't hold a run that the table below sends on.
+Under auto-approve, no answer arrives while this step runs. Don't run `wfctl ask`
+or end your turn on a question until the step is finished. Handle each question as
+the next section says, and record every one it leaves open as `Outstanding` in the
+scan file. wfctl then holds the run on those rows, and that's when you ask the user.
 
 ## When nobody answers
 
