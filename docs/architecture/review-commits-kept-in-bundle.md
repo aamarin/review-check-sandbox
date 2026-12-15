@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity
 ---
@@ -159,3 +159,4 @@ record uses both and adds no second rule for either.
 - 2026-12-15  proposed    — #1121: adds I7, I8, and the limits on the list, after the #1175 session's comments
 - 2026-12-15  proposed    — #1121: adds I9 and narrows I5, since the maintainer asked wfctl's store to keep out bundles that are already staged or committed
 - 2026-12-15  proposed    — #1121: the maintainer moved bundles to #1175's private folder, outside the state repository, after eight review rounds. Adds I10 and I11, and bundles never sync even when review reports do
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/review-commits-kept-in-bundle-data-flow.svg sha256:f19f6357562c
