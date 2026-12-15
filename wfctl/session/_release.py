@@ -54,7 +54,7 @@ def refusal(
 # which belong to other domains.
 _GITHUB = re.compile(
     r"(?:https://(?:[^/?#\\@\s]*@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
-    r"(?P<owner>[a-z0-9-]+)/(?P<name>[a-z0-9._-]+?)(?:\.git)?/?",
+    r"(?P<owner>[a-z0-9_-]+)/(?P<name>[a-z0-9._-]+?)(?:\.git)?/?",
     re.IGNORECASE | re.ASCII,
 )
 
