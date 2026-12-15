@@ -711,6 +711,44 @@ def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
     agent_is_refused_with_rounds_elsewhere(repo, 0)
 
 
+def test_rounds_that_name_no_branch_stop_the_agent(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Security review s1 and s2, run 002. An older wfctl recorded no branch for a
+    round, and this branch's own runs stand in for it in the message. Here those
+    runs came before the person's sign-off, and the rounds since then ran on the
+    first branch, so the agent signed off past a blocker. Once a person signs off
+    and the rounds run here, each one names this branch."""
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    rounds(repo, 4)
+    fix(repo)
+    person_signs_off(repo, monkeypatch)
+    git(repo, "checkout", "-q", OLD)
+    fix(repo)
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "checkout", "-q", SECOND)
+    git(repo, "merge", "-q", "--no-edit", OLD)
+    for p in state(repo, SECOND).parent.rglob("*.json"):
+        if p.name in ("round.json", "delivery.json", "deliveries.json"):
+            p.unlink()
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert (
+        "✗ security has used 4 of 4 rounds in delivery 1 of #626, and 4 of them don't "
+        "record which branch ran them, so a person has to sign off"
+    ) in " ".join(result.output.split())
+    found = _review.pending_at_head(repo, SECOND, for_status=True)
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+
 def test_rounds_another_branch_ran_in_an_earlier_delivery_do_not_stop_the_agent(
     repo: Path,
 ) -> None:
