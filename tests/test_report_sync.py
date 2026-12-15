@@ -452,6 +452,42 @@ def test_a_checkout_with_no_id_still_counts_as_another_one(
     assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
 
 
+def test_a_list_saved_with_no_final_newline_still_names_both_checkouts(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The store asks the user to edit the list by hand, and an editor can leave
+    off the last newline. The next checkout's line was then joined to the first
+    one's, and the store sent its held finding."""
+    env.sync()
+    env.review()
+    listed = env.private / ".checkouts"
+    listed.write_text(listed.read_text().rstrip("\n"))
+    theirs = another_project(env, monkeypatch, PROJECT)
+    held = CliRunner().invoke(app, ["review", "hold", "--title", "theirs"], input="details\n")
+    assert held.exit_code == 0, held.output
+    monkeypatch.chdir(env.repo)
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    assert (
+        f"⚠ {STAYED}another checkout, {theirs.repo}, also wrote to {BRANCH}'s private folder"
+        in stored.lines
+    )
+    assert not [f for f in files_at(env.remote) if "held-findings" in f or f in sent()]
+
+
+def test_a_list_saved_with_no_final_newline_still_sends_its_own_reports(env: Env) -> None:
+    """The control: one checkout's list stays one checkout's after that edit."""
+    env.sync()
+    env.review()
+    listed = env.private / ".checkouts"
+    listed.write_text(listed.read_text().rstrip("\n"))
+    env.new_review()
+
+    assert_sent(env)
+
+
 def test_reports_from_before_a_deleted_list_stay_local(env: Env) -> None:
     """The next review wrote a new list that named only its own checkout, and
     the store took every older report for that checkout's."""

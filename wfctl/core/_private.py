@@ -184,8 +184,15 @@ def record_checkout(repo_root: Path, folder: Path, *, has_reports: bool) -> None
     if not any(found == own and (own != _UNKNOWN_CHECKOUT or path == here) for found, path in listed):
         lines.append(f"{own} {here}")
     if lines:
-        with (folder / CHECKOUTS_FILE).open("a", encoding="utf-8") as f:
-            f.write("".join(f"{line}\n" for line in lines))
+        with (folder / CHECKOUTS_FILE).open("a+b") as f:
+            # The store asks the user to edit this list, and an editor can leave
+            # off the last newline. This line would then join the one before it,
+            # and the store would count two checkouts as one.
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    lines.insert(0, "")
+            f.write("".join(f"{line}\n" for line in lines).encode())
 
 
 def recorded_checkouts(folder: Path) -> list[tuple[str, str]]:
