@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, design-method, session-continuity
 ---
@@ -71,3 +71,4 @@ Plans written before this change keep their issue row and work as they do today.
 ## Log
 
 - 2026-12-15  proposed    — #1183: an issue edit went unnoticed on #1039, and a hash can't tell a typo fix from a new requirement
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/agreed-scope-kept-with-specs-data-flow.svg sha256:4d857987934e
