@@ -381,3 +381,43 @@ def test_the_panel_never_counts_the_author_as_a_reviewer() -> None:
 
     assert "write no report under its id" in prose
     assert "cold pass" not in prose
+
+
+def _dispatch_list() -> str:
+    skill = _SKILL.read_text()
+    lead_in = re.search(
+        r"Every dispatch instruction carries these [a-z]+:\n\n(.*?)\n\n[^-]", skill, re.DOTALL,
+    )
+    assert lead_in is not None, "the dispatch list's lead-in moved or was reworded"
+    return " ".join(lead_in.group(1).split())
+
+
+def test_the_dispatch_list_sends_each_reviewer_to_the_brief() -> None:
+    """The brief reaches a reviewer only through this list, since the
+    coordinator hands each one its id and the reports folder and nothing else
+    (FR-015, FR-016). The bullet carries the brief's three uses and the line
+    the report records, and the line goes above the verdict, because `judge`
+    counts only a report that ends on one."""
+    bullets = re.split(r" - \*\*", " " + _dispatch_list())
+    brief = [b for b in bullets if "brief.md" in b]
+
+    assert len(brief) == 1, bullets
+    text = brief[0]
+    assert "`brief` field" in text
+    assert "fixes that finding" in text
+    assert "contradicts the recorded check" in text
+    assert "`no earlier finding`" in text and "`no recorded finding`" in text
+    for value in ("`Brief: read`", "`Brief: not read`", "`Brief: none`"):
+        assert value in text, value
+    assert "above the `Reviewed:` line" in text
+
+
+def test_every_count_of_the_dispatch_instructions_says_seven() -> None:
+    """A reviewer on another model gets its prompt from "the instructions
+    above", and a count left at six there would read as permission to drop the
+    brief's bullet from that prompt."""
+    prose = _prose()
+
+    assert "Every dispatch instruction carries these seven:" in _SKILL.read_text()
+    assert "with the seven instructions above" in prose
+    assert not re.search(r"\b(these|the) six\b", prose)

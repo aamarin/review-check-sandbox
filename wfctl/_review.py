@@ -32,7 +32,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -40,6 +40,10 @@ from pathlib import Path
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
+from wfctl.evidence._brief import FILE as BRIEF_FILE
+from wfctl.evidence._brief import (
+    Brief, EarlierRun, FindingReader, build_brief, is_commit_id, recorded_findings,
+)
 
 TRUNK_MESSAGE = "can't find the trunk branch; set trunk in wfctl.json"
 
@@ -1135,6 +1139,90 @@ def run_at(agent_dir: Path, group: str, number: int) -> Run | None:
     return Run(number, path, record)
 
 
+def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
+    """Every run of `group` on this branch, lowest first, for the brief.
+
+    Lenient where `latest_run` is strict. The brief refuses nothing
+    (`review-brief-from-records`), so a record that won't parse, or parses to
+    the wrong shape, reads as unreadable rather than stopping the start.
+    `start` still reads the latest run through `latest_run`, since it numbers
+    the next run from it, and that refusal stays.
+    """
+    found: list[EarlierRun] = []
+    for number in run_numbers(agent_dir, group):
+        path = group_dir(agent_dir, group) / "runs" / f"{number:03d}" / "run.json"
+        try:
+            record = _read_json(path)
+        # Any failure, not a list of types. `_read_json` names the ones it
+        # expects, and the parser raises others past its own limits.
+        except Exception:
+            found.append(EarlierRun(number, False))
+            continue
+        commits, reviewers = record.get("commits"), record.get("reviewers")
+        if (
+            not isinstance(commits, list) or not all(isinstance(c, str) for c in commits)
+            or not isinstance(reviewers, list) or not all(isinstance(r, dict) for r in reviewers)
+        ):
+            found.append(EarlierRun(number, False))
+            continue
+        expected = tuple(
+            r["id"] for r in reviewers
+            if isinstance(r.get("id"), str) and r.get("state", "expected") == "expected"
+        )
+        found.append(EarlierRun(
+            number, True, len(commits), expected, bool(record.get("completed_at")),
+        ))
+    return found
+
+
+def _with_findings(
+    runs: list[EarlierRun], group: str, reader: FindingReader | None,
+) -> list[EarlierRun]:
+    """`runs` with each readable run's findings from `reader`.
+
+    A reader that raises costs that run's findings and never the start, since
+    the brief is context and refuses nothing (FR-011). Nothing is known about
+    an unreadable run, its findings included.
+    """
+    if reader is None:
+        return runs
+    out: list[EarlierRun] = []
+    for run in runs:
+        found = None
+        if run.readable:
+            try:
+                found = reader(group, run.number)
+            except Exception:
+                found = None
+        out.append(replace(run, findings=found))
+    return out
+
+
+def _rewritten(
+    repo_root: Path, runs: Sequence[EarlierRun], commits: Sequence[str], head: str,
+    timeout: float | None,
+) -> frozenset[str]:
+    """The correcting commits that are no longer on the branch.
+
+    A rebase or an amend drops the commit that corrected a finding, and the
+    finding still stands as recorded, so the brief lists it and marks the
+    commit rewritten rather than leaving it off (FR-014, R-006). A commit this
+    repository never saw is rewritten too, and so is a value that isn't a
+    commit id at all.
+    """
+    # A value that isn't a commit id never reaches git, and the brief reads it
+    # as rewritten without asking (`is_commit_id`). A full or abbreviated id of
+    # a commit in this run is in this run, and needs no answer either.
+    named = {
+        ref for f in recorded_findings(runs) for ref in f.corrected_by
+        if is_commit_id(ref) and not any(c.startswith(ref) for c in commits)
+    }
+    return frozenset(
+        ref for ref in named
+        if not (is_commit(repo_root, ref, timeout) and _is_ancestor(repo_root, ref, head, timeout))
+    )
+
+
 def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
     """Every commit a completed run of `group` listed, across all its runs.
 
@@ -1178,6 +1266,9 @@ class Started:
     # The sign-off the window starts at, or None when the window is the whole
     # branch: no sign-off, or one an older wfctl wrote with no round counts.
     since: str | None = None
+    # The brief written into the run's folder, or None for a group's first run
+    # and for a call that wrote no run.
+    brief: Brief | None = None
 
     @property
     def expected(self) -> list[str]:
@@ -1273,6 +1364,7 @@ def start(
     groups: Sequence[Group] = (),
     notes: dict[str, object] | None = None,
     overrides: Sequence[str] = (),
+    findings: FindingReader | None = None,
 ) -> Started:
     """Write the next run record for `group`, or nothing when it's up to date.
 
@@ -1375,6 +1467,12 @@ def start(
                 break
             except FileExistsError:
                 number += 1
+        # Read before this run's `run.json` exists, so this run isn't among them.
+        earlier = _with_findings(earlier_runs(agent_dir, group.name), group.name, findings)
+        brief = build_brief(
+            group.name, branch, earlier, found.commits,
+            _rewritten(repo_root, earlier, found.commits, head, timeout),
+        ) if earlier else None
         record: dict[str, object] = {
             "group": group.name,
             # The rubric the reviewers follow. It can come from the working
@@ -1393,10 +1491,19 @@ def start(
         }
         if overrides:
             record["overrides"] = list(overrides)
+        if brief is not None:
+            # The brief goes first. A folder with no `run.json` is no run to
+            # any reader, so a start that stops between the two writes leaves
+            # nothing behind, where the other order would leave a `brief`
+            # field naming a file that was never written (R-002).
+            # UTF-8 with no newline translation, since those are the bytes
+            # `brief.record()` hashes, and every brief carries a `·`.
+            write_atomic(path / BRIEF_FILE, brief.text, newline="", encoding="utf-8")
+            record["brief"] = brief.record()
         write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
     started = Started(
         group.name, found.base, head, found.commits, Run(number, path, record),
-        tuple(reviewers), unavailable, rounds, (), since,
+        tuple(reviewers), unavailable, rounds, (), since, brief,
     )
     append_event(
         agent_dir, "review-start", group=group.name, run=number, head=head,

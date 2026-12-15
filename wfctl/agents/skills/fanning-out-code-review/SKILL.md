@@ -194,7 +194,7 @@ reviewer's report is not a second opinion. If your host can't start a
 reviewer with a clean context, write no report under its id, tell the person
 you're working for, and leave the run incomplete for them to decide.
 
-Every dispatch instruction carries these six:
+Every dispatch instruction carries these seven:
 
 - **Read the group's skill by its path and follow it,** such as
   `.agents/skills/code-review/SKILL.md` for the code group or
@@ -246,6 +246,21 @@ Every dispatch instruction carries these six:
   so it is best placed to notice. The coordinator shows these findings in the
   table before the PR opens, and the author writes the "Needs a spec?" answer
   after reading them.
+- **Read `brief.md` in the reports folder before the commits.** Do this when
+  `run.json` has a `brief` field. wfctl writes the brief for every run after
+  a group's first, from the group's earlier runs and their recorded findings.
+  The brief is context, not a verdict, so you still review every commit under
+  the group's skill. Put one line above the `Reviewed:` line of your report
+  saying whether you read the brief: `Brief: read`, `Brief: not read`, or
+  `Brief: none` when `run.json` has no `brief` field. It goes above, since
+  wfctl counts a report only when its last line is the verdict. Use the brief
+  three ways:
+  1. For each commit marked as correcting a finding, check that it fixes that
+     finding and breaks nothing around it.
+  2. Raise a rejected finding again only when the evidence at the run's head
+     contradicts the recorded check, and say why.
+  3. Give each commit marked `no earlier finding` or `no recorded finding`,
+     and the code it changes, the group's whole skill.
 
 **A security reviewer's brief states no security bar and names no threat-model
 record.** When the change touches a security control, `reviewing-security`
@@ -278,7 +293,7 @@ to a shared path, and a report planted there would be relayed as this run's.
 
 To run the reviewer:
 
-1. Write the reviewer's whole prompt, with the six instructions above, to a
+1. Write the reviewer's whole prompt, with the seven instructions above, to a
    file in your scratch folder.
 2. Run the printed command with that file as its input, and redirect its output
    to a second file:
