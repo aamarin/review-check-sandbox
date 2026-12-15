@@ -1,0 +1,289 @@
+"""Where wfctl keeps review reports, and when it refuses to (#1175).
+
+A report in the state repository is pushed by the next store, or by the user's
+own sync script, so wfctl refuses to write one anywhere a repository would pick
+it up. The agent never chooses the folder.
+"""
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner, Result
+
+from tests.conftest import same_folder
+from tests.test_review import SECURITY, commit, report, review_repo
+from wfctl import _review
+from wfctl.cli import app
+from wfctl.core import PrivateFolderRefused, open_private_folder, private_dir, private_root
+
+pytestmark = pytest.mark.usefixtures("ask_rules_installed")
+
+COMMANDS = ("start", "relay", "findings")
+
+
+def git(folder: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=T", "-c", "user.email=t@t", *args],
+        cwd=folder, check=True, capture_output=True, text=True,
+    ).stdout
+
+
+def init(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    git(folder, "init", "-q")
+    return folder
+
+
+def tree(*folders: Path) -> set[str]:
+    """Every path below `folders`, outside Git's own folders."""
+    return {
+        str(p) for folder in folders if folder.exists()
+        for p in folder.rglob("*") if ".git" not in p.relative_to(folder).parts
+    }
+
+
+def mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder above `XDG_STATE_HOME`, as `$HOME` is."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / "xdg"))
+    return home
+
+
+# --- the writer function --------------------------------------------------------
+
+
+def test_the_folder_is_the_users_alone_and_a_repository_above_sees_nothing(
+    home: Path, tmp_path: Path,
+) -> None:
+    """Many people keep `$HOME` in a repository, and `git add -A` there would
+    commit every report (C3)."""
+    init(home)
+    folder = private_root() / "work" / "637-x" / "reviews"
+
+    open_private_folder(folder, tmp_path / "state", timeout=10)
+    (folder / "s1.md").write_text("finding\n")
+
+    assert mode(private_root()) == 0o700
+    assert mode(folder) == 0o700
+    assert git(home, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def test_a_root_someone_opened_up_is_closed_again(home: Path, tmp_path: Path) -> None:
+    """A folder restored from a backup or made by hand has the umask's mode."""
+    private_root().mkdir(parents=True)
+    private_root().chmod(0o755)
+
+    open_private_folder(private_root() / "work", tmp_path / "state", timeout=10)
+
+    assert mode(private_root()) == 0o700
+
+
+def tracking(home: Path, folder: Path) -> None:
+    """Make `home` a repository that tracks a report in `folder`."""
+    open_private_folder(folder, home.parent / "state", timeout=10)
+    (folder / "s1.md").write_text("finding\n")
+    init(home)
+    git(home, "add", "-f", str(folder / "s1.md"))
+
+
+@pytest.mark.parametrize("inherited", ["clean", "index", "dir and work tree"])
+def test_a_folder_a_repository_tracks_is_refused_whatever_git_inherits(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str,
+) -> None:
+    """Git ignores no file it already tracks, so the next `git add -u` commits
+    the new version. A hook exports `GIT_INDEX_FILE` and `GIT_DIR`, and with
+    either one pointing elsewhere the check asked another repository and passed
+    (#1121, git 2.43.0)."""
+    folder = private_root() / "work" / "637-x"
+    tracking(home, folder)
+    other = init(tmp_path / "other")
+    (other / "a").write_text("a\n")
+    git(other, "add", "a")
+    if inherited == "index":
+        monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
+    elif inherited == "dir and work tree":
+        monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+        monkeypatch.setenv("GIT_WORK_TREE", str(home))
+
+    with pytest.raises(PrivateFolderRefused):
+        open_private_folder(folder, tmp_path / "state", timeout=10)
+
+
+def test_a_check_that_runs_out_of_time_is_a_refusal(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Git can hang on a network mount. Writing the report anyway would skip
+    the check on the one machine where it can't be answered."""
+    init(home)
+    slow = tmp_path / "bin" / "git"
+    slow.parent.mkdir()
+    slow.write_text("#!/bin/sh\nexec sleep 30\n")
+    slow.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{slow.parent}{os.pathsep}{os.environ['PATH']}")
+    folder = private_root() / "work"
+
+    with pytest.raises(PrivateFolderRefused):
+        open_private_folder(folder, tmp_path / "state", timeout=0.2)
+
+    assert not folder.exists()
+
+
+# --- the commands ----------------------------------------------------------------
+
+
+@pytest.fixture
+def repo(tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    repo = review_repo(tmp_path, monkeypatch)
+    # `review_repo` sets its own, with no folder above it to make a repository of.
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / "xdg"))
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.chdir(repo)
+    commit(repo, "a")
+    return repo
+
+
+def branch_folder(repo: Path) -> Path:
+    return private_dir(repo, git(repo, "branch", "--show-current").strip())
+
+
+def recorded(repo: Path, state: Path, *, complete: bool) -> None:
+    """Security run 001, with its record and any reports in the state dir, where
+    a run from before #1175 keeps both."""
+    folders = same_folder(state)
+    started = _review.start(repo, folders, SECURITY, cap=9)
+    assert started.run is not None
+    if complete:
+        for rid in started.expected:
+            (started.run.path / f"{rid}.md").write_text(report(started.head))
+        assert _review.check(folders, "security").complete
+
+
+def command(name: str, repo: Path, tmp_path: Path) -> Callable[[], Result]:
+    """Prepare what `name` reads, and return a call that runs it."""
+    state = Path(os.environ["WFCTL_STATE_DIR"])
+    source = tmp_path / "source"
+    if name == "start":
+        recorded(repo, state, complete=True)
+        commit(repo, "b")
+        args = ["review", "start", "security"]
+    elif name == "relay":
+        recorded(repo, state, complete=False)
+        source.write_text(report(git(repo, "rev-parse", "HEAD").strip()))
+        args = ["relay", "s1", "--reason", "blocked", "--from", str(source)]
+    else:
+        recorded(repo, state, complete=True)
+        source.write_text(json.dumps([]))
+        args = ["review", "findings", "security", "--file", str(source)]
+    return lambda: CliRunner().invoke(app, args)
+
+
+def written_to(name: str, repo: Path) -> Path:
+    """The folder `name` writes its file in."""
+    return branch_folder(repo) / "reviews" / "security" / "runs" / ("002" if name == "start" else "001")
+
+
+def assert_refused(call: Callable[[], Result], *watched: Path) -> None:
+    before = tree(*watched)
+    result = call()
+    assert result.exit_code == 1, result.output
+    assert result.output.startswith("✗ the private folder for review reports is in"), result.output
+    assert tree(*watched) == before
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+@pytest.mark.parametrize("how", ["pinned", "link"])
+def test_a_private_folder_inside_the_state_repository_is_refused(
+    name: str, how: str, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The state repository is what the store pushes, so a report written there
+    would leave the machine whatever the setting says (C4)."""
+    if how == "pinned":
+        state = init(home / "xdg")
+    else:
+        state = init(tmp_path / "state")
+        (home / "xdg").mkdir()
+        (state / "elsewhere").mkdir()
+        private_root().symlink_to(state / "elsewhere")
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+
+    assert_refused(command(name, repo, tmp_path), state, home)
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+@pytest.mark.parametrize("setup", ["state below", "link below", "root is a link"])
+def test_the_exact_folder_is_checked_and_not_only_the_branchs(
+    name: str, setup: str, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A state repository or a link below the branch's folder passed a check of
+    the branch's folder alone, and the report was written into it (C70)."""
+    branch = branch_folder(repo)
+    if setup == "state below":
+        state = init(branch / "reviews")
+    else:
+        state = init(tmp_path / "state")
+        (state / "elsewhere").mkdir()
+        link = branch / "reviews" if setup == "link below" else private_root()
+        link.parent.mkdir(parents=True)
+        link.symlink_to(state / "elsewhere")
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+
+    assert_refused(command(name, repo, tmp_path), state)
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+@pytest.mark.parametrize("setup", ["project is a repository", "file is tracked", "repository is broken"])
+def test_a_repository_that_wouldnt_ignore_the_report_is_refused(
+    name: str, setup: str, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`.gitignore` in the private folder doesn't reach a repository below it or
+    a file already tracked, and a repository git can't read answers nothing
+    (C70)."""
+    state = tmp_path / "state"
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    call = command(name, repo, tmp_path)
+    private_root().mkdir(parents=True)
+    (private_root() / ".gitignore").write_text("*\n")
+    if setup == "project is a repository":
+        init(branch_folder(repo).parent)
+    else:
+        init(home)
+        folder = written_to(name, repo)
+        folder.mkdir(parents=True)
+        (folder / "s1.md").write_text("an earlier report\n")
+        git(home, "add", "-f", str(folder / "s1.md"))
+        (folder / "s1.md").unlink()
+        if setup == "repository is broken":
+            (home / ".git" / "HEAD").write_text("not a ref\n")
+
+    assert_refused(call, home)
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+@pytest.mark.parametrize("above", [True, False])
+def test_the_report_is_written_where_nothing_would_commit_it(
+    name: str, above: bool, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The controls for every refusal above: `$HOME` in a repository with no
+    private folder yet, and no repository at all (C70)."""
+    if above:
+        init(home)
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
+
+    result = command(name, repo, tmp_path)()
+
+    assert result.exit_code == 0, result.output
+    assert written_to(name, repo).is_dir()
+    if above:
+        assert git(home, "status", "--porcelain", "--untracked-files=all") == ""
