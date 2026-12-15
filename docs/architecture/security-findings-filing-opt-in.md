@@ -14,6 +14,8 @@ The `writing-an-issue` skill publishes every security finding with `--security`,
 
 `install-skills` sets the setting, either from a flag or by asking when it runs attended. The change takes effect once it merges into the trunk.
 
+This setting controls only the tracker. A separate setting, `sync_security_findings`, controls whether review reports and held findings can sync to a private remote (`review-report-sync-opt-in.md`). Turning one on doesn't turn on the other.
+
 ## Boundary
 
 ![The agent marks a security finding, wfctl reads the setting from the trunk, and files only when the trunk turns it on.](drawings/security-findings-filing-opt-in-data-flow.svg)
@@ -95,7 +97,7 @@ As a result, wfctl also refuses a security finding filed from the trunk's own ch
 - `wfctl issue create`, `comment`, and `edit` now have a `--security` flag. With it, wfctl reads `file_security_findings` from the trunk's `wfctl.json` and refuses unless it's `true`, naming the trunk it read and what it found there. A refusal files nothing and exits non-zero.
 - `install-skills` now has a flag that writes `"file_security_findings": true` into the working tree's `wfctl.json`, and it asks when it runs attended. It writes the setting only when the user chose it. The setting takes effect once that change merges into the trunk.
 - `wfctl check config` reports a `file_security_findings` that isn't `true` or `false`.
-- The `writing-an-issue` skill decides whether a finding is a security finding before it reads the search results, and publishes every security finding with `--security`. When wfctl refuses, the skill reports the finding as held and asks the user where to report it.
+- The `writing-an-issue` skill decides whether a finding is a security finding before it reads the search results, and publishes every security finding with `--security`. When wfctl refuses, the skill reports the finding as held and asks the user where to report it. A wfctl command saves the held finding's details in a private folder on the machine, so the agent doesn't choose where they go.
 - The review round cap keeps its own rule and never files a security finding, whatever the setting says.
 
 ## Log
@@ -104,3 +106,4 @@ As a result, wfctl also refuses a security finding filed from the trunk's own ch
 - 2026-12-09  accepted    — approved at the permission prompt · drawing drawings/security-findings-filing-opt-in-data-flow.svg sha256:bdf1bf4797aa
 - 2026-12-10  amended     — #1090: `wfctl issue attach` takes `--security`, so I5 and L2 name it, and I4 names the attach writes and `wfctl change attach`
 - 2026-12-10  accepted    — approved at the permission prompt · drawing drawings/security-findings-filing-opt-in-data-flow.svg sha256:bdf1bf4797aa
+- 2026-12-15  amended     — #1175: says the setting covers only the tracker, and that a wfctl command saves a held finding's details

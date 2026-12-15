@@ -14,6 +14,10 @@ Git repository whose top folder is the state dir or `$XDG_STATE_HOME/wfctl`.
 In every other case wfctl commits nothing and says why, and a failed push warns
 and lets the removal go ahead.
 
+Review reports and held security findings are the exception. wfctl commits and
+pushes them only if the trunk allows it and GitHub confirms the remote is
+private (`review-report-sync-opt-in.md`).
+
 ## Boundary
 
 ![wfctl commits and pushes the state dir only when the repo's top folder is its own](drawings/state-commit-needs-own-repo-data-flow.svg)
@@ -51,7 +55,8 @@ hook runs.
 The user decides whether the state dir is synced and where it goes. They make
 that choice by creating the repository and setting its upstream, and wfctl has
 no setting for it. wfctl shouldn't pick a remote, because only the user knows
-which remote is private enough to hold session state.
+which remote is private enough to hold session state. Review reports need more
+than that choice, because they can describe a security defect before it's fixed.
 
 wfctl checks whether a repository is one it may commit in, every time it runs.
 The user shouldn't have to declare this, because the answer follows from where
@@ -85,8 +90,12 @@ files that aren't wfctl's, and push them to a remote chosen for something else.
 3. The test suite runs the removal hook, so it needs a guard that keeps a test
    from committing in the developer's real state repository, the same way it
    already guards the spec store's remote.
+4. If an unpushed commit holds review reports that aren't allowed to leave the
+   machine, wfctl pushes nothing and says why, since a push sends every file in
+   the commit.
 
 ## Log
 
 - 2026-12-05  proposed    — #982, wfctl stores the state dir when a worktree is removed
 - 2026-12-05  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
+- 2026-12-15  amended     — #1175: review reports and held security findings are committed and pushed only as `review-report-sync-opt-in.md` allows
