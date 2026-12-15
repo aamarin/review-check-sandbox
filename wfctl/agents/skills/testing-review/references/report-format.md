@@ -70,9 +70,11 @@ None.
    its fields. `Decides` appears only for an outcome no source states, an
    exemption outside the policy, or a BLOCKER on an `accepted risk`, which
    takes the escalation's `Decides`, or the maintainer when the escalation
-   names nobody. wfctl records each finding from its heading, so it refuses a
-   report with a finding in any other form, such as bold text or a list item,
-   a finding outside `## Findings`, or a code block that never closes.
+   names nobody. wfctl records each finding from its heading. It refuses a report
+   that names a `TR` ID anywhere when no heading in the report gives that ID,
+   so a finding written as bold text or a list item isn't lost. It also refuses
+   a finding outside `## Findings` and a code block that never closes. Give
+   every finding an ID, since wfctl can't see one without it.
 4. A `fixed` finding stays in the report and says what fixed it in its
    `Response`.
 5. With no finding, `## Findings` reads "No finding. Every rubric part the
