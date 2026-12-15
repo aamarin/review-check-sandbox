@@ -91,8 +91,9 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
 
    It prints the pipeline block plain `wfctl status` draws, ending in the next
    command, and then the session sections: the `Session` line, the issue, its
-   parent and its PR, the commits, the uncommitted changes, and the handoff.
-   Steps 4 to 6 read those sections; there is nothing else to run.
+   parent and its PR, the commits, the uncommitted changes, the `Notices`, the
+   `Start` line, and the handoff. Steps 4 to 8 read those sections; there is
+   nothing else to run.
 
    **The issue line says what kind of branch this is.** On a branch whose issue
    is `unknown`, a trunk branch such as `main` or `develop`, wfctl makes no
@@ -181,8 +182,9 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    rule is beside the `start_route` function that applies it. The line prints
    above the handoff because anyone can write `Start:` into the handoff.
 
-   **The check route goes with the stale warning.** It prints exactly when `wfctl
-   start` prints this line, since both read the same stop:
+   **The check route goes with the stale warning.** It prints when `wfctl start`
+   prints this line, since both read the same stop. The exception is a trunk
+   branch whose last session finished, which asks instead:
 
    `⚠ the handoff hasn't changed since the last stop at <time>, so it may be from before that session.`
 
