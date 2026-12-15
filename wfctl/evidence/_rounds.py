@@ -20,9 +20,9 @@ from pathlib import Path
 from wfctl import _plan_review, _review, core
 
 from ._findings import (
-    DISPOSITIONS, FORMAT, FindingsRefused, _GroupRules, _branch_commits, _decision,
-    _read_table, _resolve_commits, _rule_problems, _security_findings, _shape_problems,
-    _withhold, _withhold_elsewhere, withheld_fields,
+    DISPOSITIONS, FORMAT, FindingsRefused, GroupRules, branch_commits, decision_fields,
+    read_table, resolve_commits, rule_problems, security_findings, shape_problems,
+    withheld_fields, withhold, withhold_elsewhere,
 )
 
 PLAN, TESTING = "plan-review", "testing-review"
@@ -282,7 +282,7 @@ def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> R
     before = {e["finding"]: e for e in current[2]["entries"]} if current else {}
 
     prefix = f"{review}.md/{number:03d}"
-    rows = _rows(_read_table(table), reported)
+    rows = _rows(read_table(table), reported)
     entries, elsewhere = _entries(repo_root, spec_dir, review, prefix, reported, rows, before, rounds)
     record = {
         "format": FORMAT, "group": f"{review}.md", "run": number,
@@ -294,7 +294,7 @@ def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> R
         raise FindingsRefused([f"{name} has no entry" for name in missing])
     path.parent.mkdir(parents=True, exist_ok=True)
     # Before this round's record, so a failure between the two leaves less stored.
-    _withhold_elsewhere(rounds, elsewhere)
+    withhold_elsewhere(rounds, elsewhere)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
     return RecordedRound(review, number, len(entries), len(_undecided(entries)), path)
 
@@ -307,7 +307,7 @@ def _rows(table: list[object], reported: list[Reported]) -> dict[str, dict]:
     for position, row in enumerate(table, 1):
         given = row.get("id") if isinstance(row, dict) else None
         name = given if isinstance(given, str) else f"entry {position}"
-        shape = _shape_problems(row, ("id",))
+        shape = shape_problems(row, ("id",))
         problems += [f"{name} {problem}" for problem in shape]
         if shape or not isinstance(row, dict):
             continue
@@ -338,10 +338,10 @@ def _entries(
     # A mark given once holds, whatever a later table leaves out.
     marked = {e["id"] for e in before.values() if e.get("security") or e.get("withheld")}
     # Only a testing finding can need an answer from a person (FR-012).
-    rules = _GroupRules(escalation=review == TESTING, security=False)
-    security = _security_findings(rules, linked, others, marked)
+    rules = GroupRules(escalation=review == TESTING, security=False)
+    security = security_findings(rules, linked, others, marked)
     opted_in = _review.trunk_security_findings(repo_root).allowed
-    on_branch = _branch_commits(repo_root) if any(r.get("commits") for r in rows.values()) else set()
+    on_branch = branch_commits(repo_root) if any(r.get("commits") for r in rows.values()) else set()
 
     entries = []
     for finding in reported:
@@ -355,18 +355,18 @@ def _entries(
             entry = {**before.get(finding.id, {}), **entry}
         else:
             document_fix = _is_document_fix(row)
-            problems += _rule_problems(finding.id, row, rules, is_security, withheld,
-                                       document_fix=document_fix)
+            problems += rule_problems(finding.id, row, rules, is_security, withheld,
+                                      document_fix=document_fix)
             if document_fix:
                 problems += _document_problems(spec_dir, review, finding.id, row["evidence"].get("ref"),
                                                before.get(finding.id, {}))
-            commits, bad = _resolve_commits(repo_root, finding.id, row.get("commits") or [], on_branch)
+            commits, bad = resolve_commits(repo_root, finding.id, row.get("commits") or [], on_branch)
             problems += bad
-            entry |= _decision(row, is_security, withheld, commits)
+            entry |= decision_fields(row, is_security, withheld, commits)
         if finding.id in links:
             entry["same_as"] = links[finding.id]
         if withheld and not entry.get("withheld"):
-            _withhold(entry)
+            withhold(entry)
         elif is_security:
             entry["security"] = True
         entries.append(entry)
