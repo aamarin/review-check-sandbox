@@ -167,6 +167,16 @@ def test_a_private_github_repository_is_confirmed(gh: Path, address: str) -> Non
 
 
 @pytest.mark.parametrize("address", [
+    "https://github.com/octocat_acme/state.git", "git@github.com:octocat_acme/state.git",
+])
+def test_an_enterprise_login_is_confirmed(gh: Path, address: str) -> None:
+    """GitHub puts a `_` in the logins a company manages, and the store said
+    their repositories weren't on github.com."""
+    assert github_visibility(address) == Visibility(True)
+    assert "repos/octocat_acme/state" in (gh.parent / "args").read_text().splitlines()
+
+
+@pytest.mark.parametrize("address", [
     "https://gitlab.com/o/r.git", "git@github-work:o/r.git", "https://github.com.example.com/o/r",
     "https://example.com/github.com/o/r", "https://github.com@example.com/o/r",
     "https://github.com:8443/o/r", "http://github.com/o/r", "ssh://git@ssh.github.com:443/o/r",
