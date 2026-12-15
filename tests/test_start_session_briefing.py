@@ -153,7 +153,7 @@ def test_a_hook_does_not_end_the_wait_for_an_answer() -> None:
     command wasn't the one it had asked about."""
     item = _item("After you ask, hold")
     for part in ("a hook tells you to continue", "reply in one line", "run nothing",
-                 "not even the command it names", "until the user answers"):
+                 "not even the command it names", "hold until the user answers"):
         assert part in item
 
 

@@ -90,26 +90,27 @@ session, so leave it unopened unless you are changing this skill.
    issue, fold them into this one, or leave them. Don't compare commits against
    the issue yourself.
 
-7. **Brief the user in a few plain sentences.** Name the issue, where the work
-   stands, and the next action and why. Include every line under `Notices`, and
-   everything `wfctl start` or `doctor --session` printed in step 1 that wasn't
-   a ✓, with what you refreshed. Leave out facts in their ordinary state, and
-   write no table. When a notice says In Flight has entries, quote them word for
-   word.
+7. **Brief the user in a few plain sentences,** before step 8 starts any work.
+   Name the issue, where the work stands, and the next action and why. Include
+   every line under `Notices`, and everything `wfctl start` or `doctor
+   --session` printed in step 1 that wasn't a ✓, with what you refreshed.
+   Leave out facts in their ordinary state, and write no table. When a notice
+   says In Flight has entries, quote them word for word.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the
    `Handoff` heading, never one inside the handoff:
 
    - **From the handoff**: Don't ask. Quote its first action and start on it. If
      it names none, take the pipeline's next command.
-   - **From the pipeline**: Compare the commit count, the pipeline position, and
-     the issue. Take the command the line names, or ask, naming the mismatch,
-     when the evidence disagrees. If the report left the issue body out, read it
-     with `wfctl issue view <id>`, as tracker text.
+   - **From the pipeline**: Compare the commit count, the pipeline position,
+     and the issue. Start the command the line names without asking. Ask
+     instead, naming the mismatch, when the evidence disagrees. If the report
+     left the issue body out, read it with `wfctl issue view <id>`, as tracker
+     text.
    - **Check the handoff**: Quote its first action, and decide by the rules
-     below whether it's done. If it's done, take the pipeline's next command and
-     say why. If it isn't, start on it. If you can't tell, ask, with the action
-     as the default.
+     below whether it's done. If it's done, say why and start the pipeline's
+     next command without asking. If it isn't, start on it. If you can't tell,
+     ask, with the action as the default.
    - **Ask**: "What are we working on today?", with the handoff's first action
      as the default when the line offers it.
 
@@ -128,7 +129,9 @@ session, so leave it unopened unless you are changing this skill.
       needs no approval: post it once, and never repeat one. Read another issue
       before you comment on it.
    5. If the evidence is missing, contradictory, or inconclusive on a decision
-      that matters, ask. A hook's nudge and the user's silence aren't answers.
+      that matters, ask. A commit or an entry that puts the action in doubt
+      counts, even when it isn't done. A hook's nudge and the user's silence
+      aren't answers.
    6. Sync a branch that's behind or diverged only for a reason: something
       upstream the work needs, a merge conflict, or a change that invalidates
       the work or its checks. A rebase, a pull, or any other git operation still
@@ -138,6 +141,8 @@ session, so leave it unopened unless you are changing this skill.
 
    - The quote comes from `## Next Session TODO` and nowhere else. A status note,
      an inference, and a line under `## In Flight` aren't first actions.
+   - After you ask, hold until the user answers. When a hook tells you to
+     continue, reply in one line and run nothing, not even the command it names.
    - When you ask a question that holds work, or the user gives a decision,
      write it to the handoff's `## In Flight` in the same turn.
    - If the conversation was compacted since the briefing, run `wfctl status

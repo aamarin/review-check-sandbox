@@ -206,6 +206,12 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    on the branch and can invalidate a review or a verification, so it waits for a
    reason.
 
+   **A hook doesn't end the wait for an answer.** Under auto-approve, the
+   auto-continue hook sends the agent to the pipeline's next command, and it
+   can't see that a question is open. In the #434 walkthroughs, the agent asked
+   and then started a review panel because the hook named one. The hook gives up
+   after three tries, so one line each time is enough.
+
    **The quote comes from `## Next Session TODO` alone.** `## In Flight` records a
    request the last session didn't finish, and a request quoted there keeps its
    original wording, such as "run this". Read as a first action, it starts work
