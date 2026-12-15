@@ -145,7 +145,8 @@ class CapPlace:
     user can decide there. `here` is how many of the rounds this branch may
     have run, `unnamed` is how many record no branch, and `matched` is how many of
     those `here` counts because this branch has an older run for each.
-    `uncounted` says another branch's rounds may be missing from `used`."""
+    `missing` says why another branch's rounds may be missing from `used`, and is
+    empty when none are."""
 
     issue: str
     delivery: int
@@ -155,7 +156,7 @@ class CapPlace:
     matched: int
     unnamed: int
     head: str
-    uncounted: bool = False
+    missing: str = ""
 
     @property
     def agent_can_read(self) -> bool:
@@ -164,7 +165,7 @@ class CapPlace:
         branch's reports stay in its own folder, where `last_run_blocker` doesn't
         look, so the agent can't sign off on them. A round that records no branch may be
         another branch's, and nothing on disk shows which, so it isn't enough."""
-        return self.here == self.used and not self.unnamed and not self.uncounted
+        return self.here == self.used and not self.unnamed and not self.missing
 
     def line(self, group: str) -> str:
         where = f"rounds in delivery {self.delivery} of {self.issue}"
@@ -176,11 +177,8 @@ class CapPlace:
                 else f"{self.unnamed} don't record which branch ran them"
             )
             ran = f"and at most {self.here} of them ran on this branch, since {why}"
-        if self.uncounted:
-            ran += (
-                ", but rounds another branch ran may be missing, since the last sign-off is "
-                "from an older wfctl"
-            )
+        elif self.missing:
+            ran += f", but rounds another branch ran may be missing, since {self.missing}"
         if self.used > self.limit:
             return f"{group} has used {self.used} {where}, more than the {self.limit} it allows, {ran}"
         return f"{group} has used {self.used} of {self.limit} {where}, {ran}"
@@ -1146,7 +1144,8 @@ def rounds_tallied(rounds_dir: Path, group: str) -> int:
     """How many rounds `group` has started on the issue, across every branch
     that named it.
 
-    One empty folder per round, written by `start`. This is the only review
+    One folder per round, written by `start`, or by a sign-off or a new delivery
+    for runs the tally lacks (`bring_tally_to_counts`). This is the only review
     state shared between branches: a rename leaves the branch's own run records
     behind, and the tally is what still shows the rounds already used
     (`review-round-issue-key`). It holds no commit, so it says nothing about
@@ -1904,16 +1903,27 @@ class RoundLedger:
         )
         return CapPlace(
             issue.name, self.delivery.number, stands.used, stands.limit, here, matched, unnamed, head,
-            uncounted=self._may_skip_rounds(group),
+            missing=self._why_rounds_may_be_missing(repo_root, group),
         )
 
-    def _may_skip_rounds(self, group: str) -> bool:
-        """Whether `group`'s window starts at a sign-off whose rounds the tally may
-        not have held, so another branch's later rounds can be missing from it."""
-        return (
-            self.since(group) is not None and self.signed is not None
-            and not self.signed.in_tally and bool((self.signed.rounds or {}).get(group))
+    def _why_rounds_may_be_missing(self, repo_root: Path, group: str) -> str:
+        """Why the count may leave out rounds another branch ran, or "".
+
+        Every gap comes from a version before the tally or the delivery record. A
+        person's sign-off or a new delivery, made by this version, comes after all
+        of those, so either one ends the doubt.
+        """
+        signed = self.signed
+        if signed is not None and signed.in_tally:
+            return ""
+        if signed is not None and self.since(group) and (signed.rounds or {}).get(group):
+            return "the last sign-off couldn't confirm the count"
+        if self.branch is None or self.delivery is None or self.delivery.number > 1:
+            return ""
+        older = _deliveries.branch_with_older_runs(
+            repo_root, group, self.branch, [n.name for n in self.names],
         )
+        return f"{older} was reviewed with an older wfctl" if older else ""
 
     def agent_lines(self, issue: _deliveries.Issue | None) -> tuple[str, ...]:
         """The note lines the agent's sign-off writes before its own: every
@@ -1992,7 +2002,7 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
     return {g: n for g, n in counts.items() if n > 0}
 
 
-def counts_in_tally(agent_dir: Path, rounds_dir: Path) -> dict[str, int]:
+def bring_tally_to_counts(agent_dir: Path, rounds_dir: Path) -> dict[str, int]:
     """`round_counts`, with the tally brought up to each count first, for a window
     that starts at those counts. The caller holds the issue's lock.
 
@@ -2026,7 +2036,7 @@ def sign_off(
 
     `authorization` is the issue's latest one, read with the counts, and the
     rounds it added end here. It also tells a later read that the tally holds
-    `rounds` (`counts_in_tally`), since an older wfctl wrote no authorization and
+    `rounds` (`bring_tally_to_counts`), since an older wfctl wrote no authorization and
     didn't bring the tally up. `earlier` is the runs under the branch's earlier
     names, read then too, and they stop counting here. None leaves either field
     out.

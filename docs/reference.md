@@ -430,10 +430,13 @@ commits has used its rounds (using `wfctl review agent-sign-off --head
 completed run, and a second agent sign-off waits for a person's. It also refuses
 if another branch for the issue ran any of a group's rounds, or if this branch ran
 reviews under an earlier name, since this branch's reports don't hold what those
-rounds found. Rounds counted by wfctl 0.33.0 or older don't record which branch
-ran them, so it refuses on those too, until your next sign-off. It also refuses
-when your last sign-off came from one of those versions, since rounds another
-branch ran after it may be missing from the count. Before it
+rounds found.
+
+wfctl 0.33.0 and older didn't record which branch ran a round, and 0.24.1 and
+older didn't count rounds for the issue. After you upgrade, the agent's sign-off
+refuses when the rounds at the cap include one of those, when your last sign-off
+came from one of those versions, or when another branch for the issue was
+reviewed with one. Your next sign-off or a new delivery clears all three. Before it
 runs the command, the agent stops for you on a material finding that wasn't
 fixed or couldn't be checked, which wfctl can't detect. The agent's
 sign-off resets no rounds, and the review check on GitHub counts it only

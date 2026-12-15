@@ -9813,8 +9813,9 @@ def _ended_by_sign_off(
     """What a person's sign-off ends: each group's rounds so far, the issue's
     latest authorization, and the runs under the branch's earlier names.
 
-    The rounds go into the issue's tally before the user confirms. If the user
-    doesn't, nothing is lost, since `review start` counts those rounds already.
+    The rounds go into the issue's tally before the user confirms, so one started
+    meanwhile gets a later number. If the user cancels, they stay there. The issue
+    used them, and this branch's next `review start` would add them too.
 
     Either of the last two is None when there is none to end or it can't be read.
     The second case warns and doesn't refuse, since the user's decision about the
@@ -9835,10 +9836,13 @@ def _ended_by_sign_off(
             with issue_lock(issue):
                 # Read first, since it notices a lost tally, and adding to one hides that.
                 deliveries = read_deliveries(issue)
-                rounds = _review.counts_in_tally(agent_dir, issue.folder)
+                rounds = _review.bring_tally_to_counts(agent_dir, issue.folder)
             authorization = max(d.last_authorization for d in deliveries)
     except DeliveryError as e:
-        _say(f"⚠ {e}, so this sign-off couldn't end any added rounds")
+        _say(
+            f"⚠ {e}, so this sign-off couldn't end any added rounds, and the agent can't "
+            "sign off at the cap until a later sign-off"
+        )
         _say(f"  {e.remedy}. {later}")
     try:
         earlier = runs_by_name(earlier_name_runs(repo_root, branch))
@@ -10219,7 +10223,7 @@ def _unlisted_or_exit(
 
 def _typed_head_or_exit(head: str) -> None:
     """Ask the person at the terminal to type the head's short sha, and exit
-    with nothing written unless they do.
+    with no sign-off written unless they do.
 
     An agent's shell has no terminal to type into, so there the user's yes at
     the host's prompt stands in for the typed sha. That yes comes before the
@@ -10231,7 +10235,7 @@ def _typed_head_or_exit(head: str) -> None:
     except EOFError:
         typed = ""
     if typed.strip() != head[:7]:
-        _say("✗ not signed off; nothing written")
+        _say("✗ not signed off")
         raise typer.Exit(1)
 
 

@@ -894,7 +894,7 @@ def older_reviews_found_a_blocker(repo: Path, branch: str) -> None:
     fix(repo)
 
 
-@pytest.mark.parametrize("first", [OLD, "feat/626-first"])
+@pytest.mark.parametrize("first", [OLD, "626-first/part"])
 def test_another_branchs_reviews_from_before_the_tally_stop_the_agent(
     repo: Path, monkeypatch: pytest.MonkeyPatch, first: str,
 ) -> None:
