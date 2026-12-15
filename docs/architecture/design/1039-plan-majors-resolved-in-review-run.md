@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: design-method
 ---
 
@@ -113,3 +113,4 @@ The agent can still run `wfctl step sign-off`, which clears an open BLOCKER, and
 - 2026-12-14  revised  — after plan review round 4, the maintainer accepted the E2 gap until #1159 on the condition that every MAJOR is resolved or escalated before tasks
 - 2026-12-15  revised  — `/speckit.tasks` stops on an unanswered maintainer decision, and test plan escalations count, after a live walkthrough and code review run 004
 - 2026-12-15  revised  — says that a review run adds those items before its reviewers start, after code review run 005
+- 2026-12-15  accepted  — Andre, in the #1039 session, after the final checks on PR #1195 passed.

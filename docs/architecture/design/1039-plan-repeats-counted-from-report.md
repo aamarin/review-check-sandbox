@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 governs: design-method
 ---
 
@@ -80,3 +80,4 @@ The count depends on the reviewer's judgment, and the rule is checked by a revie
 - 2026-12-14  revised  — the count reads the whole family, defined once in `report-format.md`, after plan review round 3
 - 2026-12-14  revised  — the count also includes the current run's own fixes, after CodeRabbit's review of PR #1195
 - 2026-12-15  revised  — a security family's answers stay out of `plan.md`, after security review run 003
+- 2026-12-15  accepted  — Andre, in the #1039 session, after the final checks on PR #1195 passed.
