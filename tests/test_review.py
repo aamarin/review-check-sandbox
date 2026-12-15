@@ -15,7 +15,7 @@ from wfctl import _review, _review_config, _review_notes
 from wfctl.core import _paths
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence._folders import start_lock_path
-from tests.conftest import same_folder
+from tests.conftest import folders_of
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -98,11 +98,11 @@ def state(tmp_path: Path) -> Path:
 
 def complete(repo: Path, state: Path, group: Group = SECURITY) -> _review.Started:
     """Start a run of `group` and write a counted report for every reviewer."""
-    started = _review.start(repo, same_folder(state), group, cap=9)
+    started = _review.start(repo, folders_of(state), group, cap=9)
     assert started.run is not None
     for r in started.expected:
-        (started.run.path / f"{r}.md").write_text(report(started.head))
-    assert _review.check(same_folder(state), group.name).complete
+        started.run.new_file(f"{r}.md").write_text(report(started.head))
+    assert _review.check(folders_of(state), group.name).complete
     return started
 
 
@@ -228,7 +228,7 @@ def test_range_restarts_at_the_merge_base_when_the_state_dir_is_empty(
     monkeypatch.setenv("WFCTL_STATE_DIR", str(empty))
     from wfctl.core._paths import resolve_agent_dir
 
-    started = _review.start(repo, same_folder(resolve_agent_dir(repo, "637-x")), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(resolve_agent_dir(repo, "637-x")), SECURITY, cap=9)
 
     assert started.base == git(repo, "merge-base", "HEAD", "origin/main")
     assert started.commits[0] == head
@@ -785,7 +785,7 @@ def test_range_refuses_a_trunk_that_is_the_branch_under_review(
     with pytest.raises(_review.ReviewError, match="the branch under review"):
         _review.commit_range(repo, head, None, branch="637-x")
     with pytest.raises(_review.ReviewError, match="the branch under review"):
-        _review.start(repo, same_folder(state), SECURITY, branch="637-x", cap=9)
+        _review.start(repo, folders_of(state), SECURITY, branch="637-x", cap=9)
     with pytest.raises(_review.ReviewError, match="the branch under review"):
         pending(repo, state, [SECURITY], head, branch="637-x")
 
@@ -924,7 +924,7 @@ def test_start_writes_the_run_record(repo: Path, state: Path) -> None:
         Reviewer("s1", "claude", None), Reviewer("s2", "codex", codex),
     ))
 
-    started = _review.start(repo, same_folder(state), group, which=lambda _: "/bin/codex", cap=9)
+    started = _review.start(repo, folders_of(state), group, which=lambda _: "/bin/codex", cap=9)
 
     path = state / "reviews" / "security" / "runs" / "001" / "run.json"
     assert started.run is not None and started.run.path == path.parent
@@ -950,7 +950,7 @@ def test_runs_are_numbered_in_start_order(repo: Path, state: Path) -> None:
     """A run that never completes is kept for reading, so the next one needs
     its own folder."""
     commit(repo, "a")
-    numbers = [_review.start(repo, same_folder(state), SECURITY, cap=9).run for _ in range(3)]
+    numbers = [_review.start(repo, folders_of(state), SECURITY, cap=9).run for _ in range(3)]
     assert [r.number for r in numbers if r] == [1, 2, 3]
     assert sorted(p.name for p in (state / "reviews/security/runs").iterdir()) == [
         "001", "002", "003",
@@ -963,7 +963,7 @@ def test_start_with_nothing_unreviewed_writes_nothing(repo: Path, state: Path) -
     commit(repo, "a")
     complete(repo, state)
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert started.run is None
     assert started.commits == ()
@@ -985,8 +985,8 @@ def test_start_under_the_cap_writes_the_run_and_reports_the_rounds_before_it(
     and the first run reads as round 1 of the cap."""
     commit(repo, "a")
 
-    first = _review.start(repo, same_folder(state), SECURITY, cap=3)
-    second = _review.start(repo, same_folder(state), SECURITY, cap=3)
+    first = _review.start(repo, folders_of(state), SECURITY, cap=3)
+    second = _review.start(repo, folders_of(state), SECURITY, cap=3)
 
     assert first.run is not None and first.rounds == 0 and first.sign_off == ()
     assert second.run is not None and second.rounds == 1 and second.sign_off == ()
@@ -1001,7 +1001,7 @@ def test_start_with_nothing_to_review_is_up_to_date_even_at_the_cap(
     commit(repo, "a")
     complete(repo, state)
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert started.run is None and started.sign_off == ()
     assert started.commits == () and started.rounds == 1
@@ -1013,7 +1013,7 @@ def test_start_with_nothing_to_review_is_up_to_date_under_a_cap_of_zero(
 ) -> None:
     """A cap of 0 says no review runs. With no commits there is still nothing
     to refuse, so a branch with no work doesn't need a sign-off."""
-    started = _review.start(repo, same_folder(state), SECURITY, cap=0)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=0)
 
     assert started.run is None and started.sign_off == () and started.commits == ()
 
@@ -1026,11 +1026,11 @@ def test_start_at_the_cap_with_a_sign_off_over_every_commit_writes_nothing(
     say what covers the range, and no run folder is made, since nothing is left
     for a reviewer to read."""
     head = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, head)
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert started.run is None
     assert started.sign_off == (head,)
@@ -1044,10 +1044,10 @@ def test_start_at_the_cap_refuses_when_a_commit_is_not_signed_off(
     """A refusal writes no folder, so the count stays at the cap and the next
     attempt reaches the same answer."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     with pytest.raises(_review.RoundCapReached) as refused:
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert (refused.value.group, refused.value.rounds, refused.value.cap) == ("security", 1, 1)
     assert run_folders(state) == ["001"]
@@ -1061,13 +1061,13 @@ def test_start_at_the_cap_refuses_a_commit_made_after_the_sign_off(
     guard. The window the sign-off opened is used first, so this is the
     refusal at the end of it."""
     signed = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, signed)
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     commit(repo, "b")
 
     with pytest.raises(_review.RoundCapReached):
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
 
 
 def test_start_at_the_cap_allows_a_clean_merge_of_main_after_the_sign_off(
@@ -1078,13 +1078,13 @@ def test_start_at_the_cap_allows_a_clean_merge_of_main_after_the_sign_off(
     The guard allows that PR, and `review start` has to agree. Checking the
     head would ask the user for a sign-off they already gave."""
     signed = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, signed)
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     push_to_main(tmp_path, repo, "from-main")
     git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert started.run is None
     assert started.sign_off == (signed,)
@@ -1101,16 +1101,16 @@ def test_start_at_the_cap_names_every_sign_off_when_two_cover_the_range_together
     base = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "branch", "--show-current")
     person = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, person)
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
     _review.agent_sign_off(state, agent, person)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert started.run is None
     assert started.sign_off == (person, agent)
@@ -1153,7 +1153,7 @@ def test_start_holds_the_group_lock_from_the_count_until_the_run_is_written(
     monkeypatch.setattr(_review, "runs_started", counting)
     monkeypatch.setattr(_review, "write_atomic", writing)
 
-    _review.start(repo, same_folder(state), SECURITY, cap=3)
+    _review.start(repo, folders_of(state), SECURITY, cap=3)
 
     assert held == [True, True]
 
@@ -1162,10 +1162,10 @@ def test_start_past_a_lowered_cap_refuses(repo: Path, state: Path) -> None:
     """The trunk can lower the cap below a count the branch already reached."""
     commit(repo, "a")
     for _ in range(3):
-        _review.start(repo, same_folder(state), SECURITY, cap=9)
+        _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     with pytest.raises(_review.RoundCapReached) as refused:
-        _review.start(repo, same_folder(state), SECURITY, cap=2)
+        _review.start(repo, folders_of(state), SECURITY, cap=2)
 
     assert (refused.value.rounds, refused.value.cap) == (3, 2)
 
@@ -1176,7 +1176,7 @@ def test_start_under_a_cap_of_zero_refuses_any_commit_without_a_sign_off(
     commit(repo, "a")
 
     with pytest.raises(_review.RoundCapReached) as refused:
-        _review.start(repo, same_folder(state), SECURITY, cap=0)
+        _review.start(repo, folders_of(state), SECURITY, cap=0)
 
     assert (refused.value.rounds, refused.value.cap) == (0, 0)
     assert run_folders(state) == []
@@ -1190,7 +1190,7 @@ def test_start_under_a_cap_of_zero_allows_a_signed_off_range(
     head = commit(repo, "a")
     _review.sign_off(state, head)
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=0)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=0)
 
     assert started.run is None and started.sign_off == (head,) and started.rounds == 0
 
@@ -1209,9 +1209,9 @@ def test_a_sign_off_records_each_groups_round_count(repo: Path, state: Path) -> 
     and nothing else holds that number once more rounds start
     (`725-sign-off-records-round-counts`)."""
     head = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
-    _review.start(repo, same_folder(state), CODE, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), CODE, cap=9)
 
     _review.sign_off(state, head)
 
@@ -1226,7 +1226,7 @@ def test_a_sign_off_logs_the_counts_it_recorded(repo: Path, state: Path) -> None
     trace, and the event log is that trace, as it is for a deleted run record.
     Before the panel on #725, the event carried the sha alone."""
     head = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     _review.sign_off(state, head)
 
@@ -1259,7 +1259,7 @@ def test_a_sign_off_counts_the_issues_tally_when_the_branch_has_no_runs(
     other = tmp_path / "other-state"
     other.mkdir()
     for _ in range(2):
-        _review.start(repo, same_folder(other), SECURITY, cap=9, rounds_dir=issue)
+        _review.start(repo, folders_of(other), SECURITY, cap=9, rounds_dir=issue)
 
     _review.sign_off(state, head, _review.round_counts(state, issue))
 
@@ -1299,7 +1299,7 @@ def test_a_recorded_count_above_the_current_count_counts_the_whole_branch(
     of 0 on every start, and the cap would never apply to that group (PR-005
     in the plan review)."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
     write_sign_off(state, {"sha": "a" * 40, "at": "x", "rounds": {"security": 99}})
 
     assert _review.rounds_in_window(state, "security", None) == 1
@@ -1316,16 +1316,16 @@ def test_a_sign_off_at_the_cap_gives_the_group_three_more_rounds(
     for name in ("a2", "a3"):
         complete(repo, state)
         commit(repo, name)
-    _review.start(repo, same_folder(state), SECURITY, cap=3)
+    _review.start(repo, folders_of(state), SECURITY, cap=3)
     b = commit(repo, "b")
     with pytest.raises(_review.RoundCapReached):
-        _review.start(repo, same_folder(state), SECURITY, cap=3)
+        _review.start(repo, folders_of(state), SECURITY, cap=3)
 
     _review.sign_off(state, b)
 
     windows = []
     for name in ("c", "d", None):
-        started = _review.start(repo, same_folder(state), SECURITY, cap=3)
+        started = _review.start(repo, folders_of(state), SECURITY, cap=3)
         assert started.run is not None and started.since == b
         windows.append(started.rounds)
         if name:
@@ -1333,7 +1333,7 @@ def test_a_sign_off_at_the_cap_gives_the_group_three_more_rounds(
     assert windows == [0, 1, 2]
     commit(repo, "e")
     with pytest.raises(_review.RoundCapReached) as refused:
-        _review.start(repo, same_folder(state), SECURITY, cap=3)
+        _review.start(repo, folders_of(state), SECURITY, cap=3)
     assert refused.value.since == b
     assert f"since the sign-off at {b[:7]}" in str(refused.value)
 
@@ -1348,9 +1348,9 @@ def test_start_reads_the_sign_off_once_so_a_new_one_mid_start_cant_skip_its_roun
     sign-off had granted. Reading the file once gives the old sign-off whole,
     so `start` refuses and the next call sees the new one (#727)."""
     a = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, a)
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     b = commit(repo, "b")
 
     real = _review._read_json
@@ -1365,11 +1365,11 @@ def test_start_reads_the_sign_off_once_so_a_new_one_mid_start_cant_skip_its_roun
 
     monkeypatch.setattr(_review, "_read_json", read_then_sign_off)
     with pytest.raises(_review.RoundCapReached):
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
     assert signed_mid_start == [b]
 
     monkeypatch.setattr(_review, "_read_json", real)
-    started = _review.start(repo, same_folder(state), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=1)
     assert started.run is not None and started.since == b
 
 
@@ -1379,15 +1379,15 @@ def test_a_second_sign_off_with_no_rounds_between_leaves_the_same_window(
     """Windows don't stack, so signing off twice in a row can't buy more
     rounds than the cap."""
     a = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, a)
     _review.sign_off(state, a)
 
     assert _review.rounds_in_window(state, "security", None) == 0
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     commit(repo, "b")
     with pytest.raises(_review.RoundCapReached):
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
 
 
 def test_a_group_with_no_runs_at_the_sign_off_counts_its_window_from_zero(
@@ -1396,10 +1396,10 @@ def test_a_group_with_no_runs_at_the_sign_off_counts_its_window_from_zero(
     """A group the sign-off left out still names the sign-off, since its window
     does start there."""
     a = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, a)
 
-    started = _review.start(repo, same_folder(state), CODE, cap=1)
+    started = _review.start(repo, folders_of(state), CODE, cap=1)
 
     assert started.run is not None
     assert started.rounds == 0 and started.since == a
@@ -1409,13 +1409,13 @@ def test_a_cap_lowered_after_the_sign_off_shrinks_the_window(repo: Path, state: 
     """The sign-off stores counts and never the cap, so the window is whatever
     cap `start` is handed when it runs (FR-006)."""
     a = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=3)
+    _review.start(repo, folders_of(state), SECURITY, cap=3)
     _review.sign_off(state, a)
-    _review.start(repo, same_folder(state), SECURITY, cap=3)
+    _review.start(repo, folders_of(state), SECURITY, cap=3)
     commit(repo, "b")
 
     with pytest.raises(_review.RoundCapReached) as refused:
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert (refused.value.rounds, refused.value.cap) == (1, 1)
 
@@ -1427,12 +1427,12 @@ def test_a_sign_off_from_an_older_wfctl_counts_the_whole_branch(
     user signs off again, and the refusal keeps today's wording, since its
     count is the whole branch's (SC-003)."""
     a = commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     write_sign_off(state, {"sha": a, "at": "2026-11-05T00:00:00+00:00"})
     commit(repo, "b")
 
     with pytest.raises(_review.RoundCapReached) as refused:
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     assert refused.value.since is None
     assert "on this branch" in str(refused.value)
@@ -1446,12 +1446,12 @@ def test_start_ignores_a_sign_off_for_a_commit_the_repository_never_saw(
     crashing at the cap. The window the sign-off opened is used first, since
     the cover check runs only at the cap."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
     _review.sign_off(state, "0" * 40)
-    _review.start(repo, same_folder(state), SECURITY, cap=1)
+    _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     with pytest.raises(_review.RoundCapReached):
-        _review.start(repo, same_folder(state), SECURITY, cap=1)
+        _review.start(repo, folders_of(state), SECURITY, cap=1)
 
 
 @pytest.mark.parametrize(("rounds", "cap", "message"), [
@@ -1479,13 +1479,13 @@ def test_check_completes_a_run_only_when_every_reviewer_reported(
     whether a PR can open. Only wfctl's own reading of the reports moves it
     (SC-002)."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     before = (started.run.path / "run.json").read_text()
 
     for r in started.expected:
-        (started.run.path / f"{r}.md").write_text(report(started.head))
-    checked = _review.check(same_folder(state), "security")
+        started.run.new_file(f"{r}.md").write_text(report(started.head))
+    checked = _review.check(folders_of(state), "security")
 
     assert checked.complete
     after = json.loads((started.run.path / "run.json").read_text())
@@ -1512,15 +1512,15 @@ def test_one_uncounted_report_leaves_the_run_incomplete(
     reviewer that never wrote, one cut off, and one that read the wrong
     commit."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     head = started.head[:7]
     for r in ("s1", "s2"):
-        (started.run.path / f"{r}.md").write_text(report(started.head))
+        started.run.new_file(f"{r}.md").write_text(report(started.head))
     if text is not None:
-        (started.run.path / "s3.md").write_text(text.format(head=head))
+        started.run.new_file("s3.md").write_text(text.format(head=head))
 
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert not checked.complete
     assert checked.missing == 1
@@ -1539,11 +1539,11 @@ def test_a_config_change_after_start_does_not_change_who_is_expected(
         {"group": "security", "reviewers": [{"name": "claude", "count": 1}]},
     ]}}))
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
-    (started.run.path / "s1.md").write_text(report(started.head))
+    started.run.new_file("s1.md").write_text(report(started.head))
 
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert [e.id for e in checked.entries] == ["s1", "s2", "s3"]
     assert not checked.complete
@@ -1556,16 +1556,16 @@ def test_a_new_start_after_an_incomplete_run_opens_the_next_from_the_same_base(
     reports toward run 2 would let a panel complete with reviewers from two
     different rounds."""
     commit(repo, "a")
-    first = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    first = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert first.run is not None
     for r in ("s1", "s2", "s3"):
-        (first.run.path / f"{r}.md").write_text(report(first.head))
+        first.run.new_file(f"{r}.md").write_text(report(first.head))
 
-    second = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    second = _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert second.run is not None and second.run.number == 2
     assert second.base == first.base
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
     assert checked.run.number == 2
     assert not checked.complete
     assert [e.note for e in checked.entries] == ["no report"] * 3
@@ -1578,13 +1578,13 @@ def test_a_commit_added_while_reviewers_read_leaves_the_run_incomplete(
     is one none of them read. The run's head is the one the reports have to
     name, and the next run covers the new commit."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     later = commit(repo, "b")
     for r in started.expected:
-        (started.run.path / f"{r}.md").write_text(report(later))
+        started.run.new_file(f"{r}.md").write_text(report(later))
 
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert not checked.complete
     assert {e.note for e in checked.entries} == {f"names {later[:7]}, not {started.head[:7]}"}
@@ -1613,7 +1613,7 @@ def test_checking_a_complete_run_again_changes_nothing(repo: Path, state: Path) 
     record = (started.run.path / "run.json").read_text()
     last = (state / "reviews/security/last-reviewed.json").read_text()
 
-    assert _review.check(same_folder(state), "security").complete
+    assert _review.check(folders_of(state), "security").complete
 
     assert (started.run.path / "run.json").read_text() == record
     assert (state / "reviews/security/last-reviewed.json").read_text() == last
@@ -1629,9 +1629,9 @@ def test_a_complete_run_stays_complete_when_a_report_changes_later(
     commit(repo, "a")
     started = complete(repo, state)
     assert started.run is not None
-    (started.run.path / "s2.md").unlink()
+    started.run.new_file("s2.md").unlink()
 
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert checked.complete
     assert checked.missing == 1
@@ -1641,7 +1641,7 @@ def test_a_complete_run_stays_complete_when_a_report_changes_later(
 def test_check_with_no_run_raises_naming_the_group(state: Path) -> None:
     """There is nothing to judge, and the fix is to start one."""
     with pytest.raises(_review.NoRun):
-        _review.check(same_folder(state), "security")
+        _review.check(folders_of(state), "security")
 
 
 def test_a_half_written_last_reviewed_file_is_an_error_naming_it(
@@ -1655,7 +1655,7 @@ def test_a_half_written_last_reviewed_file_is_an_error_naming_it(
     path.write_text('{"sha": "9f8e')
 
     with pytest.raises(_review.ReviewError) as raised:
-        _review.start(repo, same_folder(state), SECURITY, cap=9)
+        _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert str(path) in str(raised.value)
 
 
@@ -1679,7 +1679,7 @@ def test_the_review_modules_load_neither_typer_nor_rich() -> None:
 
 
 def _relay(state: Path, rid: str, reason: str, text: str) -> str:
-    return _review.relay(same_folder(state), [SECURITY], rid, reason, text)
+    return _review.relay(folders_of(state), [SECURITY], rid, reason, text)
 
 
 def test_a_relayed_report_naming_the_head_counts_and_shows_its_reason(
@@ -1689,13 +1689,13 @@ def test_a_relayed_report_naming_the_head_counts_and_shows_its_reason(
     roster line is where a person sees that it was relayed, and why
     (`622-blocked-reviewer-relays-report.md`, Verification)."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     for rid in ("s1", "s3"):
-        (started.run.path / f"{rid}.md").write_text(report(started.head))
+        started.run.new_file(f"{rid}.md").write_text(report(started.head))
 
     _relay(state, "s2", "write denied", report(started.head))
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert checked.complete
     assert _review.roster_lines(checked.entries) == [
@@ -1709,13 +1709,13 @@ def test_a_relayed_report_is_saved_under_a_header_then_verbatim(
     """The header is what tells a relay apart from a report the reviewer wrote,
     and the body has to arrive word for word to be judged as the reviewer's."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     body = report(started.head) + "\n  trailing indent kept\n"
 
     _relay(state, "s2", "write   denied\n", body)
 
-    saved = (started.run.path / "s2.md").read_text()
+    saved = started.run.new_file("s2.md").read_text()
     header, rest = saved.split("\n\n", 1)
     reason, at = header.split("\n")
     assert reason == "Relayed: write denied"
@@ -1731,16 +1731,16 @@ def test_a_relay_with_no_reason_is_refused_and_the_run_stays_incomplete(
     the coordinator saw. One without a reason is a report the coordinator wrote
     for a reviewer, with nothing to show it."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     for rid in ("s1", "s3"):
-        (started.run.path / f"{rid}.md").write_text(report(started.head))
+        started.run.new_file(f"{rid}.md").write_text(report(started.head))
 
     with pytest.raises(_review.RelayRefused):
         _relay(state, "s2", reason, report(started.head))
 
-    assert not (started.run.path / "s2.md").exists()
-    assert not _review.check(same_folder(state), "security").complete
+    assert not started.run.new_file("s2.md").exists()
+    assert not _review.check(folders_of(state), "security").complete
 
 
 def test_a_relayed_report_naming_an_older_commit_does_not_count(
@@ -1750,12 +1750,12 @@ def test_a_relayed_report_naming_an_older_commit_does_not_count(
     code the branch no longer has."""
     older = commit(repo, "a")
     commit(repo, "b")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
 
     _relay(state, "s2", "write denied", report(older))
 
-    entry = next(e for e in _review.check(same_folder(state), "security").entries if e.id == "s2")
+    entry = next(e for e in _review.check(folders_of(state), "security").entries if e.id == "s2")
     assert not entry.counted
     assert entry.note == f"names {older[:7]}, not {started.head[:7]}"
 
@@ -1764,7 +1764,7 @@ def test_a_relay_appends_its_event(repo: Path, state: Path) -> None:
     """A restarted session reads `events.jsonl` to learn what happened, and a
     relay is the one report a coordinator handed in for someone else."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     _relay(state, "s2", "write denied", report(started.head))
 
@@ -1793,7 +1793,7 @@ def test_a_model_whose_command_is_not_on_path_is_recorded_unavailable(
     reviewer it would rather skip unavailable (research.md R7)."""
     commit(repo, "a")
 
-    started = _review.start(repo, same_folder(state), MIXED, which=lambda _: None, cap=9)
+    started = _review.start(repo, folders_of(state), MIXED, which=lambda _: None, cap=9)
 
     assert started.run is not None
     reviewers = json.loads((started.run.path / "run.json").read_text())["reviewers"]
@@ -1810,12 +1810,12 @@ def test_a_run_completes_on_the_reviewers_that_could_run(repo: Path, state: Path
     """A repository that lists Codex shouldn't be stuck on a machine without
     it, and the roster still names the reviewers that were left out."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), MIXED, which=lambda _: None, cap=9)
+    started = _review.start(repo, folders_of(state), MIXED, which=lambda _: None, cap=9)
     assert started.run is not None
     for rid in ("s1", "s2"):
-        (started.run.path / f"{rid}.md").write_text(report(started.head))
+        started.run.new_file(f"{rid}.md").write_text(report(started.head))
 
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert checked.complete
     assert _review.roster_lines(checked.entries)[2:] == [
@@ -1831,11 +1831,11 @@ def test_a_run_where_no_reviewer_can_run_is_written_and_never_completes(
     forbids. A person installs the model or signs off instead."""
     commit(repo, "a")
 
-    started = _review.start(repo, same_folder(state), ONLY_CODEX, which=lambda _: None, cap=9)
+    started = _review.start(repo, folders_of(state), ONLY_CODEX, which=lambda _: None, cap=9)
 
     assert started.run is not None
     assert started.expected == []
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
     assert not checked.complete
     assert checked.expected == 0
     assert not (state / "reviews/security/last-reviewed.json").exists()
@@ -1847,10 +1847,10 @@ def test_a_model_on_path_that_writes_no_report_reads_as_no_report(
     """Codex installed but not logged in fails when it runs. That's a missing
     report, not an unavailable model, so the run waits for it."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), ONLY_CODEX, which=lambda _: "/bin/codex", cap=9)
+    started = _review.start(repo, folders_of(state), ONLY_CODEX, which=lambda _: "/bin/codex", cap=9)
     assert started.run is not None
 
-    checked = _review.check(same_folder(state), "security")
+    checked = _review.check(folders_of(state), "security")
 
     assert not checked.complete
     assert [(e.id, e.note) for e in checked.entries] == [("s1", "no report")]
@@ -1861,7 +1861,7 @@ def test_claude_has_no_command_and_is_always_available(repo: Path, state: Path) 
     and a `which` that finds nothing mustn't mark it unavailable."""
     commit(repo, "a")
 
-    started = _review.start(repo, same_folder(state), SECURITY, which=lambda _: None, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, which=lambda _: None, cap=9)
 
     assert started.expected == ["s1", "s2", "s3"]
     assert started.unavailable == {}
@@ -1875,13 +1875,13 @@ def test_a_run_folder_with_no_run_record_is_passed_over(repo: Path, state: Path)
     latest run, it failed every `start`, `check` and `relay` on the group until
     someone deleted it by hand."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
     (state / "reviews/security/runs/002").mkdir()
 
-    assert _review.check(same_folder(state), "security").run.number == 1
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    assert _review.check(folders_of(state), "security").run.number == 1
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None and started.run.number == 3
-    assert _review.check(same_folder(state), "security").run.number == 3
+    assert _review.check(folders_of(state), "security").run.number == 3
 
 
 def test_runs_started_is_zero_for_a_group_that_never_started(state: Path) -> None:
@@ -1894,10 +1894,10 @@ def test_runs_started_counts_a_run_that_never_completed(repo: Path, state: Path)
     agent start runs it never finishes without ever reaching the cap."""
     commit(repo, "a")
     for _ in range(3):
-        _review.start(repo, same_folder(state), SECURITY, cap=9)
+        _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert _review.runs_started(state, "security") == 3
-    assert not _review.check(same_folder(state), "security").complete
+    assert not _review.check(folders_of(state), "security").complete
 
 
 def test_runs_started_skips_a_folder_with_no_run_record(repo: Path, state: Path) -> None:
@@ -1905,12 +1905,12 @@ def test_runs_started_skips_a_folder_with_no_run_record(repo: Path, state: Path)
     passes it over. If the count used another rule, it and the next run number
     could disagree about how many runs there have been."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
     (state / "reviews/security/runs/002").mkdir()
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert _review.runs_started(state, "security") == 2
-    latest = _review.latest_run(same_folder(state), "security")
+    latest = _review.latest_run(folders_of(state), "security")
     assert latest is not None and latest.number == 3
 
 
@@ -1918,7 +1918,7 @@ def test_runs_started_ignores_a_name_that_is_not_a_run_number(repo: Path, state:
     """`latest_run` reads only digit names, so a stray folder or file under
     `runs/` is no round."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
     (state / "reviews/security/runs/notes").mkdir()
     (state / "reviews/security/runs/notes/run.json").write_text("{}")
 
@@ -1933,10 +1933,10 @@ def test_a_completion_cut_off_partway_is_finished_by_the_next_check(
     `last-reviewed.json` was written would leave a run every later `check`
     calls complete, with the last reviewed commit never moved."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     for r in started.expected:
-        (started.run.path / f"{r}.md").write_text(report(started.head))
+        started.run.new_file(f"{r}.md").write_text(report(started.head))
     real = _review.write_atomic
 
     def fail_on(path: Path, content: str, newline: str | None = None) -> None:
@@ -1946,10 +1946,10 @@ def test_a_completion_cut_off_partway_is_finished_by_the_next_check(
 
     monkeypatch.setattr(_review, "write_atomic", fail_on)
     with pytest.raises(OSError):
-        _review.check(same_folder(state), "security")
+        _review.check(folders_of(state), "security")
     monkeypatch.setattr(_review, "write_atomic", real)
 
-    assert _review.check(same_folder(state), "security").complete
+    assert _review.check(folders_of(state), "security").complete
     assert json.loads((started.run.path / "run.json").read_text())["completed_at"]
     assert _review.last_reviewed(state, "security") == started.head
 
@@ -1960,13 +1960,13 @@ def test_a_report_that_cannot_be_read_is_a_reason_rather_than_a_traceback(
     """The roster is where a person learns which report to fix, and a
     traceback hides the other reviewers' lines."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
-    unreadable = started.run.path / "s1.md"
+    unreadable = started.run.new_file("s1.md")
     unreadable.write_text(report(started.head))
     unreadable.chmod(0)
     try:
-        entries = _review.check(same_folder(state), "security").entries
+        entries = _review.check(folders_of(state), "security").entries
     finally:
         unreadable.chmod(0o600)
 
@@ -2036,7 +2036,7 @@ def test_a_quoted_program_path_is_looked_up_whole(repo: Path, state: Path) -> No
     group = Group("security", "reviewing-security",
                   (Reviewer("s1", "codex", '"/opt/my tools/codex" exec'),))
 
-    _review.start(repo, same_folder(state), group, which=lambda p: seen.append(p) or p, cap=9)
+    _review.start(repo, folders_of(state), group, which=lambda p: seen.append(p) or p, cap=9)
 
     assert seen == ["/opt/my tools/codex"]
 
@@ -2678,7 +2678,7 @@ def test_a_relay_whose_letter_matches_two_groups_names_the_one_to_rename(state: 
     could save a report into the wrong run (PR-025)."""
     with pytest.raises(_review.RelayRefused) as refused:
         _review.relay(
-            same_folder(state), [SECURITY, MONEY_RULES, MONEY], "m2", "write denied", "text",
+            folders_of(state), [SECURITY, MONEY_RULES, MONEY], "m2", "write denied", "text",
             trunk="main", required={"money-rules"},
         )
 
@@ -2692,7 +2692,7 @@ def test_a_relay_whose_letter_matches_two_groups_names_the_one_to_rename(state: 
 def test_a_relay_matching_two_groups_neither_required_asks_to_rename_one(state: Path) -> None:
     with pytest.raises(_review.RelayRefused, match=r"^reviewer m2 matches two groups, "
                        r"money-rules and money; rename one in wfctl.json$"):
-        _review.relay(same_folder(state), [MONEY_RULES, MONEY], "m2", "write denied", "text")
+        _review.relay(folders_of(state), [MONEY_RULES, MONEY], "m2", "write denied", "text")
 
 
 # --- coverage at HEAD, shared by the guard and status --------------------------
@@ -2835,14 +2835,14 @@ def test_coverage_for_status_caps_the_last_allowed_round_while_it_runs(
     push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     commit(repo, "a")
-    started = _review.start(repo, same_folder(head_state(repo)), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(head_state(repo)), SECURITY, cap=1)
     assert started.run is not None
 
     coverage = _review.pending_at_head(repo, "637-x", for_status=True)
 
     assert "security" in coverage.capped
     with pytest.raises(_review.RoundCapReached):
-        _review.start(repo, same_folder(head_state(repo)), SECURITY, cap=1)
+        _review.start(repo, folders_of(head_state(repo)), SECURITY, cap=1)
 
 
 def test_coverage_for_status_caps_a_last_round_that_started_before_head(
@@ -2853,7 +2853,7 @@ def test_coverage_for_status_caps_a_last_round_that_started_before_head(
     push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     commit(repo, "a")
-    started = _review.start(repo, same_folder(head_state(repo)), SECURITY, cap=1)
+    started = _review.start(repo, folders_of(head_state(repo)), SECURITY, cap=1)
     assert started.run is not None
     commit(repo, "b")
 
@@ -2886,7 +2886,7 @@ def test_coverage_for_status_agrees_with_start_at_every_count_after_a_sign_off(
     rounds_dir = _paths.resolve_round_dir(repo, "637-x")
     commit(repo, "a")
     for _ in range(3):
-        _review.start(repo, same_folder(agent_dir), SECURITY, cap=3, rounds_dir=rounds_dir)
+        _review.start(repo, folders_of(agent_dir), SECURITY, cap=3, rounds_dir=rounds_dir)
     signed = commit(repo, "b")
     _review.sign_off(agent_dir, signed, _review.round_counts(agent_dir, rounds_dir))
 
@@ -2894,7 +2894,7 @@ def test_coverage_for_status_agrees_with_start_at_every_count_after_a_sign_off(
         commit(repo, f"after-{step}")
         capped = "security" in _review.pending_at_head(repo, "637-x", for_status=True).capped
         try:
-            _review.start(repo, same_folder(agent_dir), SECURITY, cap=3, rounds_dir=rounds_dir)
+            _review.start(repo, folders_of(agent_dir), SECURITY, cap=3, rounds_dir=rounds_dir)
             refused = False
         except _review.RoundCapReached:
             refused = True
@@ -2974,7 +2974,7 @@ def test_coverage_for_status_keeps_the_agent_from_signing_while_the_last_round_i
     agent_dir = head_state(repo)
     evidence.grant_auto_approve(agent_dir, True)
     commit(repo, "a")
-    _review.start(repo, same_folder(agent_dir), SECURITY, cap=1)
+    _review.start(repo, folders_of(agent_dir), SECURITY, cap=1)
 
     coverage = _review.pending_at_head(repo, "637-x", for_status=True)
 
@@ -3001,7 +3001,7 @@ def test_coverage_for_status_ignores_an_open_run_in_a_group_that_owes_nothing(
     agent_dir = head_state(repo)
     evidence.grant_auto_approve(agent_dir, True)
     a = commit(repo, "a")
-    _review.start(repo, same_folder(agent_dir), RABBIT, cap=1)
+    _review.start(repo, folders_of(agent_dir), RABBIT, cap=1)
     _review.first_sign_off(agent_dir, a, "rabbit")
     b = commit(repo, "b")
     complete(repo, agent_dir, SECURITY)
@@ -3033,7 +3033,7 @@ def test_coverage_for_status_answers_no_when_a_state_file_cant_be_read(
     _review.agent_sign_off(agent_dir, commit(repo, "b"), None)
     _review.sign_off_path(agent_dir).write_text("{not json")
 
-    assert not _review.agent_may_sign(same_folder(agent_dir), [SECURITY], ())
+    assert not _review.agent_may_sign(folders_of(agent_dir), [SECURITY], ())
 
 
 def test_coverage_for_the_guard_reads_no_caps_and_creates_no_tally_folder(
@@ -3297,7 +3297,7 @@ def test_start_refuses_another_group_before_the_first_group_has_reviewed(
     commit(repo, "a")
 
     with pytest.raises(_review.FirstGroupPending) as raised:
-        _review.start(repo, same_folder(state), SECURITY, cap=9, groups=FIRST_PANEL)
+        _review.start(repo, folders_of(state), SECURITY, cap=9, groups=FIRST_PANEL)
 
     assert (raised.value.first, raised.value.group) == ("rabbit", "security")
     assert not (state / "reviews" / "security").exists()
@@ -3308,10 +3308,10 @@ def test_start_refuses_while_the_first_groups_run_is_incomplete(
 ) -> None:
     """Scenario 3: a run that hasn't completed has no last reviewed commit."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), RABBIT, cap=9, groups=FIRST_PANEL)
+    _review.start(repo, folders_of(state), RABBIT, cap=9, groups=FIRST_PANEL)
 
     with pytest.raises(_review.FirstGroupPending):
-        _review.start(repo, same_folder(state), SECURITY, cap=9, groups=FIRST_PANEL)
+        _review.start(repo, folders_of(state), SECURITY, cap=9, groups=FIRST_PANEL)
 
 
 def test_start_runs_another_group_once_the_first_group_has_reviewed(
@@ -3323,8 +3323,8 @@ def test_start_runs_another_group_once_the_first_group_has_reviewed(
     complete(repo, state, RABBIT)
     commit(repo, "b")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9, groups=FIRST_PANEL)
-    again = _review.start(repo, same_folder(state), RABBIT, cap=9, groups=FIRST_PANEL)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9, groups=FIRST_PANEL)
+    again = _review.start(repo, folders_of(state), RABBIT, cap=9, groups=FIRST_PANEL)
 
     assert started.run is not None
     assert again.run is not None
@@ -3343,7 +3343,7 @@ def test_start_refuses_when_the_first_groups_review_reached_the_trunk(
     commit(repo, "b")
 
     with pytest.raises(_review.FirstGroupPending):
-        _review.start(repo, same_folder(state), SECURITY, cap=9, groups=FIRST_PANEL)
+        _review.start(repo, folders_of(state), SECURITY, cap=9, groups=FIRST_PANEL)
 
 
 def test_a_capped_group_gets_the_first_group_refusal_rather_than_the_cap_one(
@@ -3355,7 +3355,7 @@ def test_a_capped_group_gets_the_first_group_refusal_rather_than_the_cap_one(
     commit(repo, "a")
 
     with pytest.raises(_review.FirstGroupPending):
-        _review.start(repo, same_folder(state), SECURITY, cap=0, groups=FIRST_PANEL)
+        _review.start(repo, folders_of(state), SECURITY, cap=0, groups=FIRST_PANEL)
 
 
 def test_a_first_group_sign_off_releases_the_first_group_and_no_other(
@@ -3393,7 +3393,7 @@ def test_a_first_group_sign_off_leaves_the_ordinary_sign_off_and_round_windows(
     """FR-006a. It decides nothing about the other groups, so it opens no new
     round window for them."""
     commit(repo, "a")
-    _review.start(repo, same_folder(state), RABBIT, cap=9, groups=FIRST_PANEL)
+    _review.start(repo, folders_of(state), RABBIT, cap=9, groups=FIRST_PANEL)
     b = commit(repo, "b")
     _review.first_sign_off(state, b, "rabbit")
 
@@ -3411,7 +3411,7 @@ def test_start_runs_another_group_after_a_first_group_sign_off(
     b = commit(repo, "b")
     _review.first_sign_off(state, b, "rabbit")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9, groups=FIRST_PANEL)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9, groups=FIRST_PANEL)
 
     assert started.run is not None
 
@@ -3458,15 +3458,15 @@ def complete_with(
     """`complete`, with `findings[rid]` written above that reviewer's verdict.
     The verdict is `Request changes` for a reviewer with findings and
     `Approve` for one without, unless `verdict` names one for every report."""
-    started = _review.start(repo, same_folder(state), group, cap=9)
+    started = _review.start(repo, folders_of(state), group, cap=9)
     assert started.run is not None
     for r in started.expected:
         body = findings.get(r, "No findings.")
         said = verdict or ("Request changes" if r in findings else "Approve")
-        (started.run.path / f"{r}.md").write_text(
+        started.run.new_file(f"{r}.md").write_text(
             f"Reviewed: {started.head[:7]}\n\n{body}\n\nVerdict: {said}\n"
         )
-    assert _review.check(same_folder(state), group.name).complete
+    assert _review.check(folders_of(state), group.name).complete
     return started
 
 
@@ -3509,7 +3509,7 @@ def test_a_blocker_in_the_last_completed_run_is_found(
     commit(repo, "a")
     started = complete_with(repo, state, group, {"s2" if group is not CODE else "c2": line})
 
-    found = _review.last_run_blocker(same_folder(state), group)
+    found = _review.last_run_blocker(folders_of(state), group)
 
     assert found is not None
     assert (found.run, found.reviewer, found.line) == (
@@ -3532,7 +3532,7 @@ def test_prose_and_other_severities_are_not_blockers(
     commit(repo, "a")
     complete_with(repo, state, group, {f"{group.name[0]}1": line}, verdict="Approve")
 
-    assert _review.last_run_blocker(same_folder(state), group) is None
+    assert _review.last_run_blocker(folders_of(state), group) is None
 
 
 def test_a_security_report_asking_for_changes_is_a_blocker(repo: Path, state: Path) -> None:
@@ -3543,7 +3543,7 @@ def test_a_security_report_asking_for_changes_is_a_blocker(repo: Path, state: Pa
     commit(repo, "a")
     started = complete_with(repo, state, SECURITY, {"s2": "A finding, in prose."})
 
-    found = _review.last_run_blocker(same_folder(state), SECURITY)
+    found = _review.last_run_blocker(folders_of(state), SECURITY)
 
     assert found is not None
     assert (found.run, found.reviewer, found.line) == (
@@ -3564,14 +3564,14 @@ def test_every_verdict_form_judge_counts_is_read_as_a_change_request(
     labelled verdict counts and its change request is missed (security
     review s1 and s2, round 2, on #905)."""
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
     assert started.run is not None
     for r in started.expected:
         body = f"A finding, in prose.\n\n{ending}" if r == "s1" else "No findings.\n\nVerdict: Approve"
-        (started.run.path / f"{r}.md").write_text(f"Reviewed: {started.head[:7]}\n\n{body}\n")
-    assert _review.check(same_folder(state), "security").complete
+        started.run.new_file(f"{r}.md").write_text(f"Reviewed: {started.head[:7]}\n\n{body}\n")
+    assert _review.check(folders_of(state), "security").complete
 
-    found = _review.last_run_blocker(same_folder(state), SECURITY)
+    found = _review.last_run_blocker(folders_of(state), SECURITY)
 
     assert found is not None and found.reviewer == "s1"
 
@@ -3582,7 +3582,7 @@ def test_a_code_report_asking_for_changes_is_not_a_blocker(repo: Path, state: Pa
     commit(repo, "a")
     complete_with(repo, state, CODE, {"c1": "WARNING x.py:L1 — rename this"})
 
-    assert _review.last_run_blocker(same_folder(state), CODE) is None
+    assert _review.last_run_blocker(folders_of(state), CODE) is None
 
 
 def test_only_the_latest_completed_run_is_read(repo: Path, state: Path) -> None:
@@ -3594,9 +3594,9 @@ def test_only_the_latest_completed_run_is_read(repo: Path, state: Path) -> None:
     commit(repo, "b")
     complete_with(repo, state, CODE, {})
     commit(repo, "c")
-    _review.start(repo, same_folder(state), CODE, cap=9)
+    _review.start(repo, folders_of(state), CODE, cap=9)
 
-    assert _review.last_run_blocker(same_folder(state), CODE) is None
+    assert _review.last_run_blocker(folders_of(state), CODE) is None
 
 
 def test_a_run_before_the_persons_sign_off_is_not_read(repo: Path, state: Path) -> None:
@@ -3606,7 +3606,7 @@ def test_a_run_before_the_persons_sign_off_is_not_read(repo: Path, state: Path) 
     blocked = complete_with(repo, state, CODE, {"c1": "BLOCKER x.py:L1 — broken"})
     _review.sign_off(state, blocked.head)
 
-    assert _review.last_run_blocker(same_folder(state), CODE) is None
+    assert _review.last_run_blocker(folders_of(state), CODE) is None
 
 
 # --- PR #996 review: the blocker scan -----------------------------------------------
@@ -3639,9 +3639,9 @@ def test_a_completed_run_missing_a_report_stops_the_agents_sign_off(
     a blocker does (PR #996 review)."""
     commit(repo, "a")
     started = complete_with(repo, state, SECURITY, {})
-    (started.run.path / "s2.md").unlink()
+    started.run.new_file("s2.md").unlink()
 
-    found = _review.last_run_blocker(same_folder(state), SECURITY)
+    found = _review.last_run_blocker(folders_of(state), SECURITY)
 
     assert found is not None
     assert (found.run, found.reviewer, found.line) == (
@@ -3656,9 +3656,9 @@ def test_a_completed_run_with_a_report_that_no_longer_counts_stops_the_sign_off(
     can't be read from it any more."""
     commit(repo, "a")
     started = complete_with(repo, state, CODE, {})
-    (started.run.path / "c1.md").write_text("")
+    started.run.new_file("c1.md").write_text("")
 
-    found = _review.last_run_blocker(same_folder(state), CODE)
+    found = _review.last_run_blocker(folders_of(state), CODE)
 
     assert found is not None
     assert (found.reviewer, found.line) == ("c1", "no report that counts: no Reviewed: line")
@@ -3673,14 +3673,14 @@ def test_an_unavailable_reviewer_needs_no_report(
         Reviewer("c1", "claude", None), Reviewer("c2", "nonesuch", "nonesuch-cli"),
     ))
     commit(repo, "a")
-    started = _review.start(repo, same_folder(state), group, cap=9)
+    started = _review.start(repo, folders_of(state), group, cap=9)
     assert started.run is not None
-    (started.run.path / "c1.md").write_text(
+    started.run.new_file("c1.md").write_text(
         f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
     )
-    assert _review.check(same_folder(state), "code").complete
+    assert _review.check(folders_of(state), "code").complete
 
-    assert _review.last_run_blocker(same_folder(state), group) is None
+    assert _review.last_run_blocker(folders_of(state), group) is None
 
 
 def test_a_sign_off_count_from_the_issue_doesnt_hide_this_branchs_runs(
@@ -3702,7 +3702,7 @@ def test_a_sign_off_count_from_the_issue_doesnt_hide_this_branchs_runs(
     started = complete_with(repo, state, SECURITY, {"s1": "A finding, in prose."})
     _review._tally_round(rounds_dir, "security", _review._rounds_used(state, rounds_dir, "security"))
 
-    found = _review.last_run_blocker(same_folder(state), SECURITY, rounds_dir)
+    found = _review.last_run_blocker(folders_of(state), SECURITY, rounds_dir)
 
     assert found is not None and found.run == started.run.number == 4
 
@@ -3718,9 +3718,9 @@ def test_a_window_wider_than_this_branchs_runs_reads_all_of_them(
     commit(repo, "a")
     started = complete_with(repo, state, CODE, {"c1": "BLOCKER x.py:L1 — broken"})
     commit(repo, "b")
-    _review.start(repo, same_folder(state), CODE, cap=9)
+    _review.start(repo, folders_of(state), CODE, cap=9)
 
-    found = _review.last_run_blocker(same_folder(state), CODE, rounds_dir)
+    found = _review.last_run_blocker(folders_of(state), CODE, rounds_dir)
 
     assert found is not None and found.run == started.run.number
 
@@ -3778,10 +3778,15 @@ def run_dir(state: Path, n: int, group: str = "security") -> Path:
     return state / "reviews" / group / "runs" / f"{n:03d}"
 
 
+def brief_at(state: Path, n: int) -> Path:
+    """Run `n`'s brief, which sits with the reports it was built from."""
+    return folders_of(state).new_file("security", n, "brief.md")
+
+
 def start_runs(repo: Path, state: Path, n: int) -> list[_review.Started]:
     """Start `n` runs of the security group that never complete. Each one
     covers the whole branch again, so no new commit is needed between them."""
-    return [_review.start(repo, same_folder(state), SECURITY, cap=9) for _ in range(n)]
+    return [_review.start(repo, folders_of(state), SECURITY, cap=9) for _ in range(n)]
 
 
 @pytest.mark.parametrize("text", [
@@ -3801,22 +3806,22 @@ def test_earlier_runs_reads_a_broken_record_as_unreadable(
     start_runs(repo, state, 2)
     (run_dir(state, 1) / "run.json").write_text(text)
 
-    runs = _review.earlier_runs(same_folder(state), "security")
+    runs = _review.earlier_runs(folders_of(state), "security")
 
     assert [(r.number, r.readable) for r in runs] == [(1, False), (2, True)]
     # The start a broken record must not stop writes the next run.
     start_runs(repo, state, 1)
-    assert (run_dir(state, 3) / "brief.md").is_file()
+    assert brief_at(state, 3).is_file()
 
 
 def test_a_first_run_writes_no_brief(repo: Path, state: Path) -> None:
     """A first run has no earlier rounds, so a brief would only say so (FR-001)."""
     commit(repo, "a")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert started.brief is None
-    assert not (run_dir(state, 1) / "brief.md").exists()
+    assert not brief_at(state, 1).exists()
     assert "brief" not in json.loads((run_dir(state, 1) / "run.json").read_text())
 
 
@@ -3829,9 +3834,7 @@ def test_a_second_run_writes_the_brief_and_records_its_hash(repo: Path, state: P
     start_runs(repo, state, 2)
 
     record = json.loads((run_dir(state, 2) / "run.json").read_text())
-    data = (run_dir(state, 2) / "brief.md").read_bytes() if (
-        run_dir(state, 2) / "brief.md"
-    ).exists() else b""
+    data = brief_at(state, 2).read_bytes() if brief_at(state, 2).exists() else b""
 
     assert record.get("brief") == {
         "file": "brief.md",
@@ -3863,12 +3866,12 @@ def test_the_brief_carries_no_text_from_any_report(repo: Path, state: Path) -> N
     commit(repo, "a")
     start_runs(repo, state, 2)
     (run_dir(state, 1) / "s1.md").write_text("Reviewed: x\nMARKER-EARLIER\n")
-    brief_2 = run_dir(state, 2) / "brief.md"
+    brief_2 = brief_at(state, 2)
     before = brief_2.read_bytes() if brief_2.exists() else None
     (run_dir(state, 2) / "s1.md").write_text("Reviewed: x\nMARKER-CURRENT\n")
 
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
-    third = (run_dir(state, 3) / "brief.md")
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
+    third = brief_at(state, 3)
     text = third.read_text() if third.exists() else ""
 
     assert text
@@ -3881,14 +3884,14 @@ def test_the_brief_is_not_rewritten_once_its_run_has_started(repo: Path, state: 
     the round changes it (FR-010)."""
     head = commit(repo, "a")
     start_runs(repo, state, 2)
-    brief = run_dir(state, 2) / "brief.md"
+    brief = brief_at(state, 2)
     before = brief.read_bytes() if brief.exists() else None
     for rid in ("s1", "s2", "s3"):
         (run_dir(state, 2) / f"{rid}.md").write_text(report(head))
 
-    assert _review.check(same_folder(state), "security").complete
+    assert _review.check(folders_of(state), "security").complete
     commit(repo, "b")
-    _review.start(repo, same_folder(state), SECURITY, cap=9)
+    _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert before is not None and brief.read_bytes() == before
 
@@ -3900,8 +3903,8 @@ def test_an_unreadable_earlier_run_still_starts_the_next(repo: Path, state: Path
     start_runs(repo, state, 2)
     (run_dir(state, 1) / "run.json").write_text("{")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
-    brief = run_dir(state, 3) / "brief.md"
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
+    brief = brief_at(state, 3)
 
     assert started.run is not None and started.run.number == 3
     assert brief.exists() and "- run 001 · unreadable" in brief.read_text()
@@ -3918,7 +3921,7 @@ def test_a_broken_latest_run_still_refuses_the_start(
     (run_dir(state, 2) / "run.json").write_text(text)
 
     with pytest.raises(_review.ReviewError):
-        _review.start(repo, same_folder(state), SECURITY, cap=9)
+        _review.start(repo, folders_of(state), SECURITY, cap=9)
 
     assert not run_dir(state, 3).exists()
 
@@ -3939,12 +3942,12 @@ def test_a_start_that_stops_after_the_brief_leaves_no_run(
 
     monkeypatch.setattr(_review, "write_atomic", fail_on_run_json)
     with pytest.raises(OSError):
-        _review.start(repo, same_folder(state), SECURITY, cap=9)
+        _review.start(repo, folders_of(state), SECURITY, cap=9)
     monkeypatch.setattr(_review, "write_atomic", real)
 
-    assert sorted(p.name for p in run_dir(state, 2).iterdir()) == ["brief.md"]
+    assert brief_at(state, 2).exists() and not list(run_dir(state, 2).iterdir())
     assert _review.runs_started(state, "security") == 1
-    assert _review.start(repo, same_folder(state), SECURITY, cap=9).run.number == 3  # type: ignore[union-attr]
+    assert _review.start(repo, folders_of(state), SECURITY, cap=9).run.number == 3  # type: ignore[union-attr]
 
 
 def test_a_brief_after_a_sign_off_lists_the_runs_before_it(repo: Path, state: Path) -> None:
@@ -3955,8 +3958,8 @@ def test_a_brief_after_a_sign_off_lists_the_runs_before_it(repo: Path, state: Pa
     _review.sign_off(state, signed)
     commit(repo, "b")
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9)
-    brief = run_dir(state, 3) / "brief.md"
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9)
+    brief = brief_at(state, 3)
 
     assert started.rounds == 0
     assert brief.exists()
@@ -3976,7 +3979,7 @@ def test_completing_a_run_keeps_its_brief_field(repo: Path, state: Path) -> None
     for rid in ("s1", "s2", "s3"):
         (run_dir(state, 2) / f"{rid}.md").write_text(report(head))
 
-    assert _review.check(same_folder(state), "security").complete
+    assert _review.check(folders_of(state), "security").complete
 
     assert before is not None
     assert json.loads(path.read_text()).get("brief") == before
@@ -4009,8 +4012,8 @@ def test_a_correcting_commit_is_marked_by_where_it_is_now(repo: Path, state: Pat
         "F-0001", 1, "nit", "applied", "code", "r", "s", corrected_by=corrected,
     ),))})
 
-    _review.start(repo, same_folder(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
-    text = (run_dir(state, 2) / "brief.md").read_text()
+    _review.start(repo, folders_of(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    text = brief_at(state, 2).read_text()
 
     assert (
         f"  corrected by {this_fix[:7]} (in this run), {earlier_fix[:7]} (earlier), "
@@ -4025,7 +4028,7 @@ def test_a_reader_that_fails_reads_as_unrecorded(repo: Path, state: Path) -> Non
     start_runs(repo, state, 1)
     reader = reader_for({1: OSError("records unreadable")})
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
 
     assert started.brief is not None
     assert "findings unrecorded" in started.brief.line
@@ -4043,16 +4046,16 @@ def test_a_disposition_recorded_mid_round_reaches_the_next_brief(
 
     commit(repo, "a")
     start_runs(repo, state, 2)
-    before = (run_dir(state, 2) / "brief.md").read_bytes()
+    before = brief_at(state, 2).read_bytes()
     reader = reader_for({1: RunFindings((Finding(
         "F-0001", 1, "nit", "rejected", "code", "checked", "s",
     ),))})
 
-    _review.start(repo, same_folder(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    _review.start(repo, folders_of(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
 
-    assert (run_dir(state, 2) / "brief.md").read_bytes() == before
+    assert brief_at(state, 2).read_bytes() == before
     assert '- "F-0001" · run 001 · nit · rejected' in (
-        run_dir(state, 3) / "brief.md"
+        brief_at(state, 3)
     ).read_text()
 
 
@@ -4065,7 +4068,7 @@ def test_an_earlier_run_lists_only_its_expected_reviewers(repo: Path, state: Pat
     record["reviewers"][2]["state"] = "unavailable"
     path.write_text(json.dumps(record))
 
-    assert _review.earlier_runs(same_folder(state), "security")[0].reviewers == ("s1", "s2")
+    assert _review.earlier_runs(folders_of(state), "security")[0].reviewers == ("s1", "s2")
 
 
 def test_the_earlier_line_counts_what_the_written_brief_lists(repo: Path, state: Path) -> None:
@@ -4081,8 +4084,8 @@ def test_the_earlier_line_counts_what_the_written_brief_lists(repo: Path, state:
         for n, d in enumerate(("applied", "rejected", "applied"))
     ))})
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
-    text = (run_dir(state, 3) / "brief.md").read_text()
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    text = brief_at(state, 3).read_text()
     listed = [line.rsplit(" · ", 1)[1] for line in text.splitlines() if line.startswith('- "F-')]
 
     assert started.brief is not None
@@ -4104,7 +4107,7 @@ def test_an_unreadable_run_is_never_handed_to_the_reader(repo: Path, state: Path
         asked.append(number)
         return RunFindings(())
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9, findings=reader)
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9, findings=reader)
 
     assert asked == [2]
     assert started.run is not None and started.run.record["brief"]["runs"] == [  # type: ignore[index]
@@ -4127,7 +4130,7 @@ def test_a_correcting_commit_that_reads_as_an_option_is_rewritten(
         "F-0001", 1, "nit", "applied", "code", "r", "s", corrected_by=("--help",),
     ),))})
 
-    started = _review.start(repo, same_folder(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
+    started = _review.start(repo, folders_of(state), SECURITY, cap=9, findings=reader)  # type: ignore[arg-type]
 
     assert started.brief is not None
     assert '  corrected by "--help" (rewritten)' in started.brief.text.splitlines()
@@ -4147,8 +4150,8 @@ def test_the_brief_on_disk_is_the_utf_8_its_hash_names(repo: Path, state: Path) 
            "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
     code = (
         "import sys; from pathlib import Path; from wfctl import _review; "
-        "from tests.conftest import same_folder; from tests.test_review import SECURITY; "
-        "_review.start(Path(sys.argv[1]), same_folder(Path(sys.argv[2])), SECURITY, cap=9)"
+        "from tests.conftest import folders_of; from tests.test_review import SECURITY; "
+        "_review.start(Path(sys.argv[1]), folders_of(Path(sys.argv[2])), SECURITY, cap=9)"
     )
 
     done = subprocess.run([sys.executable, "-c", code, str(repo), str(state)],
@@ -4156,7 +4159,7 @@ def test_the_brief_on_disk_is_the_utf_8_its_hash_names(repo: Path, state: Path) 
 
     assert done.returncode == 0, done.stderr.strip().splitlines()[-1:]
     record = json.loads((run_dir(state, 2) / "run.json").read_text())
-    data = (run_dir(state, 2) / "brief.md").read_bytes()
+    data = brief_at(state, 2).read_bytes()
     assert hashlib.sha256(data).hexdigest() == record["brief"]["sha256"]
     assert "·".encode("utf-8") in data
 
@@ -4171,7 +4174,7 @@ def test_an_earlier_reviewer_with_no_id_is_left_out(repo: Path, state: Path) -> 
     del record["reviewers"][0]["id"]
     path.write_text(json.dumps(record))
 
-    assert _review.earlier_runs(same_folder(state), "security")[0].reviewers == ("s2", "s3")
+    assert _review.earlier_runs(folders_of(state), "security")[0].reviewers == ("s2", "s3")
 
 
 def test_a_brief_line_above_the_verdict_still_counts() -> None:

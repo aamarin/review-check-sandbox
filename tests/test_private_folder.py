@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.conftest import same_folder
+from tests.conftest import folders_of
 from tests.test_review import SECURITY, commit, report, review_repo
 from wfctl import _review
 from wfctl.cli import app
@@ -162,13 +162,17 @@ def branch_folder(repo: Path) -> Path:
 def recorded(repo: Path, state: Path, *, complete: bool) -> None:
     """Security run 001, with its record and any reports in the state dir, where
     a run from before #1175 keeps both."""
-    folders = same_folder(state)
-    started = _review.start(repo, folders, SECURITY, cap=9)
-    assert started.run is not None
-    if complete:
-        for rid in started.expected:
-            (started.run.path / f"{rid}.md").write_text(report(started.head))
-        assert _review.check(folders, "security").complete
+    # Its private folder is under another state home, so the run can be made
+    # before the test's own root exists, or where that root would be refused.
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setenv("XDG_STATE_HOME", str(repo.parent / "earlier"))
+        folders = folders_of(state)
+        started = _review.start(repo, folders, SECURITY, cap=9)
+        assert started.run is not None
+        if complete:
+            for rid in started.expected:
+                (started.run.path / f"{rid}.md").write_text(report(started.head))
+            assert _review.check(folders, "security").complete
 
 
 def command(name: str, repo: Path, tmp_path: Path) -> Callable[[], Result]:

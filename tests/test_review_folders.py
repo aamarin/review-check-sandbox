@@ -347,7 +347,7 @@ def test_an_older_record_is_rewritten_in_the_private_folder_only(
     ok("review", "check", "code")
 
     ok("review", "findings", "code", "--file", table(
-        tmp_path, {"slot": "c1", "n": 1, "disposition": "duplicate", "evidence": {"kind": "code"},
+        tmp_path, {"slot": "c1", "n": 1, "disposition": "rejected", "evidence": {"kind": "code"},
                    "same_as": "code/001/c1/1", "vulnerability": "confirmed"}))
 
     assert older.read_bytes() == before

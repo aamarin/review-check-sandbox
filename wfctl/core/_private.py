@@ -10,10 +10,12 @@ syncs (#1167).
 from __future__ import annotations
 
 import os
+import secrets
 import subprocess
+import tempfile
 from pathlib import Path
 
-from ._paths import project_name, without_git_location
+from ._paths import main_checkout, project_name, without_git_location
 
 PRIVATE_FOLDER = "wfctl-private"
 
@@ -82,6 +84,63 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
             "Move that repository, or stop it tracking the folder, then run the command again.",
         )
     _make(real)
+
+
+CHECKOUTS_FILE = ".checkouts"
+_CHECKOUT_ID_FILE = "wfctl-checkout-id"
+
+
+def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
+    """The random ID of this checkout, or None when it has none.
+
+    wfctl names a project after its main checkout's folder, so `~/work/api` and
+    `~/oss/api` share one private folder, and the path can't show which of them
+    wrote a report. The ID is in the Git folder every worktree of one checkout
+    shares, so they all have the same one, and it moves with the checkout.
+    """
+    found = subprocess.run(
+        ["git", "rev-parse", "--git-common-dir"], cwd=repo_root, capture_output=True, text=True,
+        env=without_git_location(os.environ),
+    )
+    if found.returncode != 0 or not found.stdout.strip():
+        return None
+    path = (repo_root / found.stdout.strip()).resolve() / _CHECKOUT_ID_FILE
+    if create and not path.exists():
+        # Linked into place whole, so two first writes agree on one ID and
+        # neither reads half of it.
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{_CHECKOUT_ID_FILE}.")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(secrets.token_hex(16) + "\n")
+            os.link(name, path)
+        except FileExistsError:
+            pass
+        finally:
+            os.unlink(name)
+    try:
+        return path.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def record_checkout(repo_root: Path, folder: Path) -> None:
+    """Add this checkout to `folder`'s `.checkouts`, one `<id> <path>` line for
+    each checkout that wrote there. The path is for the person who reads it,
+    and only the ID is compared."""
+    own = checkout_id(repo_root, create=True)
+    if own is None or any(found == own for found, _ in recorded_checkouts(folder)):
+        return
+    with (folder / CHECKOUTS_FILE).open("a", encoding="utf-8") as f:
+        f.write(f"{own} {main_checkout(repo_root) or repo_root}\n")
+
+
+def recorded_checkouts(folder: Path) -> list[tuple[str, str]]:
+    """The ID and path of each checkout that wrote to `folder`."""
+    try:
+        text = (folder / CHECKOUTS_FILE).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [(own, path) for own, _, path in (line.partition(" ") for line in text.splitlines()) if own]
 
 
 def _make(folder: Path) -> None:

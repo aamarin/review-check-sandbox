@@ -136,6 +136,7 @@ def record_findings(
     if not _review_config.PLAIN_NAME.fullmatch(group):
         raise FindingsRefused([f"not a review group name: {group}"])
     run = _completed_run(folders, group, number)
+    _open_reports(folders, group, run.number)
     reports = _counted_reports(run)
     _check_formats(run, reports)
     marked = _recorded_marks(run, reports)
@@ -144,7 +145,7 @@ def record_findings(
     records = _other_records(context)
     entries, elsewhere = _validate(context, _read_table(table), records, marked)
     # Before this run's record, so a failure between the two leaves less stored.
-    _withhold_elsewhere(records, elsewhere)
+    _withhold_elsewhere(context, records, elsewhere)
     record = {
         "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review.utc_now(),
         "reports": {slot: r.digest for slot, r in reports.items()}, "entries": entries,
@@ -495,8 +496,8 @@ def _recorded_marks(run: _review.Run, reports: dict[str, _Report]) -> set[str]:
     return marked
 
 
-def _other_records(context: _Context) -> list[tuple[int, Path, dict]]:
-    """The record of every other run of the group, with its number and path."""
+def _other_records(context: _Context) -> list[tuple[int, dict]]:
+    """The record of every other run of the group, with its number."""
     found = []
     for number in _review.run_numbers(context.folders.state, context.group):
         if number == context.run:
@@ -509,7 +510,7 @@ def _other_records(context: _Context) -> list[tuple[int, Path, dict]]:
             record["entries"] = [e for e in record["entries"] if "id" in e]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        found.append((number, path, record))
+        found.append((number, record))
     return found
 
 
@@ -557,10 +558,16 @@ def _security_findings(
     return security
 
 
-def _withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str]) -> None:
+def _withhold_elsewhere(
+    context: _Context, records: list[tuple[int, dict]], security: set[str],
+) -> None:
     """Strip another run's record of what a security finding can't hold. A later
-    table can make an earlier finding one after its details were stored."""
-    for _, path, record in records:
+    table can make an earlier finding one after its details were stored.
+
+    The stripped record goes to the private folder, where readers look first. A
+    copy in the state dir stays as it was, since a tracked file left edited there
+    stops the store's rebase."""
+    for number, record in records:
         changed = False
         for entry in record["entries"]:
             if entry["id"] not in security or entry.get("withheld"):
@@ -575,7 +582,18 @@ def _withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str
             entry["withheld"] = list(WITHHELD)
             changed = True
         if changed:
-            core.write_atomic(path, json.dumps(record, indent=2) + "\n")
+            _open_reports(context.folders, context.group, number)
+            core.write_atomic(
+                context.folders.new_file(context.group, number, FINDINGS_FILE),
+                json.dumps(record, indent=2) + "\n",
+            )
+
+
+def _open_reports(folders: ReviewFolders, group: str, number: int) -> None:
+    try:
+        folders.open_reports(group, number)
+    except core.PrivateFolderRefused as e:
+        raise FindingsRefused([str(e)], f"  {e.hint}") from e
 
 
 def _branch_commits(context: _Context) -> set[str]:
@@ -671,14 +689,14 @@ def _stored(
 
 
 def _validate(
-    context: _Context, table: list[object], records: list[tuple[int, Path, dict]],
+    context: _Context, table: list[object], records: list[tuple[int, dict]],
     marked: set[str],
 ) -> tuple[list[dict], set[str]]:
     """The entries to store, and the other runs' findings to strip of details."""
     rows = _numbered(context, table)
     rules = _group_rules(context)
-    others = {e["id"]: e for _, _, record in records for e in record["entries"]}
-    earlier = {e["id"]: e for number, _, record in records if number < context.run
+    others = {e["id"]: e for _, record in records for e in record["entries"]}
+    earlier = {e["id"]: e for number, record in records if number < context.run
                for e in record["entries"]}
     problems = _link_problems(context, rows, earlier)
     security = _security_findings(rules, rows, others, marked & set(rows))

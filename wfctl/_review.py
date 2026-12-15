@@ -1433,6 +1433,10 @@ def start(
     reviewers, unavailable = _availability(
         group.reviewers, which or shutil.which, commands_ref,
     )
+    # Before the lock, whose file is in the state dir, and before the tally, so a
+    # refusal writes nothing and costs no round.
+    if found.commits:
+        _open_private(lambda: folders.open_runs(group.name))
     with _start_lock(agent_dir, group.name):
         used = _rounds_used(agent_dir, tally_dir, group.name)
         signed, recorded = latest_sign_off(agent_dir)
@@ -1469,12 +1473,16 @@ def start(
         # round it would have used. The tally numbers every round on the issue,
         # so it takes the total and not the count in the window.
         _tally_round(tally_dir, group.name, used)
-        previous = latest_run(folders, group.name)
-        number = (previous.number if previous else 0) + 1
-        # `exist_ok=False` so two starts racing for one number can't share a folder.
+        # A latest record that can't be read stops the start here.
+        latest_run(folders, group.name)
+        number = folders.next_number(group.name)
+        # `exist_ok=False` so two starts racing for one number can't share a
+        # folder. Two branches in one pinned state dir race for the first, and
+        # the private one fails too, so a run never begins with reports in it.
         while True:
             try:
                 folders.run_dir(group.name, number).mkdir(parents=True)
+                folders.report_dir(group.name, number).mkdir()
                 break
             except FileExistsError:
                 number += 1
@@ -2243,7 +2251,7 @@ def pending_at_head(
                 pending=pending, since={}, capped=(), trunk_ref=trunk_ref,
                 error=None, remedy=None, first=first,
             )
-        folders = review_folders(repo_root, branch, agent_dir)
+        folders = review_folders(repo_root, branch, agent_dir, timeout)
         cap, capped = _capped(repo_root, branch, agent_dir, pending, timeout)
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
         may_sign = bool(capped) and agent_may_sign(folders, groups, pending, rounds_dir)
@@ -2466,6 +2474,15 @@ def roster_lines(entries: Sequence[Entry]) -> list[str]:
 # --- relay -----------------------------------------------------------------------
 
 
+def _open_private(open_folder: Callable[[], None]) -> None:
+    """Open a private folder, with a refusal as the `ReviewError` every review
+    command already prints."""
+    try:
+        open_folder()
+    except core.PrivateFolderRefused as e:
+        raise ReviewError(f"{e}\n  {e.hint}") from e
+
+
 def relay(
     folders: ReviewFolders,
     groups: Sequence[Group],
@@ -2521,6 +2538,7 @@ def relay(
         raise RelayRefused(f"{reviewer} isn't a reviewer in {group.name} run {run.number:03d}")
     if run.find(report_name(reviewer)) is not None:
         raise RelayRefused(f"{reviewer} already has a report in run {run.number:03d}")
+    _open_private(lambda: folders.open_reports(group.name, run.number))
     write_atomic(run.new_file(report_name(reviewer)), f"{_RELAYED}{reason}\nRelayed-at: {utc_now()}\n\n{text}")
     append_event(
         folders.state, "review-relay", group=group.name, run=run.number, id=reviewer, reason=reason,

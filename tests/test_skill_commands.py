@@ -18,7 +18,6 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
-from tests.conftest import same_folder
 
 _SKILL = (
     Path(str(files("wfctl"))) / "agents" / "skills" / "opening-a-change" / "SKILL.md"
@@ -127,18 +126,19 @@ def test_step_5s_gh_pr_create_passes_the_guard_on_a_reviewed_branch(
     from wfctl import _review, _review_config
     from wfctl.guard import _hook
     from wfctl.core._paths import resolve_agent_dir
+    from wfctl.evidence import review_folders
 
     repo = review_repo(tmp_path, monkeypatch)
     commit(repo, "change.txt")
     agent_dir = resolve_agent_dir(repo, "637-x")
     for group in _review_config.load(repo)[0]:
-        started = _review.start(repo, same_folder(agent_dir), group, cap=9)
+        started = _review.start(repo, review_folders(repo, "637-x", agent_dir), group, cap=9)
         assert started.run is not None
         for rid in started.expected:
-            (started.run.path / f"{rid}.md").write_text(
+            started.run.new_file(f"{rid}.md").write_text(
                 f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
             )
-        assert _review.check(same_folder(agent_dir), group.name).complete
+        assert _review.check(review_folders(repo, "637-x", agent_dir), group.name).complete
 
     line = _open_commands()[1].replace("622-security-review-panel", "637-x")
     payload = json.dumps({"tool_input": {"command": line}, "cwd": str(repo)})

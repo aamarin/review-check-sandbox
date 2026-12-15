@@ -14,6 +14,7 @@ import pytest
 from wfctl._evidence import _REQUIRED_PLAN_SECTIONS, _REQUIRED_SPEC_SECTIONS
 from wfctl.core._paths import spec_scan
 from wfctl._plan_review import REPORT_NAME, identity
+from wfctl.core import private_root
 from wfctl.evidence import ReviewFolders
 
 if TYPE_CHECKING:
@@ -135,11 +136,14 @@ def pre_opened(repo_root: Path, agent_dir: Path) -> None:
     })
 
 
-def same_folder(state: Path) -> ReviewFolders:
-    """Review folders where the reports sit beside `run.json`, as they did
-    before #1175. For a test of what a run means, where the place its reports
-    are kept makes no difference."""
-    return ReviewFolders(state, state)
+def folders_of(state: Path) -> ReviewFolders:
+    """Review folders for `state`, for a test that has no checkout to ask.
+
+    The private folder takes its last two names from the state dir, as the real
+    one does, so for a state dir wfctl resolved itself this is the folder the
+    code under test reads. With a state dir the test pinned it isn't, and a test
+    that also runs the CLI uses `review_folders`."""
+    return ReviewFolders(state, private_root() / state.parent.name / state.name)
 
 
 def init_release_repo(path: Path, version: str) -> Path:

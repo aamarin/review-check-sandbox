@@ -88,7 +88,16 @@ if TYPE_CHECKING:
         uncommitted_records,
         worktree_branches,
     )
-    from ._private import PrivateFolderRefused, open_private_folder, private_dir, private_root
+    from ._private import (
+        CHECKOUTS_FILE,
+        PrivateFolderRefused,
+        checkout_id,
+        open_private_folder,
+        private_dir,
+        private_root,
+        record_checkout,
+        recorded_checkouts,
+    )
 
 # Each public name, and the module and attribute it comes from.
 _LAZY = {
@@ -164,6 +173,10 @@ _LAZY = {
     "open_private_folder": ("._private", "open_private_folder"),
     "private_dir": ("._private", "private_dir"),
     "private_root": ("._private", "private_root"),
+    "CHECKOUTS_FILE": ("._private", "CHECKOUTS_FILE"),
+    "checkout_id": ("._private", "checkout_id"),
+    "record_checkout": ("._private", "record_checkout"),
+    "recorded_checkouts": ("._private", "recorded_checkouts"),
 }
 
 __all__ = [
@@ -239,6 +252,10 @@ __all__ = [
     "open_private_folder",
     "private_dir",
     "private_root",
+    "CHECKOUTS_FILE",
+    "checkout_id",
+    "record_checkout",
+    "recorded_checkouts",
 ]
 
 

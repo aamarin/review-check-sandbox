@@ -9121,7 +9121,8 @@ def review_start_cmd(
         f"{n} commit{'s' if n != 1 else ''} "
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
-    _say(f"reports: {started.run.path}/")
+    _say(f"run: {folders.run_file(group, started.run.number)}")
+    _say(f"reports: {folders.report_dir(group, started.run.number)}/")
     if started.brief is not None:
         _say(f"earlier: {started.brief.line}")
     id_width = max(len(r["id"]) for r in started.reviewers)

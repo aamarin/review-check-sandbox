@@ -19,8 +19,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from wfctl import core
+
 RUN_FILE = "run.json"
 FINDINGS_FILE = "findings.json"
+
+# How long git may take to say whether a repository ignores the private folder.
+_IGNORE_CHECK_TIMEOUT = 10
 
 
 def report_name(reviewer: str) -> str:
@@ -39,11 +44,15 @@ class ReviewFolders:
 
     `state` is the branch's state dir, which holds `run.json` and the files that
     hold only commits and counts. `private` holds the reports and every file
-    built from one.
+    built from one, outside any repository that could push them
+    (`review-report-single-destination`). `repo` is the checkout that writes
+    there. Without it, a write records no checkout, and the store sends nothing
+    from a folder that names none.
     """
 
     state: Path
     private: Path
+    repo: Path | None = None
 
     def run_dir(self, group: str, number: int) -> Path:
         """The folder in the state dir that holds the run's `run.json`."""
@@ -59,6 +68,35 @@ class ReviewFolders:
     def new_file(self, group: str, number: int, name: str) -> Path:
         """Where a report, or a file built from one, is written."""
         return self.report_dir(group, number) / name
+
+    def open_runs(self, group: str) -> None:
+        """Create the folder `group`'s private runs go in. `PrivateFolderRefused`
+        when a repository could commit a report written there."""
+        self._open(_runs(self.private, group))
+
+    def open_reports(self, group: str, number: int) -> None:
+        """Create the folder the run's reports go in, or refuse as `open_runs`
+        does. Every writer calls it first, and no reader does, since the
+        worktree guard reads the last run in repositories that never ran one."""
+        self._open(self.report_dir(group, number))
+
+    def _open(self, folder: Path) -> None:
+        core.open_private_folder(folder, self.state, _IGNORE_CHECK_TIMEOUT)
+        if self.repo is not None:
+            core.record_checkout(self.repo, self.private)
+
+    def next_number(self, group: str) -> int:
+        """The number after the highest one either folder holds.
+
+        The state dir can be deleted while the reports stay, and a run that
+        took an earlier number would find that run's reports and complete with
+        no reviewer having written one.
+        """
+        taken = [
+            int(p.name) for base in (self.state, self.private)
+            for p in _runs(base, group).glob("[0-9][0-9][0-9]*") if p.name.isdigit()
+        ]
+        return max(taken, default=0) + 1
 
     def find(self, group: str, number: int, name: str) -> Path | None:
         """The run's file called `name`, or None when neither folder has one.
@@ -78,9 +116,12 @@ class ReviewFolders:
         return [(g, n) for g in groups_run(self.state) for n in run_numbers(self.state, g)]
 
 
-def review_folders(repo_root: Path, branch: str, state: Path) -> ReviewFolders:
-    """`branch`'s review folders, given the state dir the caller resolved."""
-    return ReviewFolders(state, state)
+def review_folders(
+    repo_root: Path, branch: str, state: Path, timeout: float | None = None,
+) -> ReviewFolders:
+    """`branch`'s review folders, given the state dir the caller resolved.
+    Creates nothing."""
+    return ReviewFolders(state, core.private_dir(repo_root, branch, timeout), repo_root)
 
 
 def reviews_dir(state: Path) -> Path:
