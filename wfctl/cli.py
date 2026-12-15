@@ -9087,20 +9087,21 @@ def review_start_cmd(
             _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap))
         raise typer.Exit(1)
     except _review.ReviewError as e:
-        _say(f"✗ {e}")
+        _say_review_error(e)
         raise typer.Exit(1)
 
     since = f" since the sign-off at {started.since[:7]}" if started.since else ""
     if started.sign_off:
         if cap == 0:
             said = f"review.rounds is 0, so {group} doesn't run"
-        elif started.rounds > cap:
+        elif started.rounds > started.limit:
+            allows = "review.rounds" if started.limit == cap else "this delivery"
             said = (
                 f"{group} has run {started.rounds} rounds{since}, "
-                f"more than the {cap} review.rounds allows"
+                f"more than the {started.limit} {allows} allows"
             )
         else:
-            said = f"{group} has run {started.rounds} of {cap} rounds{since}"
+            said = f"{group} has run {started.rounds} of {started.limit} rounds{since}"
         if len(started.sign_off) == 1:
             covers = f"the sign-off at {started.sign_off[0][:7]} covers"
         else:
@@ -9112,8 +9113,10 @@ def review_start_cmd(
         _say(f"{group} is up to date at {started.head[:7]}")
         return
     n = len(started.commits)
+    delivery = f"delivery {started.delivery} · " if started.delivery else ""
     _say(
-        f"{group} run {started.run.number:03d} · round {started.rounds + 1} of {cap}{since} · "
+        f"{group} run {started.run.number:03d} · {delivery}"
+        f"round {started.rounds + 1} of {started.limit}{since} · "
         f"{n} commit{'s' if n != 1 else ''} "
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
@@ -9525,16 +9528,46 @@ def review_sign_off_cmd(
     rounds = _review.round_counts(
         agent_dir, resolve_round_dir(repo_root, branch, create=False),
     )
+    authorization = _latest_authorization(repo_root, branch)
     if not prompted:
         _typed_head_or_exit(head)
     # Under the lock the agent's sign-off takes for its last reads and its
     # write, so this one lands before those reads or after that write, never
     # between them. The prompt stays outside, since a person can take minutes.
     with holding_mode(agent_dir):
-        _review.sign_off(agent_dir, head, rounds, branch=branch)
+        _review.sign_off(agent_dir, head, rounds, branch=branch, authorization=authorization)
     _say(f"✓ signed off through {head[:7]}")
     if _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)
+
+
+def _latest_authorization(repo_root: Path, branch: str) -> int | None:
+    """The number of the issue's latest authorization, which a person's
+    sign-off ends, or None for a branch with no deliveries.
+
+    A record that can't be read gives None and a warning, not a refusal. The
+    user's decision about the commits doesn't depend on it.
+    """
+    from wfctl.evidence import DeliveryError, issue_of, read_deliveries
+
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        return None
+    try:
+        return max(d.last_authorization for d in read_deliveries(issue))
+    except DeliveryError as e:
+        _say(f"⚠ {e}, so this sign-off couldn't end any added rounds")
+        _say(f"  {e.remedy}")
+        return None
+
+
+def _say_review_error(error: Exception) -> None:
+    """Print why a review command refused, and the step that fixes it when the
+    error carries one."""
+    _say(f"✗ {error}")
+    remedy = getattr(error, "remedy", None)
+    if remedy:
+        _say(f"  {remedy}")
 
 
 @review_app.command("agent-sign-off")
@@ -9558,7 +9591,7 @@ def review_agent_sign_off_cmd(
     (`agent-signs-off-at-round-cap`).
     """
     from wfctl import _review, _review_notes
-    from wfctl.evidence import auto_approve, holding_mode, newest_is_grant, revoked
+    from wfctl.evidence import auto_approve, holding_mode, issue_of, newest_is_grant, revoked
 
     _refuse_unprotected("wfctl review agent-sign-off")
     repo_root = _get_repo_root_or_exit()
@@ -9644,14 +9677,15 @@ def review_agent_sign_off_cmd(
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
         rounds_dir = resolve_round_dir(repo_root, branch, create=False)
+        ledger = _review.round_ledger(agent_dir, rounds_dir, issue_of(repo_root, branch))
         since = f" since the sign-off at {person[:7]}" if person else " on this branch"
         for g in groups:
             if g.name not in owing:
                 continue
-            used = _review.rounds_in_window(agent_dir, g.name, rounds_dir)
-            if used < cap:
+            stands = ledger.standing(g.name, cap)
+            if stands.used < stands.limit:
                 refuse(
-                    f"✗ {g.name} has run {used} of {cap} rounds{since}.",
+                    f"✗ {g.name} has run {stands.used} of {stands.limit} rounds{since}.",
                     f"  Run wfctl review start {g.name} for its next round, then ask again.",
                 )
         for g in groups:
@@ -9671,7 +9705,7 @@ def review_agent_sign_off_cmd(
             repo_root, head, groups, cap, branch=branch,
         )
     except _review.ReviewError as e:
-        _say(f"✗ {e}")
+        _say_review_error(e)
         raise typer.Exit(1)
     ci = "so the review check on GitHub wouldn't count this sign-off."
     if recount.first_owed is not None:

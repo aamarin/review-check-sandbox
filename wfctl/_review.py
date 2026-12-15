@@ -31,15 +31,17 @@ import shlex
 import shutil
 import subprocess
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
+from typing import TypeGuard
 
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
+from wfctl.evidence import _deliveries
 from wfctl.evidence._brief import FILE as BRIEF_FILE
 from wfctl.evidence._brief import (
     Brief, EarlierRun, FindingReader, build_brief, is_commit_id, recorded_findings,
@@ -112,6 +114,15 @@ class ShallowClone(ReviewError):
 class NoRun(ReviewError):
     def __init__(self, group: str) -> None:
         super().__init__(f"{group} has no run; run wfctl review start {group}")
+
+
+class RoundsUncountable(ReviewError):
+    """The issue's delivery record or tally is lost or broken. `remedy` is the
+    step that fixes it, printed under the reason."""
+
+    def __init__(self, cause: _deliveries.DeliveryError) -> None:
+        self.remedy = cause.remedy
+        super().__init__(str(cause))
 
 
 class FirstGroupPending(ReviewError):
@@ -1088,27 +1099,35 @@ def _rounds_used(agent_dir: Path, rounds_dir: Path, group: str) -> int:
     return max(runs_started(agent_dir, group), rounds_tallied(rounds_dir, group))
 
 
-def _tally_round(rounds_dir: Path, group: str, used: int) -> None:
-    """Record one more round, where `used` is the rounds already counted.
+def bring_tally_up(rounds_dir: Path, group: str, used: int) -> int:
+    """Add the folders the tally lacks for `used` rounds, and return its count.
 
-    The tally is brought up to `used` first. A branch whose runs were recorded
-    before the tally existed has a larger count than the tally holds, and
-    adding one round to the smaller number would let a rename lower it.
+    A branch whose runs were recorded before the tally existed has a larger
+    count than the tally holds, and adding one round to the smaller number would
+    let a rename lower it.
     """
     tally = _tally_dir(rounds_dir, group)
     tally.mkdir(parents=True, exist_ok=True)
     number = rounds_tallied(rounds_dir, group)
     for owed in range(number + 1, used + 1):
         (tally / f"{owed:03d}").mkdir(exist_ok=True)
-    number = max(number, used)
+    return max(number, used)
+
+
+def _tally_round(rounds_dir: Path, group: str, used: int) -> Path:
+    """Record one more round, where `used` is the rounds already counted, and
+    return its folder."""
+    tally = _tally_dir(rounds_dir, group)
+    number = bring_tally_up(rounds_dir, group, used)
     # `exist_ok=False` so two branches starting at once can't record one round.
     # A collision means the other branch took that number, so this one takes the
     # next and still adds its own round.
     while True:
         number += 1
+        path = tally / f"{number:03d}"
         try:
-            (tally / f"{number:03d}").mkdir()
-            return
+            path.mkdir()
+            return path
         except FileExistsError:
             continue
 
@@ -1259,6 +1278,10 @@ class Started:
     # Rounds the group had started in its window before this call, so a header
     # reads `rounds + 1`. The window starts at the latest sign-off.
     rounds: int
+    # The rounds the window allows, which is the cap plus what the user added.
+    limit: int
+    # The open delivery's number, or None for a branch with no deliveries.
+    delivery: int | None
     # The sign-offs that cover the range when the group was at its cap and no
     # run was written, otherwise empty. One when a single sign-off covers every
     # commit, and every tip it took when only a merge of their lines does.
@@ -1403,6 +1426,10 @@ def start(
     recorded before the tally existed keeps its count. A caller that passes no
     `rounds_dir` counts in `agent_dir` alone.
 
+    When `branch` names an issue, the window also starts over at each delivery,
+    and the rounds the user added to the open one raise the limit
+    (`round_ledger`). The first round on an issue writes its delivery record.
+
     `commands_ref` names the ref the group's commands were read from, for the
     reason a reviewer with no command can't run.
 
@@ -1428,17 +1455,22 @@ def start(
     reviewers, unavailable = _availability(
         group.reviewers, which or shutil.which, commands_ref,
     )
-    with _start_lock(agent_dir, group.name):
-        used = _rounds_used(agent_dir, tally_dir, group.name)
-        signed, recorded = latest_sign_off(agent_dir)
-        rounds = _in_window(used, recorded, group.name)
-        since = signed if recorded is not None else None
+    issue = _deliveries.issue_of(repo_root, branch, timeout=timeout) if rounds_dir else None
+    with _start_lock(agent_dir, group.name), (
+        _deliveries.issue_lock(issue) if issue else nullcontext()
+    ):
+        ledger = round_ledger(agent_dir, tally_dir, issue)
+        stands = ledger.standing(group.name, cap)
+        rounds, limit, delivery = stands.used, stands.limit, ledger.delivery
+        number_open = delivery.number if delivery else None
+        signed = ledger.signed.sha if ledger.signed else None
+        since = ledger.since(group.name)
         if not found.commits:
             return Started(
                 group.name, found.base, head, (), None, tuple(reviewers), unavailable,
-                rounds, (), since,
+                rounds, limit, number_open, (), since,
             )
-        if rounds >= cap:
+        if rounds >= limit:
             # The agent's sign-off covers commits here as it does for the
             # guard, so a capped group at its tip isn't sent to the user. It
             # gives no round back, so a commit after it still meets the cap.
@@ -1446,7 +1478,7 @@ def start(
             tips = tuple(t for t in (signed, by_agent.sha if by_agent else None) if t)
             present = present_tips(repo_root, tips, timeout)
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
-                raise RoundCapReached(group.name, rounds, cap, since)
+                raise RoundCapReached(group.name, rounds, limit, since)
             alone = next(
                 (
                     t for t in present
@@ -1457,13 +1489,18 @@ def start(
             covering = (alone,) if alone else tuple(present)
             return Started(
                 group.name, found.base, head, (), None, tuple(reviewers), unavailable,
-                rounds, covering, since,
+                rounds, limit, number_open, covering, since,
             )
 
         # Before the run folder, so a start that fails partway still costs the
         # round it would have used. The tally numbers every round on the issue,
-        # so it takes the total and not the count in the window.
-        _tally_round(tally_dir, group.name, used)
+        # so it takes the total and not the count in the window. The delivery
+        # record goes before both, so no round names a delivery it doesn't hold.
+        if issue is not None:
+            delivery = _deliveries.open_first(issue)
+        tallied = _tally_round(tally_dir, group.name, stands.count)
+        if delivery is not None and branch is not None:
+            _deliveries.name_round(tallied, delivery, branch)
         runs = group_dir(agent_dir, group.name) / "runs"
         runs.mkdir(parents=True, exist_ok=True)
         previous = latest_run(agent_dir, group.name)
@@ -1509,10 +1546,14 @@ def start(
             # `brief.record()` hashes, and every brief carries a `·`.
             write_atomic(path / BRIEF_FILE, brief.text, newline="", encoding="utf-8")
             record["brief"] = brief.record()
+        if issue is not None and delivery is not None:
+            # A file of its own, since `run.json` is read by older versions. It
+            # goes first for the reason the brief does.
+            _deliveries.name_run(path, issue, delivery)
         write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
     started = Started(
         group.name, found.base, head, found.commits, Run(number, path, record),
-        tuple(reviewers), unavailable, rounds, (), since, brief,
+        tuple(reviewers), unavailable, rounds, limit, number_open, (), since, brief,
     )
     append_event(
         agent_dir, "review-start", group=group.name, run=number, head=head,
@@ -1700,33 +1741,89 @@ def sign_off_path(agent_dir: Path) -> Path:
     return agent_dir / "reviews" / "sign-off.json"
 
 
-def latest_sign_off(agent_dir: Path) -> tuple[str | None, dict[str, int] | None]:
-    """The latest sign-off's commit and its round counts, from one read.
+def read_sign_off(agent_dir: Path) -> _deliveries.SignOff | None:
+    """The person's latest sign-off, or None, from one read.
 
     `start` needs both from the same sign-off. Read separately, a person
     signing off between the two reads pairs the old counts with the new
     commit, and `start` skips the round the new sign-off granted.
 
-    The counts are None when there's no sign-off or it records none. A
-    sign-off from wfctl 0.26.0 or older has no `rounds` object, and its window
-    is the whole branch. An entry that isn't a whole count of 0 or more is
-    dropped, so a hand-edited file falls back to the whole branch rather than
-    to a larger window.
+    The counts are None when it records none. A sign-off from wfctl 0.26.0 or
+    older has no `rounds` object, and its window is the whole branch. An entry
+    that isn't a whole count of 0 or more is dropped, so a hand-edited file
+    falls back to the whole branch rather than to a larger window.
+
+    An older sign-off has no `authorization` either. No authorization existed
+    when it was made, so it reads as 0, and so does one that isn't a whole count.
     """
     path = sign_off_path(agent_dir)
     if not path.exists():
-        return None, None
+        return None
     record = _read_json(path)
     sha = record.get("sha")
     if not isinstance(sha, str) or not sha:
         raise ReviewError(f"can't read {path}: no sha")
-    rounds = record.get("rounds")
-    if not isinstance(rounds, dict):
-        return sha, None
-    return sha, {
-        g: n for g, n in rounds.items()
-        if isinstance(g, str) and isinstance(n, int) and not isinstance(n, bool) and n >= 0
-    }
+    rounds, authorization = record.get("rounds"), record.get("authorization")
+    return _deliveries.SignOff(
+        sha,
+        {g: n for g, n in rounds.items() if _is_count(n)} if isinstance(rounds, dict) else None,
+        authorization if _is_count(authorization) else 0,
+    )
+
+
+def _is_count(value: object) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def latest_sign_off(agent_dir: Path) -> tuple[str | None, Mapping[str, int] | None]:
+    """The latest sign-off's commit and its round counts, each None when there
+    is none (`read_sign_off`)."""
+    found = read_sign_off(agent_dir)
+    return (found.sha, found.rounds) if found else (None, None)
+
+
+@dataclass(frozen=True)
+class RoundLedger:
+    """What decides how many rounds each group has left, read once for a
+    command. `delivery` is the issue's open one, or None for a branch with no
+    deliveries.
+
+    `review start`, status, and the agent's sign-off all ask `standing`, so
+    they can't disagree about a group.
+    """
+
+    agent_dir: Path
+    rounds_dir: Path
+    delivery: _deliveries.Delivery | None
+    signed: _deliveries.SignOff | None
+
+    def standing(self, group: str, cap: int) -> _deliveries.Standing:
+        return _deliveries.standing(
+            group, _rounds_used(self.agent_dir, self.rounds_dir, group), cap,
+            delivery=self.delivery, signed=self.signed,
+        )
+
+    def since(self, group: str) -> str | None:
+        """The sign-off `group`'s window starts at, or None when it starts at
+        the delivery or covers the whole branch."""
+        if self.signed is None or self.signed.rounds is None:
+            return None
+        opened_at = self.delivery.started.get(group, 0) if self.delivery else 0
+        if opened_at and opened_at >= self.signed.rounds.get(group, 0):
+            return None
+        return self.signed.sha
+
+
+def round_ledger(
+    agent_dir: Path, rounds_dir: Path, issue: _deliveries.Issue | None,
+) -> RoundLedger:
+    """Read the sign-off and the open delivery. Raises `RoundsUncountable` when
+    the issue's record or tally is lost or broken."""
+    try:
+        delivery = _deliveries.read_deliveries(issue)[-1] if issue else None
+    except _deliveries.DeliveryError as e:
+        raise RoundsUncountable(e) from e
+    return RoundLedger(agent_dir, rounds_dir, delivery, read_sign_off(agent_dir))
 
 
 def signed_off(agent_dir: Path) -> str | None:
@@ -1754,7 +1851,8 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
 
 
 def sign_off(
-    agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None, *, branch: str | None = None,
+    agent_dir: Path, sha: str, rounds: Mapping[str, int] | None = None, *,
+    branch: str | None = None, authorization: int | None = None,
 ) -> None:
     """Record a person's sign-off through `sha`, replacing any earlier one.
 
@@ -1767,11 +1865,16 @@ def sign_off(
     command takes the counts before it asks the person to confirm, so a run
     started while they read the prompt counts against the new window. With no
     `rounds`, they are counted now in `agent_dir` alone.
+
+    `authorization` is the issue's latest one, read with the counts, and the
+    rounds it added end here. None leaves the field out.
     """
     counts = dict(round_counts(agent_dir) if rounds is None else rounds)
     path = sign_off_path(agent_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"sha": sha, "at": utc_now(), "rounds": counts}
+    record: dict[str, object] = {"sha": sha, "at": utc_now(), "rounds": counts}
+    if authorization is not None:
+        record["authorization"] = authorization
     write_atomic(path, json.dumps(record, indent=2) + "\n")
     # The event log carries the counts too, so an edit to the file disagrees
     # with what the person signed, as a deleted run record leaves its
@@ -1779,7 +1882,7 @@ def sign_off(
     append_event(agent_dir, "review-sign-off", sha=sha, rounds=counts, **_naming(branch))
 
 
-def signed_off_rounds(agent_dir: Path) -> dict[str, int] | None:
+def signed_off_rounds(agent_dir: Path) -> Mapping[str, int] | None:
     """Each group's round count the latest sign-off recorded, or None when
     there's no sign-off or it records no counts (`latest_sign_off`)."""
     return latest_sign_off(agent_dir)[1]
@@ -1797,14 +1900,12 @@ def _in_window(used: int, recorded: Mapping[str, int] | None, group: str) -> int
 
 
 def rounds_in_window(agent_dir: Path, group: str, rounds_dir: Path | None = None) -> int:
-    """The rounds `group` has started since the latest sign-off, which is what
-    the round cap limits (`review-round-window`).
+    """The rounds `group` has started since the latest sign-off, across
+    deliveries.
 
-    `wfctl status` compares this with the cap. `start` takes the same count
-    under its lock and applies the same `_in_window` rule to it, rather than
-    calling this, since it also passes the total to the tally. A change to how
-    the window is counted belongs in `_rounds_used` or `_in_window`, so the
-    status screen and the refusal can't disagree about a group.
+    `last_run_blocker` reads the runs in this window. The round cap doesn't use
+    it, since a delivery gives new rounds and accepts no finding
+    (`RoundLedger.standing`).
     """
     used = _rounds_used(agent_dir, rounds_dir or agent_dir, group)
     return _in_window(used, signed_off_rounds(agent_dir), group)
@@ -2280,7 +2381,8 @@ def pending_at_head(
         unreadable = bool(capped) and agent_sign_off_unreadable(agent_dir)
     except ReviewError as e:
         return HeadCoverage(
-            pending={}, since={}, capped=(), trunk_ref=trunk_ref, error=str(e), remedy=None,
+            pending={}, since={}, capped=(), trunk_ref=trunk_ref, error=str(e),
+            remedy=f"  {e.remedy}" if isinstance(e, RoundsUncountable) else None,
         )
     since = {
         group: _since(repo_root, head, reviewed.get(group), signed, timeout)
@@ -2392,10 +2494,10 @@ def _capped(
         return None, ()
     cap = trunk_rounds(repo_root, timeout, branch=branch).cap
     rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
-    return cap, tuple(
-        group for group in pending
-        if rounds_in_window(agent_dir, group, rounds_dir) >= cap
-    )
+    issue = _deliveries.issue_of(repo_root, branch, timeout=timeout)
+    ledger = round_ledger(agent_dir, rounds_dir, issue)
+    standings = {group: ledger.standing(group, cap) for group in pending}
+    return cap, tuple(g for g, stands in standings.items() if stands.used >= stands.limit)
 
 
 def _since(

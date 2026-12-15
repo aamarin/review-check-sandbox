@@ -5,12 +5,59 @@ user opens the next one or adds rounds to the open one
 (`delivery-rounds-follow-branch`). The issue's tally keeps counting up across
 deliveries, and `deliveries.json` beside it records each group's count when a
 delivery opened (`1207-delivery-records-start-counts`).
+
+A record that's lost or broken raises `DeliveryError` instead of reading as
+delivery 1, since counting from 0 would give 4 new rounds to anyone who damaged
+the file.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+import os
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+
+from wfctl import core
+from wfctl.core import write_atomic
+
+RECORD_FILE = "deliveries.json"
+# In a tally folder, naming the round's delivery and branch.
+ROUND_FILE = "round.json"
+# In a run folder, naming the run's issue and delivery.
+RUN_FILE = "delivery.json"
+
+_RESTORE_RECORD = (
+    "Ask the user to restore it from the review-authorize events in this issue's event logs"
+)
+
+
+class DeliveryError(Exception):
+    """The issue's rounds can't be counted. `remedy` is the step that fixes it."""
+
+    def __init__(self, message: str, remedy: str) -> None:
+        self.remedy = remedy
+        super().__init__(message)
+
+
+@dataclass(frozen=True)
+class Issue:
+    """An issue whose rounds are counted by delivery, and the state folder its
+    branches share."""
+
+    key: str
+    folder: Path
+
+    @property
+    def name(self) -> str:
+        return f"#{self.key}" if self.key.isdigit() else self.key
+
+    @property
+    def record(self) -> Path:
+        return self.folder / RECORD_FILE
 
 
 @dataclass(frozen=True)
@@ -28,15 +75,21 @@ class Delivery:
     number: int
     opened_at: str
     started: Mapping[str, int] = field(default_factory=dict)
+    # None for delivery 1, which nobody authorized.
     authorization: int | None = None
     branch: str | None = None
     earlier: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     added: tuple[Added, ...] = ()
 
+    @property
+    def last_authorization(self) -> int:
+        return max([self.authorization or 0, *(a.authorization for a in self.added)])
+
 
 @dataclass(frozen=True)
 class SignOff:
-    """The user's latest sign-off for every group."""
+    """The user's latest sign-off for every group. `authorization` is the
+    issue's latest one when they signed, so the rounds it added no longer apply."""
 
     sha: str
     rounds: Mapping[str, int] | None = None
@@ -46,7 +99,9 @@ class SignOff:
 
 @dataclass(frozen=True)
 class Standing:
-    """Where one group stands against the round cap."""
+    """Where one group stands against the round cap. `count` is every round it
+    started, `start` is where its window begins, and `used` and `limit` are what
+    a start compares."""
 
     count: int
     start: int
@@ -54,11 +109,272 @@ class Standing:
     limit: int
 
 
+def issue_of(
+    repo_root: Path, branch: str | None, *, timeout: float | None = None,
+) -> Issue | None:
+    """The issue `branch` names, or None when its rounds have no deliveries.
+
+    `WFCTL_STATE_DIR` is checked first. It pins one folder for every branch, so
+    a record found there may belong to another issue (#1212).
+    """
+    # Local for the reason `resolve_round_dir` gives (#901).
+    from wfctl import tracker
+
+    if branch is None or core.state_dir_pinned():
+        return None
+    key = core.extract_issue_key(branch, tracker.load_key_pattern(repo_root))
+    if key == "unknown":
+        return None
+    return Issue(key, core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout))
+
+
+@contextmanager
+def issue_lock(issue: Issue) -> Iterator[None]:
+    """Hold `deliveries.lock` in the issue's folder while a round starts or a
+    delivery changes, so each round belongs to exactly one delivery.
+
+    A start takes its group's lock first and then this one. Nothing takes them
+    in the other order, so two commands can't wait on each other. `fcntl.flock`
+    for the reason `_spec_store._lock` gives.
+    """
+    # Imported here because `fcntl` is POSIX only.
+    import fcntl
+
+    issue.folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(issue.folder / "deliveries.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        # Closing the descriptor is what releases the lock.
+        os.close(fd)
+
+
+# --- the record ---------------------------------------------------------------------
+
+
+class _Broken(Exception):
+    """A rule the record breaks."""
+
+
+def _whole(value: object, least: int, what: str) -> int:
+    # `True` is an int in Python, and a hand-edited file can hold one.
+    if not isinstance(value, int) or isinstance(value, bool) or value < least:
+        raise _Broken(f"{what} isn't a whole number of {least} or more")
+    return value
+
+
+def _text(value: object, what: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise _Broken(f"{what} isn't text")
+    return value
+
+
+def _counts(value: object, what: str) -> dict[str, int]:
+    if not isinstance(value, dict):
+        raise _Broken(f"{what} isn't an object")
+    return {g: _whole(n, 0, f"{what} for {g}") for g, n in value.items()}
+
+
+def _named_counts(value: object, what: str) -> dict[str, dict[str, int]]:
+    if not isinstance(value, dict):
+        raise _Broken(f"{what} isn't an object")
+    return {name: _counts(counts, f"{what} for {name}") for name, counts in value.items()}
+
+
+def _parse_delivery(entry: object, number: int) -> Delivery:
+    if not isinstance(entry, dict):
+        raise _Broken(f"delivery {number} isn't an object")
+    where = f"delivery {number}'s"
+    if _whole(entry.get("number"), 1, f"{where} number") != number:
+        raise _Broken(f"delivery {number} is numbered {entry['number']}")
+    added = entry.get("added")
+    if not isinstance(added, list) or not all(isinstance(a, dict) for a in added):
+        raise _Broken(f"{where} added isn't a list of objects")
+    opened_by_user = number > 1
+    return Delivery(
+        number,
+        _text(entry.get("opened_at"), f"{where} opened_at"),
+        _counts(entry.get("started"), f"{where} started"),
+        _whole(entry.get("authorization"), 1, f"{where} authorization") if opened_by_user else None,
+        _text(entry.get("branch"), f"{where} branch") if opened_by_user else None,
+        _named_counts(entry.get("earlier", {}), f"{where} earlier"),
+        tuple(
+            Added(
+                _whole(a.get("authorization"), 1, f"{where} added authorization"),
+                _whole(a.get("rounds"), 1, f"{where} added rounds"),
+                _text(a.get("at"), f"{where} added at"),
+            )
+            for a in added
+        ),
+    )
+
+
+def _parse(text: str) -> tuple[Delivery, ...]:
+    try:
+        record = json.loads(text)
+    except ValueError as e:
+        raise _Broken("it isn't valid JSON") from e
+    entries = record.get("deliveries") if isinstance(record, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise _Broken("it lists no deliveries")
+    found = tuple(_parse_delivery(entry, n) for n, entry in enumerate(entries, start=1))
+    numbers = [
+        n for d in found
+        for n in (*([d.authorization] if d.authorization else []), *(a.authorization for a in d.added))
+    ]
+    if any(later <= before for before, later in zip(numbers, numbers[1:])):
+        raise _Broken("its authorization numbers don't count up")
+    return found
+
+
+def _as_json(delivery: Delivery) -> dict[str, Any]:
+    opened_by_user = (
+        {
+            "authorization": delivery.authorization,
+            "branch": delivery.branch,
+            "earlier": {name: dict(counts) for name, counts in delivery.earlier.items()},
+        }
+        if delivery.authorization is not None else {}
+    )
+    return {
+        "number": delivery.number,
+        "opened_at": delivery.opened_at,
+        "started": dict(delivery.started),
+        **opened_by_user,
+        "added": [
+            {"authorization": a.authorization, "rounds": a.rounds, "at": a.at}
+            for a in delivery.added
+        ],
+    }
+
+
+def _write(issue: Issue, deliveries: tuple[Delivery, ...]) -> None:
+    issue.folder.mkdir(parents=True, exist_ok=True)
+    record = {"deliveries": [_as_json(d) for d in deliveries]}
+    write_atomic(issue.record, json.dumps(record, indent=2) + "\n")
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _rounds_naming_a_delivery(issue: Issue) -> int:
+    """How many tally folders hold a `round.json`. A malformed one counts, since
+    only a wfctl that also wrote the record creates the file."""
+    return sum(
+        1 for p in (issue.folder / "rounds").glob(f"*/*/{ROUND_FILE}") if p.parent.name.isdigit()
+    )
+
+
+def read_deliveries(issue: Issue) -> tuple[Delivery, ...]:
+    """Every delivery of `issue`, the open one last.
+
+    With no record and no round that names a delivery, every round on the issue
+    ran before deliveries existed, and they all belong to delivery 1.
+    """
+    from wfctl import _review
+
+    cannot = f"can't count the rounds of {issue.name}:"
+    try:
+        found = _parse(issue.record.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        named = _rounds_naming_a_delivery(issue)
+        if issue.record.exists():
+            # The first start on the issue wrote it between the two reads.
+            return read_deliveries(issue)
+        if named:
+            rounds = "1 round names" if named == 1 else f"{named} rounds name"
+            raise DeliveryError(
+                f"{cannot} {issue.record} is missing, and {rounds} a delivery", _RESTORE_RECORD,
+            ) from None
+        return (Delivery(1, _utc_now()),)
+    except (OSError, UnicodeDecodeError) as e:
+        raise DeliveryError(f"{cannot} can't read {issue.record}: {e}", _RESTORE_RECORD) from e
+    except _Broken as e:
+        raise DeliveryError(f"{cannot} can't read {issue.record}: {e}", _RESTORE_RECORD) from e
+    for group, started in found[-1].started.items():
+        tallied = _review.rounds_tallied(issue.folder, group)
+        if tallied < started:
+            folder = issue.folder / "rounds" / group
+            raise DeliveryError(
+                f"{cannot} {folder} holds {tallied} rounds, and delivery {found[-1].number} "
+                f"started at {started}",
+                f"Ask the user to restore the missing folders in {folder}",
+            )
+    return found
+
+
+def open_first(issue: Issue) -> Delivery:
+    """The open delivery, after writing the record when the issue has none.
+
+    The caller holds the issue's lock and writes its round next, so no round
+    names a delivery the record doesn't hold.
+    """
+    deliveries = read_deliveries(issue)
+    if not issue.record.exists():
+        _write(issue, deliveries)
+    return deliveries[-1]
+
+
 def open_delivery(repo_root: Path, branch: str) -> Delivery:
-    return Delivery(0, "")
+    """Open the next delivery of the issue `branch` names, starting at each
+    group's count now.
+
+    The tally is brought up to those counts first. A branch reviewed before the
+    tally existed has more runs than the tally shows, and the next start would
+    read the difference as lost tally folders.
+    """
+    from wfctl import _review
+
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        raise ValueError(f"{branch!r} has no deliveries")
+    agent_dir = core.resolve_agent_dir(repo_root, branch)
+    with issue_lock(issue):
+        deliveries = read_deliveries(issue)
+        counts = _review.round_counts(agent_dir, issue.folder)
+        for group, count in counts.items():
+            _review.bring_tally_up(issue.folder, group, count)
+        opened = Delivery(
+            deliveries[-1].number + 1, _utc_now(), counts,
+            authorization=max(d.last_authorization for d in deliveries) + 1, branch=branch,
+        )
+        _write(issue, (*deliveries, opened))
+    return opened
+
+
+# --- what a round and a run name ----------------------------------------------------
+
+
+def name_round(folder: Path, delivery: Delivery, branch: str) -> None:
+    record = {"delivery": delivery.number, "branch": branch}
+    write_atomic(folder / ROUND_FILE, json.dumps(record) + "\n")
+
+
+def name_run(folder: Path, issue: Issue, delivery: Delivery) -> None:
+    record = {"issue": issue.key, "delivery": delivery.number}
+    write_atomic(folder / RUN_FILE, json.dumps(record) + "\n")
+
+
+# --- where a group stands -----------------------------------------------------------
 
 
 def standing(
     group: str, count: int, cap: int, *, delivery: Delivery | None, signed: SignOff | None,
 ) -> Standing:
-    return Standing(count, 0, 0, 0)
+    """Where `group` stands after `count` rounds. `delivery` is the open one, or
+    None for a branch with no deliveries, which counts every round it started.
+
+    A sign-off count above `count` is ignored. No path in wfctl writes one, since
+    both only grow, and read as written it would give the group a window the cap
+    never closes.
+
+    A cap of 0 stays 0 whatever was added, since it means no review runs.
+    """
+    opened_at = delivery.started.get(group, 0) if delivery else 0
+    signed_at = (signed.rounds or {}).get(group, 0) if signed else 0
+    start = max(opened_at, signed_at if signed_at <= count else 0)
+    ended = signed.authorization if signed else 0
+    added = sum(a.rounds for a in delivery.added if a.authorization > ended) if delivery else 0
+    return Standing(count, start, count - start, cap + added if cap else 0)

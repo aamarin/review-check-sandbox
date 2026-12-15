@@ -88,7 +88,7 @@ def test_another_issue_starts_its_own_count(repo: Path) -> None:
     result = run("review", "start", "security")
 
     assert result.exit_code == 0, result.output
-    assert "run 001 · round 1 of 4" in result.output
+    assert "run 001 · delivery 1 · round 1 of 4" in result.output
 
 
 def test_a_rename_drops_the_branchs_sign_off_and_the_cap_still_holds(repo: Path) -> None:
