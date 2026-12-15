@@ -120,7 +120,8 @@ under auto-approve, and with auto-approve off it lets every stop through without
 running `wfctl status`. Under auto-approve it still lets the stop through when:
 
 1. The story is complete.
-2. `wfctl status --json` reports `attention`, a hold only a person can clear.
+2. `wfctl status --json` reports `attention`, a hold only a person can clear. A
+   question the agent asked is one of these holds until you reply.
 3. You started the turn with an ordinary message rather than a pipeline command.
 4. Subagents are still running.
 5. The context is past the restart threshold, so only the restart hook acts.
@@ -129,7 +130,11 @@ running `wfctl status`. Under auto-approve it still lets the stop through when:
    to run there.
 
 For items 2, 6, and 7, and when the hook itself fails, it prints a line saying why
-it let the stop through. The checks run in the order the docstring of
+it let the stop through. It prints an unanswered question only once, at the stop
+that asked it. The hook finds a question by its question mark, outside code and
+links, so an agent that needs something from you has to ask for it as a question.
+`/start-session`, `/end-session`, and a subagent's report don't count as your
+reply. The checks run in the order the docstring of
 `wfctl/session/_auto_continue.py` gives.
 
 `specs/` is gitignored, and this repo records a `spec_root` *outside* the working
