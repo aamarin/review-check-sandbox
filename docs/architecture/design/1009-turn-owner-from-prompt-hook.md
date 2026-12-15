@@ -41,9 +41,9 @@ and the `UserPromptSubmit` hook that runs on every prompt the user submits.
 - The restart worker's typed `/start-session` reaches `UserPromptSubmit` like a
   prompt the user typed. If it doesn't, a restarted session's first turn reads
   as the previous prompt's, which is still a pipeline command in that case.
-- A background subagent's report that wakes the agent doesn't fire
-  `UserPromptSubmit`. If it does, the hook records it as a user turn and lets
-  the agent stop after it, which is the safe direction.
+- A background subagent's report fires `UserPromptSubmit`, as
+  `1104-prompt-event-marks-replies` found. The hook records it as a user turn
+  and lets the agent stop after it, which is the safe direction.
 
 ## Direct baseline
 
@@ -114,3 +114,4 @@ whose newest `prompt` event is `user` and checks it lets the stop through.
 
 - 2026-12-08  proposed  — #1009 level 3: the Stop hook has to know who started the turn
 - 2026-12-08  revised   — #1009 clarify: `/speckit.orchestrate` counts as a pipeline command, and a plain "continue" doesn't. Still proposed
+- 2026-12-15  revised   — #1104: a subagent's report does fire the prompt hook, so the assumption that it doesn't is corrected. Still proposed

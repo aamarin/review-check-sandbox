@@ -127,14 +127,14 @@ def test_counts_are_given_by_disposition_evidence_and_slot(tmp_path: Path) -> No
     assert (group["raised"], group["by_disposition"]) == (4, run["by_disposition"])
 
 
-def test_a_plan_pass_has_no_run_folder_to_read(tmp_path: Path) -> None:
-    """C46."""
+def test_a_plan_pass_nobody_recorded_is_unavailable(tmp_path: Path) -> None:
+    """C46. Its record is a round file, which #1182 added."""
     review_pass = {"kind": "review-pass", "id": "plan/1", "ts": ts(1), "source": "agent", "type": "plan",
                    "recorded": True}
 
     summary = _summary.summarize(rec.merge(rec.Records(), [enrolled(), review_pass]))
 
-    assert runs(summary)["plan 1"] == {"availability": "unavailable", "reason": "no-run-folder"}
+    assert runs(summary)["plan 1"] == {"availability": "unavailable", "reason": "not-recorded"}
 
 
 @pytest.mark.parametrize("override, reason", [

@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER and undecided MAJOR findings the last review left open, either in a run of its own or as the continuation of a review that left no BLOCKER open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(git show origin/*:wfctl.json) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(git show origin/*:wfctl.json) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(wfctl review findings*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -148,9 +148,9 @@ review round. The checked rows are every row except four:
    after a re-review.
 3. `plan-review.md`. A report records no row for itself, and a row naming the
    file it sits in can never match. Skip one if an older report carries it.
-4. `test-plan.md`. The review records it as an input, and the testing
-   reviewer then writes its `Assessment` section (section 6), so the row never
-   matches afterwards. The planned part comparison below catches a test plan
+4. `test-plan.md (planned part)`, or `test-plan.md` in an older report. The
+   first isn't a path, and the second holds the whole file's hash, which a new
+   `Assessment` changes. The planned part comparison below catches a test plan
    refined since the review, and on the `done` rows the `Assessment` check
    does.
 
@@ -220,7 +220,7 @@ may be empty.
 An open BLOCKER that cites `test-plan.md` and not `plan.md` also means review.
 A finding carried from the testing review cites `test-plan.md` in its
 evidence (section 4), so an open one routes the same way.
-Revise mode edits only `plan.md`, and the `test-plan.md` row is never checked, so without this
+Revise mode edits only `plan.md`, and the test plan's row is never checked, so without this
 rule a revise run would repeat with nothing to change until the stall count
 stopped the pipeline. The review refines the test plan before it starts, as
 section 4 says, and the review cap stops a run whose refinement leaves the gap
@@ -309,7 +309,7 @@ section 8 after a review run.
 3. Edit `plan.md`, the handoff's `## In Flight` for `rejected` and `deferred`
    lines, the follow-up issues a deferral files, and the one `plan.md` row of
    the test plan's `Inputs` table that "A decision only the maintainer makes" names, and
-   nothing else.
+   nothing else. Item 7's record is the only other thing this run writes.
    Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
    file, `spec.md`, `design.md`, the design records, and every other planning
@@ -338,7 +338,10 @@ section 8 after a review run.
    (section 6), and counts toward the review cap of 3. A run that only
    deferred or rejected MAJORs leaves `plan.md` unchanged, so the pass reads
    `done` and the plan goes on to tasks with no extra round.
-7. Go to section 8.
+7. Record what this run decided about each finding, as *Record each round's
+   findings* says. Do this even when the run only deferred or rejected
+   findings and left `plan.md` unchanged.
+8. Go to section 8.
 
 ### A defect that keeps coming back
 
@@ -404,9 +407,12 @@ list dispositions until #1159's finding record exists. Until then, each one
 stays traceable in an artifact that outlasts the session: the finding stays
 in `plan-review.md` under its ID, a deferral is a filed issue, and a
 reassessment is the `## Reassessment` section of `plan.md`. `wfctl store
-specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is the
-exception, since it stays only in the handoff line, which `wfctl store specs`
-doesn't push.
+specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is in the
+round's record, which `wfctl store specs` pushes, and in the handoff line,
+which `wfctl store state` pushes. Mark a security finding in the table, as
+*Record each round's findings* says, so wfctl keeps its details out of the
+record unless the trunk lets it store them. Until then, keep them out of the
+handoff line too.
 
 ### A decision only the maintainer makes
 
@@ -525,6 +531,10 @@ The method names no pipeline, so the review run supplies these to it:
    `.agents/skills` isn't present).
 5. The inputs section 1 found changed, when it found any.
 6. The test plan, `FEATURE_DIR/test-plan.md`, with the role `test plan`. The
+   report lists it as `test-plan.md (planned part)`, with the identity from the
+   planned part command in section 1 or `absent`, and has no row for the whole
+   file. A re-review compares that row using the same command. `wfctl review
+   findings` reads the row to check that a fix changed the test plan. The
    method reads it with its verification lens against the spec, and reports
    each gap in it as a finding like any other: an obligation with no case, a
    requirement no obligation traces, or an outcome no source states. If the
@@ -626,6 +636,9 @@ whole round waits, the plan review included, and no `Deferred` row is written
 for it. That's the case for the in-place reviewer in a session the restart
 hook started that can't start a subagent, as the testing review skill's
 `### Independence` says.
+
+Both reviewers overwrite a report, so first record what was decided about the
+findings in the current ones, as *Record each round's findings* says.
 
 The two reviewers run in this order:
 
@@ -787,6 +800,76 @@ the findings before them, as a whole number. Leave the line out on a first
 review, or when you can't tell, since a guessed 0 reads as a measured one.
 
 Don't commit it. Check that wfctl read it as `writing-a-scan-file` says.
+
+## Record each round's findings
+
+Each review overwrites its report, so wfctl keeps one record per round in
+`FEATURE_DIR/findings/`. wfctl reads the report and writes an entry for every
+finding in it. You give only the findings you decided, and the rest are
+recorded as undecided. The reviewer doesn't record, since it doesn't decide
+what happens to a finding.
+
+Record at two points:
+
+1. **Once the review finishes** and its scan file section is written, record
+   both reports. The table is `[]` when nothing is decided yet. Skip a report
+   whose review didn't run.
+2. **Before a reviewer overwrites a report**, record what was decided about
+   its findings. That covers a revise run or continuation, whether it edited
+   the plan or only deferred or rejected findings. It also covers a
+   `/test-planning` run that fixed `TR` findings, which you record before the
+   testing reviewer starts. Skip a report that doesn't exist yet, and one with
+   no decision its round doesn't already hold.
+
+Write the table to a scratch file outside the state directory, the spec folder,
+and the repository, such as one in your host's scratch folder. Those three
+get pushed, and the table can hold details of a security finding that the
+round's record leaves out. Then run the command for the report it's about:
+
+```bash
+wfctl review findings --report testing-review --file <scratch folder>/round-table.json
+wfctl review findings --report plan-review --file <scratch folder>/round-table.json
+```
+
+Each entry names the finding by its ID in that report:
+
+```json
+[
+  {"id": "PR-001", "disposition": "applied",
+   "evidence": {"kind": "doc", "ref": "plan.md 9f2c1e0d4b6a8c2e1f3a5b7d9e0c2a4f6b8d0e1c"}},
+  {"id": "PR-002", "disposition": "deferred", "evidence": {"kind": "issue", "ref": "#1234"}}
+]
+```
+
+The dispositions are the ones
+`.agents/skills/resolving-engineering-findings/SKILL.md` defines. Give one only
+to a finding you checked. A finding nobody looked at stays out of the table, so
+its record shows that nobody decided it.
+
+A finding fixed by editing a planning file has no commit, so it cites the file
+and its identity after the edit, from `cat plan.md | git hash-object --stdin`.
+`test-plan.md` is identified by its planned part, with the command section 1
+gives. wfctl refuses an identity the review already read, since the file didn't
+change. It also refuses a `plan.md` or `test-plan.md` fix when the report has no
+row for that file under `## Reviewed inputs`. Cite the commit that fixed it, or
+leave the finding out of the table.
+
+Mark a security finding with `"security": true`. Unless the trunk lets wfctl
+file security findings, its entry can't carry a `summary`, a `rule`, or any
+`ref` except the identity of the file that fixed it, which wfctl checks and
+doesn't store.
+
+Recording the same report again updates its round and keeps the decisions the
+new table leaves out. A finding that comes back in a later round starts
+undecided there, so decide it again. If wfctl refuses the report, it names the
+line it can't read. Have the reviewer correct the format, then record again.
+
+`wfctl status` lists the open MAJOR findings nobody decided beside `plan
+findings decided`. The line holds nothing. It reads this round's record, while
+sections 1 and 3 and `/speckit.tasks` read the handoff's `deferred` and
+`rejected` lines, so write both. For example, a MAJOR deferred in an earlier
+round isn't decided again in section 3, but the line lists it until this
+round's table repeats the deferral.
 
 ## 8. Hand back
 
