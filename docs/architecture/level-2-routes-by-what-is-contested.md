@@ -122,7 +122,8 @@ engagement by scale would reinstate the test that sentence refuses.
   mirrored and cross-reference-tested. Nothing here has shown the two cannot be
   ordered, and that is the only finding that would earn it — see Consequences.
 - **A lifecycle sub-step under `brainstorm`.** `a-repo-concern-earns-a-step-hook-or-method`
-  refuses it: nothing downstream reads the modeling document today. That changes
+  refuses it: no pipeline step reads the model itself today. wfctl reads only the
+  page's header, for the names of its contexts and outside parties. That changes
   if `specify` starts reading the model's language the way it reads the UI
   design contract. Then something downstream *is* different, and the concern
   moves to the lifecycle-step arm.
