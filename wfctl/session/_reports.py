@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from wfctl import _review, core
-from wfctl.evidence import branch_folder_of, is_sensitive, run_record_of
+from wfctl.evidence import branch_folder_of, is_private_report, run_record_of
 from ._release import Lookup, refusal
 
 if TYPE_CHECKING:
@@ -196,7 +196,7 @@ class ReportSync:
         here = core.main_checkout(self._repo_root) or self._repo_root
         by: dict[str, list[Report]] = {}
         for report in reports:
-            by.setdefault(branch_folder_of(report.path), []).append(report)
+            by.setdefault(branch_folder_of(report.path, core.private_root()), []).append(report)
         kept: list[Report] = []
         for folder, its in sorted(by.items()):
             private = core.private_root() / folder
@@ -268,7 +268,7 @@ def _private_reports(project: str = "") -> list[Report]:
         for name in names:
             file = Path(folder, name)
             path = file.relative_to(root).as_posix()
-            if name.endswith(".tmp") or not is_sensitive(path, names_project=True):
+            if name.endswith(".tmp") or not is_private_report(path, root):
                 continue
             try:
                 regular = stat.S_ISREG(file.lstat().st_mode)

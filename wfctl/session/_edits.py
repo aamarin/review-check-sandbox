@@ -62,7 +62,7 @@ def set_edits_aside(run: Run) -> StateStoreResult | None:
         return run.failure(changed)
     edited = [
         p for p in changed
-        if is_protected(p, names_project=run.names_projects) and os.path.isfile(os.path.join(run.top, p))
+        if is_protected(p, run.projects) and os.path.isfile(os.path.join(run.top, p))
     ]
     if not edited:
         return None

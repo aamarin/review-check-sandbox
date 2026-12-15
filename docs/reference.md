@@ -455,10 +455,9 @@ worktree removal prints the same line and goes ahead. Reports from a run that
 isn't complete yet are only counted, and the store exits 0, since they sync once
 the run completes.
 
-The store needs Git 2.31 or later. It also leaves out files on a branch whose
-name has a `reviews` or `held-findings` part after the first one, such as
-`a/reviews/b`, and lists them, because it can't tell them from branch `a`'s
-reviews.
+The store needs Git 2.31 or later. If you've had both a branch `a` and a branch
+`a/reviews/b`, the store takes the second one's state for `a`'s reviews, so it
+leaves those files out and lists them.
 
 If the state repository's unpushed commits already hold reports, such as ones an
 older wfctl committed, the store pushes nothing, whatever the setting says. It

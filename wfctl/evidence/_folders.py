@@ -27,6 +27,8 @@ RUN_FILE = "run.json"
 FINDINGS_FILE = "findings.json"
 # The branch's security findings the project wouldn't let wfctl file.
 HELD_FOLDER = "held-findings"
+# wfctl's log of a branch's steps, which every branch's state dir has.
+_EVENTS_FILE = "events.jsonl"
 
 # How long git may take to say whether a repository ignores the private folder.
 _IGNORE_CHECK_TIMEOUT = 10
@@ -149,35 +151,62 @@ _NOT_SENSITIVE = re.compile(
 _IN_SAVED_WORK = re.compile(rf"(?:.*/)?(?:reviews/[^/]+/runs/[0-9]+|{HELD_FOLDER})/.*", re.DOTALL)
 
 
-def _review_folder_at(parts: list[str], *, names_project: bool) -> int | None:
-    """Where in a path the branch's review folder is. A project and the first
-    part of a branch's name come before it, and either can be called
-    `reviews`."""
-    first = 2 if names_project else 0
+def _review_folder_at(parts: list[str], root: Path | None) -> int | None:
+    """Where in a path the branch's review folder is.
+
+    Under `root`, a project and a branch come before it, and any part of those
+    names can be `reviews`. Git gives every branch at least one part, so the
+    first two are never the review folder."""
+    at = 2 if root else 0
+    while at < len(parts) - 1:
+        if parts[at] in ("reviews", HELD_FOLDER):
+            end = _branch_end(parts, at, root) if root else None
+            if end is None:
+                return at
+            at = end
+        else:
+            at += 1
+    return None
+
+
+def _branch_end(parts: list[str], at: int, root: Path) -> int | None:
+    """Where the branch's name ends, if `parts[at]` is in the name, or None if
+    it's a review folder.
+
+    Every branch's state dir has an `events.jsonl`. A reviewer's probe can leave
+    one in a review folder too, so a folder that belongs to a branch above it,
+    or that holds a run, is a review folder whatever is in it."""
+    above = root.joinpath(*parts[:at])
+    if (above / _EVENTS_FILE).exists() or any((above / parts[at]).glob("*/runs")):
+        return None
+    if "runs" in parts[at + 2:at + 3]:
+        return None
     return next(
-        (i for i in range(first, len(parts) - 1) if parts[i] in ("reviews", HELD_FOLDER)), None,
+        (end for end in range(at + 2, len(parts))
+         if root.joinpath(*parts[:end], _EVENTS_FILE).is_file()),
+        None,
     )
 
 
-def is_sensitive(path: str, *, names_project: bool = False) -> bool:
+def is_sensitive(path: str, root: Path | None = None) -> bool:
     """Whether the file at `path`, relative to any folder above `reviews/`, can
-    hold what a review found. `names_project` says that the path starts with a
-    project and then a branch.
+    hold what a review found. With `root`, the path is relative to it, and
+    starts with a project and then a branch.
 
     It lists what's safe rather than what isn't, so a file nobody thought of,
-    such as a reviewer's probe script, stays on the machine. A branch called
-    `a/reviews/b` can't be told from branch `a`, so its state stays too, and the
-    store lists it.
+    such as a reviewer's probe script, stays on the machine. If nothing on disk
+    shows that `a/reviews/b` is a branch, its files stay too, and the store
+    lists them.
 
     The files a worktree's removal saves are the user's own, and a folder
     called `reviews` among them is usually source code. The removal deletes the
     original, so leaving one out could lose it.
     """
     parts = path.split("/")
-    at = _review_folder_at(parts, names_project=names_project)
+    at = _review_folder_at(parts, root)
     if at is None:
         return False
-    first = 2 if names_project else 0
+    first = 2 if root else 0
     saved = next((i for i in range(first, at) if _is_saved_work(parts[i])), None)
     if saved is not None:
         return _IN_SAVED_WORK.fullmatch("/".join(parts[saved + 1:])) is not None
@@ -191,14 +220,39 @@ def _is_saved_work(name: str) -> bool:
     return name in (core.SAVED_WORK_DIR, core.SAVED_WORK_STAGING_DIR) or core.is_moved_save(name)
 
 
-def branch_folder_of(path: str) -> str:
-    """The branch folder a sensitive `path` is in, as part of the same path,
-    which starts with a project. A branch's name can hold a `/`, so it isn't
-    always the part after the project."""
+def branch_folder_of(path: str, root: Path) -> str:
+    """The branch folder in the private folder `root` that a report at `path` is
+    in, as part of the same path.
+
+    Every writer leaves a list of checkouts in the branch's folder. Without
+    one, it's the folder above the first `reviews`."""
     parts = path.split("/")
-    at = _review_folder_at(parts, names_project=True)
+    marked = _marked_branch(parts, root)
+    at = marked if marked is not None else _review_folder_at(parts, root)
     assert at is not None
     return "/".join(parts[:at])
+
+
+def is_private_report(path: str, root: Path) -> bool:
+    """Whether the file at `path` in the private folder `root` is a report or a
+    held finding. The folder also holds files that never sync, such as the list
+    of checkouts."""
+    parts = path.split("/")
+    marked = _marked_branch(parts, root)
+    if marked is None:
+        return is_sensitive(path, root)
+    return is_sensitive("/".join(parts[marked:]))
+
+
+def _marked_branch(parts: list[str], root: Path) -> int | None:
+    """Where the branch's name ends in a path in the private folder, going by
+    the deepest list of checkouts. A probe's own list can be deeper still, and
+    then its checkout isn't this one, so its files stay."""
+    return next(
+        (end for end in range(len(parts) - 1, 1, -1)
+         if root.joinpath(*parts[:end], core.CHECKOUTS_FILE).is_file()),
+        None,
+    )
 
 
 def run_record_of(path: str) -> str | None:

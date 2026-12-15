@@ -336,6 +336,11 @@ class Run:
         # The files the commit left out that aren't in a review run's folder.
         self.left_out: list[str] = []
 
+    @property
+    def projects(self) -> Path | None:
+        """The repository's folder, when its paths start with a project."""
+        return Path(self.top) if self.names_projects else None
+
     def __call__(self, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         return self.git(*args, timeout=timeout)
 
@@ -582,12 +587,11 @@ def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult |
         return run.failure(staged)
     # Unstaged rather than left out of the `add`, since the user or an earlier
     # wfctl can have staged one already. A deletion stays in the commit.
-    named = run.names_projects
-    held = [p for status, p in staged if status != "D" and is_protected(p, names_project=named)]
+    held = [p for status, p in staged if status != "D" and is_protected(p, run.projects)]
     # A report that stays is the default. Anything else here only looks like
     # one, and the usual line would say that the remote has it.
     run.left_out = [
-        p for p in held if is_sensitive(p, names_project=named) and run_record_of(p) is None
+        p for p in held if is_sensitive(p, run.projects) and run_record_of(p) is None
     ]
     if held:
         unstaged = run.paths(
@@ -752,7 +756,7 @@ def _protected_files(
     files = _outgoing_files(run, upstream, commit)
     if isinstance(files, str):
         return files
-    return [f for f in files if is_protected(f[0], names_project=run.names_projects)]
+    return [f for f in files if is_protected(f[0], run.projects)]
 
 
 class _Outgoing:
@@ -827,7 +831,7 @@ def _old_reports(run: Run, sync: ReportSync) -> list[str]:
     tracked = run.paths("--literal-pathspecs", "ls-files", "-z", "--", f"{project}/")
     if isinstance(tracked, subprocess.CompletedProcess):
         return []
-    old = [path for path in tracked if is_sensitive(path, names_project=True)]
+    old = [path for path in tracked if is_sensitive(path, run.projects)]
     if not old or sync.setting.allowed:
         return []
     are = "is" if len(old) == 1 else "are"
