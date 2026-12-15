@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from datetime import datetime
 
 from .._rounds import GROUPS
@@ -376,6 +377,28 @@ def _root(findings: dict[str, dict], finding: str) -> str:
         finding = target
 
 
+def _defects(findings: Collection[dict]) -> dict[str, str]:
+    """The defect each finding raises, by the finding's full ID.
+
+    A plan or testing review keeps a finding's ID from round to round, so its
+    rounds are joined by that ID. A link names the round before it, and the
+    chain would break at a round whose file can't be read.
+    """
+    def key(name: str) -> str:
+        group, _, rest = name.partition("/")
+        return f"{group}/{rest.rpartition('/')[2]}" if group in GROUPS else name
+
+    links: dict[str, dict] = {}
+    for finding in findings:
+        own = key(finding["id"])
+        links.setdefault(own, {})
+        target = key(finding.get("same_as") or finding["id"])
+        if target != own:
+            links[own] = {"same_as": target}
+            links.setdefault(target, {})
+    return {f["id"]: _root(links, key(f["id"])) for f in findings}
+
+
 def _counts(own: list[dict]) -> dict:
     """Raised, distinct, repeated, and duplicate findings. A link naming the
     same run is a duplicate, and one naming an earlier run is a repeat."""
@@ -399,12 +422,12 @@ def _round_counts(own: list[dict]) -> dict:
     in the total. Two findings linked within that round each count, since each
     needs its own decision.
     """
-    by_id = {f["id"]: f for f in own}
-    roots = {name: _root(by_id, name) for name in by_id}
+    defects = _defects(own)
     last: dict[str, int] = {}
-    for name, finding in by_id.items():
-        last[roots[name]] = max(finding["run"], last.get(roots[name], 0))
-    latest = [f for name, f in by_id.items() if f["run"] == last[roots[name]]]
+    for finding in own:
+        defect = defects[finding["id"]]
+        last[defect] = max(finding["run"], last.get(defect, 0))
+    latest = [f for f in own if f["run"] == last[defects[f["id"]]]]
     return {
         **_counts([f for f in own if f["status"] == "open"]),
         "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
@@ -532,6 +555,7 @@ def _effort(findings: dict[str, dict], by_kind: dict[str, list[dict]]) -> list[d
 def _security(findings: dict[str, dict]) -> dict:
     """Security findings, counted from fields that disclose nothing."""
     own = [f for f in findings.values() if f.get("security")]
+    defects = _defects(findings.values())
     # A round's report carries each fixed finding forward, which raises nothing.
     raised = [f for f in own if f.get("status") != "fixed"]
     by_evidence: dict[str, Counter[str]] = defaultdict(Counter)
@@ -546,7 +570,7 @@ def _security(findings: dict[str, dict]) -> dict:
                                      if f["group"] not in GROUPS)),
         },
         # Once per defect, however often it was raised.
-        "confirmed": len({_root(findings, f["id"]) for f in own
+        "confirmed": len({defects[f["id"]] for f in own
                           if f.get("vulnerability") == "confirmed"}),
         "unknown_classification": sum(1 for f in raised if not f.get("vulnerability")),
         "by_disposition": dict(Counter(f["disposition"] for f in own if f.get("disposition"))),
