@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from wfctl import core
+from wfctl import _review, core
 from wfctl.cli import app
 from wfctl.evidence import KeptHeads, _kept_heads, keep_review_heads, kept_heads_lines
 from wfctl.evidence._kept_heads import Head
@@ -158,7 +158,9 @@ def _checkout(main: Path, remote: Path | None = None, branch: str = BRANCH) -> C
 
 
 def _fresh_clone(remote: Path, path: Path) -> Path:
-    _git(remote.parent, "clone", "-q", str(remote), str(path))
+    """`--no-local`, since a local clone copies every object the remote has,
+    including a deleted branch's commits."""
+    _git(remote.parent, "clone", "-q", "--no-local", str(remote), str(path))
     return path
 
 
@@ -530,15 +532,28 @@ def test_a_lock_that_never_comes_free_costs_only_the_new_heads(
     assert co.states() == {first: "kept", second: "kept"}
 
 
+def _ended(pid: int) -> bool:
+    """Whether the process is gone, given a moment for the system to reap it."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def test_a_git_call_that_stalls_is_stopped_and_blocks_no_later_removal(
-    co: Checkout, wrap_git: Callable[[str], None], scratch: Path, monkeypatch: pytest.MonkeyPatch,
+    co: Checkout, wrap_git: Callable[[str], None], scratch: Path, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Git starts other processes, and one left running holds the output open.
-    Waiting for that would hang the removal past its own limit (C17)."""
+    """Git starts other processes. One left running would go on writing after the
+    removal, and waiting for it would outlast the limit (C17)."""
     head = co.dropped("a")
     monkeypatch.setattr(_kept_heads, "_GIT_TIMEOUT", 3.0)
     path = os.environ["PATH"]
-    wrap_git('*" bundle create "*) printf half > "$file.lock"; sleep 40; exit 1;;')
+    child = tmp_path / "child"
+    wrap_git(f'*" bundle create "*) printf half > "$file.lock"; sleep 40 & echo $! > {child}; wait; exit 1;;')
 
     started = time.monotonic()
     code, out = co.hook()
@@ -548,6 +563,7 @@ def test_a_git_call_that_stalls_is_stopped_and_blocks_no_later_removal(
     assert "⚠ couldn't keep 1 review commit (Git took longer than 60 seconds)" in out
     assert time.monotonic() - started < 20
     assert list(scratch.iterdir()) == []
+    assert _ended(int(child.read_text())), "git's child process is still running"
 
     monkeypatch.setenv("PATH", path)
     monkeypatch.setattr(_kept_heads, "_GIT_TIMEOUT", 60.0)
@@ -768,6 +784,99 @@ def test_a_failure_inside_git_never_reaches_the_list(
     assert f"⚠ couldn't keep 1 review commit ({printed})\n" in out
     assert "✓ kept" not in out
     assert list(scratch.iterdir()) == []
+
+
+def _no_temporary_folder(monkeypatch: pytest.MonkeyPatch, wrap_git: Callable[[str], None]) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", "/nonexistent")
+
+
+def _git_cant_start(monkeypatch: pytest.MonkeyPatch, wrap_git: Callable[[str], None]) -> None:
+    wrap_git('*" init "*) exit 1;;')
+
+
+def _no_time_left(monkeypatch: pytest.MonkeyPatch, wrap_git: Callable[[str], None]) -> None:
+    monkeypatch.setattr(_kept_heads, "_GIT_TIMEOUT", 0.0)
+
+
+def _trunk_raises(error: Exception) -> Callable[..., None]:
+    def setup(monkeypatch: pytest.MonkeyPatch, wrap_git: Callable[[str], None]) -> None:
+        def refuse(*_a: Any, **_k: Any) -> None:
+            raise error
+        monkeypatch.setattr("wfctl._review.trunk_refs", refuse)
+    return setup
+
+
+@pytest.mark.parametrize(("break_it", "reason", "earlier"), [
+    (_no_temporary_folder, "git-failed", "git-failed"),
+    (_git_cant_start, "git-failed", "git-failed"),
+    (_no_time_left, "timed-out", "timed-out"),
+    (_trunk_raises(subprocess.TimeoutExpired("git", 10)), "timed-out", "kept"),
+    (_trunk_raises(_review.NoTrunk()), "no-remote-main", "kept"),
+])
+def test_a_failure_before_the_bundle_is_built_still_lists_every_head(
+    break_it: Callable[..., None], reason: str, earlier: str, co: Checkout,
+    wrap_git: Callable[[str], None], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The earlier bundle's head is listed even when only the bundle's header
+    names it, and it counts as kept only when Git could read that bundle."""
+    first = co.dropped("a")
+    co.remove()
+    before = co.bundle.read_bytes()
+    shutil.rmtree(co.state / "reviews")
+    second = co.dropped("b")
+    break_it(monkeypatch, wrap_git)
+
+    co.remove()
+
+    assert co.states() == {first: earlier, second: reason}
+    assert co.bundle.read_bytes() == before
+
+
+def test_a_folder_in_the_bundles_place_is_left_alone(co: Checkout) -> None:
+    """wfctl can't tell what's in it, so nothing may replace it."""
+    co.bundle.mkdir(parents=True)
+    head = co.dropped("a")
+
+    co.remove()
+
+    assert co.states() == {head: "old-bundle-unreadable"}
+    assert co.bundle.is_dir()
+
+
+def test_the_same_removal_run_twice_at_once_writes_one_bundle(
+    co: Checkout, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second run finds its heads already in the bundle the first one wrote."""
+    head = co.dropped("a")
+    real_open = core.open_private_folder
+    written: list[bytes] = []
+
+    def open_after_the_other(*args: Any, **kwargs: Any) -> None:
+        if not written:
+            written.append(b"")
+            co.remove()
+            written.append(co.bundle.read_bytes())
+        real_open(*args, **kwargs)
+
+    monkeypatch.setattr(core, "open_private_folder", open_after_the_other)
+
+    co.remove()
+
+    assert co.states() == {head: "kept"}
+    assert co.bundle.read_bytes() == written[-1]
+
+
+def test_an_earlier_bundle_still_counts_without_the_remotes_main(co: Checkout) -> None:
+    """Only the new head needs `main`. Calling the earlier one lost would be
+    wrong, since its bundle is still there."""
+    first = co.dropped("a")
+    co.remove()
+    second = co.dropped("b")
+    _no_remote_main(co)
+
+    co.remove()
+
+    assert co.states() == {first: "kept", second: "no-remote-main"}
 
 
 def test_the_list_never_names_a_group_or_a_path_on_the_machine(
@@ -1072,6 +1181,30 @@ def _home_repository(co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPat
     home.mkdir(parents=True)
     _git(home, "init", "-q")
     return core.private_root().parent / "wfctl"
+
+
+def test_a_folder_swapped_for_a_link_while_git_works_is_refused(
+    co: Checkout, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first check passed before Git built the bundle. Without a second one,
+    the move would follow the link into the state repository."""
+    state = core.private_root().parent / "wfctl" / "elsewhere"
+    head = co.dropped("a")
+    real_build = _kept_heads._Scratch.build
+
+    def build_then_swap(*args: Any) -> Path:
+        built = real_build(*args)
+        co.folder.rename(co.folder.with_name("moved"))
+        state.mkdir(parents=True)
+        co.folder.symlink_to(state)
+        return built
+
+    monkeypatch.setattr(_kept_heads._Scratch, "build", build_then_swap)
+
+    co.remove()
+
+    assert co.states() == {head: "inside-state-repo"}
+    assert list(state.iterdir()) == []
 
 
 @pytest.mark.parametrize(("setup", "written"), [

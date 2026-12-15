@@ -2164,6 +2164,30 @@ def _record_span(repo_root: Path | None, branch: str | None) -> None:
         )
 
 
+def _keep_review_heads(repo_root: Path | None, branch: str | None) -> None:
+    """Save the review commits the branch dropped, and never change what the
+    hook does (`review-commits-kept-in-bundle`).
+
+    It runs before `_store_state_at_removal`, so the list of what was kept goes
+    out with the rest of the state dir.
+    """
+    if repo_root is None or branch is None:
+        return
+    from rich.markup import escape
+
+    try:
+        from wfctl.evidence import keep_review_heads, kept_heads_lines
+
+        result = keep_review_heads(repo_root, resolve_agent_dir(repo_root, branch), branch)
+        if result is not None:
+            _print_plain(kept_heads_lines(result))
+    except Exception as exc:  # noqa: BLE001
+        console.print(
+            f"[yellow]⚠[/yellow] couldn't keep the review commits ({escape(str(exc))})",
+            soft_wrap=True,
+        )
+
+
 def _store_state_at_removal(repo_root: Path | None, branch: str | None) -> None:
     """Commit and push the state dir, as the removal's last step, and never
     change what the hook does (FR-009).
@@ -2227,7 +2251,9 @@ def worktree_remove_cmd(
 
     Once the removal is allowed, it also writes one `worktree-span` event with the
     worktree's creation time from git and the removal time, for `wfctl timings`.
-    A refused removal writes none. Last, it commits and pushes the state dir
+    A refused removal writes none. It then saves the review commits the branch
+    dropped in a bundle that stays on the machine, with a list of them in the
+    state dir. Last, it commits and pushes the state dir
     when you've made it a Git repository, as `wfctl store state` does, and no
     outcome of that step changes the exit code.
     """
@@ -2354,6 +2380,7 @@ def worktree_remove_cmd(
 
         _save_unsaved(repo_root, branch, found, extra)
         _record_span(repo_root, branch)
+        _keep_review_heads(repo_root, branch)
         _store_state_at_removal(repo_root, branch)
     except typer.Exit:
         raise
@@ -2366,6 +2393,7 @@ def worktree_remove_cmd(
             soft_wrap=True,
         )
         _record_span(repo_root, branch)
+        _keep_review_heads(repo_root, branch)
         _store_state_at_removal(repo_root, branch)
 
 
