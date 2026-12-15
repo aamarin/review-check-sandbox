@@ -2,8 +2,9 @@
 
 #464 adapted the skill from two books, and the comparison with them was left
 unfinished. These tests read each passage inside the section that owns its
-topic, and look for the terms an agent needs rather than for exact sentences,
-so a rewording passes and a dropped rule fails.
+topic, and look for the short phrases that carry each rule, so most of a passage
+can be reworded and a dropped rule fails. Rewording one of those phrases means
+changing it here too.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from wfctl.arch import _contexts
 
 _SKILL = Path(__file__).parents[1] / "wfctl" / "agents" / "skills" / "model-the-domain"
 _REFS = _SKILL / "references"
+_SKILLS = _SKILL.parent
 
 
 def _section(path: Path, heading: str) -> str:
@@ -63,6 +65,21 @@ def test_tactical_design_says_when_a_fact_earns_a_domain_event() -> None:
         "message broker",
         "Event Sourcing",
     ) == []
+
+
+def test_the_event_rules_reach_each_place_an_event_is_written() -> None:
+    """The template had room only for an event's name, a Strategic round never
+    reads section 4, and the pointer to the other building blocks had ended up
+    inside the event subsection, where a reader with no event skips it."""
+    template = _section(_SKILL / "domain-model-template.md", "## Invariants and Aggregates")
+    strategic = _section(_REFS / "process.md", "## 3. Strategic design")
+    events = _section(_REFS / "process.md", "### When something else has to react")
+    tactical = _section(_REFS / "process.md", "## 4. Tactical design")
+
+    assert _missing(template, "each with the facts it carries and who consumes it") == []
+    assert _missing(strategic, "When something else has to react") == []
+    assert "Choose each building block" in tactical
+    assert "Choose each building block" not in events
 
 
 def test_the_sketch_table_pairs_each_question_with_its_sketch() -> None:
@@ -124,6 +141,37 @@ def test_the_evidence_reference_says_how_an_accepted_page_stays_current() -> Non
         "nothing to update",
         "reopen level 2",
     ) == []
+
+
+def test_a_renamed_context_says_what_else_has_to_change() -> None:
+    """The rename rule named only the `Amended` line. An agent following it left
+    the old name in `Contexts`, and `wfctl doctor` reported an error for each
+    record still using a name that was gone, with nothing saying how to fix it."""
+    current = _section(_REFS / "evidence.md", "## Keeping an accepted page current")
+
+    assert _missing(
+        current,
+        "`Contexts` or `Outside parties` line",
+        "Bounded Contexts table",
+        "Context Map",
+        "component view",
+        "`wfctl doctor`",
+        "`governs`",
+    ) == []
+
+
+def test_a_settled_change_still_leads_to_the_upkeep_rules() -> None:
+    """A change an accepted record already settles skips this method, and it's the
+    one that most often needs only a page edit. Each place that sends the change
+    past the method has to point to the upkeep rules, or the page goes stale."""
+    skill = (_SKILL / "SKILL.md").read_text()
+    not_for = skill[skill.index("**Not for**"):skill.index("## Authority")]
+    levels = (_SKILLS / "design-levels" / "SKILL.md").read_text()
+    skip = levels[levels.index("Skip the method when"):levels.index("**Decide which contexts")]
+    passes = _section(_SKILLS / "design-passes" / "SKILL.md", "### 2. Level 2")
+
+    for passage in (not_for, skip, passes):
+        assert _missing(passage, "Keeping an accepted page current") == []
 
 
 def test_the_skill_and_template_lead_to_the_upkeep_rules() -> None:
