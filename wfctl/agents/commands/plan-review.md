@@ -415,10 +415,10 @@ for it. That's the case for the in-place reviewer in a session the restart
 hook started that can't start a subagent, as the testing review skill's
 `### Independence` says.
 
-The two reviewers run in this order:
+Both reviewers overwrite a report, so first record what was decided about the
+findings in the current ones, as *Record each round's findings* says.
 
-Both overwrite a report, so first record what was decided about the findings
-in the current ones, as *Record each round's findings* says.
+The two reviewers run in this order:
 
 1. Start the testing reviewer first. After any `/test-planning` run section 4
    calls for has refined the plan, give it

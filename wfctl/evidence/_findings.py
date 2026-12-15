@@ -629,7 +629,8 @@ def _rule_problems(
         for field in withheld if given.get(field) and not (document_fix and field == "evidence.ref")
     ]
     if disposition == "escalated" and not rules.escalation:
-        problems.append(f"{name}: escalated is only for a group that runs testing-review on the trunk")
+        problems.append(f"{name}: escalated is only for a testing review finding, or for a "
+                        "group that runs testing-review on the trunk")
     if disposition == "deferred":
         if is_security:
             problems.append(f"{name}: a security finding can't be deferred; use unverified with "
