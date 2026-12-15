@@ -799,6 +799,27 @@ def test_one_rule_says_what_a_security_finding_puts_in_the_plan_files() -> None:
     assert _revise().count("a `Held` that doesn't describe the weakness") == 1
 
 
+def test_the_security_rule_is_off_where_findings_are_filed_publicly() -> None:
+    """The maintainer, 2026-12-15. A repository that files security findings
+    on its public tracker has nothing to keep out of its plan files, and
+    leaving the answer out there only makes a later session ask again."""
+    rule = _security_text()
+
+    assert "This rule doesn't apply when the trunk's `wfctl.json` sets `file_security_findings` to `true`" in rule
+    assert rule.index("This rule doesn't apply") < rule.index("`plan.md` and `test-plan.md` are both pushed")
+
+
+def test_an_answer_closes_the_item_and_its_escalation() -> None:
+    """Code review c1, run 005. An answer recorded only under the item left
+    the escalation it points to open, and `opening-a-change` and the post-code
+    testing review read only the test plan, so both would ask again."""
+    revise = _revise()
+    step = revise[revise.index("### A decision only the maintainer makes") :]
+
+    assert "If the item points to an `Escalations` entry, add its `answered:` line under the test plan's `Open clarifications` too" in step
+    assert "and the one `plan.md` row of the test plan's `Inputs` table that the last step of this section names" in revise
+
+
 def test_a_session_that_missed_a_security_answer_asks_for_it_again() -> None:
     """Security review s1, run 004. The recorded answer leaves out what was
     decided, so a session started after a restart could guess it."""
