@@ -294,7 +294,7 @@ def _run_record(folder: Path, head: str, minute: int) -> None:
         "reason": "first", "reviewers": []}))
 
 
-@pytest.mark.parametrize("named", [{}, {"branch": "8-other"}], ids=["no branch", "another branch"])
+@pytest.mark.parametrize("named", [{"branch": None}, {"branch": "8-other"}], ids=["no branch", "another branch"])
 def test_a_measurement_holding_an_old_event_of_no_known_branch_is_uncertain(
         measured: Measured, named: dict) -> None:
     """C20 of #1212. An older wfctl measured the log every branch shared. The
@@ -335,7 +335,7 @@ def test_the_branchs_own_run_is_certain_beside_an_old_one_of_the_same_number(
 def test_an_old_event_the_measurement_never_held_leaves_it_certain(measured: Measured) -> None:
     """C20 of #1212. wfctl never removes the old files, so marking a measurement
     because they exist would mark every one."""
-    b.write_events(measured.shared, [{"ts": T.format(3), "event": "verify", "exit": 0}])
+    b.write_events(measured.shared, [_event(3, "verify", None, exit=0)])
 
     assert UNCERTAIN not in measured.run()
     assert measured.summary().get("uncertain") is False
