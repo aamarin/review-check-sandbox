@@ -8,14 +8,18 @@ governs: session-continuity, evidence-and-derivation
 
 ## Decision
 
-Under auto-approve, a question the agent asks in its last message stops the run
-until the user replies. The auto-continue Stop hook reads the agent's last
-message and logs the question, and `wfctl status` reports it as an `attention`
-hold until a prompt from the user answers it.
+Under auto-approve, a question the agent asks stops the run until the user
+replies. `wfctl status` reports the question as an `attention` hold until a
+prompt from the user answers it.
 
-A message asks a question when it contains a question mark outside code and
-links. When this check is wrong, it stops the run rather than sending the agent
-past a decision.
+A question is recorded in two ways:
+
+1. The agent runs `wfctl ask "<question>"` when it needs a decision. This holds
+   the run whatever the agent's message says.
+2. The auto-continue Stop hook reads the agent's last message and logs a question
+   when it finds a question mark outside code and links. This covers an agent
+   that didn't run the command. When this check is wrong, it should stop the run
+   rather than send the agent past a decision.
 
 ## Boundary
 
@@ -43,11 +47,11 @@ read asked the user for something.
 
 ## Direct baseline
 
-Add a command, such as `wfctl waiting`, that the agent runs before it asks, and
-have status report it as a hold. This reads no message text, so it never
-mistakes a statement for a question. We didn't choose it because it depends on
-the agent following an instruction, and the two Sonnet sessions skipped the one
-they already had.
+Add only the command the agent runs before it asks, and have status report it as
+a hold. This reads no message text, so it never mistakes a statement for a
+question. We didn't choose it on its own because it depends on the agent
+following an instruction, and the two Sonnet sessions skipped the one they
+already had.
 
 ## Owns truth
 
@@ -60,12 +64,21 @@ the Stop hook logs each question and the prompt hook logs each prompt. The
 agent's own memory can't stand in for the log, because a restart clears it
 while the question is still open.
 
+The agent can record a question with `wfctl ask`, but no command closes one.
+
 The Stop hook keeps no list of holds. It logs what the agent asked, and then
 reads the answer from `wfctl status --json` like every other hold.
 
 ## Considered
 
-- **A command the agent runs.** This is the baseline above.
+- **Only a command the agent runs.** This is the baseline above.
+- **Only the question mark check.** This was the first version of this decision.
+  We changed it because the check was then the only thing holding the run for an
+  ordinary decision, such as whether to push, and it misses a request worded as
+  a statement.
+- **`wfctl report-block`.** It already holds the run, but it records an action
+  the host refused. The user's reply doesn't lift that hold, and the agent can
+  lift it with `wfctl report-action`.
 - **Check only the last paragraph, or only the last character.** Both stop the
   run less often by mistake. We didn't choose them because agents often put the
   question above a list of options. In the #434 sessions, Sonnet asked "How do
@@ -88,9 +101,9 @@ reads the answer from `wfctl status --json` like every other hold.
    through the same hook as a user's prompt.
 2. A question outlives a restart and a compacted conversation, since the event
    log is on disk. #682 covers recovering more than that.
-3. A request with no question mark, such as "Ready for a review slot.", is
-   missed, and the hook sends the agent on. The skills tell the agent to phrase
-   a request as a question.
+3. If the agent skips `wfctl ask` and its request has no question mark, such as
+   "Ready for a review slot.", the hook sends the agent on. The skills tell the
+   agent to run the command and to phrase a request as a question.
 4. wfctl can't tell who typed a prompt. A message another agent types into the
    pane counts as the user's reply, whether or not it answers the question.
 5. An agent that ends every turn with an offer, such as "Want me to continue?",
@@ -104,3 +117,4 @@ reads the answer from `wfctl status --json` like every other hold.
 
 - 2026-12-15  proposed    — #1104: the hook sent an agent past a question it had asked the user. The maintainer agreed to the rule the same day, and the record still waits for their accept
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/question-holds-unattended-run-state.svg sha256:d2b6df9b3ebe
+- 2026-12-15  amended     — #1104: `wfctl ask` records a question whatever the agent's message says, and the question mark check stays as the backup. The maintainer asked for a hold that doesn't depend on that check
