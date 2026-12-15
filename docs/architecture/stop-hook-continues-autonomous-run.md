@@ -36,6 +36,10 @@ from `wfctl status --json`, and status gains a fourth `attention` kind,
 `approval`, for a step held until a person approves something, such as a review
 sign-off or a record accept.
 
+Before it reads status, the hook logs any question in the agent's last message.
+Status then reports the question as an `approval` hold until the user replies
+(`question-holds-unattended-run.md`).
+
 ## Boundary
 
 ```mermaid
@@ -45,6 +49,7 @@ sequenceDiagram
     participant S as wfctl status
     participant L as event log
     A->>H: tries to stop
+    H->>L: log the question, if the last message asks one
     H->>S: wfctl status --json
     S-->>H: next_command, attention
     H->>L: read the count of sends with no progress
@@ -144,7 +149,7 @@ without the hook dragging it back into the next step.
 
 `attention` gains the `approval` kind, ranked after `blocked` and before
 `manual`, so the status output's version goes up
-(`wfctl-owns-whether-a-worktree-wants-a-human.md`). Three holds report it under
+(`wfctl-owns-whether-a-worktree-wants-a-human.md`). Four holds report it under
 auto-approve:
 
 1. A review group past its round cap whose sign-off the agent can't give.
@@ -153,13 +158,14 @@ auto-approve:
    written, rather than carrying it to the PR body at pre-open.
 3. A clarify question the repository can't answer, left `Outstanding` in the
    clarify scan.
+4. A question the agent asked the user that has no reply yet.
 
 A question the agent answers from the repository, and a record it accepts
 itself, stop nothing. The supervisory screen shows the new kind like the other
 three.
 
 A first review group that can't run, usually because of its own rate limit,
-isn't one of the three. #1049 decides it separately.
+isn't one of the four. #1049 decides it separately.
 
 The hook runs only in the `claude` layer. Bob Shell gets wfctl's other managed
 hooks in `.bob/settings.json`, but nobody has checked how Bob Shell reads a Stop
@@ -180,3 +186,4 @@ worktree guard and Claude Code's `ask` rules (`prompt-approves-person-commands.m
 - 2026-12-08  accepted    — approved at the permission prompt
 - 2026-12-09  amended     — PR review: another conversation holding the branch lets the stop through, the diagram separates quiet stops from named ones, and the Claude-only reason names Bob Shell's unchecked Stop output
 - 2026-12-09  accepted    — approved at the permission prompt
+- 2026-12-15  amended     — #1104: the hook logs a question in the agent's last message, and status reports it as a fourth `approval` hold (`question-holds-unattended-run.md`)

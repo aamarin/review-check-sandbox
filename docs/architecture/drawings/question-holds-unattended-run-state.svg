@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370" width="760" height="370" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .head-red { fill: #cf222e; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .failing-step, .wrong-way { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    .threat-caught { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    .threat-accepted { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; stroke-dasharray: 3 2; }
+    .threat-let-through { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    .threat-code { fill: #1f2328; font-weight: 600; font-size: 10px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge, .failing-step, .wrong-way { stroke: #ff7b72; }
+      .refused-label, .head-red { fill: #ff7b72; }
+      .threat-caught { fill: #04260f; stroke: #3fb950; }
+      .threat-accepted { fill: #2e2205; stroke: #d29922; }
+      .threat-let-through { fill: #0c2d6b; stroke: #58a6ff; }
+      .threat-code { fill: #e6edf3; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head-red"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="370" rx="8" class="bg"/>
+
+  <rect x="30" y="120" width="170" height="60" rx="6" class="box"/>
+  <text x="115" y="155" text-anchor="middle" class="name">the run continues</text>
+
+  <rect x="560" y="120" width="170" height="60" rx="6" class="box"/>
+  <text x="645" y="155" text-anchor="middle" class="name">the question is open</text>
+
+  <path d="M115,120 V60 H645 V118" class="edge" marker-end="url(#arrow)"/>
+  <text x="380" y="50" text-anchor="middle" class="label">the agent's last message asks a question</text>
+
+  <line x1="560" y1="150" x2="202" y2="150" class="edge" marker-end="url(#arrow)"/>
+  <text x="380" y="141" text-anchor="middle" class="label">the user replies</text>
+
+  <path d="M645,180 V250 H115 V192" class="refused-edge"/>
+  <text x="115" y="192" text-anchor="middle" class="refused-label">✗</text>
+  <text x="380" y="241" text-anchor="middle" class="refused-label">a restart, a subagent's report, or the agent itself</text>
+
+  <path d="M30,135 H14 V100 H60 V118" class="edge" marker-end="url(#arrow)"/>
+  <text x="14" y="90" class="label">no question</text>
+
+  <text x="30" y="300" class="label">While the question is open, the hook lets every stop through.</text>
+  <text x="20" y="350" class="caption">An agent's question holds the run, and only the user's reply clears it</text>
+</svg>
