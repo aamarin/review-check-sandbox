@@ -169,6 +169,35 @@ invented beside an existing one is the more expensive kind of wrong. Record the
 answer either way, including a pattern considered and rejected. That is a fit
 check at the moment of choice, and it is not the catalog refused below.
 
+Go through every material driver and every business invariant the change
+touches, not only the top-ranked driver. Each need below adds an approach to
+compare with the direct design:
+
+1. **A rule must be decided or tested without the technology that supplies its
+   facts.** Compare functional separation: the rule takes plain facts,
+   including "unknown" and "stale", and returns a result. The caller does the
+   I/O.
+2. **An external dependency must be replaceable, or tests can't run it or make
+   it fail on demand.** Compare Ports and Adapters: the application owns the
+   contract in its own terms, and one adapter per technology translates.
+   Source dependencies point toward the rule, as in Clean Architecture,
+   without requiring its layers.
+3. **Capabilities must ship independently of the core.** Compare configuration
+   and built-in dispatch first, as one approach, then an extension contract (a
+   microkernel). Say who versions the contract, what happens when an extension
+   fails, and which decisions an extension can't make. A contract isn't a
+   sandbox.
+
+When more than one need applies, each alternative to the direct design covers
+all of them, so the comparison stays at three or fewer.
+
+Keep the direct design when it already meets the need, or when no driver or
+invariant states one. Wanting easier tests justifies the first approach, not a
+port. Separating a rule inside one component moves no boundary, so on its own it
+needs no level-2 record. Don't move a transaction or an authorization check just
+to make a rule easier to test. `.agents/skills/clean-code` covers how to arrange
+the code once the boundary is settled.
+
 For each approach, state:
 
 - responsibilities and their owners;
@@ -270,6 +299,20 @@ breaks it, or say why none can exist and the rule stays prose
 (`a-rule-is-expressed-as-a-check`). A contract that another tool reads names
 who writes the test for it, the provider or the consumer. The term is Ford,
 Parsons, Kua, and Sadalage's, *Building Evolutionary Architectures*, ch. 2.
+
+From this list, name only the checks for what the chosen approach uses. They add
+to the fitness function above and never replace it:
+
+1. **Functional separation**: the rule on its own, and its integration with the
+   surrounding application.
+2. **Ports and Adapters**: the contract the application owns, and the adapter
+   against the real dependency.
+3. **Microkernel**: extension compatibility, failure behavior, and the
+   decisions the core keeps.
+
+Don't ask for an adapter test where no adapter exists. One check doesn't stand
+in for another, and a check nobody has run stays an assumption.
+`.agents/skills/test-planning` chooses the cases, levels, and techniques.
 
 If a finding invalidates an earlier level, return to that level and revise. Do
 not work around the contradiction inside this iteration.
