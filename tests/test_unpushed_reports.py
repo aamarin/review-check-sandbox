@@ -317,9 +317,52 @@ def test_a_folder_that_only_shares_the_name_still_syncs(env: Env, path: str, unp
     assert path in files_at(env.remote)
 
 
+@pytest.mark.parametrize("name", ["reviews", "held-findings"])
+def test_a_branch_with_the_folders_name_in_it_still_syncs(env: Env, name: str) -> None:
+    """A branch called `a/reviews/b` was taken for a review of branch `a`, so
+    its handoff was never backed up (FR-013)."""
+    branch = f"{PROJECT}/a/{name}/b"
+    env.write(f"{branch}/events.jsonl", "{}\n")
+    env.write(f"{branch}/session-summary.md")
+    env.write(f"{branch}/unsaved/src/x.py")
+    report = env.write(f"{branch}/reviews/security/runs/001/s1.md")
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    there = files_at(env.remote)
+    assert {f"{branch}/session-summary.md", f"{branch}/unsaved/src/x.py"} <= there
+    assert str(report.relative_to(env.state)) not in there
+
+
+@pytest.mark.parametrize("also", [
+    f"{PROJECT}/a/events.jsonl", f"{PROJECT}/a/reviews/security/runs/001/run.json",
+])
+def test_a_reviewers_own_state_dir_isnt_taken_for_a_branch(env: Env, also: str) -> None:
+    """A reviewer's probe can run wfctl, which leaves an `events.jsonl` beside
+    what the probe tried. Branch `a` has its own state, or a review run, so
+    the folder is its review folder."""
+    env.write(also, "{}\n")
+    env.write(f"{PROJECT}/a/reviews/scratch-s1/events.jsonl", "{}\n")
+    probe = f"{PROJECT}/a/reviews/scratch-s1/probe.py"
+    env.write(probe)
+
+    assert env.store().code == 0
+
+    assert probe not in files_at(env.remote)
+
+
+def test_a_report_in_a_branch_with_the_folders_name_still_stops_the_push(env: Env) -> None:
+    """The control for an unpushed commit."""
+    path = f"{PROJECT}/a/reviews/b/reviews/security/runs/001/s1.md"
+    env.committed(f"{PROJECT}/a/reviews/b/events.jsonl", path)
+
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+
+
 def test_a_file_the_store_leaves_out_by_its_folders_name_is_listed(env: Env) -> None:
-    """A branch called `a/reviews/b` can't be told from branch `a`, so its files
-    stay. The store's usual line would say the remote has everything."""
+    """Nothing beside this one shows that it's a branch's, so it stays. The
+    store's usual line would say the remote has everything."""
     path = f"{PROJECT}/a/reviews/b/session-summary.md"
     env.write(path)
     env.write(OLD)

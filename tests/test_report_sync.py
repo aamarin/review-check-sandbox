@@ -522,6 +522,27 @@ def test_a_project_called_reviews_syncs_its_reports(
     assert sent(project="reviews") <= files_at(env.remote)
 
 
+def test_a_branch_called_reviews_sends_its_reports_and_nothing_else(env: Env) -> None:
+    """On a branch called `a/reviews/b`, every private file is under a
+    `reviews` folder. The list of checkouts and #1121's bundle were taken for
+    reports, and the reports for another branch's."""
+    branch = "a/reviews/b"
+    git(env.repo, "checkout", "-q", "-b", branch)
+    env.sync()
+    env.review()
+    private = private_root() / PROJECT / branch
+    bundle = private / "kept-review-heads" / "heads.bundle"
+    bundle.parent.mkdir()
+    bundle.write_text("bundle\n")
+
+    result = store_state(env.repo, branch, env.lookup(PRIVATE))
+
+    assert result.exit_code == 0, report_line(result)
+    there = files_at(env.remote)
+    assert sent(branch=branch) <= there
+    assert not [f for f in there if "bundle" in f or ".checkouts" in f]
+
+
 def test_a_file_wfctl_is_still_writing_isnt_sent(env: Env) -> None:
     """`write_atomic` writes a temporary file beside the real one. A command
     killed there leaves it, and one still running takes it away mid-store."""
