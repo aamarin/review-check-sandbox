@@ -96,20 +96,33 @@ sign off on that group alone. If they say to, run `wfctl review sign-off
 since that one also skips security and code.
 
 **wfctl stops a group after the repository's round cap.** `wfctl review start`
-counts each group's runs since the latest sign-off and refuses one past
-`review.rounds`, which is 4 by default. When it refuses, stop and show the user
-the refusal it printed, and ask whether they want to sign off or proceed some
-other way. If they say to sign off, run `wfctl review sign-off --head <sha>`
-with the branch's head commit, and Claude Code asks them to approve the command
-before it runs. The sha is how the prompt shows them which commit they're
+counts each group's runs in the issue's open delivery, or since the latest
+sign-off if that's later, and refuses one past `review.rounds`, which is 4 by
+default. A delivery is a piece of work on an issue that the user authorized. When
+`review start` refuses, stop, show the user the refusal it printed, and ask which
+of these they want:
+
+1. **More review of this work.** `wfctl review authorize rounds <count> --delivery
+   <number> --reason "<why>"` adds rounds for every group to the open delivery.
+2. **A new delivery.** `wfctl review authorize delivery <number> --reason
+   "<why>"` starts every group again at round 1. It fits when this branch is work
+   of its own, such as the issue's second PR.
+3. **Accept the commits unreviewed.** `wfctl review sign-off --head <sha>`, with
+   the branch's head commit, covers every commit no group reviewed.
+
+Run the one they choose, with the numbers from the refusal and their reason.
+Claude Code asks them to approve it before it runs. The first two mark no commit
+as reviewed, so start the group's next round afterwards. Don't offer a sign-off
+as the way to get more review, since it lets the commits merge without one.
+In a sign-off, the sha is how the prompt shows them which commit they're
 signing off on. When the first group is the one at the cap, the refusal names
 `wfctl review sign-off --group <name> --head <sha>` instead, so ask for that
 one. A sign-off gives each
 group `review.rounds` more rounds, and the first of them reviews the commits
 the sign-off covered. A sign-off of the first group alone, with `--group`,
-gives no group more rounds. The agent shouldn't start another round, or sign off
-unless the user asks. In a host that can't ask first, the guard refuses the
-sign-off, so the user runs it in their own terminal.
+gives no group more rounds. The agent shouldn't run any of these commands
+unless the user asks. In a host that can't ask first, the guard refuses them,
+so the user runs the command in their own terminal.
 
 **Under auto-approve, the round cap ends the review instead of the run.** When
 `review start` refuses at the cap and its second line says auto-approve is on,
@@ -560,8 +573,9 @@ response:
 
 - **Commits no review covered.** The guard lists them under each group. Go back
   to Step 1 and run the groups it names, then open the PR again. If
-  `review start` refuses a group at the round cap, ask the user for a
-  sign-off, or under auto-approve sign off yourself, as Step 1 says.
+  `review start` refuses a group at the round cap, ask the user which of its
+  three choices they want, or under auto-approve sign off yourself, as Step 1
+  says.
 - **The review check failed.** Something stopped the check from reaching an
   answer, such as a `gh` call that timed out or a record it couldn't read. Stop
   and tell the person, naming the error the refusal printed. Don't retry the

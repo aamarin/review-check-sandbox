@@ -68,7 +68,7 @@ def test_the_skill_shows_the_round_in_the_start_header_and_the_cap_outcomes() ->
     prose = _prose()
 
     assert (
-        "security run 003 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6"
+        "security run 003 · delivery 1 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6"
     ) in prose
     assert (
         "After a sign-off, `review start` runs the group again, up to "
