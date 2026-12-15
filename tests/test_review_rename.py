@@ -637,6 +637,70 @@ def test_neither_a_delivery_nor_a_first_group_sign_off_lets_the_agent_past_a_ren
     agent_is_refused(repo, NEW)
 
 
+# --- the agent's sign-off on a second branch -------------------------------------------
+
+
+SECOND = "626-second"
+
+
+def agent_is_refused_unreviewed(repo: Path, since: str = "") -> None:
+    result = sign(fix(repo))
+    assert result.exit_code == 1, result.output
+    said = " ".join(result.output.split())
+    assert (
+        "✗ security has used its rounds, but none of them ran on this branch"
+        f"{since}, so a person has to sign off"
+    ) in said
+    found = _review.pending_at_head(repo, SECOND, for_status=True)
+    assert set(found.capped) == {"security", "code"}
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+
+
+def test_the_agent_cannot_sign_off_from_a_new_branch_that_ran_no_review(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The blocker stays in the first branch's folder, and unlike a rename, a new
+    branch's reflog names no earlier branch. The issue's count still read 4 of 4, so
+    the agent could sign off past the blocker. Once a person signs off and the
+    rounds run here, the agent signs off as before."""
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+
+    agent_is_refused_unreviewed(repo)
+
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second branch has a clean run of its own, but the person's sign-off came
+    after it. The rounds used since then ran on the first branch, where they found a
+    blocker the person never saw. Merging that branch carries its review notes but
+    not its reports, so GitHub's recount passes too."""
+    minutes = iter(range(10_000))
+    monkeypatch.setattr(
+        _review, "utc_now", lambda: "2026-12-15T{:02d}:{:02d}:00Z".format(*divmod(next(minutes), 60)),
+    )
+    git(repo, "checkout", "-q", "-b", SECOND)
+    grant(repo, SECOND)
+    rounds(repo, 1)
+    signed = fix(repo)[:7]
+    person_signs_off(repo, monkeypatch)
+
+    git(repo, "checkout", "-q", OLD)
+    fix(repo)
+    person_signs_off(repo, monkeypatch)
+    rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+    git(repo, "checkout", "-q", SECOND)
+    git(repo, "merge", "-q", "--no-edit", OLD)
+
+    agent_is_refused_unreviewed(repo, f" since the sign-off at {signed}")
+
+
 # --- a reflog git can't read ------------------------------------------------------------
 
 
