@@ -6,14 +6,15 @@ them is defined here, once, and a test holds these constants against the example
 the same wheel ships in the skill's `references/report-format.md`
 (`required-sections-are-wfctls`, research R6).
 
-wfctl reads two lines of the report and nothing else:
+This module reads two parts of the report:
 
-1. The `plan.md` row of the `## Reviewed inputs` table, which says which plan
-   this review read.
+1. The `## Reviewed inputs` table. Its `plan.md` row says which plan this
+   review read, and its other rows show whether a fix changed its file.
 2. The `BLOCKER: <n>` line under `## Summary`, which counts the findings of
    priority BLOCKER still open in this report.
 
-Everything else in the report belongs to the skill.
+`wfctl/evidence/_rounds.py` reads the findings themselves and the other two
+counts, to record each round. The rest of the report belongs to the skill.
 
 The plan identity is a git blob hash taken with no filters (research R1). The
 reviewer computes it with `cat <path> | git hash-object --stdin`, which prints
@@ -82,8 +83,44 @@ def identity(path: Path) -> str:
     all, since the feature directory resolves outside the working tree in this
     repo. A file restored byte for byte gets its old identity back (FR-005).
     """
-    data = path.read_bytes()
+    return _blob(path.read_bytes())
+
+
+def _blob(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+# The first of these lines ends the part of `test-plan.md` its author writes.
+# The testing reviewer and the implementing agent write below it, so the whole
+# file never matches the one a review read.
+_PLANNED_PART_ENDS = (b"## Assessment", b"## Open clarifications", b"## Implementation")
+
+
+def planned_part_identity(path: Path) -> str:
+    """The identity of the planned part of the test plan at `path`, the value
+    the command in `testing-review/SKILL.md` prints."""
+    kept = []
+    for line in path.read_bytes().splitlines(keepends=True):
+        if line.rstrip(b"\n") in _PLANNED_PART_ENDS:
+            break
+        kept.append(line)
+    return _blob(b"".join(kept))
+
+
+_INPUT_ROW = re.compile(r"^\s*\|\s*(.+?)\s*\|\s*([0-9a-f]{40}|absent)\s*\|")
+
+
+def reviewed_identities(text: str) -> dict[str, str]:
+    """The identity each input had when the review whose report is `text` read
+    it, or `absent` for one it looked for and didn't find."""
+    found: dict[str, str] = {}
+    section = None
+    for line in text.splitlines():
+        if line.startswith(("# ", "## ")):
+            section = line.rstrip()
+        elif section == _INPUTS_HEADING and (row := _INPUT_ROW.match(line)):
+            found.setdefault(row.group(1).strip("`"), row.group(2))
+    return found
 
 
 def read_report(path: Path) -> Report:

@@ -17,6 +17,7 @@ def render(summary: dict) -> str:
     out += _table(("Run", "Findings", "Caused by earlier fixes", "Ended"),
                   [(r["name"], _findings(r["findings"]), _shown(r["from_fixes"]), r["ended"])
                    for r in reviews], "No review ran.")
+    out += _rounds(reviews)
     out += ["", f"- Verify runs: {len(outcome['verify'])}, of which "
                 f"{sum(1 for v in outcome['verify'] if v['exit'] == 0)} passed",
             f"- Sign-offs: {len(outcome['sign_offs'])}",
@@ -60,6 +61,22 @@ def render(summary: dict) -> str:
                 "reading, so it's an upper bound on the person's effort.", "", "## Unavailable", ""]
     out += [f"- {gap['name']}: {gap['reason']}" for gap in summary["unavailable"]] or ["- none"]
     return "\n".join([*out, ""])
+
+
+def _rounds(reviews: list[dict]) -> list[str]:
+    """What was decided about each plan and testing review's findings. A round
+    nobody recorded shows as unavailable, and a branch with no recorded round
+    shows no table."""
+    passes = [(r["name"], r["dispositions"]) for r in reviews if r["type"] in ("plan", "testing")]
+    if not any("round" in found for _, found in passes):
+        return []
+    rows = []
+    for name, found in passes:
+        counts = [_shown(found.get(key)) for key in ("raised", "repeated", "fixed", "undecided")]
+        rows.append((name, *counts, _findings(found["by_disposition"]) if "round" in found
+                     else found["reason"]))
+    return ["", "## Review rounds", "",
+            *_table(("Round", "Raised", "Repeated", "Fixed", "Undecided", "Decisions"), rows, "")]
 
 
 def compact(summary: dict, folder: str) -> str:

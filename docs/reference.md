@@ -366,6 +366,43 @@ A run has four steps, and `/fanning-out-code-review` drives them:
    decided about each finding, with its evidence, in `findings.json` beside the
    reports. `wfctl measure` reads it, and a run without it shows as unavailable.
 
+The plan review and the testing review each overwrite one report per round, so
+`wfctl review findings --report plan-review --file <table.json>` records a
+round before the next one replaces it. `--report testing-review` does the same
+for `testing-review.md`. wfctl reads the report in the spec folder and writes
+one entry for each finding to `findings/<review>/<round>.json` there:
+
+1. The table holds only the findings the agent decided, such as
+   `[{"id": "PR-002", "disposition": "deferred", "evidence": {"kind": "issue",
+   "ref": "#1234"}}]`. `[]` is valid. Every other finding is recorded with no
+   disposition, which means nobody decided it.
+2. Recording the same report again updates its round and keeps the decisions the
+   new table leaves out. A changed report starts the next round. A finding that
+   comes back links to its entry in the earlier round and starts undecided.
+3. A finding fixed by editing a planning file has no commit, so its evidence is
+   `{"kind": "doc", "ref": "plan.md <identity>"}`, with the identity from
+   `cat plan.md | git hash-object --stdin` after the edit. `test-plan.md` is
+   identified by its planned part. wfctl refuses an identity that isn't the
+   file's current one, or that the same review's report lists as the one it
+   read. For `test-plan.md`, and for `plan.md` in a plan review, it also
+   refuses the fix when that report has no row for the file, since nothing
+   shows what changed. A plan review report from before it listed
+   `test-plan.md (planned part)` has no such row. Cite the commit that fixed
+   it, or leave the finding undecided. A file the review listed as `absent`
+   needs no earlier identity. A changed file doesn't show that the finding is
+   resolved, and the next review decides that.
+4. wfctl refuses a report that holds a finding it can't read, and names the
+   line. It also refuses a report that names a finding ID, such as `TR-004`,
+   when no heading in the report gives that ID, since that can be a finding
+   written the wrong way. Text in a code block and a plan finding's `Repeats`
+   link aren't checked. A plan review report also needs a `BLOCKER`, `MAJOR`, and `MINOR` count
+   that matches the open findings it lists.
+
+`wfctl measure` counts each round's findings raised, repeated, fixed, and
+undecided, and shows a round nobody recorded as unavailable. The `plan findings
+decided` line of `wfctl status` names each open MAJOR finding in the current
+plan review that has no disposition. It reports only, and holds no step.
+
 wfctl reads `trunk` from `wfctl.json` on the default branch, not the branch
 under review, since the agent can edit the branch. It then reads
 `review.commands` and `review.rounds` from `wfctl.json` on that trunk. A
@@ -810,6 +847,7 @@ it and only the implementation ships.
 | `issue` | Run the active issue tracker for a verb (`list`/`view`/`close`/`comment`/`create`/`label`/`edit`/`start`/`stop`) |
 | `report-action` | Record an outward action wfctl didn't perform itself (a `git push`); lifts a matching hold |
 | `report-block` | Record that your agent's own host refused an outward action before wfctl ran; holds the step |
+| `ask` | Record a question the agent needs you to answer. Under auto-approve, the run holds until you reply |
 | `change` | List/view/check code changes — GitHub PRs, Gerrit patchsets — via the tracker's `changes` backend |
 | `install-skills` | Copy the skills, commands and speckit `.specify/` runtime wfctl ships into the current project |
 | `uninstall-skills` | Remove what `install-skills` installed for `--agent`, restoring anything it overwrote |
