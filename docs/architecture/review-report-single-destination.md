@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 supersedes: review-report-sync-opt-in
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity, design-method, consumer-repo
@@ -126,3 +126,4 @@ wfctl determines which files are sensitive from the command that produced them: 
 ## Log
 
 - 2026-12-15  proposed    — #1175: the maintainer limited report sync to one push address, and the rest of the state is pushed only if wfctl can establish that no report goes with it
+- 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review: reports sync to one verified push address · drawing drawings/review-report-single-destination-data-flow.svg sha256:158f9e9f2b7c

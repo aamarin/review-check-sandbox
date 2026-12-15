@@ -109,3 +109,4 @@ As a result, wfctl also refuses a security finding filed from the trunk's own ch
 - 2026-12-15  amended     — #1175: says the setting covers only the tracker, and that a wfctl command saves a held finding's details
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/security-findings-filing-opt-in-data-flow.svg sha256:bdf1bf4797aa
 - 2026-12-15  amended     — #1175: names `review-report-single-destination.md`, which replaces the record for the sync setting
+- 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review · drawing drawings/security-findings-filing-opt-in-data-flow.svg sha256:bdf1bf4797aa

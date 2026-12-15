@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity, design-method, consumer-repo
 ---
@@ -117,3 +117,4 @@ wfctl determines which files are sensitive from the command that produced them: 
 
 - 2026-12-15  proposed    — #1175: the maintainer decided that only GitHub confirms a private remote, and approved two settings and treating every reviewer report as sensitive
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/review-report-sync-opt-in-data-flow.svg sha256:fd58d2570798
+- 2026-12-15  superseded  — by review-report-single-destination
