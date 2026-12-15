@@ -9050,9 +9050,12 @@ def review_start_cmd(
     override_lines = local.override_lines.get(group, [])
     for line in override_lines:
         _say(f"⚠ {line}")
+    from wfctl.evidence import finding_reader
+
     try:
         started = _review.start(
             repo_root, agent_dir, chosen, branch=branch, cap=cap,
+            findings=finding_reader(agent_dir),
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
             notes={"reason": reason, "from_fixes": from_fixes,
@@ -9107,6 +9110,8 @@ def review_start_cmd(
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
     _say(f"reports: {started.run.path}/")
+    if started.brief is not None:
+        _say(f"earlier: {started.brief.line}")
     id_width = max(len(r["id"]) for r in started.reviewers)
     width = max(len(r["model"]) for r in started.reviewers)
     for r in started.reviewers:
