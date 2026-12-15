@@ -1,5 +1,5 @@
 ---
-status: approved
+status: superseded
 governs: evidence-and-derivation
 ---
 
@@ -122,3 +122,4 @@ answer. In the decision, it changes nothing the check reads.
 
 - 2026-12-15  proposed  — #1207 level 3, how GitHub learns about deliveries and added rounds
 - 2026-12-15  approved  — the maintainer approved it in the #1207 design session
+- 2026-12-15  superseded  — by `1207-note-lines-name-issue.md`, since the lines named no issue and a stacked branch mixed two issues up
