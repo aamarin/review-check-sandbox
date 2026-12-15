@@ -1,0 +1,350 @@
+"""An unpushed commit that holds a review report stops the store's push (#1175).
+
+An earlier wfctl committed reports with the rest of the state, so one can be
+waiting in a commit nobody pushed. Nothing that reached a remote can be taken
+back, and wfctl doesn't rewrite the user's commits, so the store pushes nothing
+and says which commit it found.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from tests.state_repo import (
+    BRANCH, OLD, PRIVATE, PROJECT, PUBLIC, Env, files_at, make_env, tip,
+)
+from tests.test_review import git
+from wfctl.session import Visibility, _state_store
+
+pytestmark = pytest.mark.usefixtures("ask_rules_installed")
+
+STOPPED = "⚠ nothing was pushed, because unpushed commits hold review reports"
+LEFT = "  wfctl doesn't rewrite commits, so what to do with them is up to you"
+RUNS = f"{PROJECT}/{BRANCH}/reviews/security/runs"
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
+    return make_env(tmp_path, monkeypatch)
+
+
+def assert_stopped(env: Env, named: str, answer: Visibility = PRIVATE) -> None:
+    """The store stops, names `named`, and leaves the branch and the remote as
+    they were, having asked GitHub nothing."""
+    branch, remote = env.head, tip(env.remote)
+    stored = env.store(answer)
+    assert stored.lines == [STOPPED, f"  {named}", LEFT]
+    assert stored.code == 1
+    assert (env.head, tip(env.remote)) == (branch, remote)
+    assert env.asked == []
+
+
+@pytest.mark.parametrize(("sync", "answer"), [(False, PRIVATE), (True, PUBLIC), (True, PRIVATE)])
+def test_an_unpushed_commit_with_a_report_stops_the_push(
+    env: Env, sync: bool, answer: Visibility,
+) -> None:
+    """Every answer stops it, since the check on the remote was never made for
+    the commit an earlier wfctl left (C16)."""
+    env.sync(sync)
+    env.committed(OLD)
+
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {OLD}", answer)
+
+
+def test_a_report_a_later_commit_deleted_still_stops_the_push(env: Env) -> None:
+    """The push sends every commit, and the report is in one of them (C16)."""
+    env.committed(OLD)
+    git(env.state, "rm", "-q", OLD)
+    git(env.state, "commit", "-q", "-m", "take it back")
+
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {OLD}")
+
+
+def test_another_projects_report_stops_the_push_and_is_named(env: Env) -> None:
+    """One state repository holds every project's state. The lines don't say to
+    run the store from the other project, since no project can send it (C16,
+    C30)."""
+    theirs = "other/7-y/reviews/code/runs/002/c1.md"
+    env.committed(theirs, "other/7-y/reviews/code/runs/002/c2.md")
+
+    assert_stopped(env, f"other: 2 reports, such as {theirs}")
+
+
+def test_a_pinned_state_dir_names_the_commit(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its paths start at `reviews/` and name no project (C16)."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(env.state))
+    path = "reviews/security/runs/001/s1.md"
+    sha = env.committed(path)
+
+    assert_stopped(env, f"{sha[:7]}: 1 report, such as {path}")
+
+
+def test_an_unpushed_commit_with_no_report_is_pushed(env: Env) -> None:
+    """The control for every case above (C16)."""
+    env.committed(f"{RUNS}/001/run.json", text="{}\n")
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert tip(env.remote) == env.head
+
+
+# --- reports the remote already has ------------------------------------------------
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_reports_already_pushed_are_counted_while_sync_is_off(env: Env, sync: bool) -> None:
+    """A user who leaves sync off could take the new default to mean the old
+    reports are gone. Only this project's are counted, since the setting is this
+    project's (C21)."""
+    env.sync(sync)
+    env.committed(OLD, f"{RUNS}/001/s2.md", "other/7-y/reviews/code/runs/001/c1.md")
+    env.push()
+    env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    line = (f"ℹ 2 review reports from {PROJECT} are still in the state repository. "
+            "The setting doesn't take them back")
+    assert (line in stored.lines) is not sync
+    assert {OLD, "other/7-y/reviews/code/runs/001/c1.md"} <= files_at(env.remote)
+
+
+def test_deleting_an_old_report_is_committed_and_pushed(env: Env) -> None:
+    """Leaving a deletion out with the rest would leave a tracked file changed,
+    and git refuses to rebase over one (C28)."""
+    env.committed(OLD)
+    env.push()
+    with env.elsewhere() as other:
+        (other / "notes.md").write_text("theirs\n")
+    (env.state / OLD).unlink()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert stored.lines[1:] == []
+    assert OLD not in files_at(env.remote) and "notes.md" in files_at(env.remote)
+
+
+def test_the_commits_keep_their_ids_when_the_remote_moved(env: Env) -> None:
+    """A rebase would give the refused commits new ids, and a user who noted
+    one to remove couldn't find it (C33)."""
+    sha = env.committed(OLD)
+    with env.elsewhere() as other:
+        (other / "notes.md").write_text("theirs\n")
+
+    stored = env.store()
+
+    assert (stored.lines[0], stored.code) == (STOPPED, 1)
+    assert env.head == sha
+    assert OLD not in files_at(env.remote)
+
+
+# --- commits git's defaults don't list -----------------------------------------------
+
+
+def first_push(env: Env) -> None:
+    """The root commit holds the report, and the remote is empty."""
+    git(env.state, "config", "log.showRoot", "false")
+    git(env.state, "checkout", "-q", "--orphan", "fresh")
+    env.write(OLD)
+    git(env.state, "add", "-f", OLD)
+    git(env.state, "commit", "-q", "-m", "store state")
+    git(env.state, "branch", "-q", "-f", "main", "fresh")
+    git(env.state, "checkout", "-q", "main")
+    git(env.state, "branch", "-q", "-D", "fresh")
+    git(env.state, "update-ref", "-d", "refs/remotes/origin/main")
+    env.recreate_remote()
+
+
+def side_branch(env: Env, path: str) -> None:
+    """`main` and `side` each have a commit, and `side`'s adds `path`."""
+    git(env.state, "checkout", "-q", "-b", "side")
+    env.committed(path)
+    git(env.state, "checkout", "-q", "main")
+    env.committed("notes.md")
+
+
+def merge_adds_one(env: Env) -> None:
+    side_branch(env, "side.md")
+    git(env.state, "merge", "-q", "--no-commit", "--no-ff", "side")
+    env.committed(OLD)
+
+
+def merged_side_branch(env: Env) -> None:
+    side_branch(env, OLD)
+    git(env.state, "merge", "-q", "--no-edit", "side")
+
+
+def renamed(env: Env) -> None:
+    env.committed("notes.md")
+    env.push()
+    (env.state / OLD).parent.mkdir(parents=True)
+    git(env.state, "mv", "notes.md", OLD)
+    git(env.state, "commit", "-q", "-m", "move it")
+
+
+def replaced(env: Env) -> None:
+    """A replace ref makes every ordinary git command read a clean commit."""
+    clean = env.committed("notes.md")
+    git(env.state, "reset", "-q", "--hard", "HEAD~1")
+    git(env.state, "replace", env.committed(OLD), clean)
+
+
+def signed(env: Env) -> None:
+    """With `log.showSignature`, git prints the check among the paths."""
+    gpg = env.tmp / "gpg"
+    gpg.write_text(
+        '#!/bin/sh\ncase "$*" in\n'
+        '*--verify*) echo "gpg: Good signature" >&2; echo "[GNUPG:] GOODSIG 1 Test";;\n'
+        '*) cat >/dev/null; echo "[GNUPG:] SIG_CREATED " >&2\n'
+        'echo "-----BEGIN PGP SIGNATURE-----"; echo; echo x\n'
+        'echo "-----END PGP SIGNATURE-----";;\nesac\n'
+    )
+    gpg.chmod(0o755)
+    for key, value in (("gpg.program", str(gpg)), ("commit.gpgSign", "true"),
+                       ("user.signingKey", "1"), ("log.showSignature", "true")):
+        git(env.state, "config", key, value)
+    env.committed(OLD)
+
+
+@pytest.mark.parametrize("arrange", [
+    first_push, merge_adds_one, merged_side_branch, renamed, replaced, signed,
+], ids=lambda f: f.__name__)
+def test_a_report_git_log_leaves_out_by_default_stops_the_push(env: Env, arrange: object) -> None:
+    """Each of these hid a report from a plain `git log --name-only` (C37)."""
+    arrange(env)  # type: ignore[operator]
+
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {OLD}")
+
+
+@pytest.mark.parametrize("deletes", [False, True])
+def test_merging_an_upstream_that_holds_a_report_is_pushed(env: Env, deletes: bool) -> None:
+    """The remote already has what the merge brought in. Listing it made every
+    store after a `git pull` push nothing, for good (C48)."""
+    with env.elsewhere() as other:
+        (other / OLD).parent.mkdir(parents=True)
+        (other / OLD).write_text("theirs\n")
+    env.committed("notes.md")
+    git(env.state, "fetch", "-q")
+    git(env.state, "merge", "-q", "--no-commit", "--no-ff", "origin/main")
+    if deletes:
+        git(env.state, "rm", "-q", "-f", OLD)
+    git(env.state, "commit", "-q", "-m", "merge")
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert tip(env.remote) == env.head
+
+
+# --- which files count ------------------------------------------------------------------
+
+SENSITIVE = [
+    f"{RUNS}/s1-scratch/probe.py",
+    f"{PROJECT}/{BRANCH}/reviews/security/scratch-s1/x",
+    f"{RUNS}/s1-scratch/run.json",
+    f"{RUNS}/001/sign-off.json",
+    f"{PROJECT}/{BRANCH}/reviews/r1.md",
+]
+HELD = f"{PROJECT}/{BRANCH}/held-findings/001-3fa9c2.md"
+
+
+@pytest.mark.parametrize("path", [*SENSITIVE, HELD])
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_sensitive_file_stays_out_of_the_commit(env: Env, path: str, staged: bool) -> None:
+    """A probe script a reviewer leaves can hold the exploit it tried, and one
+    named `run.json` isn't a run's record (C39, C40)."""
+    env.write(path)
+    if staged:
+        git(env.state, "add", "-f", path)
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert handoff in files_at(env.remote) and path not in files_at(env.remote)
+    assert git(env.state, "diff", "--cached", "--name-only") == ""
+    assert (env.state / path).exists()
+
+
+@pytest.mark.parametrize("path", [*SENSITIVE, HELD])
+def test_a_sensitive_file_in_an_unpushed_commit_stops_the_push(env: Env, path: str) -> None:
+    """C39 and C40."""
+    env.committed(path)
+
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+
+
+def test_commits_counts_and_sign_offs_still_sync(env: Env) -> None:
+    """The next machine reads the round count and the last reviewed commit from
+    these, and none of them holds a word from a report (C40)."""
+    kept = [f"{RUNS}/001/run.json", f"{PROJECT}/{BRANCH}/reviews/sign-off.json",
+            f"{PROJECT}/{BRANCH}/reviews/security/last-reviewed.json"]
+    for path in kept:
+        env.write(path, "{}\n")
+
+    assert env.store().code == 0
+
+    assert set(kept) <= files_at(env.remote)
+
+
+def test_a_state_repository_with_no_commits_leaves_a_report_out(env: Env) -> None:
+    """Supplemental to C40. Before the first commit there's no version of a file
+    to unstage it back to."""
+    git(env.state, "update-ref", "-d", "refs/heads/main")
+    git(env.state, "update-ref", "-d", "refs/remotes/origin/main")
+    git(env.state, "rm", "-q", "-r", "--cached", ".")
+    env.recreate_remote()
+    env.write(OLD)
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert files_at(env.remote) == {"README.md"}
+
+
+# --- when git can't list them -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("body", "said"), [
+    ('echo "fatal: bad object" >&2; exit 128', "bad object"),
+    (r"""printf '/%040d\0\nZ\0notes.md\0' 1; exit 0""", "Z"),
+], ids=["log fails", "unknown status"])
+def test_a_list_of_unpushed_files_wfctl_cant_read_stops_the_push(
+    env: Env, body: str, said: str,
+) -> None:
+    """A failed `git log` prints nothing, which reads the same as no reports
+    (C61)."""
+    sha = env.committed(OLD)
+    before = tip(env.remote)
+
+    stored = env.store(wrapper=f'case " $* " in *" log "*) {body};; esac')
+
+    assert stored.code == 1
+    assert stored.lines[0].startswith("⚠ nothing was pushed, because ") and said in stored.lines[0]
+    assert (env.head, tip(env.remote)) == (sha, before)
+
+
+def test_the_list_gives_the_commit_that_changed_each_file(env: Env) -> None:
+    """A pinned state dir's line names the commit, so it has to be the right
+    one. A name that isn't UTF-8 raised before the store could say anything
+    (C61)."""
+    start = env.head
+    latin = os.fsdecode(b"caf\xe9.md")
+    (env.state / latin).write_text("x\n")
+    git(env.state, "add", "-A")
+    git(env.state, "commit", "-q", "-m", "a name in latin-1")
+    ordinary = env.head
+    side_branch(env, "side.md")
+    git(env.state, "merge", "-q", "--no-commit", "--no-ff", "side")
+    merge = env.committed(OLD)
+    run = _state_store._Run(_state_store._git_in(str(env.state)), str(env.state), str(env.state))
+
+    found = _state_store._outgoing_files(run, start, merge)
+
+    assert isinstance(found, list)
+    assert {(latin, ordinary), (OLD, merge)} <= set(found)

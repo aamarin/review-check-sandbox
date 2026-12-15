@@ -30,6 +30,7 @@ from typing import Literal, NamedTuple
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
 from wfctl.evidence import is_sensitive
+from ._release import Visibility, github_visibility
 
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
@@ -331,7 +332,10 @@ class _Run:
         return int(proc.stdout.strip()) if proc.returncode == 0 else proc
 
 
-def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
+def store_state(
+    repo_root: Path | None, branch: str | None,
+    lookup: Callable[[str], Visibility] = github_visibility,
+) -> StateStoreResult:
     """Commit everything that changed in the state dir's repository, fetch,
     rebase when both sides moved, and push (research R3).
 
@@ -550,6 +554,10 @@ def _fetch_upstream(run: _Run, remote: str, merge: str, tracking: str) -> StateS
     if fetched.returncode:
         return run.failure(fetched)
     return fetched.stdout.strip()
+
+
+def _outgoing_files(run: _Run, upstream: str, commit: str) -> list[tuple[str, str]] | str:
+    return []
 
 
 def _held(run: _Run, branch: str) -> StateStoreResult | str:

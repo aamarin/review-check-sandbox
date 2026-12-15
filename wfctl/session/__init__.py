@@ -45,6 +45,7 @@ if TYPE_CHECKING:
         trunk_label,
     )
     from ._spec_copy import CopyResult, copy_out, difference_rows
+    from ._release import Visibility
     from ._state_store import StateStoreResult, report_line, store_state
 
 # Each public name, and the module and attribute it comes from.
@@ -74,6 +75,7 @@ _LAZY = {
     "CopyResult": ("._spec_copy", "CopyResult"),
     "copy_out": ("._spec_copy", "copy_out"),
     "difference_rows": ("._spec_copy", "difference_rows"),
+    "Visibility": ("._release", "Visibility"),
     "StateStoreResult": ("._state_store", "StateStoreResult"),
     "report_line": ("._state_store", "report_line"),
     "store_state": ("._state_store", "store_state"),
@@ -105,6 +107,7 @@ __all__ = [
     "CopyResult",
     "copy_out",
     "difference_rows",
+    "Visibility",
     "StateStoreResult",
     "report_line",
     "store_state",
