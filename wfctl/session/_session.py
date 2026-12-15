@@ -106,6 +106,7 @@ IN_FLIGHT_PLACEHOLDER = "- (fill in)"
 # What `end-session` writes when nothing was cut off. It's the section's
 # ordinary answer, so the session report gives no notice for it (#434).
 NOTHING_IN_FLIGHT = "Nothing; between tasks"
+_LIST_MARKER = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+")
 
 
 def in_flight_unfilled(summary: str) -> bool:
@@ -154,27 +155,35 @@ def in_flight_entries(summary: str) -> int:
     """How many entries In Flight holds that the next session has to hear about.
 
     Zero for a section holding only `NOTHING_IN_FLIGHT`, the ordinary answer,
-    with or without its list marker or a sentence after it. Zero too for a
-    section that is missing, and for a file `end` didn't write, which has its
-    own shape (`in_flight_unfilled` gives the reason).
+    with or without its list marker or a sentence after it, and zero for a
+    section that is missing. Every handoff is read, not only one `end` wrote,
+    since step 8 of `start-session` saves its question in whichever one the
+    branch has.
 
-    An entry is a list item, and lines under it belong to it. Text with no list
-    marker counts as one entry, since it's still something someone wrote down.
+    An entry is a list item, or a paragraph that isn't indented, and the lines
+    under it belong to it. A list item under the ordinary answer counts, because
+    that answer has nothing to list.
     """
-    if _TEMPLATE_MARK not in summary:
-        return 0
-    body: list[str] = []
-    inside = False
+    entries: list[str] = []
+    inside, after_blank = False, True
     for line in summary.splitlines():
         if line.startswith("## "):
-            inside = line.rstrip() == IN_FLIGHT
-        elif inside and line.strip() and line.strip() != IN_FLIGHT_PLACEHOLDER:
-            body.append(line)
-    entries = [line for line in body if line.startswith(("- ", "* "))] or body[:1]
-    return sum(
-        1 for line in entries
-        if not line.removeprefix("- ").removeprefix("* ").startswith(NOTHING_IN_FLIGHT)
-    )
+            inside, after_blank = line.rstrip() == IN_FLIGHT, True
+            continue
+        if not inside or line.strip() == IN_FLIGHT_PLACEHOLDER:
+            continue
+        text = _LIST_MARKER.sub("", line).strip()
+        item = text != line.strip()
+        indented = line[:1].isspace()
+        under_nothing = bool(entries) and entries[-1].startswith(NOTHING_IN_FLIGHT)
+        if text and (
+            not entries
+            or (item and (not indented or under_nothing))
+            or (after_blank and not indented)
+        ):
+            entries.append(text)
+        after_blank = not text
+    return sum(1 for entry in entries if not entry.startswith(NOTHING_IN_FLIGHT))
 
 
 # The line that says `end` wrote this file: the title `_render_session_summary`
