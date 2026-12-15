@@ -407,9 +407,11 @@ list dispositions until #1159's finding record exists. Until then, each one
 stays traceable in an artifact that outlasts the session: the finding stays
 in `plan-review.md` under its ID, a deferral is a filed issue, and a
 reassessment is the `## Reassessment` section of `plan.md`. `wfctl store
-specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is the
-exception, since it stays only in the handoff line, which `wfctl store specs`
-doesn't push.
+specs` keeps both files on `specs-trunk`. A rejected MAJOR's check is in the
+round's record, which `wfctl store specs` pushes, and in the handoff line,
+which it doesn't. Mark a security finding in the table, as *Record each round's
+findings* says, so wfctl keeps its details out of the record unless the trunk
+lets it store them.
 
 ### A decision only the maintainer makes
 
