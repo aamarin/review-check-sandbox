@@ -110,6 +110,9 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
 
 
 CHECKOUTS_FILE = ".checkouts"
+# Stands in for the ID of a checkout wfctl couldn't identify. No real ID matches
+# it, since each of those ends in an inode number.
+_UNKNOWN_CHECKOUT = "unknown"
 _CHECKOUT_ID_FILE = "wfctl-checkout-id"
 
 
@@ -129,7 +132,7 @@ def checkout_id(repo_root: Path, *, create: bool = False) -> str | None:
     prints the line that names the checkout again.
 
     Only sync needs the ID, so one that can't be written is None rather than an
-    error that stops the review.
+    error that stops the review. `record_checkout` then lists it as unknown.
     """
     found = subprocess.run(
         ["git", "rev-parse", "--git-common-dir"], cwd=repo_root, capture_output=True, text=True,
@@ -161,19 +164,33 @@ def _write_checkout_id(path: Path) -> None:
         os.unlink(name)
 
 
-def record_checkout(repo_root: Path, folder: Path) -> None:
+def record_checkout(repo_root: Path, folder: Path, *, has_reports: bool) -> None:
     """Add this checkout to `folder`'s `.checkouts`, one `<id> <path>` line for
     each checkout that wrote there. The path is for the person who reads it,
-    and only the ID is compared."""
-    own = checkout_id(repo_root, create=True)
-    if own is None or any(found == own for found, _ in recorded_checkouts(folder)):
-        return
-    with (folder / CHECKOUTS_FILE).open("a", encoding="utf-8") as f:
-        f.write(f"{own} {main_checkout(repo_root) or repo_root}\n")
+    and only the ID is compared.
+
+    Call it before anything is written. The store sends a folder's reports when
+    the list names only its own checkout, so a writer that left no line would
+    have its reports sent by the other one. A checkout with no ID is listed as
+    unknown, and so are reports that were there with no list, which the caller
+    says with `has_reports`. If the list can't be written, the `OSError` stops
+    the write."""
+    here = str(main_checkout(repo_root) or repo_root)
+    own = checkout_id(repo_root, create=True) or _UNKNOWN_CHECKOUT
+    listed = recorded_checkouts(folder)
+    lines = []
+    if not listed and has_reports:
+        lines.append(_UNKNOWN_CHECKOUT)
+    if not any(found == own and (own != _UNKNOWN_CHECKOUT or path == here) for found, path in listed):
+        lines.append(f"{own} {here}")
+    if lines:
+        with (folder / CHECKOUTS_FILE).open("a", encoding="utf-8") as f:
+            f.write("".join(f"{line}\n" for line in lines))
 
 
 def recorded_checkouts(folder: Path) -> list[tuple[str, str]]:
-    """The ID and path of each checkout that wrote to `folder`."""
+    """The ID and path of each checkout that wrote to `folder`. The path is empty
+    for reports that were there before the list."""
     try:
         text = (folder / CHECKOUTS_FILE).read_text(encoding="utf-8", errors="replace")
     except OSError:

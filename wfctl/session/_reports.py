@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from wfctl import _review, core
 from wfctl.evidence import branch_folder_of, is_private_report, run_record_of
+from ._protected import is_bundle
 from ._release import Lookup, refusal
 
 if TYPE_CHECKING:
@@ -196,13 +197,16 @@ class ReportSync:
         here = core.main_checkout(self._repo_root) or self._repo_root
         by: dict[str, list[Report]] = {}
         for report in reports:
-            by.setdefault(branch_folder_of(report.path, core.private_root()), []).append(report)
+            by.setdefault(branch_folder_of(report.path) or "", []).append(report)
         kept: list[Report] = []
         for folder, its in sorted(by.items()):
             private = core.private_root() / folder
             branch = folder.split("/", 1)[-1]
             wrote = core.recorded_checkouts(private)
-            others = [path for found, path in wrote if found != own]
+            unsure = not wrote or any(found != own for found, _ in wrote)
+            # This checkout's own path can be there under another ID, or under
+            # none, and calling that another checkout would mislead.
+            others = [path for found, path in wrote if found != own and path not in ("", str(here))]
             # A checkout moved to another disk has a new ID, so the fix names it.
             fix = [] if own is None else [
                 "  If this project wrote every report there, make this the only line in "
@@ -212,7 +216,7 @@ class ReportSync:
                 self._warn(
                     f"another checkout, {others[0]}, also wrote to {branch}'s private folder", *fix,
                 )
-            elif not wrote:
+            elif unsure:
                 self._warn(f"nothing says which checkout wrote to {branch}'s private folder", *fix)
             else:
                 kept += its
@@ -268,7 +272,7 @@ def _private_reports(project: str = "") -> list[Report]:
         for name in names:
             file = Path(folder, name)
             path = file.relative_to(root).as_posix()
-            if name.endswith(".tmp") or not is_private_report(path, root):
+            if name.endswith(".tmp") or not is_private_report(path) or is_bundle(path):
                 continue
             try:
                 regular = stat.S_ISREG(file.lstat().st_mode)

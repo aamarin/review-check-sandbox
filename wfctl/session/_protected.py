@@ -17,11 +17,11 @@ from wfctl.evidence import is_sensitive
 _BUNDLE = re.compile(r"(?:.*/)?kept-review-heads/heads\.bundle[^/]*|heads\.bundle[^/]*", re.DOTALL)
 
 
-def _is_bundle(path: str) -> bool:
+def is_bundle(path: str) -> bool:
     return _BUNDLE.fullmatch(path) is not None
 
 
 def is_protected(path: str, root: Path | None) -> bool:
     """With `root`, `path` is relative to it, and starts with a project and a
     branch."""
-    return is_sensitive(path, root) or _is_bundle(path)
+    return is_sensitive(path, root) or is_bundle(path)

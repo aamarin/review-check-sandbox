@@ -468,6 +468,23 @@ def test_reports_from_before_a_deleted_list_stay_local(env: Env) -> None:
 
 
 @pytest.mark.parametrize("path", [
+    "b/held-findings/001.md", "reviews/b/held-findings/001.md", "kept-review-heads/heads.bundle",
+])
+def test_files_that_arent_this_branchs_reports_dont_stop_a_first_review(env: Env, path: str) -> None:
+    """The control for a deleted list: another branch's folder and #1121's
+    bundle can be there before this branch's first review."""
+    env.sync()
+    other = env.private / path
+    other.parent.mkdir(parents=True)
+    other.write_text("x\n")
+    env.review()
+
+    stored = env.store(PRIVATE)
+
+    assert sent() <= files_at(env.remote), stored.text
+
+
+@pytest.mark.parametrize("path", [
     "b/held-findings/001.md",
     "reviews/b/held-findings/001.md",
     "reviews/b/reviews/security/scratch-s1/probe.py",
