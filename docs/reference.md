@@ -1720,8 +1720,9 @@ its main checkout's folder, so two unrelated projects in folders with the same
 name share one private folder. If the commit isn't in this project, restore from
 a clone of the other one.
 
-The fetch creates refs under `refs/kept-review-heads/` in your clone, and a push
-that names them publishes the commits. Delete them when you're done.
+The fetch creates refs under `refs/kept-review-heads/` in your clone. A push that
+names them publishes the commits, and so does `git push --mirror`, which sends
+every ref. Delete them when you're done.
 
 ## The architectural contract (`arch-root`, `arch context`)
 
