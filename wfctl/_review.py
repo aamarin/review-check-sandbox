@@ -142,29 +142,42 @@ class FirstGroupPending(ReviewError):
 @dataclass(frozen=True)
 class CapPlace:
     """Where a group at the cap stands in its issue's open delivery, and what the
-    user can decide there. `here` is how many of the rounds this branch ran."""
+    user can decide there. `here` is how many of the rounds this branch ran, and
+    `unnamed` is how many record no branch. This branch's own older runs stand in
+    for those in `here`, so `here` is an estimate when there are any."""
 
     issue: str
     delivery: int
     used: int
     limit: int
     here: int
+    unnamed: int
     head: str
 
     @property
-    def ran_elsewhere(self) -> bool:
-        """Whether another branch ran any of these rounds. Its reports stay in its
-        own folder, where `last_run_blocker` doesn't look, so the agent can't sign
-        off on them. A round that names no branch counts as another branch's unless
-        this branch has a run from then to match it."""
-        return self.here < self.used
+    def agent_can_read(self) -> bool:
+        """Whether every round records that this branch ran it. Another branch's
+        reports stay in its own folder, where `last_run_blocker` doesn't look, so
+        the agent can't sign off on them. A round that records no branch may be
+        another branch's, and nothing on disk shows which, so it isn't enough."""
+        return self.here == self.used and not self.unnamed
+
+    def _used(self, group: str) -> str:
+        where = f"rounds in delivery {self.delivery} of {self.issue}"
+        if self.used > self.limit:
+            return f"{group} has used {self.used} {where}, more than the {self.limit} it allows"
+        return f"{group} has used {self.used} of {self.limit} {where}"
 
     def line(self, group: str) -> str:
-        where = f"rounds in delivery {self.delivery} of {self.issue}"
-        ran = f"and {self.here} of them ran on this branch"
-        if self.used > self.limit:
-            return f"{group} has used {self.used} {where}, more than the {self.limit} it allows, {ran}"
-        return f"{group} has used {self.used} of {self.limit} {where}, {ran}"
+        return f"{self._used(group)}, and {self.here} of them ran on this branch"
+
+    def agent_refusal(self, group: str) -> str:
+        """Why the agent can't sign off when `agent_can_read` is False."""
+        why = (
+            f"{self._used(group)}, and {self.unnamed} of them don't record which branch ran them"
+            if self.unnamed else self.line(group)
+        )
+        return f"{why}, so a person has to sign off"
 
     @property
     def choices(self) -> str:
@@ -1878,10 +1891,10 @@ class RoundLedger:
         with no delivery and for a cap of 0, where no more rounds can be given."""
         if issue is None or self.delivery is None or self.branch is None or not stands.limit:
             return None
-        here = _deliveries.rounds_on_branch(
+        here, unnamed = _deliveries.rounds_on_branch(
             repo_root, issue, group, self.branch, self.names, stands,
         )
-        return CapPlace(issue.name, self.delivery.number, stands.used, stands.limit, here, head)
+        return CapPlace(issue.name, self.delivery.number, stands.used, stands.limit, here, unnamed, head)
 
     def agent_lines(self, issue: _deliveries.Issue | None) -> tuple[str, ...]:
         """The note lines the agent's sign-off writes before its own: every
@@ -2484,8 +2497,8 @@ def pending_at_head(
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
-        # The same goes for a capped group with rounds that ran on another branch.
-        elsewhere = any(place.ran_elsewhere for place in stands.places.values())
+        # The same goes for a capped group with rounds this branch may not have run.
+        elsewhere = not all(place.agent_can_read for place in stands.places.values())
         may_sign = bool(capped) and not past_a_rename and not elsewhere and agent_may_sign(
             agent_dir, groups, pending, rounds_dir,
         )

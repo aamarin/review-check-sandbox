@@ -9996,8 +9996,8 @@ def review_agent_sign_off_cmd(
             if g.name not in owing:
                 continue
             place = ledger.place(repo_root, issue, g.name, ledger.standing(g.name, cap), head)
-            if place is not None and place.ran_elsewhere:
-                refuse(f"✗ {place.line(g.name)}, so a person has to sign off", stop)
+            if place is not None and not place.agent_can_read:
+                refuse(f"✗ {place.agent_refusal(g.name)}", stop)
         for g in groups:
             latest = _review.latest_run(agent_dir, g.name)
             if g.name in owing and latest is not None and not latest.record.get("completed_at"):

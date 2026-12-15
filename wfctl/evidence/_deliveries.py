@@ -512,12 +512,14 @@ def _round_branch(folder: Path) -> str | None:
 def rounds_on_branch(
     repo_root: Path, issue: Issue, group: str, branch: str, names: Sequence[EarlierName],
     stands: Standing,
-) -> int:
+) -> tuple[int, int]:
     """How many of the rounds `stands` counts ran on `branch`, under this name
-    or an earlier one.
+    or an earlier one, and how many of them name no branch.
 
     A round an older wfctl counted names no branch, so the branch's own runs
-    from then stand in for those rounds, and never for more than there are. Only
+    from then stand in for those rounds, and never for more than there are. That
+    makes the first number an estimate for the message at the cap, since some of
+    those runs can be from before the rounds `stands` counts. Only
     runs stored under this issue's names can, since `stands.earlier` already
     counts the others.
     """
@@ -535,11 +537,13 @@ def rounds_on_branch(
             unnamed += sum(
                 1 for p in runs.iterdir() if p.name.isdigit() and not (p / RUN_FILE).exists()
             )
-    return (
+    nameless = ran_by.count(None)
+    here = (
         sum(1 for b in ran_by if b in own)
-        + min(unnamed, ran_by.count(None))
+        + min(unnamed, nameless)
         + sum(stands.earlier.values())
     )
+    return here, nameless
 
 
 # --- what a round and a run name ----------------------------------------------------

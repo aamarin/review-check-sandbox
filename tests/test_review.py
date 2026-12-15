@@ -94,9 +94,15 @@ def state(tmp_path: Path) -> Path:
     return d
 
 
-def complete(repo: Path, state: Path, group: Group = SECURITY) -> _review.Started:
-    """Start a run of `group` and write a counted report for every reviewer."""
-    started = _review.start(repo, state, group, cap=9)
+def complete(
+    repo: Path, state: Path, group: Group = SECURITY, branch: str | None = None,
+) -> _review.Started:
+    """Start a run of `group` and write a counted report for every reviewer. If
+    `branch` is given, the round records it, as `wfctl review start` does."""
+    started = _review.start(
+        repo, state, group, cap=9, branch=branch,
+        rounds_dir=_paths.resolve_round_dir(repo, branch) if branch else None,
+    )
     assert started.run is not None
     for r in started.expected:
         (started.run.path / f"{r}.md").write_text(report(started.head))
@@ -2921,7 +2927,7 @@ def test_coverage_for_status_lets_the_agent_sign_only_with_a_grant_and_no_earlie
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     agent_dir = head_state(repo)
     commit(repo, "a")
-    complete(repo, agent_dir, SECURITY)
+    complete(repo, agent_dir, SECURITY, "637-x")
     commit(repo, "b")
 
     def may_sign() -> bool:
@@ -3002,8 +3008,8 @@ def test_coverage_for_status_ignores_an_open_run_in_a_group_that_owes_nothing(
     _review.start(repo, agent_dir, RABBIT, cap=1)
     _review.first_sign_off(agent_dir, a, "rabbit")
     b = commit(repo, "b")
-    complete(repo, agent_dir, SECURITY)
-    complete(repo, agent_dir, CODE)
+    complete(repo, agent_dir, SECURITY, "637-x")
+    complete(repo, agent_dir, CODE, "637-x")
     # The commands write these notes, and status recounts the rounds from them.
     _review_notes.record(repo, a, _review_notes.first_sign_off_line("rabbit"))
     _review_notes.record(repo, b, _review_notes.group_line("security"))

@@ -430,7 +430,8 @@ commits has used its rounds (using `wfctl review agent-sign-off --head
 completed run, and a second agent sign-off waits for a person's. It also refuses
 if another branch for the issue ran any of a group's rounds, or if this branch ran
 reviews under an earlier name, since this branch's reports don't hold what those
-rounds found. Before it
+rounds found. Rounds counted by wfctl 0.33.0 or older don't record which branch
+ran them, so it refuses on those too, until your next sign-off. Before it
 runs the command, the agent stops for you on a material finding that wasn't
 fixed or couldn't be checked, which wfctl can't detect. The agent's
 sign-off resets no rounds, and the review check on GitHub counts it only
