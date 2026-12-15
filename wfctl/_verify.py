@@ -400,6 +400,10 @@ def _run_and_record(
     append_event(
         agent_dir, "verify", branch=branch, kind=kind, exit=exit_code, sha=sha_before,
         failed=[shlex.join(c) for c in failed], inconclusive=inconclusive,
+        # `wfctl measure` reads the event, not the record, to tell whether the
+        # run was on committed code. `inconclusive` doesn't say, since a tree
+        # that was dirty before and after the run is conclusive.
+        dirty=dirty_before,
         seconds=round(total_seconds, 1),
         # `wfctl timings` groups runs by this text, so it's `shlex.join`: with a
         # plain join, `["a b"]` and `["a", "b"]` would count as one command.
