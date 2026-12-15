@@ -5,9 +5,30 @@ version of it. This module keeps that version in the branch's spec folder, with
 a row for each edit someone has settled, so a later session can tell a new
 requirement from a typo fix it has already judged
 (`docs/architecture/agreed-scope-kept-with-specs.md`).
+
+Three files rather than one, so an editorial edit adds a row and leaves the text
+the test plan read unchanged
+(`docs/architecture/design/1183-agreed-text-apart-from-changes.md`):
+
+1. `agreed-scope.md` is the issue text the branch delivers, as the tracker
+   printed it. It has no header, since a header would change its id.
+2. `judged-scope.md` is the text the newest row covers, so the check can show
+   only what's new since then.
+3. `scope-changes.md` has one row for each outcome. It's written last, so a
+   command that stops partway leaves files that don't agree, and the next check
+   reports it.
+
+wfctl detects a change and records what someone decided. It never decides
+whether an edit changed a requirement.
+
+The worktree guard loads this package before every shell command an agent runs,
+so only the standard library is imported at the top, and `difflib` and the
+tracker load where they're used.
 """
 from __future__ import annotations
 
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -15,14 +36,68 @@ AGREED = "agreed-scope.md"
 JUDGED = "judged-scope.md"
 CHANGES = "scope-changes.md"
 
-SAVE_REFUSALS: tuple[str, ...] = ()
+# The rows that set what the branch delivers. Any other row covers an issue text
+# without changing the scope.
+_SETS_SCOPE = ("agreed", "amended")
+_OUTCOMES = ("agreed", "editorial", "amended", "declined")
+
+_AGENT = "agent"
+
+# The name of each reason `save` refuses. A test writes the same list out from
+# the command's contract, so a refusal added here without a case fails it.
+PLAN_READ_ANOTHER_TEXT = "plan-read-another-text"
+PLAN_LISTS_A_SCOPE = "plan-lists-a-scope"
+RECORD_DAMAGED = "record-damaged"
+DECISION_INCOMPLETE = "decision-incomplete"
+DECISION_PLACEHOLDER = "decision-placeholder"
+DECIDED_BY_AGENT = "decided-by-agent"
+SAVE_REFUSALS = (
+    PLAN_READ_ANOTHER_TEXT, PLAN_LISTS_A_SCOPE, RECORD_DAMAGED,
+    DECISION_INCOMPLETE, DECISION_PLACEHOLDER, DECIDED_BY_AGENT,
+)
+
+_HEADER = (
+    "# Scope changes\n\n"
+    "| Date | Issue text | Outcome | Decided by | Where | Reason |\n"
+    "| --- | --- | --- | --- | --- | --- |\n"
+)
+_PLACEHOLDER = re.compile(r"<[^>]*>")
+_SETTLE = "settle it: resolving-engineering-findings, references/agreed-scope.md"
+_REPLACE = 'wfctl scope save --by <name> --where "<place>" --reason "<what was lost>"'
+
+
+class Row(NamedTuple):
+    """One settled issue text."""
+
+    date: str
+    text_id: str
+    outcome: str
+    by: str
+    where: str
+    reason: str
 
 
 class Scope(NamedTuple):
-    """What the check found."""
+    """What the check found.
+
+    `state` is `matches`, `settled`, `changed`, `unrecorded`, `unknown`, or
+    `not-applicable`. `detail` finishes the line for the last two, and
+    `decide` says what the maintainer chooses between when the files
+    themselves are the problem. `row` is the row that settled this text, or the
+    newest one for a change. `new` holds the lines that differ from the last
+    judged text, and `takes_in` every line that differs from the agreed scope
+    when that's more.
+    """
 
     state: str
+    issue: str | None = None
+    text: str | None = None
     text_id: str | None = None
+    row: Row | None = None
+    detail: str = ""
+    decide: str = ""
+    new: tuple[str, ...] = ()
+    takes_in: tuple[str, ...] = ()
 
 
 class Result(NamedTuple):
@@ -34,20 +109,347 @@ class Result(NamedTuple):
     refusal: str | None = None
 
 
+class _Damaged(Exception):
+    """The saved files can't be trusted. The message names the file."""
+
+
+class _Record(NamedTuple):
+    """The saved files, once they've been read without damage."""
+
+    agreed: str
+    agreed_id: str
+    judged: str | None
+    rows: list[Row]
+
+
+def _text_id(text: str) -> str:
+    from wfctl._plan_review import blob_id
+
+    return blob_id(text.encode("utf-8"))
+
+
+def _read(path: Path) -> str | None:
+    """The file's text with nothing translated, or None when it's missing."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as e:
+        raise _Damaged(f"{path.name} can't be read") from e
+
+
+def _rows(text: str) -> list[Row]:
+    """Every row of `scope-changes.md`, or `_Damaged` on a line that isn't one.
+
+    Strict rather than skipping a line it can't read, because the line it
+    skipped could be the one that declined a requirement.
+    """
+    bad = _Damaged(f"a row in {CHANGES} can't be read, so {CHANGES} can't be read")
+    if not text.startswith(_HEADER):
+        raise bad
+    found = []
+    for line in text[len(_HEADER):].split("\n"):
+        if not line.strip():
+            continue
+        if not (line.startswith("| ") and line.endswith(" |")):
+            raise bad
+        cells = [
+            cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", line)[1:-1]
+        ]
+        if len(cells) != len(Row._fields) or not all(cells):
+            raise bad
+        row = Row(*cells)
+        if (
+            not re.fullmatch(r"\d{4}-\d\d-\d\d", row.date)
+            or not re.fullmatch(r"[0-9a-f]{40}", row.text_id)
+            or row.outcome not in _OUTCOMES
+        ):
+            raise bad
+        found.append(row)
+    if not found or found[0].outcome != "agreed":
+        raise bad
+    return found
+
+
+def _record(folder: Path) -> _Record | None:
+    """The branch's saved scope, None when nothing is saved, or `_Damaged`.
+
+    A missing `judged-scope.md` isn't damage. It only shortens the difference,
+    and `agreed-scope.md` is still there to compare with.
+    """
+    agreed, changes = _read(folder / AGREED), _read(folder / CHANGES)
+    if agreed is None and changes is None:
+        return None
+    if agreed is None or changes is None:
+        raise _Damaged(f"{AGREED if agreed is None else CHANGES} is missing")
+    try:
+        judged = _read(folder / JUDGED)
+    except _Damaged:
+        judged = None
+    return _Record(agreed, _text_id(agreed), judged, _rows(changes))
+
+
+def _escaped(text: str) -> str:
+    """`text` with every non-printing character as an escape, since an issue
+    anyone can edit reaches a terminal here."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+def _difference(old: str, new: str) -> tuple[str, ...]:
+    """The lines removed from `old` and added in `new`, in order.
+
+    Split on newlines alone, so a trailing newline that came or went is a line
+    too. Otherwise a change could print no lines at all.
+    """
+    import difflib
+
+    lines = difflib.unified_diff(old.split("\n"), new.split("\n"), n=0, lineterm="")
+    return tuple(
+        f"{line[0]} {_escaped(line[1:])}" for at, line in enumerate(lines)
+        if at > 1 and not line.startswith("@@")
+    )
+
+
+def _issue_of(repo_root: Path, branch: str) -> tuple[Path, str | None, str]:
+    """The branch's spec folder, its issue's key, and why there's no key.
+
+    The key comes from the folder rather than the branch, because a sub-feature
+    branch shares its parent's folder, and the scope in it is the parent's.
+    """
+    from wfctl import core, tracker
+
+    folder = core.feature_dir(branch, repo_root)
+    if not core.load_manifest(repo_root).get("tracker"):
+        return folder, None, "this repository has no tracker"
+    key = core.extract_issue_key(folder.name, tracker.load_key_pattern(repo_root))
+    if key == "unknown":
+        return folder, None, "this branch names no issue"
+    return folder, key, ""
+
+
+def _live(repo_root: Path, issue: str) -> tuple[str | None, str]:
+    """The issue's title and body as the tracker printed them, and the reason
+    there's none. `read_text` would strip the trailing newlines, and with them
+    the id a test plan recorded."""
+    from wfctl import tracker
+
+    code, text, _ = tracker.run_verb(repo_root, "verbs", "content", {"id": issue})
+    if code != "ok":
+        return None, code
+    if text is None or not text.strip():
+        return None, "none"
+    return text, "ok"
+
+
 def scope_state(repo_root: Path, branch: str) -> Scope:
-    return Scope("")
+    """Compare the issue with the branch's agreed scope. Writes nothing, and
+    never raises on a damaged file or an unreachable tracker.
 
+    The rules run in the order `data-model.md` gives for #1183, and the first
+    that holds decides. The files are checked before the issue is read, so a
+    scope edited by hand is reported even when it matches the live text.
+    """
+    folder, issue, why = _issue_of(repo_root, branch)
+    if issue is None:
+        return Scope("not-applicable", detail=why)
+    try:
+        record = _record(folder)
+    except _Damaged as e:
+        return Scope("unknown", issue, detail=f"{e}", decide=(
+            f"the maintainer decides: restore the files from the spec store, or run {_REPLACE}"
+        ))
+    if record is None:
+        return Scope("unrecorded", issue)
 
-def scope_lines(scope: Scope) -> list[str]:
-    return []
+    text, code = _live(repo_root, issue)
+    text_id = None if text is None else _text_id(text)
+    at = max(i for i, row in enumerate(record.rows) if row.outcome in _SETS_SCOPE)
+    if record.agreed_id != record.rows[at].text_id:
+        return Scope(
+            "unknown", issue, text, text_id,
+            detail=f"{AGREED} doesn't match its record in {CHANGES}",
+            decide="the maintainer decides, and only `wfctl scope record amended` clears it",
+        )
+    if text is None or text_id is None:
+        return Scope("unknown", issue, detail=f"couldn't read issue #{issue} ({code})")
+    if text_id == record.agreed_id:
+        return Scope("matches", issue, text, text_id)
+    for row in reversed(record.rows[at + 1:]):
+        if row.text_id == text_id:
+            return Scope("settled", issue, text, text_id, row)
+
+    newest = record.rows[-1]
+    judged = record.judged
+    if judged is None or _text_id(judged) != newest.text_id:
+        judged = record.agreed
+    return Scope(
+        "changed", issue, text, text_id, newest,
+        new=_difference(judged, text),
+        takes_in=() if judged == record.agreed else _difference(record.agreed, text),
+    )
 
 
 def scope_exit_code(scope: Scope) -> int:
-    return 0
+    """0 only when the issue matches or the change is settled, so nothing that
+    wasn't compared reads as a success."""
+    return {"matches": 0, "settled": 0, "changed": 1}.get(scope.state, 2)
+
+
+def scope_lines(scope: Scope) -> list[str]:
+    """What the check prints. Print it with markup off, since it quotes the issue."""
+    issue = f"issue #{scope.issue}"
+    if scope.state == "matches":
+        return [f"✓ scope: {issue} matches the agreed scope"]
+    if scope.state == "not-applicable":
+        return [f"ℹ scope: {scope.detail}, so there is nothing to compare"]
+    if scope.state == "unrecorded":
+        return ["⚠ scope: no agreed scope is recorded for this branch", "  run: wfctl scope save"]
+
+    lines = []
+    if scope.state == "unknown":
+        lines.append(f"⚠ scope: {scope.detail}, so a change is unknown")
+        if scope.decide:
+            lines.append(f"  {scope.decide}")
+    elif scope.row is not None and scope.state == "settled":
+        lines.append(
+            f"✓ scope: {issue} changed, recorded as {scope.row.outcome} on {scope.row.date}"
+        )
+    elif scope.row is not None:
+        lines.append(f"✗ scope: {issue} changed since {scope.row.date}")
+        lines += [f"    {line}" for line in scope.new]
+        if scope.takes_in:
+            lines.append("  an amendment takes in all of this:")
+            lines += [f"    {line}" for line in scope.takes_in]
+    if scope.text_id is not None:
+        lines.append(f"  issue text: {scope.text_id}")
+    if scope.state == "changed":
+        lines.append(f"  {_SETTLE}")
+    return lines
+
+
+def _cell(value: str) -> str:
+    """One table cell: a newline becomes a space and a pipe is escaped."""
+    return " ".join(value.split()).replace("|", r"\|")
+
+
+def _line(row: Row) -> str:
+    return "| " + " | ".join(_cell(value) for value in row) + " |\n"
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _write(path: Path, text: str) -> None:
+    from wfctl.core import write_atomic
+
+    # Both named, because the file's id is compared with the issue's: the
+    # locale's encoding or a translated line ending would change it.
+    write_atomic(path, text, newline="", encoding="utf-8")
+
+
+def _refused(name: str, *lines: str) -> Result:
+    return Result(1, [f"✗ scope: {lines[0]}", *(f"  {line}" for line in lines[1:])], name)
+
+
+def _unread(issue: str, code: str) -> Result:
+    return Result(2, [f"⚠ scope: couldn't read issue #{issue} ({code}), so nothing was written"])
+
+
+def _decision_problem(by: str | None, where: str | None, reason: str | None) -> Result | None:
+    """Why these three don't record the maintainer's decision, or None."""
+    given = {"--by": by, "--where": where, "--reason": reason}
+    missing = [option for option, value in given.items() if value is None or not value.strip()]
+    if missing:
+        return _refused(
+            DECISION_INCOMPLETE,
+            f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} missing or empty",
+            "say who decided, where they said it, and why",
+        )
+    for option, value in given.items():
+        if value is not None and _PLACEHOLDER.fullmatch(value.strip()):
+            return _refused(DECISION_PLACEHOLDER, f"{option} is a placeholder: {_escaped(value)}")
+    if by is not None and by.strip().lower() == _AGENT:
+        return _refused(DECIDED_BY_AGENT, "--by names the agent, and the maintainer decides this")
+    return None
+
+
+def _plan_inputs(folder: Path) -> list[tuple[str, str]]:
+    """The test plan's `Inputs` rows as (input, id), and none without a plan."""
+    try:
+        text = (folder / "test-plan.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    found, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## Inputs"
+        elif inside and line.startswith("|"):
+            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
+            if len(cells) >= 2:
+                found.append((cells[0], cells[1]))
+    return found
 
 
 def save_scope(
     repo_root: Path, branch: str, *, by: str | None = None,
     where: str | None = None, reason: str | None = None,
 ) -> Result:
-    return Result(0, [])
+    """Save the live issue as the agreed scope, unless one is already saved.
+
+    With nothing to contradict it, a first save needs nobody's decision. When
+    the test plan was written from another text, or an earlier record is
+    damaged or lost, saving the live issue could agree to a requirement nobody
+    was asked about, so it needs the maintainer's name, place, and reason.
+    """
+    folder, issue, why = _issue_of(repo_root, branch)
+    if issue is None:
+        return Result(0, [f"ℹ scope: {why}, so there is nothing to compare and nothing to save"])
+    damage = ""
+    try:
+        if _record(folder) is not None:
+            return Result(0, ["ℹ scope: an agreed scope is already saved, and it stays as it is"])
+    except _Damaged as e:
+        damage = str(e)
+
+    decided = any(value is not None for value in (by, where, reason))
+    if decided:
+        problem = _decision_problem(by, where, reason)
+        if problem is not None:
+            return problem
+    elif damage:
+        return _refused(
+            RECORD_DAMAGED, damage,
+            f"the maintainer decides: restore the files from the spec store, or run {_REPLACE}",
+        )
+    inputs = _plan_inputs(folder)
+    if not decided and any(name == AGREED for name, _ in inputs):
+        return _refused(
+            PLAN_LISTS_A_SCOPE, f"the test plan lists {AGREED}, so an earlier record was lost",
+            f"the maintainer decides: restore the files from the spec store, or run {_REPLACE}",
+        )
+
+    text, code = _live(repo_root, issue)
+    if text is None:
+        return _unread(issue, code)
+    text_id = _text_id(text)
+    if not decided and any(
+        name.lower() == f"issue #{issue}".lower() and plan_id != text_id
+        for name, plan_id in inputs
+    ):
+        return _refused(
+            PLAN_READ_ANOTHER_TEXT,
+            f"issue #{issue} changed since the test plan was written from it",
+            "the maintainer decides: take what isn't wanted out of the issue, or agree to it with",
+            'wfctl scope save --by <name> --where "<place>" --reason "<what they decided>"',
+        )
+
+    row = Row(
+        _today(), text_id, "agreed", by or _AGENT, where or f"issue #{issue}",
+        reason or "first recording",
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    _write(folder / AGREED, text)
+    _write(folder / JUDGED, text)
+    _write(folder / CHANGES, _HEADER + _line(row))
+    return Result(0, [f"✓ scope: saved issue #{issue} as the agreed scope", f"  {folder / AGREED}"])
