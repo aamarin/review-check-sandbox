@@ -118,8 +118,9 @@ def test_a_folder_a_repository_tracks_is_refused_whatever_git_inherits(
         monkeypatch.setenv("GIT_WORK_TREE", str(home))
 
     # The reason too, since a check that git rejects outright also refuses.
-    with pytest.raises(PrivateFolderRefused, match="doesn't ignore it"):
+    with pytest.raises(PrivateFolderRefused, match="doesn't ignore it") as refused:
         open_private_folder(folder, tmp_path / "state", timeout=10)
+    assert refused.value.code == "not-ignored"
 
 
 def test_a_check_that_runs_out_of_time_is_a_refusal(
@@ -135,10 +136,24 @@ def test_a_check_that_runs_out_of_time_is_a_refusal(
     monkeypatch.setenv("PATH", f"{slow.parent}{os.pathsep}{os.environ['PATH']}")
     folder = private_root() / "work"
 
-    with pytest.raises(PrivateFolderRefused, match="didn't answer within 0.2s"):
+    with pytest.raises(PrivateFolderRefused, match="didn't answer within 0.2s") as refused:
         open_private_folder(folder, tmp_path / "state", timeout=0.2)
+    assert refused.value.code == "timed-out"
 
     assert not folder.exists()
+
+
+def test_a_refusal_names_its_reason_with_a_fixed_code(home: Path, tmp_path: Path) -> None:
+    """#1121 saves the reason, and the message can be reworded. A repository git
+    can't read isn't one that answered "not ignored"."""
+    with pytest.raises(PrivateFolderRefused) as refused:
+        open_private_folder(private_root() / "work", private_root(), timeout=10)
+    assert refused.value.code == "inside-state-repo"
+
+    (home / ".git").mkdir()
+    with pytest.raises(PrivateFolderRefused) as refused:
+        open_private_folder(private_root() / "work", tmp_path / "state", timeout=10)
+    assert refused.value.code == "git-failed"
 
 
 # --- the commands ----------------------------------------------------------------

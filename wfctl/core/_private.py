@@ -14,6 +14,7 @@ import secrets
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 from ._paths import (
     boolean_setting_problems,
@@ -35,12 +36,17 @@ _PATHSPEC_VARS = (
 )
 
 
-class PrivateFolderRefused(Exception):
-    """wfctl won't write in the private folder. `hint` says what to change."""
+RefusalCode = Literal["inside-state-repo", "not-ignored", "timed-out", "git-failed"]
 
-    def __init__(self, message: str, hint: str) -> None:
+
+class PrivateFolderRefused(Exception):
+    """wfctl won't write in the private folder. `hint` says what to change, and
+    `code` is a fixed name for the reason, for a caller that saves it."""
+
+    def __init__(self, message: str, hint: str, code: RefusalCode) -> None:
         super().__init__(message)
         self.hint = hint
+        self.code = code
 
 
 def _state_home() -> Path:
@@ -82,6 +88,7 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
             raise PrivateFolderRefused(
                 f"the private folder for review reports is inside the state repository: {real}",
                 "Unset WFCTL_STATE_DIR, or remove the link that puts it there.",
+                "inside-state-repo",
             )
     _make(root)
     # Set on every use, since a folder someone restored or made by hand has
@@ -90,12 +97,14 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
     ignore = root / ".gitignore"
     if not ignore.is_file() or ignore.read_text(errors="replace") != "*\n":
         ignore.write_text("*\n")
-    reason = _would_be_committed(real, timeout)
-    if reason is not None:
+    found = _would_be_committed(real, timeout)
+    if found is not None:
+        code, reason = found
         raise PrivateFolderRefused(
             f"the private folder for review reports is in a Git repository that "
             f"{reason}: {real}",
             "Move that repository, or stop it tracking the folder, then run the command again.",
+            code,
         )
     _make(real)
 
@@ -165,7 +174,7 @@ def _make(folder: Path) -> None:
         path.mkdir(mode=0o700, exist_ok=True)
 
 
-def _would_be_committed(folder: Path, timeout: float) -> str | None:
+def _would_be_committed(folder: Path, timeout: float) -> tuple[RefusalCode, str] | None:
     """Why a repository above `folder` could commit a file in it, or None.
 
     `git check-ignore` exits 128 both outside a repository and in a broken one.
@@ -191,9 +200,11 @@ def _would_be_committed(folder: Path, timeout: float) -> str | None:
             cwd=start, env=env, capture_output=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return f"didn't answer within {timeout:g}s whether it ignores the folder"
+        return "timed-out", f"didn't answer within {timeout:g}s whether it ignores the folder"
     except OSError:
-        return "wfctl couldn't ask, because git didn't run"
+        return "git-failed", "wfctl couldn't ask, because git didn't run"
     if asked.returncode == 0:
         return None
-    return "doesn't ignore it" if asked.returncode == 1 else "git can't read"
+    if asked.returncode == 1:
+        return "not-ignored", "doesn't ignore it"
+    return "git-failed", "git can't read"
