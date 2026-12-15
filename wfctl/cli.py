@@ -2358,7 +2358,8 @@ def worktree_remove_cmd(
         # A Git hook exports `GIT_DIR`, and it can name another clone. Every step
         # below asks about this worktree, so none of them may read that clone. A
         # folder with no `.git` is left alone, since the variable may be the only
-        # way to find its repository.
+        # way to find its repository. With no path given, the worktree is the one
+        # Git itself calls current, so `GIT_WORK_TREE` can still choose it.
         if (repo_root / ".git").exists():
             for name in os.environ.keys() - without_git_location(os.environ).keys():
                 del os.environ[name]

@@ -635,6 +635,28 @@ def test_an_inherited_git_dir_never_redirects_the_work(
     assert (_refs(co), _refs(other)) == before
 
 
+def test_a_repository_only_git_dir_finds_is_still_the_one_removed(
+    co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Some people keep dotfiles in a repository with no `.git` in the folder,
+    and set `GIT_DIR` to find it. Dropping the variable there would leave the
+    hook with no repository, and it would refuse every removal. wfctl can't
+    bundle from that setup, so what's checked is that it says so."""
+    home = _identity(_fresh_clone(co.remote, tmp_path / "work"))
+    _git(home, "checkout", "-q", "-b", "50-dots")
+    (tmp_path / "dotfiles").mkdir()
+    (home / ".git").rename(tmp_path / "dotfiles" / ".git")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "dotfiles" / ".git"))
+    dots = Checkout(co.remote, home, home, "50-dots")
+    head = dots.dropped("a")
+
+    code, out = dots.hook()
+
+    assert code == 0, out
+    assert dots.states() == {head: "git-failed"}
+    assert "⚠ couldn't keep 1 review commit" in out
+
+
 def test_a_sha256_clone_keeps_and_restores_a_head(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
