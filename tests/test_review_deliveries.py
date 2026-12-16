@@ -399,6 +399,7 @@ def test_an_authorization_that_cannot_be_read_refuses_the_first_round(
         flat = " ".join(said.split())
         assert f"{log} has an authorization wfctl can't read" in flat, command
         assert "the user authorized" not in flat, command
+        assert "Ask the user to repair that log" in flat, command
     assert not record_path(repo).exists()
 
 
