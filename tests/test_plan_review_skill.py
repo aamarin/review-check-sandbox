@@ -978,6 +978,61 @@ def test_an_answer_closes_the_item_and_its_escalation() -> None:
     assert "and the one `plan.md` row of the test plan's `Inputs` table that \"A decision only the maintainer makes\" names" in revise
 
 
+def test_a_private_answer_keeps_its_outcome_out_of_every_row() -> None:
+    """C72. The `answered:` line kept a private outcome back, and the
+    contract then asked for an obligation stating that outcome in the same
+    pushed file. The obligation stays, since the answer still needs a test."""
+    rule = _security_text()
+
+    assert "An obligation for that answer cites the `answered:` line as its `Source`, and its `Expected outcome` says only `the maintainer has the outcome`" in rule
+    assert "It stays `planned`, so it still gets a case, a task, and a test" in rule
+    assert "Every other row about it, in `Cases`, `Failure families`, `Assumptions`, or `Implementation`, gives only IDs and commits" in rule
+    assert "in `tasks.md`, names only the IDs, whatever the setting" in rule
+
+
+def test_the_contract_and_the_rubric_take_an_obligation_with_no_outcome() -> None:
+    """C72. The contract asks every obligation for an outcome, and the rubric
+    makes a missing one a BLOCKER, so either would push the agent to write the
+    private one down."""
+    contract = " ".join((_AGENTS / "skills" / "test-planning" / "references" / "plan-contract.md").read_text().split())
+    rubric = " ".join((_AGENTS / "skills" / "testing-review" / "references" / "pre-code-rubric.md").read_text().split())
+
+    assert "An obligation for a private answer says only `the maintainer has the outcome`" in contract
+    assert "Where it's on, an obligation for that answer can say only `the maintainer has the outcome`. Don't raise the missing outcome" in rubric
+
+
+def test_the_implementing_agent_asks_for_a_private_outcome() -> None:
+    """C72. In the live run of C39, nothing told the implementer what the
+    private answer's case has to show, so it would have to guess."""
+    page = " ".join((_AGENTS / "skills" / "test-planning" / "references" / "implementing-the-plan.md").read_text().split())
+
+    assert "If the outcome reads `the maintainer has the outcome`, ask the maintainer for it before writing the test, and never infer it" in page
+    assert "Don't push the failing test before the fix" in page
+
+
+def test_an_answered_outcome_gets_an_obligation_before_tasks() -> None:
+    """C73. An answer to an escalation with no item in `plan.md` changes no
+    input, so nothing sent it to `/test-planning`, and its outcome never got a
+    test. A deferral adds no outcome, so it needs no second run."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    carry = tasks[tasks.index("## Carry the test plan's obligations") :]
+
+    assert "Each `answered:` line that gives an outcome needs an obligation whose `Source` cites it, and so does one that says the maintainer has the outcome" in carry
+    assert "If one has none, run `/test-planning` to add it and then `/plan-review`, and generate no tasks in this run" in carry
+    assert "A line that defers the question, or settles something other than what the change must do, needs none" in carry
+    assert carry.index("Each `answered:` line") < carry.index("Each test task names the obligation IDs")
+
+
+def test_the_planner_and_the_reviewer_look_for_an_answer_with_no_obligation() -> None:
+    """C73. The skill listed only the post-code review's answers as a reason to
+    run, and the rubric traced only the spec's own lines."""
+    skill = " ".join((_AGENTS / "skills" / "test-planning" / "SKILL.md").read_text().split())
+    rubric = " ".join((_AGENTS / "skills" / "testing-review" / "references" / "pre-code-rubric.md").read_text().split())
+
+    assert "`/speckit.tasks` runs it when an `answered:` line gives an outcome and no obligation cites the line" in skill
+    assert "On both routes, each `answered:` line that gives an outcome is a source too" in rubric
+
+
 def test_a_session_that_missed_a_security_answer_asks_for_it_again() -> None:
     """Security review s1, run 004. The recorded answer leaves out what was
     decided, so a session started after a restart could guess it."""

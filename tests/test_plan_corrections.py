@@ -169,15 +169,29 @@ def test_an_unrecorded_review_from_before_the_rule_is_ignored() -> None:
 
 
 def test_a_section_that_isnt_another_review_changes_nothing() -> None:
-    """C41 and C49. The scan mode writes a second section from the same report."""
+    """C41 and C49. The scan mode writes a second section from the same report
+    when the first one is missing its verdict or its coverage rows."""
     h = history({1: {ONE: "applied"}, 2: {ONE: "open"}})
     first, second = sections(10, 20)
-    again = replace(h, sections=(first, replace(first, at=at(12)), second))
+    short = replace(first, complete=False)
+    again = replace(h, sections=(short, replace(first, at=at(12)), second))
     other = replace(h, sections=(first, pc.Section(at(12), "other"), second))
     later = replace(h, sections=(first, second, pc.Section(at(40), "later")))
 
     assert known(again, ONE) == known(later, ONE) == (1, 1)
     assert gaps(other, ONE) == ["the review at 2026-12-01T00:12Z has no saved round"]
+
+
+def test_a_second_review_of_the_same_inputs_needs_its_own_round() -> None:
+    """C69. A whole section needs no copy, so one with the same inputs is another
+    review. Read as a copy, it hid a fix and allowed a third one."""
+    first, second = sections(10, 30)
+    same = replace(first, at=at(20))
+    unrecorded = history({1: {ONE: "applied"}, 2: {ONE: "open"}}, {2: 30}, sections=(first, same, second))
+    recorded = history({1: {ONE: "applied"}, 2: {ONE: "open"}}, sections=(first, same))
+
+    assert gaps(unrecorded, ONE) == ["the review at 2026-12-01T00:20Z has no saved round"]
+    assert known(recorded, ONE) == (1, 1)
 
 
 def test_a_round_with_no_section_is_named() -> None:
@@ -637,6 +651,83 @@ def test_a_plan_that_cant_be_read_makes_the_count_unknown(spec: Path) -> None:
     plan.mkdir()
 
     assert gaps(pc.read_history(spec), ONE) == ["plan.md can't be read"]
+
+
+def drop(spec: Path, number: int, finding: str) -> None:
+    """Take one entry out of a round file, which stays a round wfctl can read."""
+    path = round_file(spec, number)
+    stored = json.loads(path.read_text())
+    stored["entries"] = [e for e in stored["entries"] if e["finding"] != finding]
+    path.write_text(json.dumps(stored))
+
+
+def link(spec: Path, number: int, finding: str, names: str) -> None:
+    path = round_file(spec, number)
+    stored = json.loads(path.read_text())
+    for e in stored["entries"]:
+        if e["finding"] == finding:
+            e["same_as"] = names
+    path.write_text(json.dumps(stored))
+
+
+def test_an_entry_dropped_from_the_latest_round_makes_the_count_unknown(spec: Path) -> None:
+    """C70. The file still names the report it was recorded from, so the count
+    read as known with one of its two fixes gone."""
+    review(spec, 10, {ONE: "applied"})
+    review(spec, 20, {ONE: "fixed", TWO: "applied"}, {TWO: ONE})
+    assert known(pc.read_history(spec), ONE) == (2, 2)
+
+    drop(spec, 2, TWO)
+
+    for finding in (ONE, TWO):
+        assert "round 002 is damaged: it leaves out PR-002, which its report lists" in gaps(pc.read_history(spec), finding)
+    reassess(spec, ONE, "- Round: 002")
+    assert all(gap.lost for gap in pc.count_plan(pc.read_history(spec), ONE).missing)
+
+
+def test_a_status_the_report_contradicts_makes_the_count_unknown(spec: Path) -> None:
+    """C70. A fix that shows only as a `fixed` status is gone once it says `open`."""
+    review(spec, 10, {ONE: "open"})
+    review(spec, 20, {ONE: "fixed"})
+    assert known(pc.read_history(spec), ONE) == (1, 1)
+
+    path = round_file(spec, 2)
+    path.write_text(path.read_text().replace('"fixed"', '"open"'))
+
+    assert gaps(pc.read_history(spec), ONE) == ["round 002 is damaged: it says PR-001 is open, and its report says fixed"]
+
+
+def test_an_entry_dropped_from_an_earlier_round_makes_the_count_unknown(spec: Path) -> None:
+    """C71. No report is left to compare an earlier round with. wfctl links each
+    entry to the finding's last one, so a link to nothing shows the loss."""
+    for minute in (10, 20, 30):
+        review(spec, minute, {ONE: "applied", TWO: "open"})
+    for n in (2, 3):
+        link(spec, n, ONE, f"plan-review.md/{n - 1:03d}/PR-001")
+    assert known(pc.read_history(spec), ONE) == (3, 3)
+
+    drop(spec, 2, ONE)
+
+    for finding in (ONE, TWO):
+        assert gaps(pc.read_history(spec), finding) == [
+            "round 002 is damaged: it leaves out PR-001, which round 003 links to"]
+
+
+def test_a_second_section_is_a_copy_only_when_the_first_is_incomplete(spec: Path) -> None:
+    """C69, from the scan file as the command writes it."""
+    review(spec, 10, {ONE: "applied"})
+    scan = spec / "scans" / "plan-review.md"
+    rows = "\n### Coverage\n\n| Check | Status |\n| --- | --- |\n| Deterministic checks | Clear |\n"
+    short = scan.read_text()
+    copy = short[short.index("## Review"):].replace("00:10Z", "00:12Z") + rows
+    later = f"\n## Review 2026-12-01T00:20Z\n\n- Verdict: satisfied\n- Reviewed: plan.md {20:040x}\n{rows}"
+
+    review(spec, 20, {ONE: "open"}, section=False)
+    scan.write_text(f"{short}\n{copy}{later}")
+    assert known(pc.read_history(spec), ONE) == (1, 1)
+
+    scan.write_text(f"{short}{rows}\n{copy}{later}")
+    assert gaps(pc.read_history(spec), ONE) == ["the review at 2026-12-01T00:12Z has no saved round"]
 
 
 def test_a_report_with_no_round_is_refused(spec: Path) -> None:

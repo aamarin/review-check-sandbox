@@ -22,7 +22,7 @@ FIXED = settings(max_examples=400, deadline=None, database=None, derandomize=Tru
 START = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 DISPOSITIONS = ("deferred", "rejected")
-DAMAGE = ("deleted", "unreadable", "bad-time", "no-scan", "no-section")
+DAMAGE = ("deleted", "unreadable", "bad-time", "no-scan", "no-section", "dropped-entry")
 
 
 def _at(minute: int) -> datetime:
@@ -58,16 +58,20 @@ class Case:
         self.unrecorded: int | None = None
         self.left_out: set[str] = set()
         self.fixes: list[tuple[int, str]] = []
+        # Each finding's status in the current report.
+        self.reported: dict[str, str] = {}
         # What `damaged` did: its kind, the review it hit, and whether a link
         # between two findings may be gone with it.
         self.kind = ""
         self.hit: int | None = None
         self.link_gone = False
+        self.gone: str | None = None
 
     @property
     def history(self) -> pc.History:
         return pc.History(dict(self.rounds), tuple(self.repeats.items()),
-                          None if self.sections is None else tuple(self.sections), tuple(self.baselines))
+                          None if self.sections is None else tuple(self.sections), tuple(self.baselines),
+                          reported=self.reported)
 
     def listed(self, finding: str) -> bool:
         return any(r is not None and finding in r.entries for r in self.rounds.values())
@@ -85,7 +89,8 @@ def histories(draw: Any, damage: bool = False) -> Case:
     status: dict[str, str] = {}
     silent: set[str] = set()
     just_fixed: set[str] = set()
-    saved_before: set[str] = set()
+    # Each finding's latest saved round.
+    saved_before: dict[str, int] = {}
     log: list[tuple[int, str]] = []
     held: dict[str, tuple[int, set[int]]] = {}
     clock = 0
@@ -118,13 +123,18 @@ def histories(draw: Any, damage: bool = False) -> Case:
             case.first.setdefault(_root(both, f), i)
             if status[f] == "fixed":
                 log.append((i, f))
-        case.sections.append(pc.Section(_at(clock), f"r{i}", f"## Review {i}"))
+        # A review can read the same inputs as the one before it.
+        reviewed = case.sections[-1].reviewed if case.sections and draw(st.integers(0, 3)) == 0 else f"r{i}"
+        case.sections.append(pc.Section(_at(clock), reviewed, f"## Review {i}"))
         # The recorder keeps a given link only in the finding's first saved
         # round. Each later entry links to the finding's own earlier one.
-        entries = {f: pc.Entry(s, None, f if f in saved_before else same.get(f))
-                   for f, s in status.items() if f not in left}
-        recorded = i != skip
         number = len(case.rounds) + 1
+        entries = {}
+        for f, s in status.items():
+            if f not in left:
+                named = f if f in saved_before else same.get(f)
+                entries[f] = pc.Entry(s, None, named, saved_before.get(named, number) if named else None)
+        recorded = i != skip
         for f in draw(st.permutations([f for f in sorted(entries) if entries[f].status == "open"])):
             move = draw(st.sampled_from(["none", "applied", "accepted", "applied", "other", "silent"]))
             if move in ("applied", "accepted"):
@@ -147,9 +157,10 @@ def histories(draw: Any, damage: bool = False) -> Case:
             continue
         case.reviews[i] = number
         case.rounds[number] = pc.SavedRound(_at(clock + draw(st.integers(0, 4))), entries)
-        saved_before.update(entries)
+        saved_before.update(dict.fromkeys(entries, number))
         if draw(st.integers(0, 5)) == 0:
-            case.sections.append(pc.Section(_at(clock + 6), f"r{i}", f"## Review {i}, again"))
+            case.sections[-1] = replace(case.sections[-1], complete=False)
+            case.sections.append(pc.Section(_at(clock + 6), reviewed, f"## Review {i}, again"))
     if draw(st.booleans()):
         # File order says nothing about which round is later.
         case.baselines.sort(key=lambda line: -(line.round or 0))
@@ -158,6 +169,7 @@ def histories(draw: Any, damage: bool = False) -> Case:
     case.repeats = {f: g for f, g in repeats.items() if f in entries}
     case.left_out = {f for r in case.rounds.values() if r for f in r.entries} - set(entries)
     case.fixes = log
+    case.reported = {f: e.status for f, e in entries.items()}
     for f in status:
         top = _root(both, f)
         start, done = held.get(top, (None, set()))
@@ -165,6 +177,11 @@ def histories(draw: Any, damage: bool = False) -> Case:
         case.since[f], case.total[f] = len(mine - done), len(mine)
         case.start[f], case.first[f] = start, case.first[top]
     return case
+
+
+def _of(section: pc.Section, review: int | None) -> bool:
+    """Whether `section` is the review's own, or the scan mode's copy of it."""
+    return section.heading in (f"## Review {review}", f"## Review {review}, again")
 
 
 @st.composite
@@ -189,9 +206,19 @@ def damaged(draw: Any) -> Case:
     elif case.kind == "unreadable":
         case.rounds[number] = None
     elif case.kind == "bad-time":
-        case.sections = [replace(s, at=None) if s.reviewed == f"r{case.hit}" else s for s in case.sections]
+        case.sections = [replace(s, at=None) if _of(s, case.hit) else s for s in case.sections]
     elif case.kind == "no-section":
-        case.sections = [s for s in case.sections if s.reviewed != f"r{case.hit}"]
+        case.sections = [s for s in case.sections if not _of(s, case.hit)]
+    elif case.kind == "dropped-entry":
+        saved = case.rounds[number]
+        assert saved is not None
+        # A loss leaves a trace when the report or a later link names the entry.
+        traced = set(case.reported) if number == max(case.rounds) else {
+            f for r in case.rounds.values() if r for f, e in r.entries.items()
+            if e.same_as == f and e.link_round == number}
+        assume(traced & set(saved.entries))
+        case.gone = draw(st.sampled_from(sorted(traced & set(saved.entries))))
+        case.rounds[number] = replace(saved, entries={f: e for f, e in saved.entries.items() if f != case.gone})
     else:
         case.sections, case.hit = None, None
     return case
@@ -211,6 +238,8 @@ def _kinds(case: Case) -> set[str]:
     found |= {"fixed-twice"} if len(case.fixes) > len({f for _, f in case.fixes}) else set()
     found |= {"rule-fixed-3-times"} if max(case.total.values()) >= 3 else set()
     found |= {"reassessed"} if case.baselines else set()
+    if case.kind == "unrecorded" and case.sections and len({s.reviewed for s in case.sections}) < len(case.sections):
+        found.add("unrecorded, same inputs")
     if case.kind:
         found |= {"lost-link"} if case.link_gone and not case.left_out else set()
         for start in (s for s in case.start.values() if s is not None):
@@ -224,16 +253,17 @@ def test_the_generated_histories_include_the_ones_that_matter() -> None:
     """C58. A property passes on histories that never hold the hard case."""
     seen: set[str] = set()
 
-    @FIXED
+    @settings(FIXED, max_examples=1500)
     @given(histories(), damaged())
     def collect(whole: Case, hurt: Case) -> None:
         seen.update(_kinds(whole), _kinds(hurt))
 
     collect()
 
-    sides = {f"{kind} {side}" for kind in ("deleted", "unreadable", "bad-time", "no-section", "unrecorded")
+    sides = {f"{kind} {side}" for kind in ("deleted", "unreadable", "bad-time", "no-section", "unrecorded", "dropped-entry")
              for side in ("before", "after")}
-    assert seen >= sides | {"no-scan any", "left-out", "fixed-twice", "rule-fixed-3-times", "reassessed", "lost-link"}
+    assert seen >= sides | {"no-scan any", "left-out", "fixed-twice", "rule-fixed-3-times", "reassessed", "lost-link",
+                            "unrecorded, same inputs"}
 
 
 @FIXED
@@ -294,7 +324,7 @@ def test_damage_matters_only_from_where_the_history_starts(case: Case) -> None:
         if start is None:
             # The last whole round from before the rule was raised.
             start = max((i for i in whole if i < case.first[finding]), default=0)
-        if case.link_gone or not case.listed(finding) or case.kind in ("deleted", "unreadable"):
+        if case.link_gone or not case.listed(finding) or case.kind in ("deleted", "unreadable", "dropped-entry"):
             assert got.missing, got
         elif case.kind == "no-scan":
             assert bool(got.missing) == (start != case.last), got

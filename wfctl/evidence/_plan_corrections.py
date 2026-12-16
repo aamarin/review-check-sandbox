@@ -26,11 +26,13 @@ PLAN_FINDING = re.compile(r"PR-\d+", re.ASCII)
 
 @dataclass(frozen=True)
 class Entry:
-    """One finding in one saved round. `same_as` is a finding's ID."""
+    """One finding in one saved round. `same_as` is a finding's ID, and
+    `link_round` the round whose entry the link names."""
 
     status: str
     disposition: str | None = None
     same_as: str | None = None
+    link_round: int | None = None
 
 
 @dataclass(frozen=True)
@@ -42,11 +44,13 @@ class SavedRound:
 @dataclass(frozen=True)
 class Section:
     """One review's section of the scan file. `at` is None when its heading
-    has no time wfctl can read."""
+    has no time wfctl can read. `complete` is whether it has a verdict and a
+    coverage row."""
 
     at: datetime | None
     reviewed: str | None
     heading: str = ""
+    complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -62,7 +66,9 @@ class Baseline:
 @dataclass(frozen=True)
 class History:
     """What the files in the spec folder say. A round is None when its file
-    can't be read, and `sections` is None when there's no scan file to read."""
+    can't be read, and `sections` is None when there's no scan file to read.
+    `reported` is each finding's status in the current report, or None when
+    there's no report to compare the latest round with."""
 
     rounds: dict[int, SavedRound | None]
     repeats: tuple[tuple[str, str], ...] = ()
@@ -71,6 +77,7 @@ class History:
     lost: tuple[str, ...] = ()
     scan_problem: str = "scans/plan-review.md is missing"
     problems: tuple[str, ...] = ()
+    reported: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
