@@ -533,6 +533,41 @@ def test_withholding_an_earlier_rounds_details_keeps_it_listed(tmp_path: Path, r
     assert checksums(spec) == saved(spec) and checksums(spec)["001"] != before
 
 
+@pytest.mark.parametrize("stops", ["before the round", "after the round"])
+@pytest.mark.parametrize("rewritten", ["the latest round", "an earlier round"])
+def test_a_save_that_stops_partway_leaves_the_round_unlisted(
+    rewritten: str, stops: str, tmp_path: Path, repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The list kept the old checksum, so a round wfctl had just written read as
+    changed. wfctl refused every later save and said to restore the old file,
+    which can hold details it had just withheld."""
+    withheld_off(tmp_path, repo)
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001")])
+    table = [decided("PR-002", evidence={"kind": "code", "ref": "a.py:1"})]
+    if rewritten == "an earlier round":
+        reviewed(spec, plan_report(*THREE, ("PR-004", "MINOR", "open")))
+        table = [decided("PR-001", "unverified", {"kind": "test"}, security=True)]
+    write, done = _rounds.core.write_atomic, []
+
+    def stop(path: Path, text: str) -> None:
+        is_round = path.parent.name == "plan-review"
+        if (is_round and stops == "before the round") or (done and not is_round):
+            raise OSError("stopped")
+        write(path, text)
+        if is_round:
+            done.append(path)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_rounds.core, "write_atomic", stop)
+        with pytest.raises(OSError, match="stopped"):
+            record(repo, spec, table)
+
+    assert _rounds.damaged_rounds(spec)[1] == "has no checksum, so nothing shows it's whole"
+    record(repo, spec, table)
+    assert "001" not in checksums(spec)
+
+
 def test_a_testing_review_keeps_no_list(repo: Path, spec: Path) -> None:
     """Nothing counts its rounds."""
     reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")

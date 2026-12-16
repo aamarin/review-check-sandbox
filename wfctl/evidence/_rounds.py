@@ -406,6 +406,12 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     if missing:
         raise FindingsRefused([f"{name} has no entry" for name in missing])
     path.parent.mkdir(parents=True, exist_ok=True)
+    # A listed round comes off the list before wfctl rewrites it and goes back on
+    # last. A save that stops in between leaves it with no checksum, where the old
+    # one would make wfctl's own write read as a change.
+    rewritten = {number} | {n for n, _, other in rounds if any(e["id"] in elsewhere for e in other["entries"])}
+    if rewritten & listed.keys():
+        _write_list(spec_dir, {n: held for n, held in listed.items() if n not in rewritten})
     # Before this round's record, so a failure between the two leaves less stored.
     withhold_elsewhere(rounds, elsewhere)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
