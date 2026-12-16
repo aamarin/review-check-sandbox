@@ -213,6 +213,19 @@ def test_the_listing_names_the_agents_command(repo: Repo) -> None:
     assert "--yes" not in result.output
 
 
+def test_the_agents_accept_still_takes_one_record(repo: Repo) -> None:
+    """The user's accept takes several names since #756, and the agent's was
+    left as it is, so the agent still decides about one record at a time."""
+    paths = [_new(repo, "branch-decision"), _new(repo, "branch-choice")]
+    before = [path.read_bytes() for path in paths]
+
+    result = repo.run("arch", "agent-accept", "branch-decision", "branch-choice")
+
+    assert result.exit_code == 2, result.output
+    assert "unexpected extra argument" in result.output
+    assert [path.read_bytes() for path in paths] == before
+
+
 def test_a_successful_agent_accept_prints_these_two_lines_and_no_more(repo: Repo) -> None:
     """#756 gives the user's accept a closing count and several names. The
     agent's accept shares its code and takes one record, so this pins its whole

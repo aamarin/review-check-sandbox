@@ -18,6 +18,10 @@ from wfctl.cli import app
 
 runner = CliRunner()
 
+# The accept says this after its refusals. A dry run never accepts anything, so
+# it doesn't.
+_CLOSING = "Nothing was accepted.\n"
+
 _BOUNDARY = "## Boundary\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
 
 
@@ -47,7 +51,7 @@ def test_a_dry_run_lists_every_blocker_in_order_and_exits_1(
 
     assert dry.exit_code == 1
     assert dry.output.index(blockers[0]) < dry.output.index(blockers[1])
-    assert dry.output == real.output
+    assert real.output == dry.output + _CLOSING
     assert record.read_text().startswith("---\nstatus: proposed\n")
 
 
@@ -100,7 +104,7 @@ def test_a_dry_run_of_a_record_that_is_not_proposed_refuses_as_accept_does(
     real = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert dry.exit_code == 1
-    assert dry.output == real.output
+    assert real.output == dry.output + _CLOSING
 
 
 @pytest.mark.parametrize("slug", ["", "a-decisoin", "nothing-like-it"])
@@ -116,7 +120,9 @@ def test_a_dry_run_with_no_slug_or_an_unknown_one_refuses_as_accept_does(
     real = runner.invoke(app, ["arch", "accept", slug, "--yes"])
 
     assert dry.exit_code == 1
-    assert dry.output == real.output
+    # A blank name acts as no names, so it asked for nothing to be accepted.
+    closing = "Nothing was accepted.\n" if slug else ""
+    assert real.output == dry.output + closing
 
 
 @pytest.mark.parametrize("boundary", [_BOUNDARY, ""], ids=["passing", "refused"])
@@ -201,7 +207,7 @@ def test_a_dry_run_refuses_a_predecessor_the_accept_would_refuse(
 
     assert dry.exit_code == 1
     assert "supersedes 'ghost', which is not a record here" in dry.output
-    assert dry.output == real.output
+    assert real.output == dry.output + _CLOSING
     assert _tree(root) == before
 
 

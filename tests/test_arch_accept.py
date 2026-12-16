@@ -120,6 +120,7 @@ def test_the_success_line_quotes_the_log_entry_it_wrote(
     assert f"✓ a-decision is accepted — {_AT_TERMINAL}" in result.output
     assert f"accepted    — {_AT_TERMINAL}" in result.output
     assert path.read_text().endswith(f"accepted    — {_AT_TERMINAL}\n")
+    assert result.output.endswith("\n1 of 1 accepted\n")
 
 
 def test_accepting_twice_refuses_and_names_when_the_first_one_happened(
@@ -516,6 +517,7 @@ def test_with_no_terminal_under_claude_code_the_accept_writes_its_log_line(
     assert result.exit_code == 0, result.output
     assert line in path.read_text()
     assert line in result.output
+    assert result.output.endswith("\n1 of 1 accepted\n")
 
 
 @pytest.mark.parametrize("claudecode", [None, "1"], ids=["plain", "claudecode-set"])
@@ -542,6 +544,27 @@ def test_at_a_terminal_yes_is_still_required(
 
     assert accepted.exit_code == 0, accepted.output
     assert path.read_text().endswith(f"accepted    — {_AT_TERMINAL}\n")
+
+
+def test_without_yes_the_refusal_prints_the_command_for_every_record_named(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user pastes the printed command, so it has to hold every name they
+    typed, in the same order. `broken` would fail its check, and nothing says
+    so yet, since the run was never going to write."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _record(root, "record-a", "proposed")
+    _record(root, "record-b", "proposed")
+    _record(root, "broken", "rejected")
+    before = _snapshot(root)
+
+    result = runner.invoke(app, ["arch", "accept", "record-b", "broken", "record-a"])
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "✗ Add --yes to accept:\n  wfctl arch accept record-b broken record-a --yes\n"
+    )
+    assert _snapshot(root) == before
 
 
 @pytest.mark.parametrize("terminal", [True, False], ids=["terminal", "claude-code"])
@@ -587,6 +610,25 @@ def test_with_no_terminal_and_no_claude_code_the_accept_still_refuses(
     assert "needs a person at an interactive terminal" in result.output
     assert "wfctl arch check-accept" in result.output
     assert path.read_text() == before
+
+
+def test_with_no_terminal_a_failing_record_prints_its_problem_first(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refusal for no terminal comes after the checks. Before them, it
+    would hide a problem the dry run reports, and the two would disagree."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _no_terminal(monkeypatch, None)
+    _record(root, "a-decision", "rejected")
+    before = _snapshot(root)
+
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
+
+    assert result.exit_code == 1
+    assert "a-decision is rejected, not proposed" in result.output
+    assert result.output.endswith("\nNothing was accepted.\n")
+    assert "interactive terminal" not in result.output
+    assert _snapshot(root) == before
 
 
 # --- accepting a revision marks the record it supersedes (#891)
@@ -642,7 +684,9 @@ def test_a_revision_with_no_supersedes_writes_only_its_own_two_lines(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A record that names no predecessor prints the same two lines it did
-    before #891 and leaves every other file as it was."""
+    before #891, then the count, and leaves every other file as it was. The
+    lists of accepted and outstanding records are for a run that stopped
+    partway, so they don't print here (#756)."""
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "old", "accepted")
     _record(root, "new", "proposed")
@@ -651,7 +695,8 @@ def test_a_revision_with_no_supersedes_writes_only_its_own_two_lines(
     result = _accept()
 
     assert result.exit_code == 0, result.output
-    assert len(result.output.strip().splitlines()) == 2
+    assert len(result.output.strip().splitlines()) == 3
+    assert result.output.endswith("\n1 of 1 accepted\n")
     assert _snapshot(root)["old.md"] == before["old.md"]
 
 
