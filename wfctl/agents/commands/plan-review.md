@@ -422,11 +422,12 @@ so it can tell when a round is missing or was changed. Never edit, delete, or
 rebuild `plan-review.rounds.json`, and never edit a round file.
 
 If a round file is damaged and can't be restored, ask the maintainer what to do with
-it, since `wfctl review findings` saves no other round while it's there. If
-they have you move it out of the folder, wfctl keeps the round's number and the
-count stays unknown, so `plan.md` needs no note about it. A round saved before
-wfctl kept checksums has none. It blocks no save, and the count stays unknown
-while its file is there, so never move it out.
+it, since `wfctl review findings` saves no other round while it's there. It
+lists the round's number even when it refuses, so run it before you move the
+file out, if they have you do that. The count then stays unknown, so `plan.md`
+needs no note about it. A round saved before wfctl kept checksums has none, and
+the count stays unknown. If wfctl can read its file, it blocks no save, so leave
+it where it is.
 
 wfctl keeps the decisions already in a round while its file exists. If the
 latest round's file was lost and you record its report again, put every

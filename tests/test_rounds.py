@@ -559,7 +559,7 @@ def test_withholding_an_earlier_rounds_details_keeps_it_listed(tmp_path: Path, r
 
 @pytest.mark.parametrize("stops", ["before the round", "after the round"])
 @pytest.mark.parametrize("rewritten", ["the latest round", "an earlier round"])
-def test_a_save_that_stops_partway_leaves_the_round_unlisted(
+def test_a_save_that_stops_partway_leaves_the_round_with_no_checksum(
     rewritten: str, stops: str, tmp_path: Path, repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The list kept the old checksum, so a round wfctl had just written read as
@@ -587,10 +587,10 @@ def test_a_save_that_stops_partway_leaves_the_round_unlisted(
         with pytest.raises(OSError, match="stopped"):
             record(repo, spec, table)
 
-    unlisted = "has no checksum, so nothing shows it's whole"
-    assert _rounds.damaged_rounds(spec)[1] == unlisted
+    no_checksum = "has no checksum, so nothing shows it's whole"
+    assert _rounds.damaged_rounds(spec)[1] == no_checksum
     record(repo, spec, table)
-    assert _rounds.damaged_rounds(spec)[1] == unlisted
+    assert _rounds.damaged_rounds(spec)[1] == no_checksum
 
 
 def test_a_half_saved_round_keeps_its_number(

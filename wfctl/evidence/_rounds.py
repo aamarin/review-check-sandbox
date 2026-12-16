@@ -57,7 +57,8 @@ _DOCUMENT = re.compile(r"(\S.*) ([0-9a-f]{40})")
 _TEST_PLAN = "test-plan.md"
 ROUND_LIST = "plan-review.rounds.json"
 _LIST_FORMAT = "rounds 1"
-# What the list holds for a round whose save stopped partway.
+# What the list holds for a round whose save stopped partway, or one saved before
+# wfctl kept the list.
 _NO_CHECKSUM = ""
 CHANGED = "changed after wfctl saved it"
 
@@ -261,16 +262,26 @@ def _write_list(spec_dir: Path, listed: dict[int, str]) -> None:
     core.write_atomic(spec_dir / ROUND_LIST, json.dumps({"format": _LIST_FORMAT, "rounds": rounds}, indent=2) + "\n")
 
 
-def _listed_or_refuse(spec_dir: Path, rounds: list[tuple[int, Path, dict]]) -> dict[int, str]:
-    """The list, when every round on it is the one wfctl saved. Saving over a
-    changed round, or over a list nobody can read, would hide the loss."""
+def _list_every_round(spec_dir: Path) -> dict[int, str]:
+    """The list, with the number of every round in the folder on it.
+
+    It's saved before wfctl reads a round, since a round it can't read stops the
+    save and can then be moved out. Writing over a list nobody can read would
+    hide the loss."""
     listed = _read_list(spec_dir)
     if listed is None:
         raise FindingsRefused([f"can't read {spec_dir / ROUND_LIST}"], _ROUND_HINT)
+    every = {n: _NO_CHECKSUM for n, _ in round_files(spec_dir, PLAN)} | listed
+    if every != listed:
+        _write_list(spec_dir, every)
+    return every
+
+
+def _refuse_changed(rounds: list[tuple[int, Path, dict]], listed: dict[int, str]) -> None:
+    """Saving over a changed round would hide the change."""
     changed = [path for n, path, _ in rounds if listed.get(n) and _checksum(path) != listed[n]]
     if changed:
         raise FindingsRefused([f"{path} {CHANGED}" for path in changed], _ROUND_HINT)
-    return listed
 
 
 def damaged_rounds(spec_dir: Path) -> dict[int, str]:
@@ -376,7 +387,8 @@ def undecided_majors(spec_dir: Path) -> list[str]:
 
 def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
     """Write one entry for each finding in `review`'s current report, with the
-    decisions `table` gives. Nothing is written on a refusal."""
+    decisions `table` gives. A refusal writes no round, though it can list the
+    number of one that had none."""
     # On the folder, not on a file in it, since `wfctl store specs` pushes every file there.
     with locked(spec_dir):
         return _record(repo_root, spec_dir, review, table)
@@ -385,9 +397,10 @@ def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> R
 def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
     data, reported = load_report(spec_dir, review)
     digest = hashlib.sha256(data).hexdigest()
+    listed = _list_every_round(spec_dir) if review == PLAN else {}
     rounds = [(number, path, read_round(review, number, path))
               for number, path in round_files(spec_dir, review)]
-    listed = _listed_or_refuse(spec_dir, rounds) if review == PLAN else {}
+    _refuse_changed(rounds, listed)
     current = None
     if rounds and rounds[-1][2]["reports"].get(f"{review}.md") == digest:
         current = rounds.pop()
@@ -412,11 +425,10 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
         e["id"] in elsewhere and not e.get("withheld") for e in other["entries"])}
     vouched = {n for n in rewritten if listed.get(n)} | ({number} if current is None else set())
     if review == PLAN:
-        # Every number goes on the list before any round is written, and a round
-        # this save writes has no checksum until the save ends. A save that stops
-        # anywhere after this leaves a number that shows a later loss.
-        listed = ({n: _NO_CHECKSUM for n, _ in round_files(spec_dir, PLAN)} | listed
-                  | dict.fromkeys(rewritten, _NO_CHECKSUM))
+        # A new round's number goes on the list before its file is written, and a
+        # round this save writes has no checksum until the save ends. A save that
+        # stops anywhere after this leaves a number that shows a later loss.
+        listed |= dict.fromkeys(rewritten, _NO_CHECKSUM)
         _write_list(spec_dir, listed)
     # Before this round's record, so a failure between the two leaves less stored.
     withhold_elsewhere(rounds, elsewhere)
