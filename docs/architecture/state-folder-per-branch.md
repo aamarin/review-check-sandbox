@@ -175,6 +175,12 @@ accepting this record.
 - #1212 changes `resolve_round_dir` in the same PR as the branch folders, since
   either change alone would reset a renamed branch's rounds. #1207 owns that
   function, and the boundary between the two issues is written there.
+- `approvals-need-branch-history.md` supersedes the older behavior that E9 and its
+  explanation describe. Auto-approve no longer carries over between two
+  repositories whose folders and branches have the same names. Each repository's
+  git settings hold their own ID for the branch, so an approval given in one
+  doesn't count in the other. The threat model above keeps the older text as
+  history.
 
 ## Log
 
@@ -182,3 +188,4 @@ accepting this record.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
 - 2026-12-16  amended     — #1212: it now names `delivery-rounds-limit-agent-sign-off`, which replaced the #1207 record it cited. The decision is the same.
 - 2026-12-16  accepted    — #1212: reviewed the amendment, 2026-12-16 · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
+- 2026-12-16  amended     — #1212: says that `approvals-need-branch-history` supersedes the older behavior in E9, where auto-approve carried over between repositories with the same folder and branch names. The decision and the threat model are the same.
