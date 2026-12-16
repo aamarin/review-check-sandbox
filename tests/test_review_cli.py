@@ -70,7 +70,12 @@ def start_rounds(n: int, group: str = "security") -> None:
 def _ask(repo: Path) -> list[str]:
     """The lines under the cap refusal on a branch with one unreviewed commit."""
     return [
-        "  Ask the user whether to accept these commits without a review, and run "
+        "  Before you mention this stop to the user, even beside another question, read each "
+        "commit listed below (using `git show`). Then tell them:",
+        "    1. What those commits change.",
+        "    2. What could go wrong if they accept those commits without a review, including "
+        "any problem you saw while reading.",
+        "  Then ask whether they accept these commits without a review, and run "
         "`wfctl review sign-off` only once they authorize it:",
         f"    security, code: {git(repo, 'rev-parse', 'HEAD')[:7]}",
     ]
@@ -135,7 +140,10 @@ def test_start_at_the_cap_says_why_it_cannot_list_the_commits(
     assert result.output.splitlines()[1:] == [
         "  wfctl can't list the unreviewed commits: git log timed out",
         "  Run it again.",
-        "  Ask the user whether to accept the unreviewed commits, and run "
+        "  Before you mention this stop to the user, even beside another question, tell them "
+        "that wfctl can't say which commits have no review, so accepting them could let "
+        "through a change nobody has checked.",
+        "  Then ask whether they accept the unreviewed commits, and run "
         "`wfctl review sign-off` only once they authorize it.",
     ]
 

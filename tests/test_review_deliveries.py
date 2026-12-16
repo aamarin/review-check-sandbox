@@ -467,6 +467,12 @@ def test_a_malformed_round_file_never_hides_a_lost_record(repo: Path, text: str)
 # --- what the cap says --------------------------------------------------------------
 
 
+COST = (
+    "What another round is likely to cost, if `measurement.md` in the branch's spec folder "
+    "shows what earlier rounds cost. Otherwise, say the cost is unknown."
+)
+
+
 def at_the_cap(repo: Path, branch: str = BRANCH) -> list[str]:
     """What `review start` says at the cap, after checking that status gives the
     same count and the same choices."""
@@ -496,7 +502,13 @@ def test_the_cap_message_names_the_delivery_and_each_choice(repo: Path) -> None:
 
     assert at_the_cap(repo) == [
         "✗ security has used 4 of 4 rounds in delivery 1 of #1079, and 4 of them ran on this branch",
-        "  Ask the user which they want, then run it once they say to:",
+        "  Before you mention this stop to the user, even beside another question, read each "
+        "commit listed below (using `git show`). Then tell them:",
+        "    1. What those commits change.",
+        "    2. What could go wrong if they accept those commits without a review, including "
+        "any problem you saw while reading.",
+        f"    3. {COST}",
+        "  Then ask which they want, and run it only once they say to:",
         '  More review of this work: wfctl review authorize rounds <count> --delivery 1 --reason "<why>"',
         '  A new delivery: wfctl review authorize delivery 2 --reason "<why>"',
         f"  Accept the commits unreviewed: wfctl review sign-off --head {head}",
@@ -569,6 +581,29 @@ def test_the_cap_says_why_when_it_cannot_tell_what_a_sign_off_accepts(
     assert lines[-1].startswith("  Accept the commits unreviewed: ")
 
 
+def test_the_cap_never_points_at_a_commit_list_it_could_not_print(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent told to read the commits below, with none below, would pick some
+    itself and describe them to the user as everything a sign-off accepts."""
+    def fails(*_: object, **__: object) -> None:
+        raise _review.ReviewError("git log timed out")
+
+    start_rounds(4)
+    monkeypatch.setattr(_review_notes, "unlisted", fails)
+
+    lines = at_the_cap(repo)
+
+    assert lines[2:6] == [
+        "  Before you mention this stop to the user, even beside another question, tell them:",
+        "    1. That wfctl can't say which commits have no review, so accepting them could let "
+        "through a change nobody has checked.",
+        f"    2. {COST}",
+        "  Then ask which they want, and run it only once they say to:",
+    ]
+    assert "below" not in "\n".join(lines)
+
+
 def test_the_cap_keeps_its_three_choices_when_the_commits_cannot_be_listed(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -581,7 +616,7 @@ def test_the_cap_keeps_its_three_choices_when_the_commits_cannot_be_listed(
     lines = run("review", "start", "security").output.splitlines()
 
     assert lines[1] == "  wfctl can't list the unreviewed commits: git log timed out"
-    assert [line.split(":")[0].strip() for line in lines[3:]] == [
+    assert [line.split(":")[0].strip() for line in lines[-3:]] == [
         "More review of this work", "A new delivery", "Accept the commits unreviewed",
     ]
 

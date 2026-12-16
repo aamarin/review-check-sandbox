@@ -34,10 +34,10 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
 
 _N = itertools.count()
-# The line the cap refusal prints above the commits no review covers.
+# The first line the cap refusal prints when the user has to decide.
 ASK = (
-    "  Ask the user whether to accept these commits without a review, and run "
-    "`wfctl review sign-off` only once they authorize it:"
+    "  Before you mention this stop to the user, even beside another question, read each "
+    "commit listed below (using `git show`). Then tell them:"
 )
 NOTES = "refs/notes/wfctl-review"
 
