@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import Result
 from typer.testing import CliRunner
@@ -583,8 +584,11 @@ def test_the_removed_citation_option_is_refused_and_accepts_nothing(
     result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "x"])
 
     assert result.exit_code == 2
-    assert "No such option" in result.output
-    assert "--agreed" in result.output
+    # Typer colors this error under `GITHUB_ACTIONS` whatever NO_COLOR says, and
+    # the codes split the option's name.
+    out = click.unstyle(result.output)
+    assert "No such option" in out
+    assert "--agreed" in out
     assert _snapshot(root) == before
 
 
