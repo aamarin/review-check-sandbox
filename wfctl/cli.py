@@ -9781,6 +9781,12 @@ def review_sign_off_cmd(
     no_id = no_event = None
     try:
         with holding_mode(agent_dir):
+            if unattributed_state_dir() is not None:
+                # The user can move an older wfctl's rounds out of the folder after
+                # this. The tally has to hold them too, or the count drops below the
+                # saved one, and the group gets a second window when it catches up.
+                for group, count in rounds.items():
+                    _review.bring_tally_up(resolve_round_dir(repo_root, branch), group, count)
             try:
                 own_id = ensure_branch_id(repo_root, branch)
             except BranchIdError as e:
@@ -9986,6 +9992,10 @@ def _ended_by_sign_off(
     meanwhile gets a later number. If the user cancels, they stay there. The issue
     used them, and this branch's next `review start` would add them too.
 
+    A shared folder has no `issue`, and its counts can include an older wfctl's
+    rounds. The command adds those only once the user confirms, since the user can
+    cancel and move the old files out instead (`state-folder-per-branch`).
+
     Either of the last two is None when there is none to end or it can't be read.
     The second case warns and doesn't refuse, since the user's decision about the
     commits doesn't depend on it.
@@ -10000,11 +10010,6 @@ def _ended_by_sign_off(
     rounds = _review.round_counts(agent_dir, resolve_round_dir(repo_root, branch, create=False))
     authorization, earlier = None, None
     issue = issue_of(repo_root, branch)
-    if unattributed_state_dir() is not None:
-        # The counts include an older wfctl's rounds, which the user can move out of
-        # the folder later. The tally has to hold them too, or the count drops below
-        # the saved one, and the group gets a second window when it catches up.
-        _review.bring_tally_to_counts(agent_dir, resolve_round_dir(repo_root, branch))
     try:
         if issue is not None:
             with issue_lock(issue):
