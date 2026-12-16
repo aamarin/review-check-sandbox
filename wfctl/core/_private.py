@@ -38,6 +38,7 @@ _PATHSPEC_VARS = (
 
 RefusalCode = Literal[
     "inside-state-repo", "outside-private-folder", "not-ignored", "timed-out", "git-failed",
+    "gitignore-in-use",
 ]
 
 
@@ -102,12 +103,21 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
             f"Remove the link. To keep the reports somewhere else, make {private_root()} the link.",
             "outside-private-folder",
         )
+    # Moving the root with a link can lead to a folder the user already had. An
+    # empty file is one wfctl was interrupted writing.
+    ignore = root / ".gitignore"
+    written = ignore.read_bytes() if ignore.is_file() else b""
+    if written not in (b"", b"*\n"):
+        raise PrivateFolderRefused(
+            f"the private folder for review reports has a .gitignore wfctl didn't write: {ignore}",
+            f"Make {private_root()} a link to an empty folder, or move that file.",
+            "gitignore-in-use",
+        )
     _make(root)
     # Set on every use, since a folder someone restored or made by hand has
     # the umask's mode. Everything below is closed off by the root.
     root.chmod(0o700)
-    ignore = root / ".gitignore"
-    if not ignore.is_file() or ignore.read_text(errors="replace") != "*\n":
+    if not written:
         ignore.write_text("*\n")
     found = _would_be_committed(real, timeout)
     if found is not None:

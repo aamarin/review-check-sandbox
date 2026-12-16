@@ -521,7 +521,8 @@ commits, counts, and the issue's number.
 a file there, such as a dotfiles repository that already tracks it, the command
 refuses, exits 1, and writes nothing. It also refuses if a link inside
 `wfctl-private` leads out of it, since other users could read the reports there.
-To keep them on another disk, make `wfctl-private` itself the link. Reports from
+To keep them on another disk, make `wfctl-private` itself the link. Link it to an empty
+folder, since wfctl refuses one with a `.gitignore` it didn't write. Reports from
 before this change stay in the state dir, and wfctl still reads them there.
 
 `wfctl review hold --title "<one line>"` saves a security finding that the

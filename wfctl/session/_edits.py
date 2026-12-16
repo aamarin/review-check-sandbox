@@ -40,16 +40,26 @@ def _edits_folder(run: Run) -> Path:
     return core.private_root() / ".edits" / own
 
 
+def _unlinked(path: Path) -> bool:
+    """Whether no link below the private folder is on the way to `path`. The
+    private folder itself can be one."""
+    root = core.private_root()
+    return path.resolve() == root.resolve() / path.relative_to(root)
+
+
 def saved_edits(run: Run) -> list[Edit]:
     """Every edit still set aside, the newest first. Each save has its own
-    folder, named for when it was made."""
+    folder, named for when it was made.
+
+    wfctl never makes a link here, so what's behind one isn't an edit it saved.
+    Putting that back would move the user's files into the state repository."""
     folder = _edits_folder(run)
-    if not folder.is_dir():
+    if not folder.is_dir() or not _unlinked(folder):
         return []
     return [
         Edit(str(path.relative_to(save)), path)
         for save in sorted(folder.iterdir(), reverse=True)
-        for path in sorted(save.rglob("*")) if path.is_file()
+        for path in sorted(save.rglob("*")) if path.is_file() and _unlinked(path)
     ]
 
 
@@ -66,7 +76,11 @@ def set_edits_aside(run: Run) -> StateStoreResult | None:
     ]
     if not edited:
         return None
-    save = _edits_folder(run) / f"{time.time_ns():020d}-{secrets.token_hex(3)}"
+    folder = _edits_folder(run)
+    if not _unlinked(folder):
+        # `saved_edits` wouldn't find the copy again.
+        return run.result("rebase_stopped", reason=f"a link is in the way of {folder}")
+    save = folder / f"{time.time_ns():020d}-{secrets.token_hex(3)}"
     try:
         for path in edited:
             copy = save / path
