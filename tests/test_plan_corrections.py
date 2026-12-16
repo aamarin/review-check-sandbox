@@ -160,7 +160,7 @@ def test_an_id_no_round_lists_makes_the_count_unknown() -> None:
 def test_an_unrecorded_review_from_before_the_rule_is_ignored() -> None:
     """C9. The latest round that lists none of the rule's findings shows that
     nothing before it matters."""
-    before = history({1: {FIVE: "open"}, 2: {FIVE: "open", ONE: "applied"}}, {1: 20, 2: 30},
+    before = history({1: {FIVE: "open"}, 2: {FIVE: "open", ONE: "applied"}}, {1: 21, 2: 31},
                      sections=sections(10, 20, 30))
     after = history({1: {FIVE: "open"}, 2: {FIVE: "open", ONE: "applied"}}, {2: 30}, sections=sections(10, 20, 30))
     dropped = history({1: {ONE: "applied"}, 2: {TWO: "open"}, 3: {ONE: "open", TWO: "open", THREE: "open"}},
@@ -237,6 +237,65 @@ def test_a_round_cant_use_the_starting_rounds_section() -> None:
     h = history({1: {ONE: "applied"}, 2: {ONE: "open"}}, sections=sections(10), baselines=(base(ONE, 1, ONE),))
 
     assert gaps(h, ONE) == ["round 002 has no section in scans/plan-review.md"]
+
+
+def missed(h: pc.History) -> bool:
+    """Whether a review that can't be placed is why the count is unknown."""
+    return any("may have run after round" in gap for gap in gaps(h, ONE))
+
+
+def test_a_missed_review_in_the_minute_of_the_starting_save_makes_the_count_unknown() -> None:
+    """C84. The acceptance review of PR #1258. A heading has no seconds, so the
+    missed review looked like one from before the save. The count was 0, or 1
+    after two fixes, and the third fix could go ahead."""
+    open_, fix = {ONE: "open"}, {ONE: "applied"}
+    start = (base(ONE, 2, ONE),)
+    no_later_fix = history({1: fix, 2: fix, 3: open_}, sections=sections(10, 20, 20, 30), baselines=start)
+    later_fix = history({1: fix, 2: fix, 3: fix, 4: open_}, sections=sections(10, 20, 20, 30, 40), baselines=start)
+    late_save = history({1: fix, 2: fix, 3: open_}, {2: 24}, sections=sections(10, 20, 24, 30), baselines=start)
+    no_reassessment = history({1: {FIVE: "open"}, 2: {FIVE: "open", ONE: "applied"}}, sections=sections(10, 10, 20))
+    whole_minute = history({1: fix, 2: fix, 3: open_}, {1: 20}, sections=sections(20, 20, 20, 30), baselines=start)
+
+    for h in (no_later_fix, later_fix, late_save, no_reassessment, whole_minute):
+        assert missed(h)
+    assert gaps(no_later_fix, ONE) == ["the review at 2026-12-01T00:20Z may have run after round 002 was saved"]
+
+
+def test_a_missed_review_whose_time_goes_backward_makes_the_count_unknown() -> None:
+    """C84. Sections are only ever added at the end, so one dated before the
+    section above it has a wrong time, and can't be placed by it."""
+    h = history({1: {ONE: "applied"}, 2: {ONE: "applied"}, 3: {ONE: "open"}}, sections=sections(10, 20, 18, 30),
+                baselines=(base(ONE, 2, ONE),))
+
+    assert missed(h)
+
+
+def test_a_review_missed_before_the_starting_one_can_look_the_same() -> None:
+    """C84. The files are the same whether the first review or the second was
+    missed, so the count is unknown. A save in a later minute tells them apart."""
+    rounds: dict = {1: {ONE: "applied"}, 2: {ONE: "open"}}
+    start = (base(ONE, 1, ONE),)
+
+    assert missed(history(rounds, {1: 20, 2: 30}, sections=sections(10, 20, 30), baselines=start))
+    assert known(history(rounds, {1: 21, 2: 30}, sections=sections(10, 20, 30), baselines=start), ONE) == (0, 1)
+
+
+def test_a_complete_history_in_one_minute_stays_known() -> None:
+    """C85. Every review before the save has its own round, so none is left to
+    be the missed one. A lost round still has its number, and the reason it
+    gives is enough, so the maintainer's answer to it keeps applying."""
+    fix, start = {ONE: "applied"}, (base(ONE, 2, ONE),)
+    together = history({1: fix, 2: fix, 3: {ONE: "open"}}, {1: 20}, sections=sections(20, 20, 30), baselines=start)
+    late = history({1: fix, 2: fix, 3: fix}, {2: 24, 3: 36}, baselines=start, sections=sections(10, 20, 30))
+    first, second = sections(10, 20)
+    again = history({1: fix, 2: {ONE: "open"}}, baselines=(base(ONE, 1, ONE),),
+                    sections=(replace(first, complete=False), first, second))
+    lost = history({1: None, 2: fix, 3: {ONE: "open"}}, baselines=start)
+
+    assert known(together, ONE) == (0, 2)
+    assert known(late, ONE) == (1, 3)
+    assert known(again, ONE) == (0, 1)
+    assert gaps(lost, ONE) == ["round 001 is lost: its file can't be read"]
 
 
 # --- a reassessment ---------------------------------------------------------------
@@ -319,7 +378,10 @@ def test_damage_before_the_baseline(damaged: str, before_is_known: bool) -> None
             del rounds[where]
         else:
             rounds[where] = None
-        return history(rounds, sections=sections(*times), baselines=(base(ONE, baseline),))
+        # Each round is saved a minute after its review, so its time shows which
+        # reviews came before the save (C84).
+        return history(rounds, {n: n * 10 + 1 for n in range(1, 6)}, sections=sections(*times),
+                       baselines=(base(ONE, baseline),))
 
     assert gaps(build(4, 2), ONE)
     if before_is_known:
@@ -420,12 +482,15 @@ def test_a_finding_the_report_leaves_out_takes_its_link_along() -> None:
 
 
 def review(spec: Path, minute: int, found: dict[str, str], repeats: dict[str, str] | None = None,
-           *, recorded: bool = True, section: bool = True, seconds: int = 0, listed: bool = True) -> None:
+           *, recorded: bool = True, section: bool = True, seconds: int = 0, listed: bool = True,
+           inputs: int | None = None) -> None:
     """One plan review: a report, its section in the scan file, and its saved
     round with its checksum, in the form wfctl writes each one. A round from
-    before wfctl kept the list isn't `listed`."""
+    before wfctl kept the list isn't `listed`. Two reviews in one minute need
+    different `inputs`."""
+    read = minute if inputs is None else inputs
     status = {f: "fixed" if v == "fixed" else "open" for f, v in found.items()}
-    text = plan_report(*((f, "MAJOR", s) for f, s in status.items()), inputs={"spec.md": f"{minute:040x}"})
+    text = plan_report(*((f, "MAJOR", s) for f, s in status.items()), inputs={"spec.md": f"{read:040x}"})
     for finding, link in (repeats or {}).items():
         text = re.sub(rf"(### {finding}: .*?- Status: \w+\n)", rf"\1- Repeats: {link}\n", text, flags=re.S)
     (spec / "plan-review.md").write_text(text)
@@ -434,7 +499,7 @@ def review(spec: Path, minute: int, found: dict[str, str], repeats: dict[str, st
         scan.parent.mkdir(exist_ok=True)
         before = scan.read_text() if scan.exists() else "# Plan review scan\n"
         scan.write_text(f"{before}\n## Review {at(minute):%Y-%m-%dT%H:%MZ}\n\n- Verdict: satisfied\n"
-                        f"- Reviewed: plan.md {minute:040x}\n- Review type: re-review\n")
+                        f"- Reviewed: plan.md {read:040x}\n- Review type: re-review\n")
     if recorded:
         folder = spec / "findings" / "plan-review"
         folder.mkdir(parents=True, exist_ok=True)
@@ -895,6 +960,29 @@ def test_an_unknown_count_says_what_is_missing(repo: Path, spec: Path, monkeypat
     reassess(spec, TWO, copied(out))
     code, out = command(repo, monkeypatch, "--plan", TWO)
     assert (code, "PR-002: 0 earlier corrections" in out, "at least 2 in all" in out) == (0, True, True), out
+
+
+def test_a_missed_review_in_the_saves_minute_exits_1(repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C84. The command printed `0 earlier corrections` and exited 0, which let
+    the next fix go ahead. With the missed round saved, the count is known."""
+    for recorded in (False, True):
+        for old in [*(spec / "scans").glob("*"), *(spec / "findings" / "plan-review").glob("*"), round_list(spec)]:
+            old.unlink(missing_ok=True)
+        (spec / "plan.md").write_text("# Plan\n")
+        review(spec, 10, {ONE: "applied"}, seconds=5)
+        reassess(spec, ONE, "- Round: 001, after PR-001")
+        review(spec, 10, {ONE: "applied"}, seconds=50, recorded=recorded, inputs=11)
+        review(spec, 20, {ONE: "open"})
+
+        code, out = command(repo, monkeypatch, "--plan", ONE)
+
+        if not recorded:
+            assert code == 1 and "the count is unknown, at least 0" in out
+            assert "the review at 2026-12-01T00:10Z may have run after round 001 was saved" in out
+            assert "✓" not in out
+        else:
+            # #1228: two saved reviews in one minute still cost a question.
+            assert code == 1 and "at least 1" in out
 
 
 def test_the_other_unknown_counts_exit_1(repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch) -> None:

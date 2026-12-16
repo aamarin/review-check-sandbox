@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from itertools import product
+from typing import Any, Iterator
 
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
@@ -228,6 +229,17 @@ def _count(case: Case, finding: str) -> pc.PlanCount | None:
     return pc.count_plan(case.history, finding)
 
 
+def _unplaced(case: Case, start: int) -> bool:
+    """Whether the review nobody recorded could have run after review `start`
+    was saved. It could when every round from the one after it up to `start` was
+    saved in the minute of its own review."""
+    if case.kind != "unrecorded" or case.hit is None or case.hit >= start:
+        return False
+    ran = {s.heading: s.at for s in case.sections or ()}
+    saved = {i: case.rounds[case.reviews[i]] for i in range(case.hit + 1, start + 1)}
+    return all(r is not None and r.at == ran[f"## Review {i}"] for i, r in saved.items())
+
+
 def _kinds(case: Case) -> set[str]:
     """Which of the histories that matter `case` is."""
     found = {"left-out"} if case.left_out else set()
@@ -329,7 +341,7 @@ def test_damage_matters_only_from_where_the_history_starts(case: Case) -> None:
             # A time nobody can read in the starting round's own section could
             # also be a later review that nobody recorded.
             after = case.hit > start or (case.kind == "bad-time" and case.hit == start)
-            assert bool(got.missing) == (after and start != case.last), got
+            assert bool(got.missing) == ((after or _unplaced(case, start)) and start != case.last), got
 
 
 @FIXED
@@ -348,3 +360,41 @@ def test_copying_the_printed_line_always_settles_the_count(case: Case) -> None:
         # it has for that.
         assert all(gap.lost for gap in after.missing), after
         assert after.count == 0, after
+
+
+# --- reviews less than a minute apart -------------------------------------------------
+
+
+def _close_reviews() -> Iterator[tuple[pc.History, bool, bool]]:
+    """Every history of 2 to 4 reviews that each start and are saved 0 or 1
+    minute after the step before, with any of them unrecorded but the last. Each
+    comes with whether a review before the baseline was missed, and one after."""
+    for n in (2, 3, 4):
+        for gaps, delays, kept in product(product((0, 1), repeat=n), product((0, 1), repeat=n),
+                                          product((True, False), repeat=n - 1)):
+            clock, sections, rounds, reviews = 0, [], {}, []
+            for i, saved in enumerate((*kept, True)):
+                clock += gaps[i]
+                sections.append(pc.Section(_at(clock), f"r{i}", f"## Review {i}"))
+                if saved:
+                    clock += delays[i]
+                    reviews.append(i)
+                    rounds[len(reviews)] = pc.SavedRound(_at(clock), {"PR-001": pc.Entry("open")})
+            for number, review in enumerate(reviews[:-1], 1):
+                yield (pc.History(dict(rounds), (), tuple(sections), (pc.Baseline("PR-001", number),)),
+                       not all(kept[:review]), not all(kept[review + 1:]))
+
+
+def test_no_missed_review_goes_unseen_however_close_the_reviews_are() -> None:
+    """C86. The histories above keep reviews 10 minutes apart, so none of them
+    could show a missed review in the minute of the starting round's save. A
+    complete history never gets the reason this adds."""
+    seen = 0
+    for history, before, after in _close_reviews():
+        said = [gap.text for gap in pc.count_plan(history, "PR-001").missing]
+        if after:
+            seen += 1
+            assert said, history
+        elif not before:
+            assert not any("may have run after" in text for text in said), history
+    assert seen > 100
