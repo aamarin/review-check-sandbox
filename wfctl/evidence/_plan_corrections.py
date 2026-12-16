@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from wfctl import _evidence
+
 from ._findings import FindingsRefused
-from ._rounds import PLAN, FINDING_ID, read_round, load_report, unfenced, round_files
+from ._rounds import PLAN, FINDING_ID, ROUND_ID, read_round, load_report, unfenced, round_files
 
 PLAN_FINDING = re.compile(r"PR-\d+", re.ASCII)
 
@@ -249,6 +251,7 @@ def _lost(history: History, latest: int) -> list[Gap]:
             how = "can't be read" if n in history.rounds else "is missing"
             said.append(f"round {n:03d} is lost: its file {how}")
     said += [f"a round is lost: plan.md says `{line}`" for line in history.lost]
+    said += _damaged(history, latest)
     saved = _saved_findings(history)
     current = history.rounds.get(latest)
     if current is not None:
@@ -256,6 +259,33 @@ def _lost(history: History, latest: int) -> list[Gap]:
     said += [f"no saved round lists {b}, which {a} repeats, so a link may be lost"
              for a, b in sorted(set(_links(history))) if b not in saved]
     return [Gap(text, lost=True) for text in said]
+
+
+def _damaged(history: History, latest: int) -> list[str]:
+    """What's wrong with a round that can be read but isn't what wfctl wrote.
+    The report shows it for the latest round. For an earlier one, a later entry
+    does, since wfctl links each entry to one it found in that round."""
+    said = []
+    current = history.rounds.get(latest)
+    if current is not None and history.reported is not None:
+        for finding, status in history.reported.items():
+            entry = current.entries.get(finding)
+            if entry is None:
+                said.append(f"round {latest:03d} is damaged: it leaves out {finding}, which its report lists")
+            elif entry.status != status:
+                said.append(f"round {latest:03d} is damaged: it says {finding} is {entry.status}, "
+                            f"and its report says {status}")
+    linked: dict[tuple[int, str], int] = {}
+    for n, saved in sorted(history.rounds.items()):
+        for entry in saved.entries.values() if saved else ():
+            if entry.same_as and entry.link_round is not None:
+                linked.setdefault((entry.link_round, entry.same_as), n)
+    for (n, finding), by in sorted(linked.items()):
+        named = history.rounds.get(n)
+        # `_lost` already names a round with no file.
+        if named is not None and finding not in named.entries:
+            said.append(f"round {n:03d} is damaged: it leaves out {finding}, which round {by:03d} links to")
+    return said
 
 
 def _review_gaps(history: History, good: dict[int, SavedRound], start: int, latest: int) -> list[Gap]:
@@ -268,8 +298,13 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
         return [Gap(history.scan_problem)]
     sections: list[Section] = []
     for section in history.sections:
-        # The scan mode writes a second section from the same report.
-        if not sections or section.reviewed is None or section.reviewed != sections[-1].reviewed:
+        # The scan mode writes a second section from the same report, and only
+        # when the first is incomplete. After a complete one, the same inputs
+        # mean another review.
+        last_one = sections[-1] if sections else None
+        if last_one and not last_one.complete and section.reviewed and section.reviewed == last_one.reviewed:
+            sections[-1] = replace(last_one, complete=section.complete)
+        else:
             sections.append(section)
     began = good[start].at if start in good else None
     last = good[latest].at
@@ -318,7 +353,7 @@ def read_history(spec_dir: Path) -> History:
     raises, since nothing can be counted from one that can't be read or that
     nobody recorded.
     """
-    data, _ = load_report(spec_dir, PLAN)
+    data, findings = load_report(spec_dir, PLAN)
     digest = hashlib.sha256(data).hexdigest()
     rounds: dict[int, SavedRound | None] = {}
     recorded = None
@@ -330,8 +365,7 @@ def read_history(spec_dir: Path) -> History:
             continue
         at = _minute(record["recorded_at"])
         rounds[number] = None if at is None else SavedRound(at, {
-            e["finding"]: Entry(e["status"], e.get("disposition"), e.get("same_as", "").rpartition("/")[2] or None)
-            for e in record["entries"]})
+            e["finding"]: Entry(e["status"], e.get("disposition"), *_link(e.get("same_as"))) for e in record["entries"]})
         recorded = record["reports"].get(f"{PLAN}.md") if at else None
     # An unreadable latest round can't say which report it was recorded from.
     # It's reported as lost instead.
@@ -341,7 +375,13 @@ def read_history(spec_dir: Path) -> History:
     sections, scan_problem = _sections(spec_dir / "scans" / "plan-review.md")
     baselines, lost, problems = _reassessments(spec_dir / "plan.md")
     return History(rounds, _repeats(data.decode("utf-8", errors="replace")), sections, baselines,
-                   lost, scan_problem, problems)
+                   lost, scan_problem, problems, {f.id: f.status for f in findings})
+
+
+def _link(same_as: str | None) -> tuple[str | None, int | None]:
+    """The finding and the round a stored link names."""
+    named = ROUND_ID.fullmatch(same_as or "")
+    return (named.group(3), int(named.group(2))) if named else (None, None)
 
 
 def _minute(text: str) -> datetime | None:
@@ -389,16 +429,19 @@ def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
         return None, "scans/plan-review.md has a code block that never closes"
     found: list[Section] = []
     heading, reviewed, ran = None, None, True
+    body: list[str] = []
     for line in [*_lines(text), "## end"]:
         if re.match(r"##?\s", line):
             if heading is not None and ran:
-                found.append(Section(_minute(heading.removeprefix("## Review")), reviewed, heading))
+                found.append(Section(_minute(heading.removeprefix("## Review")), reviewed, heading,
+                                     _evidence.scan_text_reason("\n".join(body)) is None))
             is_review = re.match(r"## Review\b", line)
-            heading, reviewed, ran = line.rstrip() if is_review else None, None, True
+            heading, reviewed, ran, body = line.rstrip() if is_review else None, None, True, []
         elif line.startswith("- Reviewed:") and reviewed is None:
             reviewed = line.removeprefix("- Reviewed:").strip()
         elif re.match(r"- Review type:\s*not run\b", line):
             ran = False
+        body.append(line)
     return tuple(found), ""
 
 
