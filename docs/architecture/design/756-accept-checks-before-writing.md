@@ -37,7 +37,7 @@ By then, the records before the failed one are already accepted. A dry run of ev
 
 The accept command runs in this order:
 
-1. It checks every named record, even after one fails, so the user sees every failing record in one run. A name given twice counts once.
+1. It checks every named record, even after one fails, so the user sees every failing record in one run. A name given twice counts once. The check also refuses an accepted record named after the one that supersedes it, since it would already be superseded when its turn came.
 2. If any record fails, it prints that nothing was accepted and exits 1.
 3. Otherwise, it writes the records in the order they were named. Before each write, it reads the records again to check whether the older record still needs to be marked superseded. The result is the same as accepting them one at a time.
 4. It ends with the count, such as `2 of 2 accepted`.
@@ -71,6 +71,7 @@ The decision has one more function and one more arrow than the baseline. In the 
 - A run with two bad records prints both records' problems.
 - A write that fails on the second of three records reports one accepted and two outstanding. The command it prints then accepts those two, and each record's `Log` has one new `accepted` line.
 - A run that names a record and the one that supersedes it leaves the same files as two separate accepts in that order.
+- A run that names an amended record after the one that supersedes it leaves both files unchanged.
 - The tests for `check-accept` and `agent-accept` still pass unchanged.
 
 ## Log
