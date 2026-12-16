@@ -574,6 +574,14 @@ fixed:
 4. The maintainer's answer, whether under the item or on the test plan's
    `answered:` line, says only that it was answered, by whom, and where, and that the
    maintainer has the outcome.
+5. An obligation for that answer cites the `answered:` line as its `Source`, and
+   its `Expected outcome` says only `the maintainer has the outcome`. It stays
+   `planned`, so it still gets a case, a task, and a test. Every other row about
+   it, in `Cases`, `Failure families`, `Assumptions`, or `Implementation`,
+   gives only IDs and commits.
+
+A task for such an obligation, in `tasks.md`, names only the IDs, whatever the
+setting, since the setting covers only `plan.md` and `test-plan.md`.
 
 Give the maintainer everything left out in the conversation. A session that
 finds such an answer and wasn't in that conversation asks the maintainer for it

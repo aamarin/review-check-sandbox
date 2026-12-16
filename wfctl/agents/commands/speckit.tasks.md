@@ -98,6 +98,14 @@ Read `FEATURE_DIR/test-plan.md` before generating tasks. First recompute each ro
 no `test-plan.md`, run `/test-planning` and come back. After that run, check
 its `Escalations` again as the section above says, and stop if one is open.
 
+Then read `Open clarifications`. Each `answered:` line that gives an outcome
+needs an obligation whose `Source` cites it, and so does one that says the
+maintainer has the outcome. If one has none, run `/test-planning` to add it and
+then `/plan-review`, and generate no tasks in this run. The answer changes no
+input, so nothing else notices that its outcome has no test. A line that defers
+the question, or settles something other than what the change must do, needs
+none.
+
 1. Each test task names the obligation IDs it carries, after its story label,
    as `[O1, O4]`. A reviewer reads that tag to trace a test back to the
    behavior it shows.

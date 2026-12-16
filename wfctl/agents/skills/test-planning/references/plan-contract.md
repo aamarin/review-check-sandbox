@@ -128,7 +128,9 @@ holding the maintainer's exception, since only that record grants it.
    (maintainer, issue #42 comment)`, so the reviewed part keeps who answered
    even if the line below it is edited later.
 3. **Expected outcome**: what a test observes. A source states it, never the
-   agent.
+   agent. An obligation for a private answer says only `the maintainer has the
+   outcome`, as "What a security finding puts in the plan files" in the
+   `/plan-review` command says.
 4. **Level**: `unit`, `integration`, `end-to-end`, or `walkthrough` for a skill
    a person exercises.
 5. **Disposition**: `planned`, `reused`, `exemption claimed`, `escalated`,
@@ -402,7 +404,7 @@ Coverage: branch, `pytest --cov --cov-branch` on the tests below, read against t
 | brainstorm | Seeds the plan once `design.md` is written |
 | specify, clarify, plan | Recompute the identities and refine the plan |
 | `/plan-review` | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, compares the planned part with the last testing review, then runs the testing review, whose reviewer fills in `Assessment`, and reads the plan as an input |
-| tasks | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, then puts the obligation IDs each test task carries in its line, as `[O1, O4]` |
+| tasks | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, stops for `/test-planning` and `/plan-review` when an answered outcome has no obligation, then puts the obligation IDs each test task carries in its line, as `[O1, O4]` |
 | analyze | Reports, as HIGH, a `planned` obligation with no task, and an input whose identity doesn't match or that has no row |
 | decompose | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, then assigns each `planned` obligation to one sub-feature, gives a spanning one to the sub-feature that joins them and names it in both issue bodies, and stops on one no sub-feature delivers |
 | implement | Recomputes the identities, stops on a mismatch or a planning file with no row, checks the planned part against `Assessment` and stops naming `/plan-review` when the planned part changed, when `Assessment` is in no named state, and when it reads a pending line or the older `Reviewed: plan.md` line with no plan-review skip recorded, writes each obligation's cases by `implementing-the-plan.md`, and writes `Implementation` |
