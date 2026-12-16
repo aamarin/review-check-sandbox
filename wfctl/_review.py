@@ -2515,7 +2515,8 @@ class HeadCoverage:
     `limit` is the cap plus the rounds the user added, the same for every group.
     `places` holds each capped group's place in the delivery, so status gives the
     line and the choices `review start` gives. It's empty for a branch with no
-    delivery.
+    delivery. `accepts` is every commit a person's sign-off would accept, read
+    only once a group is capped, and `accepts_error` is why it couldn't be read.
     """
 
     pending: dict[str, tuple[str, ...]]
@@ -2531,6 +2532,8 @@ class HeadCoverage:
     agent_sign_off_unreadable: bool = False
     limit: int | None = None
     places: Mapping[str, CapPlace] = field(default_factory=dict)
+    accepts: Mapping[str, tuple[str, ...]] | None = None
+    accepts_error: str | None = None
 
 
 def pending_at_head(
@@ -2607,6 +2610,16 @@ def pending_at_head(
             except ReviewError:
                 may_sign = False
         unreadable = bool(capped) and agent_sign_off_unreadable(agent_dir)
+        accepts, accepts_error = None, None
+        if capped:
+            from wfctl import _review_notes
+
+            try:
+                accepts = _review_notes.sign_off_scope(
+                    repo_root, agent_dir, groups, head, timeout, branch=branch,
+                )
+            except ReviewError as e:
+                accepts_error = str(e)
     except ReviewError as e:
         return HeadCoverage(
             pending={}, since={}, capped=(), trunk_ref=trunk_ref, error=str(e),
@@ -2621,7 +2634,7 @@ def pending_at_head(
         error=None, remedy=None, cap=cap, first=first,
         limit=stands.limit, places=stands.places,
         agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
-        agent_sign_off_unreadable=unreadable,
+        agent_sign_off_unreadable=unreadable, accepts=accepts, accepts_error=accepts_error,
     )
 
 

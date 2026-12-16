@@ -24,7 +24,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from wfctl import (
@@ -2782,11 +2782,28 @@ REVIEW_CAPPED_REMEDY = (
 )
 
 
-def ask_at_cap(
-    place: _review.CapPlace | None, pending: Mapping[str, tuple[str, ...]],
-) -> str:
-    """The question for the user at the cap, and the commits no review covers."""
-    commits = _review.commits_to_accept(pending)
+def ask_at_cap(place: _review.CapPlace | None, coverage: _review.HeadCoverage) -> str:
+    """The question for the user at the cap, and the commits no review covers.
+
+    `place` is None on a branch with no delivery, where a sign-off is the only
+    choice. When wfctl can't list every commit a sign-off would accept, it says
+    why and still asks, since a short list would hide the rest.
+    """
+    error = coverage.error or coverage.accepts_error
+    accepts = coverage.pending if coverage.accepts is None else coverage.accepts
+    if error is not None or not accepts:
+        lines = []
+        if error is not None:
+            lines.append(f"  wfctl can't list the unreviewed commits: {error}")
+        if coverage.remedy is not None:
+            lines.append(coverage.remedy)
+        lines.append(
+            place.choices if place is not None else
+            "  Ask the user whether to accept the unreviewed commits, and run "
+            "`wfctl review sign-off` only once they authorize it."
+        )
+        return "\n".join(lines)
+    commits = _review.commits_to_accept(accepts)
     if place is None:
         return f"{REVIEW_CAPPED_REMEDY}\n{commits}"
     return f"{place.choices}\n  Commits no review covers:\n{commits}"
@@ -2912,7 +2929,7 @@ def _capped_remedy(coverage: _review.HeadCoverage) -> str:
     if first := _first_capped_alone(coverage):
         return f"  {_review.first_sign_off_hint(first)}"
     # Every place offers the same choices, since the delivery is the issue's.
-    return ask_at_cap(next(iter(coverage.places.values()), None), coverage.pending)
+    return ask_at_cap(next(iter(coverage.places.values()), None), coverage)
 
 
 def _first_capped_alone(coverage: _review.HeadCoverage) -> str | None:

@@ -9644,50 +9644,10 @@ def review_sign_off_cmd(
         return
     try:
         head = head or _review.head_commit(repo_root)
-        last, local_sign_off, first_signed = _review.coverage_from_state(agent_dir, groups, agent=False)
-        pending = _review.unreviewed(
-            repo_root, groups, head, last, local_sign_off, first_signed, branch=branch,
-        )
-        # The commits CI would count as reviewed that no run listed, such as
-        # one only the local `main` has, are listed too. `review check` writes
-        # no note over them and points here, and a sign-off that never showed
-        # them would cover them in CI anyway. A commit the last sign-off here
-        # covers was listed when it was made, and is left out so a sign-off
-        # whose note write failed can still be repaired below.
-        signed_here = _review.present_tips(repo_root, local_sign_off)
-        # The first group's own sign-off covers its commits too, as it does in
-        # the `--group` form, so a commit that sign-off already showed isn't
-        # listed under the first group again.
-        first_here = _review.present_tips(repo_root, [*local_sign_off, *first_signed])
-        # Whether the first group reviewed is read from the notes CI reads, as
-        # the `--group` form does, since `review check` can complete a run and
-        # still refuse its note. A first-group sign-off saved here counts too,
-        # since a person approved it and only its note can be missing.
-        noted = (
-            _review_notes.coverage_from_notes(repo_root, head, groups, branch=branch, agent=False)
-            if any(g.first for g in groups) else None
-        )
-        for g in groups:
-            # A first group that has reviewed on the branch owes nothing after
-            # that review, and CI doesn't ask for those commits either
-            # (research R-007). The rule is asked directly rather than read
-            # from the group's absence in `pending`, since a branch with no
-            # commits of its own owes nothing locally while CI still counts
-            # every commit only the local `main` has.
-            if g.first and noted and _review.reviewed_on_branch(
-                repo_root, head, g.name, noted[0], noted[1], (*noted[2], *first_signed),
-                None, branch=branch, trunk=None,
-            ):
-                continue
-            extra = _unlisted_or_exit(
-                repo_root, agent_dir, g.name, head, branch,
-                first_here if g.first else signed_here,
-            )
-            if extra:
-                pending[g.name] = tuple(dict.fromkeys((*extra, *pending.get(g.name, ()))))
-        # In run order, since a group with only those commits was added last.
-        pending = {g.name: pending[g.name] for g in groups if g.name in pending}
+        pending = _review_notes.sign_off_scope(repo_root, agent_dir, groups, head, branch=branch)
         subjects = _review.subjects(repo_root, [c for cs in pending.values() for c in cs])
+    except _review_notes.Unlistable as e:
+        _exit_unlistable(repo_root, e.cause)
     except _review.ReviewError as e:
         _say(f"✗ {e}")
         raise typer.Exit(1)
@@ -10229,25 +10189,12 @@ def review_agent_sign_off_cmd(
 
 def _ask_at_cap(repo_root: Path, branch: str, place: _CapPlace | None) -> str:
     """The lines that ask the user what to do at the cap, the same ones `wfctl
-    status` prints. When wfctl can't list the commits, it says why and still
-    asks, since the refusal above it holds either way. `place` is None on a
-    branch with no delivery, where a sign-off is the only choice."""
+    status` prints."""
     from wfctl import _evidence, _review
 
-    coverage = _review.pending_at_head(repo_root, branch)
-    if not coverage.pending:
-        lines = []
-        if coverage.error is not None:
-            lines.append(f"  wfctl can't list the unreviewed commits: {coverage.error}")
-        if coverage.remedy is not None:
-            lines.append(coverage.remedy)
-        lines.append(
-            place.choices if place is not None else
-            "  Ask the user whether to accept the unreviewed commits, and run "
-            "`wfctl review sign-off` only once they authorize it."
-        )
-        return "\n".join(lines)
-    return _evidence.ask_at_cap(place, coverage.pending)
+    return _evidence.ask_at_cap(
+        place, _review.pending_at_head(repo_root, branch, for_status=True),
+    )
 
 
 def _cap_line_under_auto_approve(
@@ -10335,17 +10282,26 @@ def _unlisted_or_exit(
     try:
         extra = _review_notes.unlisted(repo_root, agent_dir, group, head, branch=branch).commits
     except _review.ReviewError as e:
-        # A repository with no `origin` refuses too. An origin added later
-        # receives the note from `wfctl store reviews`, and CI would read it
-        # as covering commits nobody was shown.
-        _say(f"✗ can't list the commits CI would count as signed off: {e}")
-        if isinstance(e, (_review.NoTrunk, _review.NoRemoteTrunk)):
-            if _review_notes.has_origin(repo_root):
-                _say("  Check trunk in wfctl.json and git fetch, then sign off again.")
-            else:
-                _say("  Add an origin remote and push the trunk, then sign off again.")
-        raise typer.Exit(1)
+        _exit_unlistable(repo_root, e)
     return tuple(c for c in extra if not _review.is_under(repo_root, c, signed_here))
+
+
+def _exit_unlistable(repo_root: Path, e: Exception) -> NoReturn:
+    """Refuse a sign-off whose commits can't be listed.
+
+    A repository with no `origin` refuses too. An origin added later receives
+    the note from `wfctl store reviews`, and CI would read it as covering
+    commits nobody was shown.
+    """
+    from wfctl import _review, _review_notes
+
+    _say(f"✗ can't list the commits CI would count as signed off: {e}")
+    if isinstance(e, (_review.NoTrunk, _review.NoRemoteTrunk)):
+        if _review_notes.has_origin(repo_root):
+            _say("  Check trunk in wfctl.json and git fetch, then sign off again.")
+        else:
+            _say("  Add an origin remote and push the trunk, then sign off again.")
+    raise typer.Exit(1)
 
 
 def _typed_head_or_exit(head: str) -> None:
