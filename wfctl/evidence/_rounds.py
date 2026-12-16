@@ -57,6 +57,8 @@ _DOCUMENT = re.compile(r"(\S.*) ([0-9a-f]{40})")
 _TEST_PLAN = "test-plan.md"
 ROUND_LIST = "plan-review.rounds.json"
 _LIST_FORMAT = "rounds 1"
+# What the list holds for a round whose save stopped partway.
+_NO_CHECKSUM = ""
 CHANGED = "changed after wfctl saved it"
 
 _REPORT_HINT = "Correct the report's format, then record again. Nothing was written."
@@ -265,7 +267,7 @@ def _listed_or_refuse(spec_dir: Path, rounds: list[tuple[int, Path, dict]]) -> d
     listed = _read_list(spec_dir)
     if listed is None:
         raise FindingsRefused([f"can't read {spec_dir / ROUND_LIST}"], _ROUND_HINT)
-    changed = [path for n, path, _ in rounds if n in listed and _checksum(path) != listed[n]]
+    changed = [path for n, path, _ in rounds if listed.get(n) and _checksum(path) != listed[n]]
     if changed:
         raise FindingsRefused([f"{path} {CHANGED}" for path in changed], _ROUND_HINT)
     return listed
@@ -276,7 +278,7 @@ def damaged_rounds(spec_dir: Path) -> dict[int, str]:
     listed, files = _read_list(spec_dir) or {}, dict(round_files(spec_dir, PLAN))
     said = {n: "is lost: its file is missing" for n in listed if n not in files}
     for n, path in files.items():
-        if n not in listed:
+        if not listed.get(n):
             said[n] = "has no checksum, so nothing shows it's whole"
             continue
         try:
@@ -406,12 +408,14 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     if missing:
         raise FindingsRefused([f"{name} has no entry" for name in missing])
     path.parent.mkdir(parents=True, exist_ok=True)
-    # A listed round comes off the list before wfctl rewrites it and goes back on
-    # last. A save that stops in between leaves it with no checksum, where the old
-    # one would make wfctl's own write read as a change.
+    # A listed round gives up its checksum before wfctl rewrites it and gets the
+    # new one last. A save that stops in between leaves it with none, where the old
+    # one would make wfctl's own write read as a change. Its number stays listed,
+    # so a file lost after that still shows.
     rewritten = {number} | {n for n, _, other in rounds if any(e["id"] in elsewhere for e in other["entries"])}
-    if rewritten & listed.keys():
-        _write_list(spec_dir, {n: held for n, held in listed.items() if n not in rewritten})
+    vouched = {n for n in rewritten if listed.get(n)}
+    if vouched:
+        _write_list(spec_dir, listed | dict.fromkeys(vouched, _NO_CHECKSUM))
     # Before this round's record, so a failure between the two leaves less stored.
     withhold_elsewhere(rounds, elsewhere)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
@@ -419,9 +423,10 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
         # Last, so a save that stops before this leaves a round with no checksum
         # and never a checksum for a round that isn't there. A round that was
         # already here without one never gets one, since nothing vouches for it.
-        new = {number} if current is None else set()
-        _write_list(spec_dir, listed | {n: _checksum(p) for n, p in round_files(spec_dir, PLAN)
-                                        if n in listed or n in new})
+        # The other rounds keep the checksum they had, since this save didn't write them.
+        if current is None:
+            vouched.add(number)
+        _write_list(spec_dir, listed | {n: _checksum(p) for n, p in round_files(spec_dir, PLAN) if n in vouched})
     return RecordedRound(review, number, len(entries), len(_undecided(entries)), path)
 
 

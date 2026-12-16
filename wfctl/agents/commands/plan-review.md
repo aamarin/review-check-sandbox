@@ -425,7 +425,8 @@ If a round file is damaged and can't be restored, ask the maintainer what to do 
 it, since `wfctl review findings` saves no other round while it's there. If
 they have you move it out of the folder, wfctl keeps the round's number and the
 count stays unknown, so `plan.md` needs no note about it. A round saved before
-wfctl kept checksums has none, and its count stays unknown the same way.
+wfctl kept checksums has none. It blocks no save, and the count stays unknown
+while its file is there, so never move it out.
 
 wfctl keeps the decisions already in a round while its file exists. If the
 latest round's file was lost and you record its report again, put every
@@ -925,10 +926,11 @@ Record at three points:
    its findings. That covers a revise run or continuation, whether it edited
    the plan or only deferred or rejected findings. It also covers a
    `/test-planning` run that fixed `TR` findings, which you record before the
-   testing reviewer starts. Skip a report that doesn't exist yet, and one with
-   no decision its round doesn't already hold. If wfctl says a round changed
-   after it was saved, start no reviewer until the round is restored or the
-   maintainer answers.
+   testing reviewer starts. Skip a report that doesn't exist yet, and one whose
+   saved round already holds every decision. If the review ran and its report has
+   no saved round, record it even when nothing is decided, with the table `[]`.
+   If wfctl says a round changed after it was saved, start no reviewer until the
+   round is restored or the maintainer answers.
 3. **As soon as each fix is made,** before counting the next finding. The table
    holds only that fix, with the file's identity after the edit, since wfctl
    keeps the decisions already in the round. Unrelated findings that one edit

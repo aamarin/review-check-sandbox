@@ -1584,7 +1584,7 @@ def test_a_report_with_no_saved_round_is_recorded_before_the_next_review() -> No
     overwrote the only copy."""
     record = _flat("## Record each round's findings", "## 8. Hand back")
 
-    assert "A report with no saved round is recorded even when nothing is decided, with the table `[]`" in record
+    assert "If the review ran and its report has no saved round, record it even when nothing is decided, with the table `[]`" in record
     assert "one whose saved round already holds every decision" in record
 
 
