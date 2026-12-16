@@ -236,3 +236,4 @@ matches today's count.
 - 2026-12-15  amended     — #1207: the maintainer asked this record to cover three separate decisions: a new delivery, a chosen number of added rounds, and the sign-off. Authorizations cover no commits, are recorded for measurement, and can't come from auto-approve. The sign-off works as before.
 - 2026-12-15  accepted    — approved at the permission prompt
 - 2026-12-16  amended     — #1212: a sign-off's rounds count only for the branch it was given to, since a new branch with a deleted one's name got them too.
+- 2026-12-16  accepted    — #1212: reviewed the amendment, 2026-12-16
