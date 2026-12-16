@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ._findings import FindingsRefused
-from ._rounds import PLAN, _ID, _read_round, _report, _unfenced, round_files
+from ._rounds import PLAN, FINDING_ID, read_round, load_report, unfenced, round_files
 
 PLAN_FINDING = re.compile(r"PR-\d+", re.ASCII)
 
@@ -307,13 +307,13 @@ def read_history(spec_dir: Path) -> History:
     raises, since nothing can be counted from one that can't be read or that
     nobody recorded.
     """
-    data, _ = _report(spec_dir, PLAN)
+    data, _ = load_report(spec_dir, PLAN)
     digest = hashlib.sha256(data).hexdigest()
     rounds: dict[int, SavedRound | None] = {}
     recorded = None
     for number, path in round_files(spec_dir, PLAN):
         try:
-            record = _read_round(PLAN, number, path)
+            record = read_round(PLAN, number, path)
         except FindingsRefused:
             rounds[number] = recorded = None
             continue
@@ -345,7 +345,7 @@ def _minute(text: str) -> datetime | None:
 def _lines(text: str) -> list[str]:
     """The lines outside every code block."""
     lines = text.splitlines()
-    return [lines[i] for i in _unfenced(lines)[0] if not lines[i].startswith("    ")]
+    return [lines[i] for i in unfenced(lines)[0] if not lines[i].startswith("    ")]
 
 
 def _repeats(text: str) -> tuple[tuple[str, str], ...]:
@@ -356,7 +356,7 @@ def _repeats(text: str) -> tuple[tuple[str, str], ...]:
             finding = heading.group(1) if heading else None
         elif finding and (link := _REPEATS.match(line)):
             # The family name in parentheses can mention another finding.
-            found += [(finding, f"PR-{number}") for number in _ID[PLAN].findall(link.group(1))]
+            found += [(finding, f"PR-{number}") for number in FINDING_ID[PLAN].findall(link.group(1))]
     return tuple(found)
 
 

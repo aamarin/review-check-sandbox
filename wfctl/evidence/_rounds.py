@@ -42,7 +42,7 @@ _FINDING = {
 # The number of any finding ID a line names, in any case and with any dash an
 # editor can put in place of `-`. Not `\b`, since the underscores of bold text
 # count as part of a word.
-_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}-\N{{EM DASH}}\N{{MINUS SIGN}}](\d+)",
+FINDING_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}-\N{{EM DASH}}\N{{MINUS SIGN}}](\d+)",
                           re.IGNORECASE)
        for review, prefix in _PREFIX.items()}
 # A plan finding's link can outlive the finding it names, and `/plan-review`
@@ -82,7 +82,7 @@ class RecordedRound:
 # --- the report -------------------------------------------------------------------
 
 
-def _unfenced(lines: list[str]) -> tuple[list[int], int | None]:
+def unfenced(lines: list[str]) -> tuple[list[int], int | None]:
     """The indexes of the lines outside fenced blocks, and of a fence that
     never closes, which hides every line after it."""
     found, mark, opening = [], "", None
@@ -104,7 +104,7 @@ def read_findings(review: str, text: str) -> list[Reported]:
     since a list missing one finding would read as everything the round raised.
     """
     lines = text.splitlines()
-    outside, unclosed = _unfenced(lines)
+    outside, unclosed = unfenced(lines)
     free = [i for i in outside if not lines[i].startswith("    ")]
     name = f"{review}.md"
     if any(_NOT_RUN.match(lines[i]) for i in free):
@@ -130,11 +130,11 @@ def read_findings(review: str, text: str) -> list[Reported]:
     # A testing report states no counts, so an ID no heading gives is the only
     # sign of a finding written another way. Matching the forms it can take always
     # left one out. An indented line is checked too, since a finding can sit in a list.
-    headed = {_ID[review].findall(lines[i])[0] for i in free if named.match(lines[i])}
+    headed = {FINDING_ID[review].findall(lines[i])[0] for i in free if named.match(lines[i])}
     for i in outside:
         if review == PLAN and _REPEATS.match(lines[i]):
             continue
-        lost = [f"{_PREFIX[review]}-{number}" for number in dict.fromkeys(_ID[review].findall(lines[i]))
+        lost = [f"{_PREFIX[review]}-{number}" for number in dict.fromkeys(FINDING_ID[review].findall(lines[i]))
                 if number not in headed]
         if lost:
             problems.append(f"{name} line {i + 1} names {', '.join(lost)}, which has no heading "
@@ -191,7 +191,7 @@ def _count_problems(name: str, lines: list[str], found: list[Reported]) -> list[
     return problems
 
 
-def _report(spec_dir: Path, review: str) -> tuple[bytes, list[Reported]]:
+def load_report(spec_dir: Path, review: str) -> tuple[bytes, list[Reported]]:
     path = spec_dir / f"{review}.md"
     try:
         # Opening a pipe waits for a writer and raises nothing.
@@ -212,7 +212,7 @@ def round_files(spec_dir: Path, review: str) -> list[tuple[int, Path]]:
                   if re.fullmatch(r"\d{3,}", path.stem, re.ASCII))
 
 
-def _read_round(review: str, number: int, path: Path) -> dict:
+def read_round(review: str, number: int, path: Path) -> dict:
     """One stored round. A file edited out of shape is refused by name, since
     its decisions and its security marks can't be known."""
     try:
@@ -293,12 +293,12 @@ def _undecided(entries: list[dict]) -> list[dict]:
 def undecided_majors(spec_dir: Path) -> list[str]:
     """The open MAJOR findings of the current plan review report that nobody
     gave a disposition. With no round for this report, that's every one of them."""
-    data, reported = _report(spec_dir, PLAN)
+    data, reported = load_report(spec_dir, PLAN)
     majors = [f.id for f in reported if f.severity == "major" and f.status == "open"]
     rounds = round_files(spec_dir, PLAN)
     if not rounds:
         return majors
-    record = _read_round(PLAN, *rounds[-1])
+    record = read_round(PLAN, *rounds[-1])
     if record["reports"].get(f"{PLAN}.md") != hashlib.sha256(data).hexdigest():
         return majors
     decided = {e["finding"] for e in record["entries"] if "disposition" in e}
@@ -317,9 +317,9 @@ def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> R
 
 
 def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
-    data, reported = _report(spec_dir, review)
+    data, reported = load_report(spec_dir, review)
     digest = hashlib.sha256(data).hexdigest()
-    rounds = [(number, path, _read_round(review, number, path))
+    rounds = [(number, path, read_round(review, number, path))
               for number, path in round_files(spec_dir, review)]
     current = None
     if rounds and rounds[-1][2]["reports"].get(f"{review}.md") == digest:
