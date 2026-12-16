@@ -502,18 +502,21 @@ If you move a checkout to another disk, its ID changes. The reports it wrote
 before the move then stay on the machine.
 
 The store goes by a file's path alone to tell whether it can hold a report.
-After the project and the first part of the branch's name, any file under a
-folder called `reviews` or `held-findings` stays, in upper or lower case,
-unless it's one of the files that hold only commits and counts. That also keeps
-two kinds of ordinary files out of the state repository:
+Any file under a folder called `reviews` or `held-findings` stays, at any depth
+and in upper or lower case, unless it's one of the files that hold only commits
+and counts. That includes a report an older wfctl saved while
+`WFCTL_STATE_DIR` pointed inside the state repository. It also keeps two kinds
+of ordinary files out of the state repository:
 
 1. Files saved from a removed worktree that were in a folder with one of those
    names, such as `src/reviews/index.ts`.
-2. The handoff and other state of a branch such as `a/reviews/b`. Its review
-   reports still sync if the project allows it.
+2. The handoff and other state of a project called `reviews`, or of a branch
+   such as `reviews/x` or `a/reviews/b`. Its review reports still sync if the
+   project allows it.
 
-The store lists each folder with files it left out, so you know they aren't
-backed up. It needs Git 2.31 or later.
+The files stay where they are. The store says why and lists each folder with
+files it left out, so you know they aren't backed up. It needs Git 2.31 or
+later.
 
 If the state repository's unpushed commits already hold a file that has to stay,
 such as a report an older wfctl committed, the store pushes nothing, whatever

@@ -17,6 +17,12 @@ wfctl pushes only to the exact address it checked. It doesn't let git look the a
 
 wfctl pushes the rest of the state only if it can establish that no report would go with it, including one committed earlier. If it can't, it refuses that push and says why.
 
+wfctl decides whether a file in the state repository can hold a report from the file's path alone. Any file under a folder called `reviews` or `held-findings` counts as a report, at any depth and in upper or lower case. The only exceptions are the files that hold just commits and counts, such as a run's `run.json`. Nothing else on disk changes the answer. For example, `shared/reviews/security/runs/001/s1.md` stays on the machine, even though an older wfctl wrote it there with `WFCTL_STATE_DIR` set.
+
+wfctl decides whose report a private file is from marks that it wrote. Each checkout has an ID, kept in its Git folder, and wfctl leaves a file named by that ID in the `.written-by` folder of each private folder it writes to. The store sends a report only if every folder that could be the branch's holds this checkout's mark and no other.
+
+A file that stays isn't deleted or moved. The store prints why it stayed and the folder it's in.
+
 `sync_security_findings` is a separate setting from `file_security_findings`, which still controls only the tracker. Both are off by default, and turning one on doesn't turn on the other.
 
 ## Boundary
@@ -99,7 +105,9 @@ The maintainer decides whether a project's review reports can leave the machine,
 
 GitHub determines whether a remote is private. wfctl asks before it copies the reports, and again right before it pushes. The trunk can't answer this, because each contributor has their own state repository. A statement from the user isn't enough, because it goes stale when the repository's visibility changes, and an agent with a shell could write it.
 
-wfctl determines which files are sensitive from the command that produced them: every reviewer report, every file built from one, and every held finding. The agent shouldn't decide this, because wfctl would push any finding the agent forgot to mark.
+wfctl determines which files are sensitive: every reviewer report, every file built from one, and every held finding. Its commands write them only under `reviews` and `held-findings`, so the path is enough to tell. The agent shouldn't decide this, because wfctl would push any finding the agent forgot to mark.
+
+wfctl also determines which checkout wrote a report, from the marks. The path can't show this, because two checkouts with the same folder name share a private folder, and only one of them may allow sync.
 
 ## Considered
 
@@ -108,6 +116,8 @@ wfctl determines which files are sensitive from the command that produced them: 
 - **Let the user declare that a remote is private.** This would support GitLab and other hosts. We didn't choose this because an agent could forge the declaration, and it would still say "private" after the repository became public. We can add it later without changing the setting.
 - **Send reports to several private addresses.** We didn't choose this because one address can take the reports while another refuses them, and the user then has to bring the two back in step by hand. We can reconsider it once someone shows a need for it.
 - **Use one setting for sync and filing.** We didn't choose this because backing up a finding privately and publishing it are different permissions. Repositories also rely on what `"file_security_findings": true` means today.
+- **Use the files around a report to tell where a branch's name ends.** This would back up the state of a branch such as `a/reviews/b`. We didn't choose this because those files can change after a report is committed, and the store would then push it.
+- **List the places a report can be.** This would keep fewer ordinary files on the machine. We didn't choose this because wfctl would push a report from any place the list left out.
 - **Encrypt the reports and sync them to any remote.** We didn't choose this because every machine would need the key, and an agent that can read the key can read the reports.
 
 ## Consequences
@@ -120,10 +130,14 @@ wfctl determines which files are sensitive from the command that produced them: 
 6. Files built from a report move with it: the copy kept before a format fix, `findings.json`, and the brief for the next round. `run.json` stays in the state dir, since it lists only the reviewers and the commits. `wfctl relay`, `wfctl measure`, `wfctl review check`, and `wfctl review findings` use the new location.
 7. A wfctl command saves each held finding in the private folder. Previously, the agent told the maintainer in the conversation and wrote the details nowhere.
 8. wfctl adds a `.gitignore` at the top of the private folder that ignores everything below it, so a dotfiles repository at `$HOME` doesn't commit the reports.
-9. wfctl removes any username or token from a remote's address before printing it.
+9. wfctl removes any username, password, or token from a remote's address before printing it. If the username or password holds a character an address can't have, git's error can repeat part of it, so wfctl doesn't show that error.
 10. A store run from the trunk's own checkout keeps the reports local, because wfctl can't tell that checkout from E2. `security-findings-filing-opt-in.md` has the same limit.
+11. Some ordinary files are no longer backed up, because their path looks like a report's. These are source files saved from a removed worktree's `reviews` folder, and the handoff and other state of a project or branch with `reviews` or `held-findings` in its name, such as `reviews/x`. The reports of such a branch still sync if every check passes. The maintainer accepted this on 2026-12-16, since a file that stays can still be sent and a pushed report can't be taken back.
+12. If you copy or rename a report into a folder with another name, wfctl can't recognize it and pushes it with the rest of the state. No wfctl command does this.
+13. If a mark is missing or names another checkout, the reports stay. Moving a checkout to another disk changes its ID, so the reports it wrote before the move stay too.
 
 ## Log
 
 - 2026-12-15  proposed    — #1175: the maintainer limited report sync to one push address, and the rest of the state is pushed only if wfctl can establish that no report goes with it
 - 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review: reports sync to one verified push address · drawing drawings/review-report-single-destination-data-flow.svg sha256:158f9e9f2b7c
+- 2026-12-16  amended     — #1175: says how wfctl tells a report by its path and whose it is by the marks, names the ordinary files that stay, and covers passwords git's errors repeat. The decision and the threat model don't change
