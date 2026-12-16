@@ -1633,7 +1633,8 @@ def test_a_lost_round_needs_no_line_in_the_plan() -> None:
     assert "If a round file is damaged and can't be restored, ask the maintainer what to do with it" in step
     assert "Lost round" not in _wrapper()
     assert "Never edit, delete, or rebuild `plan-review.rounds.json`" in step
-    assert "wfctl keeps the round's number and the count stays unknown" in step
+    assert "It lists the round's number even when it refuses, so run it before you move the file out" in step
+    assert "If wfctl can read its file, it blocks no save, so leave it where it is" in step
     assert "put every decision already made on it in the table" in step
     assert "If you can't establish those, treat it as missing history and ask the maintainer" in step
     assert "a reassessment that comes due after the user answered the table gets its own row and answer before that fix" in step

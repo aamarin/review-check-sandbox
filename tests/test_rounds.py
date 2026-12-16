@@ -510,6 +510,28 @@ def test_a_round_from_before_the_list_never_gets_a_checksum(repo: Path, spec: Pa
     assert checksums(spec) == {"001": "", "002": saved(spec)["002"]}
 
 
+@pytest.mark.parametrize("damage", ["cut short", "another round"])
+@pytest.mark.parametrize("earlier", [1, 2])
+def test_a_refused_round_from_before_the_list_keeps_its_number(
+    earlier: int, damage: str, repo: Path, spec: Path,
+) -> None:
+    """wfctl refused a round it couldn't read before it listed the number. Once
+    the file was moved out, the next save took the number, and nothing showed
+    the loss."""
+    for size in range(earlier):
+        reviewed(spec, plan_report(*THREE[:size + 1]))
+        record(repo, spec, [])
+    (spec / "plan-review.rounds.json").unlink()
+    path = spec / "findings" / "plan-review" / f"{earlier:03d}.json"
+    path.write_text(path.read_text()[:40] if damage == "cut short" else path.read_text().replace('"run": ', '"run": 9'))
+
+    assert path.name in refused(repo, spec, [])
+    path.unlink()
+    record(repo, spec, [])
+
+    assert _rounds.damaged_rounds(spec)[earlier] == "is lost: its file is missing"
+
+
 def test_a_list_that_cant_be_read_stops_the_save(repo: Path, spec: Path) -> None:
     """C77. Writing a new one over it would drop the only sign of a lost round."""
     reviewed(spec, plan_report(*THREE))
@@ -684,13 +706,16 @@ def test_a_save_that_stops_anywhere_leaves_every_round_listed(
     assert step > 3 and seen
 
 
+@pytest.mark.parametrize("security", [False, True], ids=["plain", "details already withheld"])
 def test_a_save_vouches_only_for_the_rounds_it_wrote(
-    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+    security: bool, tmp_path: Path, repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The end of a save took every round's checksum again, so a round that
-    another process changed during the save was listed as whole."""
+    another process changed during the save was listed as whole. It still did
+    that for a round with a security finding whose details were already gone."""
+    withheld_off(tmp_path, repo)
     reviewed(spec, plan_report(*THREE))
-    record(repo, spec, [])
+    record(repo, spec, [decided("PR-001", "unverified", {"kind": "test"}, security=True)] if security else [])
     reviewed(spec, plan_report(*THREE, ("PR-004", "MINOR", "open")))
     first, write = spec / "findings" / "plan-review" / "001.json", _rounds.core.write_atomic
 
