@@ -10737,6 +10737,11 @@ def check_config_cmd() -> None:
         console.print(escape(line), soft_wrap=True)
 
 
+@check_app.command("security-findings")
+def check_security_findings_cmd() -> None:
+    """Say whether the trunk allows security details in the plan files."""
+
+
 @check_app.command("reviews")
 def check_reviews_cmd(
     base: str = typer.Option(
