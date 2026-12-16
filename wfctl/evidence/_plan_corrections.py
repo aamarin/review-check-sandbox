@@ -353,6 +353,11 @@ def _lines(text: str, indented: bool = False) -> list[str]:
     return [lines[i] for i in unfenced(lines)[0] if indented or not lines[i].startswith("    ")]
 
 
+def _never_closes(text: str) -> bool:
+    """Whether a code block runs to the end of the file, hiding what's after it."""
+    return unfenced(text.splitlines())[1] is not None
+
+
 def _repeats(text: str) -> tuple[tuple[str, str], ...]:
     found, finding = [], None
     for line in _lines(text):
@@ -373,6 +378,8 @@ def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
         return None, "scans/plan-review.md is missing"
     except OSError:
         return None, "scans/plan-review.md can't be read"
+    if _never_closes(text):
+        return None, "scans/plan-review.md has a code block that never closes"
     found: list[Section] = []
     heading, reviewed, ran = None, None, True
     for line in [*_lines(text), "## end"]:
@@ -410,6 +417,8 @@ def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[str, ...], t
         return (), (), ()
     except OSError:
         return (), (), ("plan.md can't be read",)
+    if _never_closes(text):
+        return (), (), ("plan.md has a code block that never closes",)
     baselines: list[Baseline] = []
     lost: list[str] = []
     finding = None
