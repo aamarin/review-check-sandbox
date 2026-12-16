@@ -141,7 +141,7 @@ accepting this record.
   as the lowest count gives no branch more rounds than it has today.
 - Keep each branch's rounds in its own folder. We didn't choose this because a
   rename would then reset the count from 4 to 0, which
-  `review-rounds-per-delivery.md` (#1207) rules out.
+  `delivery-rounds-limit-agent-sign-off.md` (#1207) rules out.
 
 ## Consequences
 
@@ -171,7 +171,7 @@ accepting this record.
   folder.
 - `wfctl review authorize` still refuses while the variable is set, and no
   delivery record is kept there. That's threat E7 in
-  `review-rounds-per-delivery.md`, and changing it needs its own record.
+  `delivery-rounds-limit-agent-sign-off.md`, and changing it needs its own record.
 - #1212 changes `resolve_round_dir` in the same PR as the branch folders, since
   either change alone would reset a renamed branch's rounds. #1207 owns that
   function, and the boundary between the two issues is written there.
@@ -180,3 +180,4 @@ accepting this record.
 
 - 2026-12-15  proposed    — #1212 level 2. The maintainer chose a folder for each branch, and asked that old records stay, that used rounds never disappear, and that a rename never resets the cap.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
+- 2026-12-16  amended     — #1212: it now names `delivery-rounds-limit-agent-sign-off`, which replaced the #1207 record it cited. The decision is the same.

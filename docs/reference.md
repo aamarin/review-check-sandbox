@@ -463,7 +463,8 @@ wfctl saves each authorization in the branch's event log and in a review note, s
 the `review` check on GitHub counts the same rounds. If wfctl can't save one of
 them, it authorizes nothing, and you can run the command again. `wfctl measure` lists each
 one with its reason. Both commands refuse on a branch that names no issue, and
-while `WFCTL_STATE_DIR` is set.
+while `WFCTL_STATE_DIR` is set. In that folder, wfctl counts an issue's rounds
+without deliveries, so a sign-off is the only way to get more.
 
 wfctl keeps an issue's deliveries in `deliveries.json` in the issue's state
 folder. If that file goes missing or can't be read, `review start` refuses rather
@@ -2055,8 +2056,8 @@ An older wfctl put every branch's state at the top of the folder you named. This
 wfctl doesn't change those files, and `wfctl start` and `wfctl doctor` tell you
 when they're there. Old approvals and verify results don't count for any branch.
 Old review rounds do count, for every branch that uses the folder, because
-wfctl can't tell which branch ran them. If they alone reach the round cap, the
-agent can't sign off, so you run `wfctl review sign-off`.
+wfctl can't tell which branch ran them. If any of them count toward the round cap,
+the agent can't sign off, so you run `wfctl review sign-off`.
 
 ### After you upgrade
 

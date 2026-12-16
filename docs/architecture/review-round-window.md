@@ -211,6 +211,10 @@ matches today's count.
   again. The sign-off stays in the branch's own state folder
   (`review-rounds-per-delivery.md`), while the round tally is kept by issue, so the
   new folder has no sign-off. This errs toward fewer rounds.
+- The rounds a sign-off gives count only for the branch it was given to
+  (`approvals-carry-branch-id.md`). A new branch that reuses a deleted branch's
+  name gets none of them. If git can't save the branch's ID, the sign-off still
+  covers its commits, but it opens no rounds and ends none.
 - `wfctl review sign-off` still says "nothing unreviewed" when every commit has
   been reviewed, so the user can't open a window before one is needed. The user
   signs off at the next refusal.
@@ -230,3 +234,4 @@ matches today's count.
 - 2026-11-06  accepted    — #725 level-2 design session, 2026-11-05: Andre agreed a sign-off opens a per-group window, still covers its commits, and leaves the window size to the cap
 - 2026-12-15  amended     — #1207: the maintainer asked this record to cover three separate decisions: a new delivery, a chosen number of added rounds, and the sign-off. Authorizations cover no commits, are recorded for measurement, and can't come from auto-approve. The sign-off works as before.
 - 2026-12-15  accepted    — approved at the permission prompt
+- 2026-12-16  amended     — #1212: a sign-off's rounds count only for the branch it was given to, since a new branch with a deleted one's name got them too.
