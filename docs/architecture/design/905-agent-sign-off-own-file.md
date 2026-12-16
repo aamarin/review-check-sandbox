@@ -63,8 +63,11 @@ holding the signed-off commit, the time, and the commit of the person's
 sign-off it followed, or null when there was none. `reviews/sign-off.json`
 stays the person's alone.
 
-1. `coverage_from_state` returns both files' commits as signed-off tips. So the
-   guard, status, the review step, and `unreviewed` need no change. The one
+1. The guard, status, and `review start` count the agent's commit only while the
+   review notes still count it, using the same recount as GitHub
+   (`counted_agent_sign_offs`). The file alone isn't enough, since the user can
+   authorize more review of that commit afterward. The file stays in place, so
+   item 3 still holds. The one
    exception is `review sign-off`, which asks for coverage without the agent's
    tip. Otherwise a person signing off on the agent's commit would find nothing
    pending, and couldn't write `signed off by a person` there when CI refuses
@@ -118,9 +121,12 @@ none. Neither adds a divider.
 
 - A person's sign-off and the agent's can both stand on one branch, and the
   guard counts both.
-- The local guard trusts `reviews/agent-sign-off.json` as it trusts the
-  person's file, since the agent can write either. CI's recount is the check
-  that matters, as the level-2 record says.
+- If the user authorizes more review of a commit the agent signed off on, the
+  guard, status, and GitHub all ask for that review.
+- If wfctl saves the agent's sign-off but can't write its note, the commit stays
+  unreviewed locally too. Running the command again writes the note.
+- CI's recount is still the check that matters, as the level-2 record says,
+  since the agent can write the local files.
 - An older wfctl ignores the new file and the new note line, so a branch
   carrying only an agent sign-off reads as unreviewed there, which fails safe.
 
@@ -137,3 +143,4 @@ none. Neither adds a divider.
 
 - 2026-12-04  proposed  — #905 level 3, where the agent's sign-off is stored so
   it covers commits without opening a round window.
+- 2026-12-16  amended   — #1207 PR review: the guard, status, and `review start` count the agent's sign-off only while the review notes do

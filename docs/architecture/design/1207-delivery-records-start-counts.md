@@ -62,8 +62,21 @@ One function works out where a group stands:
 Each new tally folder holds a small file naming its delivery and branch. A
 folder with no such file belongs to delivery 1. If any folder names a delivery
 and `deliveries.json` is missing, wfctl refuses. It also refuses when the file
-can't be read, or when the tally is below the count the open delivery started
-at.
+can't be read, when a delivery starts below the one before it, or when the tally
+is below the count the open delivery started at. A tally that falls but stays at
+or above that count isn't noticed. For example, if a delivery starts at 4 and
+its tally falls from 8 to 6, another branch can run 2 more rounds.
+
+wfctl writes each authorization to the branch's event log first, then to
+`deliveries.json`, while it holds the issue's lock. The event names the issue. If
+`deliveries.json` is missing and any event log in the project's state folder
+holds an authorization for the issue, wfctl refuses. If either write fails, the
+command says that nothing was authorized, and running it again uses the same
+authorization number. `wfctl measure` lists each number once.
+
+The agent's sign-off reads the deliveries again under that lock, and refuses if
+they changed since its checks. Otherwise, another branch could run an added
+round between the checks and the write.
 
 Before opening a delivery, wfctl brings the tally up to the count it's about to
 record. A branch reviewed before the tally existed can have more runs than the
@@ -96,7 +109,8 @@ volatile  ┌─────────┴──────────┐    
 The decision reads one more file than the baseline. That second file is how
 wfctl notices a loss. In the baseline, a deleted folder looks the same as a
 delivery with no rounds used. In the decision, the tally and the start count
-have to agree, so deleting either one is refused. A new rule about who gets
+have to agree, so losing the record, or enough of the tally to fall below the
+start count, is refused. A new rule about who gets
 more rounds changes the window count and neither caller.
 
 ## Considered
@@ -118,8 +132,8 @@ more rounds changes the window count and neither caller.
 - An issue reviewed before this change needs no command. Its folders name no
   delivery, so they all count as delivery 1, and the next start writes the
   record.
-- If someone deletes both the record and the tally folders, wfctl can't tell the
-  issue from a new one. `review-rounds-per-delivery.md` accepts that case.
+- If someone deletes the record, the tally folders, and every event log that
+  holds an authorization, wfctl can't tell the issue from a new one. `review-rounds-per-delivery.md` accepts that case.
 - A sign-off from an older wfctl records no authorization number, so it reads as
   coming before every authorization. No authorization existed when it was made.
 - A branch that names no issue, or a set `WFCTL_STATE_DIR`, has no delivery
@@ -135,8 +149,13 @@ more rounds changes the window count and neither caller.
 - A test shows `review start` and `wfctl status` agree at every count.
 - A test opens a delivery on a branch with more runs than the tally, then starts
   a round.
+- A test makes the event log or the record unwritable, then runs the
+  authorization again and gets it once.
+- A test adds a round, and runs it on another branch, while the agent signs off.
+  The sign-off refuses.
 
 ## Log
 
 - 2026-12-15  proposed  — #1207 level 3, how wfctl stores and counts a delivery's rounds
 - 2026-12-15  approved  — the maintainer approved it in the #1207 design session
+- 2026-12-16  amended   — #1207 PR review: the event log is written first, a missing record is checked against it, and a tally at or above the start count isn't noticed
