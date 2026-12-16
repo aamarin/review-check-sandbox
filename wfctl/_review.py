@@ -2144,6 +2144,24 @@ def first_sign_off_hint(group: str) -> str:
     )
 
 
+def commits_to_accept(pending: Mapping[str, tuple[str, ...]]) -> str:
+    """The commits a sign-off would accept unreviewed, one line per set, such as
+    `    security, code: cb73afd 08f0e6b`.
+
+    Every pending group is listed, with rounds left or not, since an ordinary
+    sign-off covers them all. It names the commits because a count doesn't tell
+    the user what they'd accept (#1181). It's kept apart from the question
+    above it, so other choices at the cap can use the same list.
+    """
+    by_commits: dict[tuple[str, ...], list[str]] = {}
+    for group, commits in pending.items():
+        by_commits.setdefault(commits, []).append(group)
+    return "\n".join(
+        f"    {', '.join(groups)}: {' '.join(sha[:_MIN_SHA] for sha in commits)}"
+        for commits, groups in by_commits.items()
+    )
+
+
 def first_sign_off_command(group: str) -> str:
     return f"wfctl review sign-off --group {group} --head <sha>"
 

@@ -2775,7 +2775,11 @@ def implement(ev: Evidence) -> Assessment:
 
 # The line `review start` prints when it refuses a capped group other than the
 # first, since the panel this step routes to would be refused the same way.
-REVIEW_CAPPED_REMEDY = "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
+# The commits follow it, from `_review.commits_to_accept`.
+REVIEW_CAPPED_REMEDY = (
+    "  Ask the user whether to accept these commits without a review, and run "
+    "`wfctl review sign-off` only once they authorize it:"
+)
 
 
 def full_verify(ev: Evidence) -> Assessment:
@@ -2897,7 +2901,7 @@ def _capped_remedy(coverage: _review.HeadCoverage) -> str:
     """
     if first := _first_capped_alone(coverage):
         return f"  {_review.first_sign_off_hint(first)}"
-    return REVIEW_CAPPED_REMEDY
+    return f"{REVIEW_CAPPED_REMEDY}\n{_review.commits_to_accept(coverage.pending)}"
 
 
 def _first_capped_alone(coverage: _review.HeadCoverage) -> str | None:

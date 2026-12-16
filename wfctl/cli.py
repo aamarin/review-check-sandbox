@@ -9179,7 +9179,8 @@ def review_start_cmd(
         if any(g.first and g.name == e.group for g in groups):
             _say(f"  {_review.first_sign_off_hint(e.group)}")
         else:
-            _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap))
+            ask = _ask_for_sign_off(repo_root, branch)
+            _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap, ask))
         raise typer.Exit(1)
     except _review.ReviewError as e:
         _say(f"✗ {e}")
@@ -9867,13 +9868,23 @@ def review_agent_sign_off_cmd(
     _send_review_notes(repo_root, agent_dir, branch)
 
 
-_ASK_FOR_SIGN_OFF = (
-    "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-)
+def _ask_for_sign_off(repo_root: Path, branch: str) -> str:
+    """The lines that ask the user to accept the unreviewed commits, the same
+    ones `wfctl status` prints. When git can't list the commits, the question
+    stands without them, since the refusal above it holds either way."""
+    from wfctl import _evidence, _review
+
+    coverage = _review.pending_at_head(repo_root, branch)
+    if not coverage.pending:
+        return (
+            "  Ask the user whether to accept the unreviewed commits, and run "
+            "`wfctl review sign-off` only once they authorize it."
+        )
+    return f"{_evidence.REVIEW_CAPPED_REMEDY}\n{_review.commits_to_accept(coverage.pending)}"
 
 
 def _cap_line_under_auto_approve(
-    repo_root: Path, branch: str, agent_dir: Path, cap: int,
+    repo_root: Path, branch: str, agent_dir: Path, cap: int, ask: str,
 ) -> str:
     """The second line of the cap refusal for any group but the first.
 
@@ -9885,19 +9896,20 @@ def _cap_line_under_auto_approve(
     an earlier agent sign-off, and the line asks the user otherwise. Once
     every such group is capped, the line names the agent's sign-off only when
     `agent_may_sign` says it can succeed, notes recount included, since the
-    skills file issues on that line before they sign off. It reads the
+    skills file issues on that line before they sign off. `ask` is what it
+    prints when the user has to decide instead. It reads the
     coverage status reads, so the two can't disagree.
     """
     from wfctl import _review
     from wfctl.evidence import auto_approve
 
     if cap < 1 or not auto_approve(agent_dir):
-        return _ASK_FOR_SIGN_OFF
+        return ask
     # A person's sign-off doesn't rewrite the file, and the agent never runs
     # its own command once this line asks, so this is where the user hears of it.
     if _review.agent_sign_off_unreadable(agent_dir):
         return (
-            f"{_ASK_FOR_SIGN_OFF}\n  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
+            f"{ask}\n  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
             "and a person's sign-off doesn't rewrite it, so the agent can't sign off at "
             "the cap until the user deletes it."
         )
@@ -9907,10 +9919,10 @@ def _cap_line_under_auto_approve(
     try:
         head = _review.head_commit(repo_root)
     except _review.ReviewError:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     coverage = _review.pending_at_head(repo_root, branch, head=head, for_status=True)
     if coverage.error is not None:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     left = [g for g in coverage.pending if g not in coverage.capped]
     if left and coverage.agent_sign_off_open:
         return (
@@ -9919,12 +9931,12 @@ def _cap_line_under_auto_approve(
             "commits has used its rounds."
         )
     if not coverage.agent_may_sign:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     try:
         if _review.head_commit(repo_root) != head:
-            return _ASK_FOR_SIGN_OFF
+            return ask
     except _review.ReviewError:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     return (
         "  Auto-approve is on: on a blocker, any security finding, a material finding "
         "that wasn't fixed or couldn't be checked in any round since the user's last "
