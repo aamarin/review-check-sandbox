@@ -2464,7 +2464,7 @@ def test_a_redraw_that_drops_a_marker_is_refused(
     )
     before = path.read_text()
 
-    code, output = _invoke("accept", "a", "--agreed", "layout check")
+    code, output = _invoke("accept", "a", "--yes")
 
     if codes:
         assert code == 1
@@ -2499,7 +2499,7 @@ def test_a_reaccept_that_adds_an_unmarked_item_is_refused(
     )
     before = path.read_text()
 
-    code, output = _invoke("accept", "a", "--agreed", "the amendment")
+    code, output = _invoke("accept", "a", "--yes")
 
     if codes:
         assert code == 1
@@ -2518,7 +2518,7 @@ _NOTE = "ℹ a: wfctl doesn't check which flow each marker sits on. Look at"
 
 @pytest.mark.usefixtures("ask_rules_installed")
 @pytest.mark.parametrize(
-    "args", [("check-accept", "a"), ("accept", "--dry-run", "a"), ("accept", "a", "--agreed", "x")],
+    "args", [("check-accept", "a"), ("accept", "--dry-run", "a"), ("accept", "a", "--yes")],
     ids=["check-accept", "dry-run", "accept"],
 )
 def test_a_record_with_markers_that_passes_prints_the_placement_note(
@@ -2601,7 +2601,7 @@ def test_an_accept_refused_for_no_terminal_prints_no_note(
     write_svg(root, "I1")
     write_record(root, threat_model(catch=(item("I1"),)))
 
-    code, output = _invoke("accept", "a", "--agreed", "x")
+    code, output = _invoke("accept", "a", "--yes")
 
     assert code == 1, output
     assert "needs a person at an interactive terminal" in output

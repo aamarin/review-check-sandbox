@@ -3317,17 +3317,17 @@ def arch_accept_cmd(
     slug: str = typer.Argument(
         "", help="The record to accept. Omit to list what could be accepted."
     ),
-    agreed: str | None = typer.Option(
-        None, "--agreed",
-        help="Where the human agreed to this decision. Optional when Claude Code "
+    yes: bool = typer.Option(
+        False, "--yes",
+        help="Confirm that you agree to the record. Optional when Claude Code "
         "asked you before the command ran.",
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run",
-        help="Say what accepting would refuse, and write nothing. --agreed is optional.",
+        help="Say what accepting would refuse, and write nothing. --yes is optional.",
     ),
 ) -> None:
-    """Accept a record: mark it in force, and record where that was agreed.
+    """Accept a record: mark it in force, and record how you agreed.
 
     The transition `a-human-accepts-a-decision` gives a human. This command
     writes it down; it never decides that an agreement happened. Nothing wfctl
@@ -3335,27 +3335,21 @@ def arch_accept_cmd(
     command all say the decision was *implemented*, and a record promoted on its
     own implementation can never disagree with the implementation.
 
-    `--agreed` is required at a terminal and is not declared required, because
-    the two are different commands to the option parser. With no terminal, under
-    a host that asked the user before the command ran, the yes at that prompt is
-    the agreement, so the citation is optional. Declared, the bare `wfctl arch
-    accept` that lists what is promotable would be refused for a missing citation
-    it has no record to attach one to — a refusal about the wrong thing, arriving
-    before the one the reader can act on.
-
-    The citation is checked for presence and for not being a placeholder, and
-    never for being true. That has no objective test, which is the same ceiling
-    `arch none --reason` names for its own claim: the check is tamper-evident,
-    not unforgeable, and what it buys is that a promotion with nothing behind it
-    must state something false in the file a reviewer reads.
+    `--yes` is how the user agrees at their own terminal, where nothing else
+    asked them. Under a host that asked before the command ran, the yes at that
+    prompt is the agreement, so the flag is optional there. With neither a
+    terminal nor such a host, the accept refuses whatever flags it's given,
+    since an agent can type `--yes` too (`prompt-approves-person-commands`).
+    The `Log` line says which of the two it was, and wfctl writes both wordings
+    itself, so nobody types one (#756).
 
     `--dry-run` rehearses all of this and stops before the write. It is the fix
     line the design gate prints for a drawing this command would refuse, so it
-    runs before anyone has agreed to anything, and a missing `--agreed` is the
-    one refusal it skips. A citation that is given is still checked. It walks
-    this function rather than a helper that prints the blockers, because every
-    refusal added here later is then one the rehearsal makes too, and a
-    rehearsal that passes where the real run refuses is worse than none.
+    runs before anyone has agreed to anything, and a missing `--yes` is the one
+    refusal it skips. It walks this function rather than a helper that prints
+    the blockers, because every refusal added here later is then one the
+    rehearsal makes too, and a rehearsal that passes where the real run refuses
+    is worse than none.
 
     Accepting a record also signs off its SVG drawings: the Log line ends with
     each SVG's fingerprint. When an accepted record's SVG has changed since,
@@ -3378,7 +3372,7 @@ def arch_accept_cmd(
     person at a terminal or a host that asks first, and the dry run needs
     neither (FR-024).
     """
-    _accept_record(slug, agreed, dry_run, agent=False)
+    _accept_record(slug, yes, dry_run, agent=False)
 
 
 @dataclass(frozen=True)
@@ -3404,7 +3398,7 @@ class _CheckedAccept:
 _AcceptResult = Literal["done", "not written", "predecessor unmarked"]
 
 
-def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool) -> None:
+def _accept_record(slug: str, yes: bool, dry_run: bool, *, agent: bool) -> None:
     """The accept, shared by the person's accept, its dry run, and the agent's.
 
     One body for the three, so every refusal the person's accept makes, the
@@ -3432,6 +3426,14 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
         console.print("[red]✗[/red] Name the record to accept.")
         _list_promotable(records, repo_root, agent=agent)
         raise typer.Exit(1)
+    # Before any check, so a run that was never going to write doesn't print a
+    # full set of results first. With no terminal, the flag isn't what's
+    # missing, so that run goes on to the refusal below that says what is.
+    at_terminal = _at_terminal()
+    if not agent and not dry_run and at_terminal and not yes:
+        console.print("[red]✗[/red] Add --yes to accept:")
+        _say(f"  {_accept_command([slug])}")
+        raise typer.Exit(1)
     record = next((r for r in records if r.slug == slug), None)
     if record is None:
         if not _suggest_record(slug, records):
@@ -3440,9 +3442,7 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
 
     if agent:
         _refuse_without_grant(agent_dir, record.slug)
-    checked = _check_accept(
-        record, records, repo_root, branch, agreed=agreed, dry_run=dry_run, agent=agent
-    )
+    checked = _check_accept(record, records, repo_root, branch, agent=agent)
     if checked is None:
         raise typer.Exit(1)
     if dry_run:
@@ -3456,19 +3456,37 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
     # reads the variable Claude Code sets, which an agent could set by hand,
     # so it stops a mistake rather than a deliberate bypass. A pseudo-terminal,
     # such as one `script` provides, passes it too (research R-013).
-    if not agent and not _at_terminal() and not prompted_host():
+    if not agent and not at_terminal and not prompted_host():
         console.print(
             "[red]✗[/red] wfctl arch accept needs a person at an interactive terminal.\n"
             "  An agent can check a record with wfctl arch check-accept.",
             soft_wrap=True,
         )
         raise typer.Exit(1)
-    # The Log line claims only what wfctl saw: the command ran after a prompt.
-    citation = _arch.AGENT_ACCEPT if agent else (
-        (agreed or "").strip() or "approved at the permission prompt"
+    # The Log line claims only what wfctl saw. A terminal comes first, since
+    # the user's own terminal can carry Claude Code's variable and no prompt
+    # appeared there.
+    citation = (
+        _arch.AGENT_ACCEPT if agent
+        else "confirmed with --yes at a terminal" if at_terminal
+        else "approved at the permission prompt"
     )
     if _write_accept(checked, citation, repo_root, agent=agent) != "done":
         raise typer.Exit(1)
+
+
+def _accept_command(slugs: list[str]) -> str:
+    """The accept for `slugs`, as a line the user can paste into a shell.
+
+    A record's name is a file name, so it can hold a space or start with `-`.
+    Each name is quoted, and they go after `--` when one could read as a flag.
+    """
+    import shlex
+
+    names = " ".join(shlex.quote(slug) for slug in slugs)
+    if any(slug.startswith("-") for slug in slugs):
+        return f"wfctl arch accept --yes -- {names}"
+    return f"wfctl arch accept {names} --yes"
 
 
 def _list_promotable(records: list[Record], repo_root: Path, *, agent: bool) -> None:
@@ -3533,7 +3551,7 @@ def _list_promotable(records: list[Record], repo_root: Path, *, agent: bool) -> 
         console.print(f"    {escape(r.slug)}")
     console.print(
         "\n  wfctl arch agent-accept <slug>" if agent
-        else '\n  wfctl arch accept <slug> --agreed "<where the human agreed>"'
+        else "\n  wfctl arch accept <slug>... --yes"
     )
 
 
@@ -3562,90 +3580,12 @@ def _suggest_record(slug: str, records: list[Record]) -> bool:
     return True
 
 
-def _refuse_bad_citation(agreed: str | None, dry_run: bool) -> None:
-    """Exit 1 when `--agreed` is missing where it's required, or says nothing."""
-    from rich.markup import escape
-
-    from wfctl import arch as _arch
-    from wfctl.evidence import prompted_host
-
-    # With no terminal under a host that asks first, the user's yes at the
-    # prompt is the agreement, so the citation is optional there
-    # (`prompt-approves-person-commands`), and a blank one counts as none. At a
-    # terminal it stays required, since nothing else records where the person
-    # agreed. There, a dry run skips this only when no citation was given at
-    # all. A blank one was given and says nothing, and the real run refuses
-    # it. `None` is what tells the two apart: Click hands `--agreed ""` over as
-    # an empty string, so an empty-string default read the explicit blank as
-    # an omission.
-    given = agreed is not None
-    agreed = agreed or ""
-    prompted = not _at_terminal() and prompted_host()
-    if not agreed.strip() and not prompted and (given or not dry_run):
-        console.print(
-            "[red]✗[/red] --agreed is required: say where the human agreed to this."
-        )
-        raise typer.Exit(1)
-    # The same placeholder shape `arch none` refuses, and for its reason: `<where>`
-    # is what the help text and this docstring both write, so a reader who pastes
-    # the example back would otherwise get a committed record whose evidence is
-    # the word `where` in angle brackets — the un-auditable transition wearing the
-    # command that exists to prevent it.
-    if re.fullmatch(r"<[^>]*>", agreed.strip()):
-        console.print(
-            f'[red]✗[/red] "{escape(agreed.strip())}" is a placeholder, not a '
-            "citation — say where the decision was agreed.",
-            soft_wrap=True,
-        )
-        raise typer.Exit(1)
-    # A flag given as the citation is a mistake every time. Click reads
-    # `accept <slug> --agreed --dry-run` as a real acceptance citing "--dry-run",
-    # so the rehearsal someone meant becomes the ruling a person owns.
-    # Brainstorm's grant starts with `--dry-run` rather than ending with it for
-    # the same reason, and this refusal covers everyone the grant does not, a
-    # person typing the command included. Only a lone dash-led token is refused:
-    # a citation pasted from a bullet, such as "- agreed on #511", is a sentence.
-    if re.fullmatch(r"-\S*", agreed.strip()):
-        console.print(
-            f'[red]✗[/red] --agreed was given "{escape(agreed.strip())}", which is '
-            "a flag, not a citation — say where the decision was agreed.",
-            soft_wrap=True,
-        )
-        raise typer.Exit(1)
-    # `_set_status` refuses this too, and that guard is the invariant — every
-    # caller gets it. This one exists for the wording: a citation pasted from a
-    # review thread arrives multi-line without anyone intending anything, and the
-    # module's message has to be true for `supersede`'s reason as well, so it
-    # cannot name the flag the person actually typed.
-    # The agent's marker is how the Log readers tell its accept from a
-    # person's, so a person's citation that starts with it would read back as
-    # the agent's, and a later amendment wouldn't count their agreement.
-    if agreed.strip().startswith(_arch.AGENT_ACCEPT):
-        console.print(
-            f'[red]✗[/red] "{escape(_arch.AGENT_ACCEPT)}" is the agent\'s marker, so a '
-            "person's citation can't start with it — say where the decision was agreed.",
-            soft_wrap=True,
-        )
-        raise typer.Exit(1)
-    if agreed.splitlines() not in ([agreed], []):
-        console.print(
-            "[red]✗[/red] --agreed must be one line. A citation carrying a line "
-            "break would write a\n  second log entry nothing distinguishes from a "
-            "real one — say where in one line,\n  and put the quote in the change "
-            "instead.",
-            soft_wrap=True,
-        )
-        raise typer.Exit(1)
-
-
 def _check_accept(
     record: Record,
     records: list[Record],
     repo_root: Path,
     branch: str,
     *,
-    agreed: str | None,
-    dry_run: bool,
     agent: bool,
 ) -> _CheckedAccept | None:
     """Run every check the accept makes on `record`, printing what's wrong.
@@ -3682,9 +3622,6 @@ def _check_accept(
         _refuse_trunk_record(repo_root, branch, record.slug, record.path)
         if blocker:
             _refuse_agent_blocker(record.slug, blocker)
-
-    if not agent:
-        _refuse_bad_citation(agreed, dry_run)
 
     # Checked here, before the write, so the reader never gets a traceback out
     # of `_set_status` for a gap this command can see in advance — and so the
@@ -3916,7 +3853,7 @@ def arch_check_accept_cmd(
     so an unattended run that checks a drawing would wait on a prompt nobody
     answers. This spelling sits outside every rule, so it never asks.
     """
-    _accept_record(slug, None, True, agent=False)
+    _accept_record(slug, False, True, agent=False)
 
 
 @arch_app.command("agent-accept")
@@ -3948,11 +3885,11 @@ def arch_agent_accept_cmd(
     6. The record supersedes no other record.
     7. Every check `wfctl arch accept` runs before its write.
 
-    It needs no terminal and no `--agreed`, since nobody is asked. Every
+    It needs no terminal and no `--yes`, since nobody is asked. Every
     refusal writes nothing and names `wfctl arch accept` as the user's way to
     accept the record.
     """
-    _accept_record(slug, None, False, agent=True)
+    _accept_record(slug, False, False, agent=True)
 
 
 def _refuse_without_grant(agent_dir: Path, slug: str) -> None:

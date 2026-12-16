@@ -43,7 +43,7 @@ def test_a_dry_run_lists_every_blocker_in_order_and_exits_1(
     assert len(blockers) == 2, "guards the premise: two blockers to order"
 
     dry = runner.invoke(app, ["arch", "accept", "a-decision", "--dry-run"])
-    real = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #498"])
+    real = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert dry.exit_code == 1
     assert dry.output.index(blockers[0]) < dry.output.index(blockers[1])
@@ -51,11 +51,11 @@ def test_a_dry_run_lists_every_blocker_in_order_and_exits_1(
     assert record.read_text().startswith("---\nstatus: proposed\n")
 
 
-def test_a_dry_run_of_a_passing_record_exits_0_without_a_citation(
+def test_a_dry_run_of_a_passing_record_exits_0_without_yes(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rehearsal runs before anyone has agreed to anything, so asking for a
-    citation would refuse the one run the design gate sends an author to make."""
+    """The rehearsal runs before anyone has agreed to anything, so asking for
+    `--yes` would refuse the one run the design gate sends an author to make."""
     root = _arch_root(agent_dir, monkeypatch)
     write_record(root, "a-decision", diagram="component", boundary=_BOUNDARY)
 
@@ -79,7 +79,7 @@ def test_a_dry_run_writes_nothing_whether_it_passes_or_fails(
 
     failing = runner.invoke(app, ["arch", "accept", "a-failing", "--dry-run"])
     passing = runner.invoke(
-        app, ["arch", "accept", "a-passing", "--dry-run", "--agreed", "on #498"]
+        app, ["arch", "accept", "a-passing", "--dry-run", "--yes"]
     )
 
     assert (failing.exit_code, passing.exit_code) == (1, 0)
@@ -97,7 +97,7 @@ def test_a_dry_run_of_a_record_that_is_not_proposed_refuses_as_accept_does(
     write_record(root, "a-decision", status, diagram="component", boundary=_BOUNDARY)
 
     dry = runner.invoke(app, ["arch", "accept", "a-decision", "--dry-run"])
-    real = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #498"])
+    real = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert dry.exit_code == 1
     assert dry.output == real.output
@@ -113,67 +113,10 @@ def test_a_dry_run_with_no_slug_or_an_unknown_one_refuses_as_accept_does(
     write_record(root, "a-decision", diagram="component", boundary=_BOUNDARY)
 
     dry = runner.invoke(app, ["arch", "accept", slug, "--dry-run"])
-    real = runner.invoke(app, ["arch", "accept", slug, "--agreed", "on #498"])
+    real = runner.invoke(app, ["arch", "accept", slug, "--yes"])
 
     assert dry.exit_code == 1
     assert dry.output == real.output
-
-
-@pytest.mark.parametrize("agreed", ["<where>", "on #498\nand elsewhere", "   ", ""])
-def test_a_dry_run_refuses_a_citation_accept_would_refuse(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, agreed: str
-) -> None:
-    """A citation is optional under `--dry-run` and still checked when given. A
-    rehearsal that took `<where>` would pass the author straight into a refusal on
-    the real run, which is the disagreement the dry run exists to rule out. A
-    blank citation is one the rehearsal once took, reading it as no citation, and
-    an empty one took longer: Click hands `--agreed ""` over as the same string an
-    omitted option defaults to."""
-    root = _arch_root(agent_dir, monkeypatch)
-    write_record(root, "a-decision", diagram="component", boundary=_BOUNDARY)
-
-    dry = runner.invoke(app, ["arch", "accept", "a-decision", "--dry-run", "--agreed", agreed])
-    real = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", agreed])
-
-    assert dry.exit_code == 1
-    assert dry.output == real.output
-
-
-@pytest.mark.parametrize("citation", ["--dry-run", "-n"])
-def test_a_flag_swallowed_as_the_citation_is_refused_and_nothing_is_accepted(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, citation: str
-) -> None:
-    """Brainstorm was once granted `wfctl arch accept * --dry-run` without a
-    prompt, and `accept <slug> --agreed --dry-run` matched that grant. Click
-    reads it as `--agreed "--dry-run"` with no dry run at all, and before this
-    refusal it marked a passing record accepted. Accepting is a person's call,
-    so a rehearsal-shaped command must never be the act."""
-    root = _arch_root(agent_dir, monkeypatch)
-    record = write_record(root, "a-decision", diagram="component", boundary=_BOUNDARY)
-    before = _tree(root)
-
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", citation])
-
-    assert result.exit_code == 1
-    assert "a flag, not a citation" in result.output
-    assert _tree(root) == before
-    assert record.read_text().startswith("---\nstatus: proposed\n")
-
-
-def test_a_citation_pasted_from_a_bullet_is_a_citation_and_not_a_flag(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The flag refusal once tested for a leading dash, which also refused a
-    citation copied from a markdown list and told its author it was a flag.
-    Only a lone dash-led token is one."""
-    root = _arch_root(agent_dir, monkeypatch)
-    record = write_record(root, "a-decision", diagram="component", boundary=_BOUNDARY)
-    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
-
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "- agreed on #511"])
-
-    assert result.exit_code == 0, result.output
-    assert record.read_text().startswith("---\nstatus: accepted\n")
 
 
 @pytest.mark.parametrize("boundary", [_BOUNDARY, ""], ids=["passing", "refused"])
@@ -254,7 +197,7 @@ def test_a_dry_run_refuses_a_predecessor_the_accept_would_refuse(
     before = _tree(root)
 
     dry = runner.invoke(app, ["arch", "accept", "new", "--dry-run"])
-    real = runner.invoke(app, ["arch", "accept", "new", "--agreed", "on #891"])
+    real = runner.invoke(app, ["arch", "accept", "new", "--yes"])
 
     assert dry.exit_code == 1
     assert "supersedes 'ghost', which is not a record here" in dry.output

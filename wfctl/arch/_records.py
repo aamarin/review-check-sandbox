@@ -515,7 +515,7 @@ def validate(
                     f"drawing {drawing.link} changed since it was accepted — look at it, "
                     # Quoted and after `--`, since a person pastes this line and
                     # a slug is a file name, which can hold a space or start with `-`.
-                    f'then run wfctl arch accept --agreed "<where>" -- '
+                    "then run wfctl arch accept --yes -- "
                     f"{shlex.quote(record.slug)}",
                 ))
 

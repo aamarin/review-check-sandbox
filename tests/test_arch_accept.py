@@ -76,7 +76,7 @@ def test_accepting_a_record_puts_it_in_the_contract_and_drops_the_withheld_count
     before = runner.invoke(app, ["arch", "context"]).output
     assert "2 records not shown (2 proposed)" in before
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #321"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 0
     after = runner.invoke(app, ["arch", "context"]).output
@@ -94,7 +94,7 @@ def test_a_record_nobody_accepted_stays_out_of_the_contract(
     _record(root, "a-decision", "proposed")
     _record(root, "untouched", "proposed")
 
-    runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #321"])
+    runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     out = runner.invoke(app, ["arch", "context"]).output
     assert "untouched" not in out
@@ -133,10 +133,10 @@ def test_accepting_twice_refuses_and_names_when_the_first_one_happened(
     """
     root = _arch_root(agent_dir, monkeypatch)
     path = _record(root, "a-decision", "proposed")
-    runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #321"])
+    runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
     after_first = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "again"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "already accepted (" in result.output
@@ -183,10 +183,10 @@ def test_an_amended_record_accepted_again_refuses_the_third_time(
     third run has nothing new to agree to and writes nothing."""
     root = _arch_root(agent_dir, monkeypatch)
     path = _record(root, "a-decision", "accepted", log=_AMENDED_LOG)
-    runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #838"])
+    runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
     after_second = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "again"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "already accepted (" in result.output
@@ -206,11 +206,11 @@ def test_an_amendment_followed_by_another_log_line_is_still_accepted(
         log=_AMENDED_LOG + "\n- 2026-03-17  implemented — #838",
     )
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #255"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 0, result.output
     log = path.read_text().split("## Log\n", 1)[1].strip().splitlines()
-    assert "accepted    — on #255" in log[-1]
+    assert f"accepted    — {_AT_TERMINAL}" in log[-1]
     assert log[-2].startswith("- 2026-03-17  implemented")
 
 
@@ -228,7 +228,7 @@ def test_an_amendment_accepted_before_a_later_log_line_refuses(
     )
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "again"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "already accepted (" in result.output
@@ -278,7 +278,7 @@ def test_an_accepted_record_with_no_logged_acceptance_still_answers_when(
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "a-decision", "accepted", log="- 2026-03-14  proposed    — x")
 
-    out = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "x"]).output
+    out = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"]).output
 
     assert "already accepted (no acceptance logged)" in out
 
@@ -296,7 +296,7 @@ def test_an_ended_record_is_refused_with_the_reason_a_new_record_is_needed(
     path = _record(root, "a-decision", status)
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert f"is {status}, not proposed" in result.output
@@ -314,49 +314,11 @@ def test_an_unreadable_status_says_to_fix_the_frontmatter(
     path = _record(root, "a-decision", "banana")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no readable status" in result.output
     assert "frontmatter" in result.output
-    assert path.read_text() == before
-
-
-def test_a_missing_citation_is_refused_before_anything_is_written(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The field the whole rule rests on.
-
-    Not declared required to the option parser, because that would refuse the
-    bare listing below for a citation it has no record to attach one to — so the
-    check lives here and this is what proves it runs.
-    """
-    root = _arch_root(agent_dir, monkeypatch)
-    path = _record(root, "a-decision", "proposed")
-    before = path.read_text()
-
-    result = runner.invoke(app, ["arch", "accept", "a-decision"])
-
-    assert result.exit_code == 1
-    assert "--agreed is required" in result.output
-    assert path.read_text() == before
-
-
-@pytest.mark.parametrize("citation", ["", "   ", "<where>", "<where the human agreed>"])
-def test_an_empty_or_placeholder_citation_is_refused(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, citation: str
-) -> None:
-    """A reader who pastes the help text back would otherwise commit a record
-    whose evidence is the word `where` in angle brackets — the un-auditable
-    transition wearing the command that exists to prevent it. Same guard
-    `arch none --reason` carries, for the same reason."""
-    root = _arch_root(agent_dir, monkeypatch)
-    path = _record(root, "a-decision", "proposed")
-    before = path.read_text()
-
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", citation])
-
-    assert result.exit_code == 1
     assert path.read_text() == before
 
 
@@ -413,7 +375,7 @@ def test_a_near_miss_slug_suggests_the_record_it_resembles(
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "promised-evidence-blocks-on-silence", "proposed")
 
-    result = runner.invoke(app, ["arch", "accept", "promised-evidence", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "promised-evidence", "--yes"])
 
     assert result.exit_code == 1
     assert "did you mean" in result.output
@@ -431,34 +393,11 @@ def test_a_slug_resembling_nothing_falls_back_to_the_listing(
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "waiting", "proposed")
 
-    result = runner.invoke(app, ["arch", "accept", "zzzz", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "zzzz", "--yes"])
 
     assert result.exit_code == 1
     assert result.output.count("✗") == 1
     assert "waiting" in result.output
-
-
-def test_a_multi_line_citation_is_refused_and_names_the_flag(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The module refuses this too; this is the message a person can act on.
-
-    `_set_status`'s wording has to be true for `supersede`'s reason as well, so it
-    cannot name `--agreed`. A citation pasted whole from a review thread is the
-    accidental case, and it is at least as likely as the deliberate one.
-    """
-    root = _arch_root(agent_dir, monkeypatch)
-    path = _record(root, "a-decision", "proposed")
-    before = path.read_text()
-
-    result = runner.invoke(
-        app,
-        ["arch", "accept", "a-decision", "--agreed", "ok\n- 2020-01-01  accepted    — forged"],
-    )
-
-    assert result.exit_code == 1
-    assert "--agreed must be one line" in result.output
-    assert path.read_text() == before
 
 
 def test_a_record_with_no_log_section_gets_a_sentence_not_a_traceback(
@@ -477,7 +416,7 @@ def test_a_record_with_no_log_section_gets_a_sentence_not_a_traceback(
     path.write_text("---\nstatus: proposed\n---\n\n# a-decision\n\nNo log here.\n")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #321"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no '## Log' section" in result.output
@@ -498,7 +437,7 @@ def test_the_echoed_entry_is_the_line_that_reached_the_file(
     root = _arch_root(agent_dir, monkeypatch)
     path = _record(root, "a-decision", "proposed")
 
-    out = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #321"]).output
+    out = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"]).output
 
     written = path.read_text().splitlines()[-1]
     assert written in out
@@ -510,7 +449,7 @@ def test_a_proposed_record_with_no_log_section_is_not_listed_as_promotable(
     """The listing's own suggested command must not fail.
 
     A record was `proposed` and appeared under "Proposed, and promotable" with
-    no `## Log` section — its own suggested `wfctl arch accept <slug> --agreed`
+    no `## Log` section — its own suggested `wfctl arch accept <slug> --yes`
     then raised. Found by Codex reviewing this diff.
     """
     root = _arch_root(agent_dir, monkeypatch)
@@ -537,7 +476,7 @@ def test_accept_without_a_terminal_refuses_before_writing(
     path = _record(root, "a-decision", "proposed")
     before = path.read_text()
 
-    args = ["arch", "accept", "a-decision", "--agreed", "on #321"]
+    args = ["arch", "accept", "a-decision", "--yes"]
     result = runner.invoke(app, [*args, "--dry-run"] if dry_run else args)
 
     if dry_run:
@@ -579,14 +518,17 @@ def test_with_no_terminal_under_claude_code_the_accept_writes_its_log_line(
     assert line in result.output
 
 
+@pytest.mark.parametrize("claudecode", [None, "1"], ids=["plain", "claudecode-set"])
 def test_at_a_terminal_yes_is_still_required(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, claudecode: str | None,
 ) -> None:
     """At a terminal nobody saw a prompt, so `--yes` is how the person says
     they agree, even with `CLAUDECODE` set in that shell. The Log line then
     names the terminal, since no prompt appeared."""
     root = _arch_root(agent_dir, monkeypatch)
-    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    if claudecode is not None:
+        monkeypatch.setenv("CLAUDECODE", claudecode)
     path = _record(root, "a-decision", "proposed")
     before = path.read_text()
 
@@ -662,7 +604,7 @@ def _accepted_on(revision: Path) -> str:
 
 
 def _accept(slug: str = "new") -> Result:
-    return runner.invoke(app, ["arch", "accept", slug, "--agreed", "on #891"])
+    return runner.invoke(app, ["arch", "accept", slug, "--yes"])
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:

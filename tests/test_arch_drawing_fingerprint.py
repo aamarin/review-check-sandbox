@@ -360,7 +360,7 @@ def test_a_redraw_is_refused_when_the_sequence_svg_dropped_its_failing_step(
     path = _accepted(root, svg_text=_SEQUENCE_SVG, diagram="sequence")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "a", "--yes"])
 
     assert result.exit_code == 1
     assert 'a sequence drawing with no step that fails: add class="failing-step"' in result.output
@@ -377,7 +377,7 @@ def test_accepting_a_matching_record_refuses_as_it_did_before(
     path = _accepted(root)
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "a", "--yes"])
 
     assert result.exit_code == 1
     assert "a is already accepted (2026-11-20). Nothing to do." in result.output

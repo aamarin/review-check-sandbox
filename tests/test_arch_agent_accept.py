@@ -210,7 +210,7 @@ def test_the_listing_names_the_agents_command(repo: Repo) -> None:
 
     assert result.exit_code == 1
     assert "wfctl arch agent-accept <slug>" in result.output
-    assert "--agreed" not in result.output
+    assert "--yes" not in result.output
 
 
 def test_a_successful_agent_accept_prints_these_two_lines_and_no_more(repo: Repo) -> None:
@@ -792,20 +792,6 @@ def test_a_trunk_lookup_error_names_its_cause(repo: Repo, monkeypatch: pytest.Mo
         "wfctl couldn't find the trunk branch", "the trunk is the branch under review",
     )
 
-
-
-def test_a_persons_citation_cant_claim_the_agents_marker(repo: Repo) -> None:
-    """PR #907, CodeRabbit. A person's citation that starts with the agent's
-    marker reads back as the agent's accept, so a later amendment wouldn't
-    count the person's agreement."""
-    _new(repo)
-
-    result = repo.run(
-        "arch", "accept", "branch-decision", "--agreed", f"{AGENT_ACCEPT} on #1", "--dry-run",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "is the agent's marker" in result.output
 
 
 def test_a_record_moved_before_the_reread_refuses(
