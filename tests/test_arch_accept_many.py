@@ -832,3 +832,26 @@ def test_the_dry_run_says_what_the_accept_will_do_to_the_older_record(
         assert [text for text in _log(root, "old") if "superseded" in text][0].endswith("by second")
     else:
         assert "✓ old is superseded by new\n" in real.output
+
+
+def test_a_retired_older_record_reads_the_same_to_both_of_its_successors(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """wfctl checks each record as if the ones before it were already accepted.
+    Accepting `second` leaves the retired record as it is. If the check marked
+    it superseded anyway, the dry run would tell the user that `second` had
+    already replaced it. Mutation testing found that no test caught this."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _record(root, "old", "retired", log=f"{_ACCEPTED}\n- 2026-03-16  retired     — z")
+    _record(root, "first", supersedes="old")
+    _record(root, "second", supersedes="old")
+    before = _files(root)["old.md"]
+    line = "old is retired, so it stays as it is.\n"
+
+    dry = _accept("second", "first", "--dry-run")
+    real = _accept("second", "first", "--yes")
+
+    assert (dry.output.count(line), real.output.count(line)) == (2, 2)
+    assert real.output.endswith("\n2 of 2 accepted\n")
+    assert (dry.exit_code, real.exit_code) == (0, 0)
+    assert _files(root)["old.md"] == before
