@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_review import commit, git
-from wfctl import _review
+from wfctl import _evidence, _review
 from wfctl.core import _paths
 from wfctl.session._restart import DEFAULT_THRESHOLD, END_TEXT, run_hook
 
@@ -305,6 +305,44 @@ def test_the_limit_message_says_how_many_rounds_this_branch_ran(
         if here == 4 else
         "✗ code has run 4 of 4 rounds, the most review.rounds allows, "
         f"and this branch has a record of {here} of them"
+    )
+
+
+@pytest.mark.parametrize("here", [0, 1, 4])
+def test_status_says_how_many_rounds_this_branch_ran(
+    shared_worktrees: types.SimpleNamespace, here: int,
+) -> None:
+    """Status asks for the same sign-off as `review start`, and only `review start`
+    said that another branch ran some of the rounds."""
+    git(shared_worktrees.paths["22-bbb"], "branch", "-m", "11-bbb")
+    start_rounds(shared_worktrees, "22-bbb", here)
+    start_rounds(shared_worktrees, "11-aaa", 4 - here)
+
+    coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
+
+    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+        "code has used its 4 review rounds, so a person has to sign off"
+        if here == 4 else
+        f"code has used its 4 review rounds, and this branch has a record of {here} of them, "
+        "so a person has to sign off"
+    )
+
+
+def test_status_gives_each_capped_groups_own_number(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """One number for two groups would be wrong for one of them."""
+    git(shared_worktrees.paths["22-bbb"], "branch", "-m", "11-bbb")
+    for group, here in (("security", 4), ("code", 1)):
+        for branch, n in (("22-bbb", here), ("11-aaa", 4 - here)):
+            for _ in range(n):
+                assert shared_worktrees.run(branch, "review", "start", group).exit_code == 0
+
+    coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
+
+    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+        "security, code have used their 4 review rounds, and this branch has a record of "
+        "1 of them for code, so a person has to sign off"
     )
 
 
