@@ -960,7 +960,8 @@ def test_tasks_shows_the_form_and_the_place_of_an_answer() -> None:
 
     assert "`- <id> answered: <person>: \"<their words>\" (<where, with the date>)`" in tasks
     assert "Never write it under `Escalations`" in tasks
-    assert "never \"this session\"" in tasks
+    assert "never write \"this session\"" in tasks
+    assert "It can't read a conversation, so it asks the maintainer to confirm an answer given only there" in tasks
 
 
 def test_an_answer_closes_the_item_and_its_escalation() -> None:
@@ -1062,7 +1063,10 @@ def test_an_answered_blocker_reaches_review_by_the_table_too() -> None:
     revise = next(r for r in _mode_rows() if "BLOCKER findings open" in r and _outcome(r) == "revise")
 
     assert [_outcome(r) for r in answered] == ["review"]
-    assert "no open BLOCKER's `Waits on` line has its recorded answer" in revise
+    assert "no open BLOCKER without a counting `rejected` entry has a recorded answer to its `Waits on` line" in revise
+    assert "unless it has a counting `rejected` entry" in _below_the_table()
+    assert "recorded answer means review too, whichever file it cites, unless it has a counting `rejected` entry" in _input_check()
+    assert "on every `N BLOCKER findings open` row and the three `done` rows" in _input_check()
     assert "it has a `Waits on` line with no recorded answer" in _settling()
     assert "A BLOCKER whose answer is recorded no longer waits, so apply the answer and record the fix" in _settling()
 
