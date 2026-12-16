@@ -180,7 +180,7 @@ def test_files_behind_a_link_arent_taken_for_saved_edits(
     diary = save / "diary.txt"
     link = {"all edits": own.parent, "one repository": own, "one save": save, "one file": diary}[level]
     outside = tmp_path / "outside"
-    original = outside / diary.relative_to(link)
+    original = outside / ("diary.txt" if level == "one file" else diary.relative_to(link))
     original.parent.mkdir(parents=True)
     original.write_text("not an edit\n")
     link.parent.mkdir(parents=True)
