@@ -114,6 +114,32 @@ def test_start_at_the_cap_refuses_and_asks_the_user_to_sign_off(
     assert sorted(p.name for p in runs(tmp_path).iterdir()) == ["001", "002", "003", "004"]
 
 
+def test_start_at_the_cap_says_why_it_cannot_list_the_commits(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The code review of #1181 found that a failed read left the user asked
+    to accept commits the message didn't name, with no sign that wfctl had
+    failed to list them."""
+    from wfctl import _review
+
+    commit(repo, "a")
+    start_rounds(4)
+    monkeypatch.setattr(_review, "pending_at_head", lambda *a, **k: _review.HeadCoverage(
+        pending={}, since={}, capped=(), trunk_ref=None,
+        error="git log timed out", remedy="  Run it again.",
+    ))
+
+    result = run("review", "start", "security")
+
+    assert result.exit_code == 1
+    assert result.output.splitlines()[1:] == [
+        "  wfctl can't list the unreviewed commits: git log timed out",
+        "  Run it again.",
+        "  Ask the user whether to accept the unreviewed commits, and run "
+        "`wfctl review sign-off` only once they authorize it.",
+    ]
+
+
 def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
     tmp_path: Path, repo: Path,
 ) -> None:
