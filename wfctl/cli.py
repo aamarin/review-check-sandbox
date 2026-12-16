@@ -3534,7 +3534,7 @@ def _system_reason(error: OSError | UnicodeDecodeError) -> str:
     """Why a file couldn't be read or written, such as `No space left on device`.
 
     Without the path an `OSError` adds, since that can be the temporary file an
-    atomic write uses, and the line above already names the record.
+    atomic write uses. Each caller names the record or its file.
     """
     return (error.strerror if isinstance(error, OSError) else None) or str(error)
 
@@ -4002,7 +4002,11 @@ def _write_accept(
         # needs is the one line that brings the older record into agreement,
         # built by the same formatter the write would have used, so pasting it
         # gives the record the line wfctl would have written.
-        detail = str(e).replace(str(old.path), arch_location(old.path, repo_root))
+        where = arch_location(old.path, repo_root)
+        detail = (
+            f"{where}: {_system_reason(e)}" if isinstance(e, OSError)
+            else str(e).replace(str(old.path), where)
+        )
         console.print(
             f"[red]✗[/red] {escape(old.slug)} could not be marked superseded: "
             f"{escape(detail)}",
