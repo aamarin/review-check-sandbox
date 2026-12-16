@@ -109,3 +109,4 @@ The count still depends on the reviewer linking a repeat. If the reviewer misses
 - 2026-12-15  amended     — #1190 testing review: any lost round file makes every count in the plan unknown, instead of a list of signs that a link was lost, and a line in plan.md keeps the evidence of a moved file
 - 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:365f9a50f089
 - 2026-12-16  amended     — #1190 code review: wfctl keeps a checksum list of the saved rounds, so a damaged, incomplete, or missing round makes the count unknown, in place of comparing each round with other files
+- 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:6459ea7beb21

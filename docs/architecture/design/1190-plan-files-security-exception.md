@@ -95,3 +95,4 @@ It keeps that control's known limit: an agent that points `origin/HEAD` at some 
 - 2026-12-15  proposed  — #1190 gaps 3, 4, 9, and 11: the rule was recorded for the reassessment only, and a branch could turn it off for itself
 - 2026-12-15  accepted  — Andre, in the #1190 session, after plan review round 1 and before any code was written
 - 2026-12-16  amended   — #1190 PR review: an answered question had no test, so the rule now also covers the obligation, the task, the test, and the review after the code for a private answer
+- 2026-12-16  accepted  — Andre, in the #1190 session, to the amendment as written in 41e8bce9
