@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -493,19 +494,20 @@ def test_nothing_is_saved_while_a_round_is_changed(repo: Path, spec: Path) -> No
     assert record(repo, spec, []).round == 2
 
 
-def test_a_round_from_before_the_list_is_never_added(repo: Path, spec: Path) -> None:
-    """C76. Adding a decision to it rewrites the file, and listing that would
-    vouch for entries nobody checked."""
+def test_a_round_from_before_the_list_never_gets_a_checksum(repo: Path, spec: Path) -> None:
+    """C76. Adding a decision to it rewrites the file, and a checksum for that
+    would vouch for entries nobody checked. Its number is listed, so losing the
+    file later still shows."""
     reviewed(spec, plan_report(*THREE))
     record(repo, spec, [])
     (spec / "plan-review.rounds.json").unlink()
 
     record(repo, spec, [decided("PR-001")])
-    assert checksums(spec) == {}
+    assert checksums(spec) == {"001": ""}
 
     reviewed(spec, plan_report(*THREE[:2]))
     record(repo, spec, [])
-    assert sorted(checksums(spec)) == ["002"]
+    assert checksums(spec) == {"001": "", "002": saved(spec)["002"]}
 
 
 def test_a_list_that_cant_be_read_stops_the_save(repo: Path, spec: Path) -> None:
@@ -593,6 +595,93 @@ def test_a_half_saved_round_keeps_its_number(
 
     assert files(spec) == ["002.json"]
     assert _rounds.damaged_rounds(spec) == {1: "is lost: its file is missing"}
+
+
+# The rounds saved before the save that stops, whether the list is gone, and
+# whether that save is for a new report.
+SAVES = {
+    "the first round": (0, False, True),
+    "the latest round again": (1, False, False),
+    "a new round": (1, False, True),
+    "a round with no list again": (1, True, False),
+    "a new round after one with no list": (1, True, True),
+    "a new round that rewrites two earlier ones": (2, False, True),
+}
+
+
+@pytest.mark.parametrize("name", SAVES)
+def test_a_save_that_stops_anywhere_leaves_every_round_listed(
+    name: str, tmp_path: Path, repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new round went on the list only after its file was written. If the save
+    stopped in between and the file was then lost, nothing showed the loss, and
+    the count was known and too low."""
+    withheld_off(tmp_path, repo)
+    earlier, no_list, new = SAVES[name]
+
+    def report(number: int) -> None:
+        reviewed(spec, plan_report(*THREE, *((f"PR-{n:03d}", "MINOR", "open") for n in range(4, 4 + number))))
+
+    for number in range(earlier):
+        report(number)
+        record(repo, spec, [decided("PR-001")])
+    if no_list:
+        (spec / "plan-review.rounds.json").unlink()
+    if new:
+        report(earlier)
+    table = [decided("PR-001", "unverified", {"kind": "test"}, security=True)] if earlier == 2 else [decided("PR-002")]
+    write, kept, stopped = _rounds.core.write_atomic, tmp_path / "kept", tmp_path / "stopped"
+    shutil.copytree(spec, kept)
+
+    def back_to(folder: Path) -> None:
+        shutil.rmtree(spec)
+        shutil.copytree(folder, spec)
+
+    def stops_at(step: int, after: bool) -> bool:
+        """Run the save, stopping it before or after its write number `step`."""
+        back_to(kept)
+        done: list[Path] = []
+
+        def stop(path: Path, text: str) -> None:
+            done.append(path)
+            if len(done) == step and not after:
+                raise OSError("stopped")
+            write(path, text)
+            if len(done) == step:
+                raise OSError("stopped")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(_rounds.core, "write_atomic", stop)
+            try:
+                record(repo, spec, table)
+            except OSError:
+                return True
+        return False
+
+    step, seen = 1, 0
+    while stops_at(step, after=False):
+        for after in (False, True):
+            stops_at(step, after)
+            if (step, after) == (1, False):
+                assert (saved(spec), (spec / "plan-review.rounds.json").exists()) == (
+                    saved(kept), (kept / "plan-review.rounds.json").exists()), "nothing was written yet"
+                continue
+            listed = checksums(spec) if (spec / "plan-review.rounds.json").exists() else {}
+            assert set(saved(spec)) <= set(listed), (step, after)
+            assert _rounds.CHANGED not in _rounds.damaged_rounds(spec).values(), (step, after)
+            shutil.rmtree(stopped, ignore_errors=True)
+            shutil.copytree(spec, stopped)
+            for again in (False, True):
+                for lost in saved(stopped):
+                    back_to(stopped)
+                    if again:
+                        record(repo, spec, table)
+                    (spec / "findings" / "plan-review" / f"{lost}.json").unlink()
+                    record(repo, spec, [])
+                    assert int(lost) in _rounds.damaged_rounds(spec), (step, after, again)
+                    seen += 1
+        step += 1
+    assert step > 3 and seen
 
 
 def test_a_save_vouches_only_for_the_rounds_it_wrote(
