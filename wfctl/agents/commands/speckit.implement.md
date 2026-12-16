@@ -23,6 +23,19 @@ change before you edit any code, as
 this file, if `.agents/skills` isn't present)
 says. That page also says what to do when the check can't tell.
 
+## Find the work that has to wait
+
+Before the first task, on every run, check whether a finding, an approval, or a
+dependency is still unresolved. Look in the `## In Flight` section of the
+handoff, the test plan's `Assessment`, the scan files in `FEATURE_DIR/scans`,
+and `tasks.md`. If you find one, read "When something is unresolved" in
+`.agents/skills/resolving-engineering-findings/references/delivery-convergence.md`
+(or
+`../skills/resolving-engineering-findings/references/delivery-convergence.md`
+relative to this file, if `.agents/skills` isn't present). Then name the tasks
+that wait and the tasks that can go on before you start one. A request to
+continue or to open the PR doesn't resolve a finding.
+
 ## Read this feature's design records
 
 Follow `.agents/skills/reading-design-records/SKILL.md` (or
