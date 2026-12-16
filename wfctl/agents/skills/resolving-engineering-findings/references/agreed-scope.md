@@ -41,6 +41,9 @@ An editorial edit can't replace one the maintainer declined.
 
 ## Ask about anything else
 
+Read `.agents/skills/start-session/references/asking-the-user.md` first, and
+follow it when you ask.
+
 Show the maintainer what was added and removed, say which work it affects, and
 ask whether this branch takes it on. Say that it can also go to its own issue.
 Ask with `wfctl ask --from <file>`, which holds the run until they reply. Until
