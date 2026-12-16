@@ -654,6 +654,19 @@ def test_a_testing_policy_record_stays_the_maintainers(repo: Repo) -> None:
     )
 
 
+def test_a_testing_policy_is_refused_as_one_even_when_the_trunk_is_unknown(repo: Repo) -> None:
+    """The policy check needs only the record's name, so it runs before the
+    trunk check. After it, an agent in this clone would be told to fix
+    `origin/HEAD`, and would then be refused anyway."""
+    _new(repo, slug="testing-policy-cli")
+    _git(repo.root, "remote", "set-head", "origin", "--delete")
+
+    _refused(
+        repo, "testing-policy-cli",
+        "✗ testing-policy-cli is a testing policy, so the maintainer accepts it.",
+    )
+
+
 def test_a_trunk_read_from_the_working_tree_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
