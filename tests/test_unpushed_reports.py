@@ -490,7 +490,7 @@ def test_a_file_wfctl_cant_tell_from_a_report_stops_the_push(env: Env, path: str
     """The same files, in a commit the push would send."""
     env.committed(path)
 
-    assert_stopped(env, f"{PROJECT}: 1 report, such as {path}")
+    assert_stopped(env, f"{path.split('/')[0]}: 1 report, such as {path}")
 
 
 @pytest.mark.parametrize(("gone", "left", "path"), [

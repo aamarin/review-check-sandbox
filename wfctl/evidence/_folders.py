@@ -176,21 +176,22 @@ def _review_parts(path: str, first: int) -> tuple[list[str], list[int]]:
     ]
 
 
-def is_sensitive(path: str, root: Path | None = None) -> bool:
-    """Whether the file at `path` can hold what a review found. If `root` is
-    given, the path starts with a project and then a branch. Git gives a branch
-    at least one part, so a folder called `reviews` in the first two is a name.
+def is_sensitive(path: str) -> bool:
+    """Whether the file at `path` can hold what a review found.
 
     Only the path decides. What's on disk can change after a report is
-    committed, and an answer read from there once let reports be pushed. So
-    nothing in `root` is read. A branch called `a/reviews/b` and a saved
-    `src/reviews/` look the same as a review folder, and their files stay. The
-    store lists them, since a file that stays can still be sent and a pushed
-    report can't be taken back.
+    committed, and an answer read from there once let reports be pushed.
+
+    Every folder in the path counts, the first included. A `WFCTL_STATE_DIR`
+    can put `reviews/` at any depth, so a rule that took the first two folders
+    for a project and a branch missed the reports there. As a result, the state
+    of a project or branch called `reviews` stays, and so does a saved
+    `src/reviews/`. The store lists those files, since a file that stays can
+    still be sent and a pushed report can't be taken back.
 
     It lists what's safe rather than what isn't, so a file nobody thought of,
     such as a reviewer's probe script, stays on the machine too."""
-    parts, found = _review_parts(path, 2 if root else 0)
+    parts, found = _review_parts(path, 0)
     if not found:
         return False
     at = found[0]
@@ -218,8 +219,11 @@ def branch_folder_of(path: str) -> str | None:
 
 def is_private_report(path: str) -> bool:
     """Whether a file in the private folder is a report or a held finding. On a
-    branch called `a/reviews/b`, the checkouts' marks are under `reviews` too."""
-    return core.MARKS_FOLDER not in path.split("/") and is_sensitive(path, core.private_root())
+    branch called `a/reviews/b`, the checkouts' marks are under `reviews` too.
+    The private folder always starts with a project and a branch, so a file with
+    no review folder after those belongs to no review."""
+    return (core.MARKS_FOLDER not in path.split("/") and branch_folder_of(path) is not None
+            and is_sensitive(path))
 
 
 def run_record_of(path: str) -> str | None:

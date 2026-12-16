@@ -8,7 +8,6 @@ the store can send, since a bundle is never sent at all.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 from wfctl.evidence import is_sensitive
 
@@ -21,7 +20,5 @@ def is_bundle(path: str) -> bool:
     return _BUNDLE.fullmatch(path) is not None
 
 
-def is_protected(path: str, root: Path | None) -> bool:
-    """With `root`, `path` is relative to it, and starts with a project and a
-    branch."""
-    return is_sensitive(path, root) or is_bundle(path)
+def is_protected(path: str) -> bool:
+    return is_sensitive(path) or is_bundle(path)

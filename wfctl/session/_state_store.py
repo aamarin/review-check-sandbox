@@ -337,11 +337,6 @@ class Run:
         # The files the commit left out because they can hold a review's findings.
         self.left_out: list[str] = []
 
-    @property
-    def projects(self) -> Path | None:
-        """The repository's folder, when its paths start with a project."""
-        return Path(self.top) if self.names_projects else None
-
     def __call__(self, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         return self.git(*args, timeout=timeout)
 
@@ -594,8 +589,8 @@ def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult |
         return run.failure(staged)
     # Unstaged rather than left out of the `add`, since the user or an earlier
     # wfctl can have staged one already. A deletion stays in the commit.
-    held = [p for status, p in staged if status != "D" and is_protected(p, run.projects)]
-    run.left_out = [p for p in held if is_sensitive(p, run.projects)]
+    held = [p for status, p in staged if status != "D" and is_protected(p)]
+    run.left_out = [p for p in held if is_sensitive(p)]
     if held:
         unstaged = run.paths(
             "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",
@@ -759,7 +754,7 @@ def _protected_files(
     files = _outgoing_files(run, upstream, commit)
     if isinstance(files, str):
         return files
-    return [f for f in files if is_protected(f[0], run.projects)]
+    return [f for f in files if is_protected(f[0])]
 
 
 class _Outgoing:
@@ -834,7 +829,7 @@ def _old_reports(run: Run, sync: ReportSync) -> list[str]:
     tracked = run.paths("--literal-pathspecs", "ls-files", "-z", "--", f"{project}/")
     if isinstance(tracked, subprocess.CompletedProcess):
         return []
-    old = [path for path in tracked if is_sensitive(path, run.projects)]
+    old = [path for path in tracked if is_sensitive(path)]
     if not old or sync.setting.allowed:
         return []
     are = "is" if len(old) == 1 else "are"
