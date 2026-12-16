@@ -527,7 +527,7 @@ def test_withholding_an_earlier_rounds_details_keeps_it_listed(tmp_path: Path, r
     before = checksums(spec)["001"]
     reviewed(spec, plan_report(*THREE, ("PR-004", "MINOR", "open")))
 
-    record(repo, spec, [decided("PR-001", security=True)])
+    record(repo, spec, [decided("PR-001", "unverified", {"kind": "test"}, security=True)])
 
     assert entries(spec, 1)["PR-001"]["withheld"]
     assert checksums(spec) == saved(spec) and checksums(spec)["001"] != before

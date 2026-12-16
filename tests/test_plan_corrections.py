@@ -484,9 +484,10 @@ def test_a_link_in_a_code_block_isnt_one(spec: Path) -> None:
     report = spec / "plan-review.md"
     text = report.read_text().replace("- Repeats: PR-001", "```\n- Repeats: PR-001\n```")
     report.write_text(text)
-    stored = json.loads(round_file(spec, 1).read_text())
-    stored["reports"]["plan-review.md"] = hashlib.sha256(text.encode()).hexdigest()
-    round_file(spec, 1).write_text(json.dumps(stored))
+    _edit(round_file(spec, 1), reports={"plan-review.md": hashlib.sha256(text.encode()).hexdigest()})
+    listed = json.loads(round_list(spec).read_text())
+    listed["rounds"]["001"] = hashlib.sha256(round_file(spec, 1).read_bytes()).hexdigest()
+    round_list(spec).write_text(json.dumps(listed))
 
     assert known(pc.read_history(spec), TWO) == (0, 0)
 
@@ -776,6 +777,29 @@ def test_a_second_section_is_a_copy_only_when_the_first_is_incomplete(spec: Path
     assert known(pc.read_history(spec), ONE) == (1, 1)
 
     scan.write_text(f"{short}{rows}\n{copy}{later}")
+    assert gaps(pc.read_history(spec), ONE) == ["the review at 2026-12-01T00:12Z has no saved round"]
+
+
+@pytest.mark.parametrize("before", [
+    "- Review type: not run (spec.md missing)\n- Verdict: unsatisfied\n{rows}",
+    "- Review type: not run (spec.md missing)\n{rows}",
+], ids=["whole", "with no verdict"])
+def test_the_copies_end_where_the_command_stops_writing_them(before: str, spec: Path) -> None:
+    """C69. Code review c1, run 005. The command reads the whole file for a
+    verdict and a coverage row, so two sections can complete it together."""
+    rows = "\n### Coverage\n\n| Check | Status |\n| --- | --- |\n| Deterministic checks | Deferred |\n"
+    review(spec, 10, {ONE: "applied"})
+    scan = spec / "scans" / "plan-review.md"
+    short = scan.read_text()
+    again = short[short.index("## Review"):].replace("00:10Z", "00:12Z")
+    skipped = "## Review 2026-12-01T00:05Z\n\n" + before.format(rows=rows)
+    review(spec, 20, {ONE: "open"}, section=False)
+    later = f"\n## Review 2026-12-01T00:20Z\n\n- Verdict: satisfied\n- Reviewed: plan.md {20:040x}\n"
+
+    scan.write_text(f"{short}\n{again}{later}")
+    assert known(pc.read_history(spec), ONE) == (1, 1)
+
+    scan.write_text(f"# Plan review scan\n\n{skipped}\n{short[short.index('## Review'):]}\n{again}{later}")
     assert gaps(pc.read_history(spec), ONE) == ["the review at 2026-12-01T00:12Z has no saved round"]
 
 
