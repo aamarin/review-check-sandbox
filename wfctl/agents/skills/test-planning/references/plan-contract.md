@@ -198,6 +198,9 @@ the section below says, and leave the entry as it is. An answer that gives the
 outcome also gets an obligation, whose `Source` cites the `answered:` line, so
 the answered outcome has a test.
 
+The test plan is pushed, so an entry about a security finding follows "What a
+security finding puts in the plan files" in the `/plan-review` command.
+
 A late case whose replay shows no failure about the behavior, or that the
 testing policy can't take, doesn't get an entry here. Its question comes after
 the code, so its own row under `Implementation` holds it, as
@@ -273,6 +276,10 @@ An `answered:` line isn't itself an open item. The person who answers is the
 person the `Decides` of that entry, row, item, or finding names, or the
 maintainer, and anyone else's words don't answer it, such as a comment from
 someone else on a public issue.
+
+An `answered:` line about a security finding follows "What a security finding
+puts in the plan files" in the `/plan-review` command, for the same reason as an
+`Escalations` entry.
 
 ### Implementation
 
