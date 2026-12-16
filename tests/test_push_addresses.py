@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.state_repo import (
-    OLD, PRIVATE, PUBLIC, Env, files_at, make_env, tip,
+    OLD, Env, files_at, make_env, tip,
 )
 from tests.test_review import git
 from wfctl.session import StateStoreResult, report_line
@@ -33,8 +33,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
 
 @pytest.fixture(params=[False, True], ids=["sync off", "sync on"])
 def either(request: pytest.FixtureRequest, env: Env) -> Env:
-    """With sync on there's also a report to send, and a lookup that would
-    answer private, so nothing but the check on the history can stop it."""
+    """With sync on there's also a private report, which changes nothing about
+    the check on the history."""
     if request.param:
         env.sync()
         env.review()
@@ -57,13 +57,13 @@ def old_report(env: Env) -> None:
 def assert_nothing_sent(env: Env, *remotes: Path, says: str, names: str = "") -> None:
     before = [tip(r) for r in remotes]
     env.handoff()
-    stored = env.store(PRIVATE)
+    stored = env.store()
     assert stored.lines[0].startswith("⚠ nothing was pushed"), stored.text
     assert says in stored.lines[0]
     assert names in stored.text
     assert stored.code == 1
     assert [tip(r) for r in remotes] == before
-    assert env.asked == []
+    assert not env.asked_github
 
 
 # --- an address that lacks an old report ----------------------------------------------
@@ -484,15 +484,14 @@ def test_no_part_of_an_awkward_password_is_printed(
     env: Env, ssh: None, address: str, place: Callable[[Env, str], None], sync: bool,
 ) -> None:
     """The store once looked for the password in what it was about to print, and
-    git, ssh, and the store itself can each change the text first (C88). The
-    lookup answers private, so the reports get as far as the push."""
+    git, ssh, and the store itself can each change the text first (C88)."""
     if sync:
         env.sync()
         env.review()
     place(env, address)
     env.handoff()
 
-    stored = env.store(PRIVATE)
+    stored = env.store()
 
     assert stored.code == 1, stored.text
     for part in ("qzkv", "wjx2", "someone", "127.0.0.1"):
@@ -619,7 +618,7 @@ def test_a_trunk_git_cant_read_doesnt_print_gits_error(env: Env, sync: bool) -> 
     said = "fatal: unable to access 'https://127.0.0.1:1/o/p.git?private_token=qzkvwjx2/': no"
 
     stored = env.store(
-        PRIVATE, wrapper=f'case " $* " in *" show "*) echo "{said}" >&2; exit 128;; esac')
+        wrapper=f'case " $* " in *" show "*) echo "{said}" >&2; exit 128;; esac')
 
     assert "git couldn't read the trunk's wfctl.json (`git show` failed)" in stored.text
     assert "qzkvwjx2" not in stored.text and "127.0.0.1" not in stored.text
@@ -641,14 +640,62 @@ def test_a_remote_name_that_could_be_an_address_isnt_printed(env: Env, name: str
     assert "qzkv" not in stored.text
 
 
-@pytest.mark.real_remote
-def test_the_line_about_github_names_no_address(env: Env) -> None:
-    """With an `@` in the path, the store once named `scope` as the host (C88)."""
-    env.sync()
-    env.review()
-    push_to(env, "https://127.0.0.1:1/@scope/state.git")
+# --- an address that changes while the store runs ------------------------------------------
 
-    stored = env.store(PUBLIC)
 
-    assert "GitHub didn't confirm that the repository at origin's push address is private" in stored.text
-    assert "scope" not in stored.text
+def redirect(env: Env, how: str, other: Path) -> str:
+    """Shell that runs before the store's push, and makes an ordinary push by
+    the remote's name reach `other`."""
+    config = f'"$REAL" -C {env.state} config'
+    change = (
+        f"{config} --add remote.origin.pushurl {other}" if how == "adds an address"
+        else f"{config} url.{other}.insteadOf {env.remote}; "
+             f"{config} url.{other}.pushInsteadOf {env.remote}"
+    )
+    return f'case " $* " in *" push "*) {change};; esac'
+
+
+@pytest.mark.parametrize("how", ["adds an address", "rewrites the address"])
+def test_a_config_change_as_the_push_starts_cant_redirect_it(env: Env, how: str) -> None:
+    """Git reads the config when it runs, after the store's last look at it
+    (C66)."""
+    other = env.bare("other.git")
+    handoff = env.handoff()
+
+    stored = env.store(wrapper=redirect(env, how, other))
+
+    assert stored.code == 0, stored.text
+    assert handoff in files_at(env.remote)
+    assert tip(other) == ""
+
+
+@pytest.mark.parametrize("how", ["adds an address", "rewrites the address"])
+def test_a_plain_push_would_be_redirected(env: Env, how: str) -> None:
+    """The control for C66: the change does redirect git itself."""
+    other = env.bare("other.git")
+    env.committed("notes.md")
+
+    with env.wrapped(redirect(env, how, other)):
+        subprocess.run(["git", "-C", str(env.state), "push", "-q", "origin", "main"], check=True)
+
+    assert tip(other) == env.head
+
+
+@pytest.mark.parametrize("address", [
+    "https://someone:hunter2@example.com/o/r.git",
+    "https://hunter2@example.com/o/r.git",
+    "ssh://hunter2@example.com/o/r.git",
+    "hunter2@example.com:o/r.git",
+    "https://someone:it's-hunter2@example.com/o/r.git",
+    "https://someone:'hunter2'@example.com/o/r.git",
+    'https://someone:a"hunter2@example.com/o/r.git',
+])
+def test_every_address_form_is_printed_without_its_user(address: str) -> None:
+    """No line is built from an address. This is the last check, for one that
+    reaches a line another way (C20)."""
+    result = StateStoreResult("reports_held", address=address, reason=f"can't read '{address}'")
+
+    text = "\n".join(report_line(result))
+
+    assert "hunter2" not in text and "someone" not in text
+    assert "example.com" in text

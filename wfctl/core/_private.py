@@ -1,5 +1,5 @@
 """The private folder: where wfctl keeps files that mustn't reach a remote on
-their own, such as review reports (`review-report-single-destination`).
+their own, such as review reports (`review-reports-stay-local`).
 
 `WFCTL_STATE_DIR` doesn't move it. The state dir can be a repository the store
 pushes, or one the user's own script pushes, so a file that has to stay on the
@@ -25,8 +25,8 @@ from ._paths import (
 
 PRIVATE_FOLDER = "wfctl-private"
 
-# Off unless the trunk's `wfctl.json` sets it to `true`, since a report that
-# reached a remote can't be taken back (`review-report-sync-opt-in`).
+# Records that a project wants its reports synced. The store sends none yet,
+# whatever it's set to (`review-reports-stay-local`).
 SYNC_FINDINGS_KEY = "sync_security_findings"
 
 # `git check-ignore` reads its paths literally and exits 128 with any of these
@@ -170,9 +170,9 @@ def record_checkout(repo_root: Path, folder: Path, *, has_reports: bool) -> None
     only the name is compared. Each checkout has a file of its own, so no edit
     to one can hide another.
 
-    Call it before anything is written. The store sends a folder's reports when
-    the only mark is its own checkout's, so a writer that left none would have
-    its reports sent by the other one. A checkout with no ID is marked as
+    Call it before anything is written. Nothing reads the marks yet. Once reports can
+    sync, a folder's go only if the one mark is this checkout's, so a writer
+    that left none would have its reports sent by the other one. A checkout with no ID is marked as
     unknown, and so are reports that were there with no mark, which the caller
     says with `has_reports`. If the mark can't be written, the `OSError` stops
     the write."""

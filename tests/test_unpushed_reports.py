@@ -17,10 +17,10 @@ from pathlib import Path
 import pytest
 
 from tests.state_repo import (
-    BRANCH, OLD, PRIVATE, PROJECT, PUBLIC, Env, files_at, make_env, tip,
+    BRANCH, OLD, PROJECT, Env, files_at, make_env, tip,
 )
 from tests.test_review import git
-from wfctl.session import Visibility, _state_store
+from wfctl.session import _state_store
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -34,15 +34,15 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
     return make_env(tmp_path, monkeypatch)
 
 
-def assert_stopped(env: Env, named: str, answer: Visibility = PRIVATE) -> None:
+def assert_stopped(env: Env, named: str) -> None:
     """The store stops, names `named`, and leaves the branch and the remote as
     they were, having asked GitHub nothing."""
     branch, remote = env.head, tip(env.remote)
-    stored = env.store(answer)
+    stored = env.store()
     assert stored.lines == [STOPPED, f"  {named}", LEFT]
     assert stored.code == 1
     assert (env.head, tip(env.remote)) == (branch, remote)
-    assert env.asked == []
+    assert not env.asked_github
 
 
 def ever_sent(env: Env) -> set[str]:
@@ -50,16 +50,16 @@ def ever_sent(env: Env) -> set[str]:
     return set(git(env.remote, "log", "--name-only", "--format=", "main").split())
 
 
-@pytest.mark.parametrize(("sync", "answer"), [(False, PRIVATE), (True, PUBLIC), (True, PRIVATE)])
+@pytest.mark.parametrize("sync", [False, True])
 def test_an_unpushed_commit_with_a_report_stops_the_push(
-    env: Env, sync: bool, answer: Visibility,
+    env: Env, sync: bool,
 ) -> None:
     """Every answer stops it, since the check on the remote was never made for
     the commit an earlier wfctl left (C16)."""
     env.sync(sync)
     env.committed(OLD)
 
-    assert_stopped(env, f"{PROJECT}: 1 report, such as {OLD}", answer)
+    assert_stopped(env, f"{PROJECT}: 1 report, such as {OLD}")
 
 
 def test_a_report_a_later_commit_deleted_still_stops_the_push(env: Env) -> None:
@@ -375,9 +375,9 @@ def listed(*folders: str) -> list[str]:
 
 @pytest.mark.parametrize("layout", LAYOUTS)
 @pytest.mark.parametrize("left", LEFT_BY_A_REVIEW)
-@pytest.mark.parametrize(("sync", "answer"), [(False, PUBLIC), (True, PRIVATE)])
+@pytest.mark.parametrize("sync", [False, True])
 def test_a_review_file_in_any_layout_is_never_sent(
-    env: Env, layout: str, left: str, sync: bool, answer: Visibility,
+    env: Env, layout: str, left: str, sync: bool,
 ) -> None:
     """An earlier wfctl could leave a report anywhere `WFCTL_STATE_DIR` pointed,
     so the rule has to hold for more than the folders wfctl uses today (C87)."""
@@ -386,7 +386,7 @@ def test_a_review_file_in_any_layout_is_never_sent(
     env.write(path)
     handoff = env.handoff()
 
-    kept = env.store(answer)
+    kept = env.store()
 
     assert kept.code == 0, kept.text
     assert handoff in files_at(env.remote) and path not in ever_sent(env)
@@ -394,7 +394,7 @@ def test_a_review_file_in_any_layout_is_never_sent(
     assert kept.lines[1:3] == listed(os.path.dirname(path))
 
     env.committed(path)
-    stopped = env.store(answer)
+    stopped = env.store()
 
     assert (stopped.lines[0], stopped.code) == (STOPPED, 1)
     assert path in stopped.text and path not in ever_sent(env)
@@ -409,14 +409,14 @@ def test_a_review_file_in_a_dir_still_pinned_is_never_sent(
     env.write(left)
     env.write("session-summary.md")
 
-    kept = env.store(PUBLIC)
+    kept = env.store()
 
     assert kept.code == 0, kept.text
     assert "session-summary.md" in files_at(env.remote) and left not in ever_sent(env)
 
     env.committed(left)
 
-    assert env.store(PUBLIC).code == 1
+    assert env.store().code == 1
     assert left not in ever_sent(env)
 
 

@@ -3,7 +3,7 @@
 wfctl answers for what it prints, for the addresses it contacts, and for Ctrl-C.
 A login helper, ssh, or a hook is the user's own program, so it keeps the
 terminal. The record accepts that it can write an address there
-(`review-report-single-destination`, I16).
+(`review-reports-stay-local`, I11).
 
 The tests that record every call list no exceptions, so a call added later is
 covered without anyone remembering to add it.
@@ -24,11 +24,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.state_repo import OLD, PRIVATE, PUBLIC, Env, files_at, make_env
+from tests.state_repo import OLD, Env, files_at, make_env
 from tests.test_review import git, push_to_main
 from wfctl import _review
 from wfctl.cli import app
-from wfctl.session._release import github_visibility
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -148,7 +147,7 @@ def test_reading_the_trunk_contacts_nothing(
 ) -> None:
     """The store reads its setting from the trunk, and in a partial clone that
     read downloaded the file and asked for a login on the terminal (C94)."""
-    seen = on_a_terminal(lambda: unread_trunk.store(PRIVATE))
+    seen = on_a_terminal(lambda: unread_trunk.store())
 
     assert SECRET not in seen and "127.0.0.1" not in seen
     assert server.visits == []
@@ -156,7 +155,7 @@ def test_reading_the_trunk_contacts_nothing(
 
 def test_a_trunk_git_hasnt_downloaded_names_the_command_that_does(unread_trunk: Env) -> None:
     """The reports stay, and the user can get the file themselves (C94)."""
-    stored = unread_trunk.store(PRIVATE)
+    stored = unread_trunk.store()
 
     assert ("this clone hasn't downloaded the trunk's wfctl.json, and wfctl doesn't download it "
             "here, so run `git show refs/remotes/origin/main:wfctl.json`") in stored.text
@@ -205,10 +204,10 @@ def test_only_the_stores_own_fetch_and_push_can_use_the_network(env: Env) -> Non
         (other / "theirs.txt").write_text("x\n")
     log = env.tmp / "calls"
 
-    stored = env.store(PRIVATE, wrapper=(
+    stored = env.store(wrapper=(
         f'echo "${{GIT_TERMINAL_PROMPT-on}}|${{GIT_ALLOW_PROTOCOL-any}}|$*" >> {log}'))
 
-    assert stored.code == 0, stored.text
+    assert stored.lines[0].startswith("✓ committed"), stored.text
     calls = [line.split("|", 2) for line in log.read_text().splitlines()]
     assert [call for call in calls if call[0] != "0"] == []
     online = [args.removeprefix(f"-C {env.state} ").split() for _, protocols, args in calls
@@ -320,7 +319,7 @@ def test_a_push_sends_nothing_from_a_submodule(env: Env, submodule: Path, settin
     git(inside, "commit", "-q", "-m", "a report")
     git(env.state, "config", *setting.split("="))
 
-    stored = env.store(PUBLIC)
+    stored = env.store()
 
     assert stored.code == 0, stored.text
     assert report not in files_at(submodule)
@@ -400,15 +399,11 @@ def test_ctrl_c_reaches_every_program_the_store_starts(env: Env) -> None:
         (other / "theirs.txt").write_text("x\n")
     log = env.tmp / "groups"
     note = f'echo "$(ps -o pgid= -p $$) $*" >> {log}'
-    gh = env.tmp / "bin" / "gh"
-    gh.write_text(f"#!/bin/sh\n{note}\nexit 1\n")
 
-    stored = env.store(PRIVATE, wrapper=note)
-    github_visibility("https://github.com/o/r.git")
+    stored = env.store(wrapper=note)
 
-    assert stored.code == 0, stored.text
+    assert stored.lines[0].startswith("✓ committed"), stored.text
     calls = [line.split(maxsplit=1) for line in log.read_text().splitlines()]
-    assert any(args.startswith("api ") for _, args in calls)
     assert any(" rebase " in args for _, args in calls)
     assert [args for group, args in calls if int(group) != os.getpgrp()] == []
 
@@ -481,7 +476,7 @@ def test_no_failed_call_prints_what_git_said(
             shutil.copytree(kept / place.name, place, symlinks=True)
         made.write_text("0\n")
         fails.write_text(f"{number}\n")
-        stored = env.store(PRIVATE, wrapper=wrapper)
+        stored = env.store(wrapper=wrapper)
         assert SECRET not in stored.text, number
         if int(made.read_text()) < number:
             break
@@ -509,7 +504,7 @@ def test_the_trunk_line_names_the_file_wfctl_read(env: Env) -> None:
     push_to_main(env.tmp, env.repo, "wfctl.json", '{"trunk": "develop"}')
     env.handoff()
 
-    stored = env.store(PRIVATE, wrapper=(
+    stored = env.store(wrapper=(
         'case "$*" in *"show refs/remotes/origin/develop:"*) echo broken >&2; exit 128;; esac'))
 
     assert "run `git show refs/remotes/origin/develop:wfctl.json` in the project" in stored.text
@@ -524,7 +519,7 @@ def test_a_trunk_name_that_reads_like_a_login_names_no_wrong_branch(env: Env) ->
     push_to_main(env.tmp, env.repo, "wfctl.json", '{"trunk": "release@2"}')
     env.handoff()
 
-    stored = env.store(PRIVATE, wrapper=(
+    stored = env.store(wrapper=(
         'case "$*" in *"show refs/remotes/origin/release@2:"*) echo broken >&2; exit 128;; esac'))
 
     assert "(`git show` failed)" in stored.text
@@ -539,7 +534,7 @@ def test_the_trunk_line_names_the_call_that_failed(env: Env, call: str) -> None:
     env.review()
     env.handoff()
 
-    stored = env.store(PRIVATE, wrapper=(
+    stored = env.store(wrapper=(
         f'case "$*" in "--no-replace-objects {call}"*) echo broken >&2; exit 128;; esac'))
 
     assert f"To look for the cause, run `git {call}" in stored.text
@@ -554,7 +549,7 @@ def test_a_trunk_read_that_takes_too_long_says_so(
     env.handoff()
     monkeypatch.setattr("wfctl.session._reports._LOCAL_TIMEOUT", 1)
 
-    stored = env.store(PRIVATE, wrapper='case "$*" in *" show "*) exec sleep 3;; esac')
+    stored = env.store(wrapper='case "$*" in *" show "*) exec sleep 3;; esac')
 
     assert "`git show` took longer than 1s" in stored.text
     assert "run `git show refs/remotes/origin/main:wfctl.json` in the project" in stored.text
@@ -577,14 +572,13 @@ def test_a_folder_git_cant_write_to_is_a_cause_wfctl_names(env: Env) -> None:
     assert "check the permissions of `.git/objects`" in stored.lines[0], stored.text
 
 
-def test_a_failed_report_commit_names_no_command_that_hides_it(env: Env) -> None:
-    """`git push --dry-run` doesn't make a commit, so it would succeed (C98)."""
-    env.sync()
-    env.review()
+def test_a_failed_call_with_no_command_of_its_own_names_none(env: Env) -> None:
+    """`git push --dry-run` runs no `git diff`, so it would succeed (C98)."""
+    env.handoff()
 
-    stored = env.store(PRIVATE, wrapper='case "$*" in *" commit-tree "*) echo x >&2; exit 1;; esac')
+    stored = env.store(wrapper='case "$*" in *" diff "*) echo x >&2; exit 2;; esac')
 
-    assert "`git commit-tree` failed, and wfctl can't tell why" in stored.text
+    assert "`git diff` failed, and wfctl can't tell why" in stored.text
     assert "no single command shows" in stored.lines[-1]
     assert "git push" not in stored.lines[-1]
 

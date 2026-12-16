@@ -3,7 +3,7 @@
 Git, ssh, gh, and a hook can each print a remote's address or part of it, with a
 password in it, and what the store prints ends up in agent logs. Three fixes
 looked for the password in that text, and each missed a form
-(`review-report-single-destination`). So the text is only ever compared with the
+(`review-reports-stay-local`). So the text is only ever compared with the
 causes below, and what's printed comes from this file.
 """
 from __future__ import annotations
@@ -87,15 +87,3 @@ def remote_failure(said: str) -> str:
 def local_failure(said: str) -> str:
     """Why a call that stays on this machine failed."""
     return _cause(said, LOCAL)
-
-
-def gh_failure(said: str) -> str:
-    """Why `gh` didn't answer. It can name a proxy, whose address can hold a
-    password."""
-    if re.search(r"\(HTTP 404\)$", said, re.MULTILINE):
-        return "GitHub shows your login no such repository"
-    if re.search(r"\(HTTP 401\)$|gh auth login$", said, re.MULTILINE):
-        return "gh isn't logged in, so run `gh auth login`"
-    if re.search(r"^error connecting to ", said, re.MULTILINE):
-        return "gh couldn't reach GitHub, so check the network"
-    return "gh failed for a reason wfctl doesn't know, so check it with `gh auth status`"

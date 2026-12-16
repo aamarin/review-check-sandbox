@@ -461,42 +461,23 @@ the state dir, and wfctl still reads them there.
 project doesn't let wfctl file. It reads the details from standard input, saves
 them under `held-findings/` in the private folder, and prints the path.
 
-### Syncing review reports (`sync_security_findings`)
+### Review reports and the state store (`sync_security_findings`)
 
 If you've made the state dir a Git repository, `wfctl store state` leaves
-review reports and held findings out of it. To send them too, set this in
-`wfctl.json` and merge it to the trunk:
+review reports and held findings out of it. They stay on your machine, and the
+rest of the state still syncs.
 
-```json
-{ "sync_security_findings": true }
-```
+wfctl doesn't send review reports yet, whatever `sync_security_findings` is set
+to. The store's push runs under your own git and ssh settings, so wfctl can't
+guarantee that a report reaches only a repository it confirmed is private. If
+the trunk's `wfctl.json` sets `"sync_security_findings": true`, the store prints
+`⚠ review reports stayed on this machine: <reason>`, how many stayed, and the
+path of one, and exits 1. A worktree removal prints the same lines and goes
+ahead. To stop the warning, remove the setting or set it to `false`.
 
-Set it only if everyone who can read the state repository may read the
-project's security findings. wfctl reads the trunk's copy, not the branch's,
-since the agent can edit the branch.
-
-The store then sends this project's reports only if all of these are true:
-
-1. The state repository pushes to one address.
-2. The address is on github.com, and GitHub says the repository is private.
-   The store asks with `gh`, once before it builds the commit and again right
-   before the push.
-3. The report's run is complete, and only this checkout wrote to the branch's
-   private folder. Each checkout leaves a file named by its own ID in a
-   `.written-by` folder there, and the store looks at the names of those files.
-4. The state repository has never held a file at the report's path. The store
-   doesn't replace a report or send one again after you delete it.
-
-When reports stay on the machine, the rest of the state still syncs. The store
-prints `⚠ review reports stayed on this machine: <reason>`, how many stayed, and
-the path of one, and exits 1. A worktree removal prints the same lines and goes
-ahead. The store exits 0 in two cases:
-
-1. The report's run isn't complete yet. The store only counts these, since they
-   sync once the run completes.
-2. A folder inside the branch's own reviews has a `reviews` or `held-findings`
-   folder of its own, such as a copy of the source a reviewer left there. The
-   store can't tell whose those files are, so they stay.
+Each checkout that writes a report leaves a file named by its own ID in a
+`.written-by` folder beside it. Nothing reads those files yet. They record which
+checkout wrote each report, for when reports can sync.
 
 The store never prints a remote's address or git's own error, since either can
 hold a password. It names the remote, such as `origin`. If `origin` pushes to
@@ -511,8 +492,10 @@ Git gives the address to the programs you've set up for it, such as a login
 helper, ssh, or a hook. During a store they can still write it to your terminal,
 as they can whenever you run git yourself.
 
-Only the store's own fetch and push use the network, and they go only to an
-address it has checked. This has three effects:
+Only the store's own fetch and push use the network, and wfctl gives git only an
+address it has checked. Your git settings or the remote's server can still make
+git contact another address, and wfctl can't rule that out. No review report
+goes with it. Keeping the other calls off the network has three effects:
 
 1. A hook that runs while the store commits or rebases can't fetch or push with
    git. A `pre-push` hook still can.
@@ -521,8 +504,15 @@ address it has checked. This has three effects:
    `git clone --filter`, since git downloads its missing files on its own. The
    line it prints says how to convert the repository.
 
-If you move a checkout to another disk, its ID changes. The reports it wrote
-before the move then stay on the machine.
+Two problems have a workaround for now:
+
+1. If you press Ctrl-C while the store is rebasing, the rebase stays unfinished,
+   and every later store says so and stops. Run `git rebase --abort` in the state
+   repository, then run `wfctl store state` again. Your commit is kept.
+2. If your project is a partial clone, the command the store names for
+   downloading the trunk's `wfctl.json` doesn't always download it. Run `git show
+   refs/remotes/origin/main:wfctl.json` in the project instead, with your trunk's
+   name in place of `main`.
 
 The store goes by a file's path alone to tell whether it can hold a report.
 Any file under a folder called `reviews` or `held-findings` stays, at any depth
@@ -534,8 +524,7 @@ of ordinary files out of the state repository:
 1. Files saved from a removed worktree that were in a folder with one of those
    names, such as `src/reviews/index.ts`.
 2. The handoff and other state of a project called `reviews`, or of a branch
-   such as `reviews/x` or `a/reviews/b`. Its review reports still sync if the
-   project allows it.
+   such as `reviews/x` or `a/reviews/b`.
 
 The files stay where they are. The store says why and lists each folder with
 files it left out, so you know they aren't backed up. It needs Git 2.31 or

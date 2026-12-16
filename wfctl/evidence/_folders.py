@@ -49,7 +49,7 @@ class ReviewFolders:
     `state` is the branch's state dir, which holds `run.json` and the files that
     hold only commits and counts. `private` holds the reports and every file
     built from one, outside any repository that could push them
-    (`review-report-single-destination`). `repo` is the checkout that writes
+    (`review-reports-stay-local`). `repo` is the checkout that writes
     there. Without it, a write leaves no mark, and the store sends nothing
     from a folder that has none.
     """
@@ -224,13 +224,6 @@ def is_private_report(path: str) -> bool:
     no review folder after those belongs to no review."""
     return (core.MARKS_FOLDER not in path.split("/") and branch_folder_of(path) is not None
             and is_sensitive(path))
-
-
-def run_record_of(path: str) -> str | None:
-    """The path of the `run.json` for the run `path` is in, or None when it
-    isn't in a numbered run's folder."""
-    found = re.match(r"(?:.*?/)??reviews/[^/]+/runs/[0-9]+/", path)
-    return f"{found.group()}{RUN_FILE}" if found else None
 
 
 def review_folders(

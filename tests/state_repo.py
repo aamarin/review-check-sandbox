@@ -12,9 +12,9 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -24,13 +24,11 @@ from tests.conftest import init_git
 from tests.test_review import commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
 from wfctl.core import private_dir
-from wfctl.session import Visibility, report_line, store_state
+from wfctl.session import report_line, store_state
 
 BRANCH = "637-x"
 PROJECT = "work"
 OLD = f"{PROJECT}/{BRANCH}/reviews/security/runs/001/s1.md"
-PRIVATE = Visibility(True)
-PUBLIC = Visibility(False, "the repository is public")
 
 
 def run(*args: str) -> Result:
@@ -53,7 +51,6 @@ class Env:
     repo: Path
     state: Path  # the state repository
     remote: Path  # its upstream
-    asked: list[str] = field(default_factory=list)
 
     # --- the project -----------------------------------------------------------
 
@@ -144,22 +141,14 @@ class Env:
 
     # --- a store --------------------------------------------------------------------
 
-    def lookup(self, answer: Visibility | Callable[[str], Visibility]) -> Callable[[str], Visibility]:
-        def ask(address: str) -> Visibility:
-            self.asked.append(address)
-            return answer(address) if callable(answer) else answer
-        return ask
-
-    def store(
-        self, answer: Visibility | Callable[[str], Visibility] = PRIVATE, *, wrapper: str = "",
-    ) -> Stored:
-        """Run the store in this process, with `answer` in place of GitHub's.
+    def store(self, *, wrapper: str = "") -> Stored:
+        """Run the store in this process.
 
         `wrapper` is shell that runs before each of the store's git calls, with
         the call in `$*` and the real git in `$REAL`.
         """
         with self.wrapped(wrapper):
-            result = store_state(self.repo, BRANCH, self.lookup(answer))
+            result = store_state(self.repo, BRANCH)
         return Stored(report_line(result), result.exit_code)
 
     @contextmanager
@@ -196,7 +185,7 @@ def make_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
     git(state, "commit", "-q", "-m", "init")
     git(state, "remote", "add", "origin", str(remote))
     git(state, "push", "-q", "-u", "origin", "main")
-    # Fails, so a store that did ask would also keep the reports local.
+    # Leaves a file behind, so a test can tell whether the store asked GitHub.
     gh = tmp_path / "bin" / "gh"
     gh.parent.mkdir()
     gh.write_text(f"#!/bin/sh\ntouch '{tmp_path}/gh-called'\nexit 1\n")

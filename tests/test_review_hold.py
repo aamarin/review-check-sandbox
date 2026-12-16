@@ -6,18 +6,14 @@ Until now the details went only into the conversation, and were gone with it.
 """
 from __future__ import annotations
 
-import shutil
 import stat
-import subprocess
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.state_repo import BRANCH, PRIVATE, PROJECT, Env, files_at, make_env
-from tests.test_review import git
+from tests.state_repo import Env, files_at, make_env
 from wfctl.cli import app
-from wfctl.core import private_root
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -77,36 +73,30 @@ def test_a_finding_with_nothing_in_it_isnt_saved(
     assert held(env) == []
 
 
-@pytest.mark.parametrize("fetched", [False, True])
-def test_two_machines_first_findings_both_reach_the_remote(
-    env: Env, monkeypatch: pytest.MonkeyPatch, fetched: bool,
+def test_two_machines_first_findings_have_different_names(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Both are number 001 on their own machine. The store never replaces a
-    report, so with one name the second finding would never be sent (C54)."""
-    env.sync()
-    other_home = env.tmp / "other-machine"
-
-    def clone() -> Env:
-        state = other_home / "wfctl"
-        subprocess.run(["git", "clone", "-q", str(env.remote), str(state)], check=True)
-        for key, val in (("user.email", "test@test.com"), ("user.name", "Test")):
-            git(state, "config", key, val)
-        return Env(env.tmp, env.repo, state, env.remote)
-
-    other = None if fetched else clone()
+    """Both are number 001 on their own machine. With one name, the second
+    would be lost once reports can sync (C54)."""
     assert hold("One", "from the first machine\n").exit_code == 0
-    stored = env.store(PRIVATE)
-    assert stored.code == 0, stored.text
+    [first] = held(env)
 
-    other = other or clone()
-    monkeypatch.setenv("XDG_STATE_HOME", str(other_home))
-    assert private_root() == other_home / "wfctl-private"
+    monkeypatch.setenv("XDG_STATE_HOME", str(env.tmp / "other-machine"))
     assert hold("Two", "from the second machine\n").exit_code == 0
-    stored = other.store(PRIVATE)
-    assert stored.code == 0, stored.text
+    [second] = held(env)
 
-    folder = f"{PROJECT}/{BRANCH}/held-findings/001-"
-    sent = [f for f in files_at(env.remote) if f.startswith(folder)]
-    texts = "".join(git(env.remote, "show", f"main:{f}") for f in sent)
-    assert len(sent) == 2 and "first machine" in texts and "second machine" in texts
-    shutil.rmtree(other_home)
+    assert first.name.startswith("001-") and second.name.startswith("001-")
+    assert first.name != second.name
+
+
+def test_a_held_finding_stays_when_the_project_allows_sync(env: Env) -> None:
+    """A held finding is one the project doesn't let wfctl publish (C54)."""
+    env.sync()
+    assert hold("One", "details\n").exit_code == 0
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 1 and "review reports stayed on this machine" in stored.text
+    there = files_at(env.remote)
+    assert handoff in there and not [f for f in there if "held-findings" in f]

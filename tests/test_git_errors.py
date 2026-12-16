@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from wfctl.session import _git_errors
-from wfctl.session._git_errors import UNKNOWN, gh_failure, local_failure, remote_failure
+from wfctl.session._git_errors import UNKNOWN, local_failure, remote_failure
 
 REMOTE = [
     ("fatal: unable to access 'https://h/r/': Could not resolve host: h", "host wasn't found"),
@@ -102,16 +102,3 @@ def test_nothing_git_said_is_repeated(said: str) -> None:
     fixed = {UNKNOWN, *(told for _, told in (*_git_errors.REMOTE, *_git_errors.LOCAL))}
 
     assert {remote_failure(said), local_failure(said)} <= fixed
-
-
-@pytest.mark.parametrize(("said", "told"), [
-    ("gh: Not Found (HTTP 404)", "no such repository"),
-    ("gh: Bad credentials (HTTP 401)", "gh auth login"),
-    ("To get started with GitHub CLI, please run:  gh auth login", "gh auth login"),
-    ("error connecting to api.github.com\ncheck your internet connection", "couldn't reach GitHub"),
-    ("something new about qzkvwjx2", "gh failed for a reason wfctl doesn't know"),
-])
-def test_what_gh_said_isnt_repeated(said: str, told: str) -> None:
-    """gh names the proxy it failed to reach, which can hold a password (C89)."""
-    assert told in gh_failure(said)
-    assert "qzkvwjx2" not in gh_failure(said)

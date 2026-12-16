@@ -2,8 +2,7 @@
 
 A report that reaches a remote can't be taken back, so the store leaves these
 paths out of every commit it makes, and pushes nothing when an unpushed commit
-already holds one (`review-report-sync-opt-in`). It's a separate list from what
-the store can send, since a bundle is never sent at all.
+already holds one (`review-reports-stay-local`).
 """
 from __future__ import annotations
 

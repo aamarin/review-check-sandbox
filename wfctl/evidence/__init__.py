@@ -81,7 +81,6 @@ if TYPE_CHECKING:
         is_private_report,
         is_sensitive,
         review_folders,
-        run_record_of,
     )
     from ._rounds import REVIEWS, record_round, undecided_majors
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
@@ -158,7 +157,6 @@ _LAZY = {
     "branch_folders_of": "._folders",
     "is_private_report": "._folders",
     "is_sensitive": "._folders",
-    "run_record_of": "._folders",
     "review_folders": "._folders",
     "REVIEWS": "._rounds",
     "record_round": "._rounds",
@@ -244,7 +242,6 @@ __all__ = [
     "review_folders",
     "branch_folder_of",
     "branch_folders_of",
-    "run_record_of",
     "REVIEWS",
     "record_round",
     "undecided_majors",

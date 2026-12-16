@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: retired
 supersedes: 1175-one-release-check
 governs: session-continuity
 ---
@@ -109,3 +109,4 @@ The decision has one caller of `_release` instead of two. The change it absorbs 
 
 - 2026-12-15  proposed  — #1175: the third plan review found that a failed push leaves reports on the branch, and the maintainer asked for this design. The maintainer then limited report sync to one push address
 - 2026-12-15  accepted  — the maintainer approved it in the #1175 session
+- 2026-12-16  retired  — the maintainer turned report sync off for #1175, so the store no longer builds or pushes a report commit
