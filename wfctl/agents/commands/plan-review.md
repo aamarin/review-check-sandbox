@@ -54,7 +54,7 @@ from this table:
 | --- | --- |
 | `in_progress` or `done`, annotation `no scan file`, `scan file has no verdict`, or `scan file has no coverage rows` | scan |
 | `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER either waits on a person or has a `rejected` entry at the current `plan.md` identity, and no undecided MAJOR is open | none: name the rejected BLOCKERs and who each waiting one waits on, as section 3 says, write nothing, and stop without handing back |
-| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, waits on a person, or has a counting `rejected` entry, no open BLOCKER's `Waits on` line has its recorded answer, and either (a) an open BLOCKER neither waits on a person nor has a `rejected` entry at the current `plan.md` identity, or (b) an undecided MAJOR is open | revise |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, waits on a person, or has a counting `rejected` entry, no open BLOCKER without a counting `rejected` entry has a recorded answer to its `Waits on` line, and either (a) an open BLOCKER neither waits on a person nor has a `rejected` entry at the current `plan.md` identity, or (b) an undecided MAJOR is open | revise |
 | `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER that neither waits on a person nor has a counting `rejected` entry cites `test-plan.md` and not `plan.md` | review |
 | `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER whose `Waits on` line has its recorded answer has no counting `rejected` entry | review |
 | `in_progress`, annotation `N BLOCKER findings open`, and a checked input row does not match its file now | review |
@@ -107,7 +107,7 @@ A BLOCKER *waits on a person* when its finding in the report has a `- Waits on:`
 line, whichever file it cites. A BLOCKER without the line waits on nobody. Once
 its answer is recorded, under the item in `plan.md` or on the test plan's
 `answered:` line, it waits on nobody and chooses review, so the reviewer reads
-the answer and drops the line.
+the answer and drops the line, unless it has a counting `rejected` entry.
 
 The first row means the review read the plan and found no open BLOCKER, or a
 sign-off accepted it, and only the scan file is missing or short. A new review
@@ -143,7 +143,7 @@ count. Without this check, the person who fixed that input and ran this command
 to have the fix reviewed would get an agent edit to `plan.md` instead.
 
 On a `done` pass, the same check decides whether the last review missed
-anything. So on the three `N BLOCKER findings open` rows and the three `done`
+anything. So on every `N BLOCKER findings open` row and the three `done`
 rows, read `FEATURE_DIR/plan-review.md` and its `## Reviewed inputs` table
 before choosing. The scan row never runs this check, since a scan reviews
 nothing, and a changed input mustn't turn writing a missing scan section into a
@@ -229,7 +229,7 @@ An open BLOCKER that cites `test-plan.md` and not `plan.md` also means review,
 unless it waits on a person or has a counting `rejected` entry. Reviewing the
 same files again wouldn't change either of those. An open BLOCKER whose
 `Waits on` line now has its recorded answer means review too, whichever file it
-cites.
+cites, unless it has a counting `rejected` entry.
 A finding carried from the testing review cites `test-plan.md` in its
 evidence (section 4), so an open one routes the same way.
 A revise run can't clear a BLOCKER about the test plan alone, so without this

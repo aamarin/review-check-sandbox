@@ -55,9 +55,11 @@ say who gave the answer and where. The
 
 The ID is the `Escalations` entry the item points to, or the finding's ID when
 it points to none. Never write it under `Escalations`, since the testing review
-reads that section and would be out of date. For the place, name something a
-later reader can find, such as an issue comment or "the conversation on
-2026-12-16", and never "this session". If an
+reads that section and would be out of date. For the place, prefer an issue
+comment from the maintainer's own account, since the post-code testing review
+reads the answer where the line says it was given. It can't read a
+conversation, so it asks the maintainer to confirm an answer given only there.
+Name a conversation by its date, and never write "this session". If an
 escalation has no item in `plan.md`, write only its `answered:` line. Once the
 answer is recorded under the item, run `/plan-review`, which reads the answer,
 and then `/speckit.tasks` again.
