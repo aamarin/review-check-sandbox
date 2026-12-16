@@ -311,6 +311,7 @@ def worktree_guard(stdin_text: str | bytes) -> int:
     if (
         "gh" in lowered or "merge" in command or "sign" in command
         or "approve" in command or "accept" in unquoted or "arch" in unquoted
+        or "authorize" in unquoted
         or ("wfctl" in unquoted.lower() and any(c in command for c in "$`{"))
         # `$'\x77fctl'` spells any word in escapes the guard decodes.
         or "$'" in command

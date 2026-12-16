@@ -2897,6 +2897,9 @@ def _capped_remedy(coverage: _review.HeadCoverage) -> str:
     """
     if first := _first_capped_alone(coverage):
         return f"  {_review.first_sign_off_hint(first)}"
+    # Every place offers the same choices, since the delivery is the issue's.
+    for place in coverage.places.values():
+        return place.choices
     return REVIEW_CAPPED_REMEDY
 
 
@@ -2925,7 +2928,7 @@ def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
     capped = (
-        f"{groups} {used} {coverage.cap} review rounds; auto-approve ends the review "
+        f"{groups} {used} {coverage.limit or coverage.cap} review rounds; auto-approve ends the review "
         "with wfctl review agent-sign-off"
     )
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
@@ -2938,7 +2941,10 @@ def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
     if coverage.cap == 0:
         return "review.rounds is 0, so a person has to sign off"
     groups = ", ".join(coverage.capped)
-    if len(coverage.capped) == 1:
+    if coverage.places:
+        said = "; ".join(place.line(group) for group, place in coverage.places.items())
+        reason = f"{said}, so a person has to decide what happens next"
+    elif len(coverage.capped) == 1:
         reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
     else:
         reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"

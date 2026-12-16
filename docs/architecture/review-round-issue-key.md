@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded
 diagram: data-flow
 ---
 
@@ -148,3 +148,4 @@ an arrow ending in x is a claim wfctl doesn't accept from the agent.
 - 2026-10-27  proposed    — #666 level 2, after Andre chose one count per issue shared by every branch that names it
 - 2026-10-27  accepted    — Session on #666, 2026-10-27: approved one shared round count per issue, then reviewed the record in chat
 - 2026-10-27  proposed    — #666, after the Codex review on #673 found stacked branches would share coverage; only the round count stays shared
+- 2026-12-15  superseded  — by `review-rounds-per-delivery` (#1207); rounds are counted for each delivery, and a branch name still can't reset them
