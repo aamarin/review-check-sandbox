@@ -320,6 +320,19 @@ def test_a_measurement_holding_an_old_review_run_is_uncertain(measured: Measured
     assert measured.summary().get("uncertain") is True
 
 
+def test_the_saved_report_says_when_a_measurement_is_uncertain(measured: Measured) -> None:
+    """`wfctl store specs` pushes `measurement.md`, and its reader never sees what
+    the command printed, so the figures looked certain there."""
+    _run_record(measured.state, "a" * 40, 2)
+    measured.run()
+    assert UNCERTAIN not in (measured.folder / "measurement.md").read_text()
+    (measured.state / "reviews").rename(measured.shared / "reviews")
+
+    measured.run()
+
+    assert UNCERTAIN in (measured.folder / "measurement.md").read_text().splitlines()
+
+
 @pytest.mark.parametrize("head, minute", [("a" * 40, 5), ("c" * 40, 2)], ids=["start", "head"])
 def test_the_branchs_own_run_is_certain_beside_an_old_one_of_the_same_number(
         measured: Measured, head: str, minute: int) -> None:

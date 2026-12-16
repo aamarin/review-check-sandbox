@@ -344,3 +344,134 @@ def test_a_round_started_during_the_sign_off_prompt_counts_after_it(
 
     assert result.exit_code == 0, result.output
     assert "round 2 of 4" in result.output
+
+
+# --- each round counts once, whatever the branch was named --------------------------
+
+
+def rename(shared: types.SimpleNamespace, worktree: str, *names: str) -> None:
+    for name in names:
+        git(shared.paths[worktree], "branch", "-m", name)
+
+
+def sign_off(shared: types.SimpleNamespace, worktree: str) -> None:
+    tip = git(shared.paths[worktree], "rev-parse", "HEAD")
+    signed = shared.run(worktree, "review", "sign-off", input=f"{tip[:7]}\n")
+    assert signed.exit_code == 0, signed.output
+
+
+@pytest.fixture
+def main_checkout(shared_worktrees: types.SimpleNamespace) -> types.SimpleNamespace:
+    """The main checkout on `scratch`. Only there can a branch that names no issue
+    run a review, and its folder holds both its runs and its tally."""
+    shared = shared_worktrees
+    shared.paths["main"] = shared.repo
+    git(shared.repo, "checkout", "-q", "-b", "scratch", shared.head)
+    return shared
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize(
+    "names", [["33-ccc"], ["scratch", "33-ccc"], ["one", "two", "33-ccc"], ["11-bbb"]],
+    ids=["another issue", "through no issue", "three names", "same issue"],
+)
+def test_a_rename_counts_the_old_rounds_once(
+    shared_worktrees: types.SimpleNamespace, names: list[str], layout: str,
+) -> None:
+    """The code review's finding. Each earlier name counted the old rounds again, so
+    a branch that had run no review was refused at 4 of 4 with 1 old round."""
+    old_rounds(shared_worktrees.folder, 1, layout)
+    rename(shared_worktrees, "11-aaa", *names)
+
+    result = shared_worktrees.run("11-aaa", "review", "start", "code")
+
+    assert result.exit_code == 0, result.output
+    assert "round 2 of 4" in result.output
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_rename_keeps_the_rounds_the_branch_ran_beside_the_old_ones(
+    shared_worktrees: types.SimpleNamespace, layout: str,
+) -> None:
+    """Counting the old rounds once can't give back a round the branch used. It has
+    2 old rounds and 1 of its own here, so one is left."""
+    held = old_rounds(shared_worktrees.folder, 2, layout)
+    first = shared_worktrees.run("11-aaa", "review", "start", "code")
+    assert "round 3 of 4" in first.output
+    rename(shared_worktrees, "11-aaa", "33-ccc")
+
+    last = shared_worktrees.run("11-aaa", "review", "start", "code")
+    refused = shared_worktrees.run("11-aaa", "review", "start", "code")
+    coverage = _review.pending_at_head(
+        shared_worktrees.use("11-aaa"), "33-ccc", for_status=True)
+
+    assert last.exit_code == 0, last.output
+    assert "round 4 of 4" in last.output
+    assert refused.exit_code == 1, refused.output
+    assert "code has run 4 of 4 rounds" in refused.output
+    lines = refused.output.splitlines()
+    assert f"  2 of these rounds are from an older wfctl and name no branch: {held}" in lines
+    assert "  1 of them ran while this branch was named 11-aaa" in lines
+    assert coverage.capped == ("code",)
+
+
+@pytest.mark.parametrize("ran, then", [(0, "round 3 of 4"), (1, "round 4 of 4")])
+def test_a_sign_off_before_a_rename_adds_no_old_round_twice(
+    main_checkout: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ran: int, then: str,
+) -> None:
+    """A start or a sign-off copies the old rounds into the tally of a branch that
+    names no issue. That tally is in the branch's own folder, so leaving out only
+    the top folder would still count them twice after the rename."""
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    old_rounds(main_checkout.folder, 2, "both")
+    for _ in range(ran):
+        assert main_checkout.run("main", "review", "start", "code").exit_code == 0
+    sign_off(main_checkout, "main")
+    rename(main_checkout, "main", "44-ddd")
+
+    result = main_checkout.run("main", "review", "start", "code")
+
+    assert result.exit_code == 0, result.output
+    assert then in result.output
+
+
+def test_a_sign_off_after_a_rename_opens_one_window(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sign-off ends the old rounds and the ones run under the earlier name, and
+    moving the old files afterwards opens nothing more."""
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    shared = shared_worktrees
+    old_rounds(shared.folder, 2, "both")
+    assert shared.run("11-aaa", "review", "start", "code").exit_code == 0
+    rename(shared, "11-aaa", "33-ccc")
+    sign_off(shared, "11-aaa")
+    for name in ("rounds", "reviews"):
+        shutil.move(shared.folder / name, shared.folder.parent / f"moved-{name}")
+    commit(shared.paths["11-aaa"], "later")
+
+    started = [shared.run("11-aaa", "review", "start", "code") for _ in range(5)]
+
+    assert [r.exit_code for r in started] == [0, 0, 0, 0, 1], started[-1].output
+    assert "round 4 of 4" in started[3].output
+
+
+def test_a_rename_brings_neither_auto_approve_nor_a_sign_offs_rounds(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Counting fewer rounds after a rename can't come from an approval that moved
+    with the branch. With 4 old rounds, only the sign-off had opened more."""
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    shared = shared_worktrees
+    old_rounds(shared.folder, 4, "both")
+    assert shared.run("11-aaa", "auto-approve", "on").exit_code == 0
+    sign_off(shared, "11-aaa")
+    rename(shared, "11-aaa", "33-ccc")
+    commit(shared.paths["11-aaa"], "later")
+
+    status = shared.run("11-aaa", "status", "--json")
+    refused = shared.run("11-aaa", "review", "start", "code")
+
+    assert json.loads(status.output)["auto_approve"] is False
+    assert refused.exit_code == 1, refused.output
+    assert "code has run 4 of 4 rounds" in refused.output
