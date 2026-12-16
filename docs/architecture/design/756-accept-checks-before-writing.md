@@ -39,7 +39,7 @@ The accept command runs in this order:
 
 1. It checks every named record, even after one fails, so the user sees every failing record in one run. A name given twice counts once. The check also refuses an accepted record named after the one that supersedes it, since it would already be superseded when its turn came.
 2. If any record fails, it prints that nothing was accepted and exits 1.
-3. Otherwise, it writes the records in the order they were named. Before each write, it reads the records again to check whether the older record still needs to be marked superseded. The result is the same as accepting them one at a time.
+3. Otherwise, it writes the records in the order they were named. Before each write, it reads the records again to check whether the older record still needs to be marked superseded. The result is the same as accepting them one at a time. If the text or any drawing of the record being written changed after the check, the write fails, since wfctl accepts only the version it checked.
 4. It ends with the count, such as `2 of 2 accepted`.
 
 If a write fails, the command stops there and exits 1. It lists the accepted and outstanding records, then prints the command that accepts only the outstanding ones. Running the original command again is also safe. If any of its records was accepted, it refuses and writes nothing. If none was, it starts over.
@@ -72,7 +72,8 @@ The decision has one more function and one more arrow than the baseline. In the 
 - A write that fails on the second of three records reports one accepted and two outstanding. The command it prints then accepts those two, and each record's `Log` has one new `accepted` line.
 - A run that names a record and the one that supersedes it leaves the same files as two separate accepts in that order.
 - A run that names an amended record after the one that supersedes it leaves both files unchanged.
-- The tests for `check-accept` and `agent-accept` still pass unchanged.
+- If the second record's text or drawing changes after its check, the run accepts the first, leaves the second unaccepted with the edit still in it, and says that the second changed.
+- The tests for `check-accept` and `agent-accept` still pass, except the ones that use `--agreed`, since this change removes that option.
 
 ## Log
 
