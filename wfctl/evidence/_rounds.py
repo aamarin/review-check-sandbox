@@ -408,7 +408,8 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     if missing:
         raise FindingsRefused([f"{name} has no entry" for name in missing])
     path.parent.mkdir(parents=True, exist_ok=True)
-    rewritten = {number} | {n for n, _, other in rounds if any(e["id"] in elsewhere for e in other["entries"])}
+    rewritten = {number} | {n for n, _, other in rounds if any(
+        e["id"] in elsewhere and not e.get("withheld") for e in other["entries"])}
     vouched = {n for n in rewritten if listed.get(n)} | ({number} if current is None else set())
     if review == PLAN:
         # Every number goes on the list before any round is written, and a round
