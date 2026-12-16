@@ -68,6 +68,7 @@ The control covers only the pushes wfctl makes. It doesn't stop another program 
 10. (I8) A pinned state dir or a link puts the private folder inside the state repository: `WFCTL_STATE_DIR=$XDG_STATE_HOME`
 11. (I13) A push address lacks commits that hold old reports, so pushing the rest of the state would send them too: `git remote set-url --add --push origin https://github.com/o/public.git`
 12. (I14) The push addresses, or git's rules for rewriting them, change after wfctl checks them: `git config url.https://github.com/o/public.git.pushInsteadOf https://github.com/o/private.git`
+13. (I15) A submodule of the state repository holds reports, and git's settings tell a push to send the submodule's commits too: `git config push.recurseSubmodules on-demand`
 
 ### Accepts
 
@@ -78,6 +79,7 @@ The control covers only the pushes wfctl makes. It doesn't stop another program 
 5. (S1) The agent fakes GitHub's answer, using its own `gh` or an SSH setting that sends `github.com` to another host: `PATH=./fake:$PATH wfctl store state`
 6. (I11) A collaborator reads the reports, or the owner makes the repository public after the push: `gh repo edit --visibility public`
 7. (I12) `wfctl store specs` pushes plan review and testing review reports, which are kept in the spec folder: `wfctl store specs`
+8. (I16) A program you've set up for git, such as a login helper, a password program, ssh, or a hook, writes a remote's address to your terminal during a store: `git config credential.helper <your program>`
 
 I9 is a known limit, because wfctl can't check a push that another program makes. Reports are in the state repository because wfctl copied them while sync was allowed, or because an older wfctl wrote them there. With sync off, new reports never enter the state repository, so the script has no new ones to push. With sync on, the script can push the copies to a remote that has since become public. The maintainer knew about this limit when they approved the behavior.
 
@@ -88,6 +90,8 @@ T1, E3, and S1 take deliberate steps, and wfctl can't stop a program that runs a
 I11 is the user's choice, since they control who can read the repository. wfctl can't take back a report once it's pushed.
 
 I12 is outside #1175, which covers review runs. Those reports are already stored with the specs, so this change exposes nothing new. The finding records that #1182 adds to the spec folder leave out a security finding's details, as `finding-records-beside-reports.md` requires.
+
+I16 exposes a remote's address, which can hold a password, rather than a report. Git gives these programs the address whenever you use it, with or without wfctl. An earlier version gave everything the store started no terminal. As a result, Ctrl-C didn't reach git, and a signing key couldn't ask for its password. The address shows only on your own terminal, so it matters most when that terminal is shared or recorded. wfctl never prints it or saves it. The maintainer accepted this on 2026-12-16.
 
 ### Must let through
 
@@ -130,14 +134,18 @@ wfctl also determines which checkout wrote a report, from the marks. The path ca
 6. Files built from a report move with it: the copy kept before a format fix, `findings.json`, and the brief for the next round. `run.json` stays in the state dir, since it lists only the reviewers and the commits. `wfctl relay`, `wfctl measure`, `wfctl review check`, and `wfctl review findings` use the new location.
 7. A wfctl command saves each held finding in the private folder. Previously, the agent told the maintainer in the conversation and wrote the details nowhere.
 8. wfctl adds a `.gitignore` at the top of the private folder that ignores everything below it, so a dotfiles repository at `$HOME` doesn't commit the reports.
-9. The state store never prints a remote's address or git's own error. An address can hold a password anywhere, and git, ssh, or a hook can repeat it in a changed form, so no search of the text is sure to find it. The store names the remote or the push address's position, such as `push address 2 of 3 for origin`, and gives the cause from a fixed list. If it can't tell the cause, it says so and names a command the user can run in their own terminal. Nothing the store starts gets a terminal either, since a password program, a login helper, ssh, or a hook can write the address there directly. In a partial clone, git downloads a file it lacks from the address in its config. The store doesn't allow that, for the trunk's `wfctl.json` or for the state repository, and names the command that downloads it. The trade-off is that the user looks up the address and git's error themselves, and that a signing key or a hook that asks a question on the terminal fails. The maintainer decided on 2026-12-16 that the store prints no address and no error from git.
+9. The state store never prints a remote's address or git's own error. An address can hold a password anywhere, and git, ssh, or a hook can repeat it in a changed form, so no search of the text is sure to find it. The store names the remote or the push address's position, such as `push address 2 of 3 for origin`, and gives the cause from a fixed list. If it can't tell the cause, it says so and names a command the user can run in their own terminal. The trade-off is that the user looks up the address and git's error themselves. This covers what wfctl prints, and git's own question for a login, which wfctl turns off. It doesn't cover the programs you've set up for git, as I16 says. They keep the terminal, so a signing key or a hook can still ask you a question. The maintainer decided on 2026-12-16 that the store prints no address and no error from git.
 10. A store run from the trunk's own checkout keeps the reports local, because wfctl can't tell that checkout from E2. `security-findings-filing-opt-in.md` has the same limit.
 11. Some ordinary files are no longer backed up, because their path looks like a report's. These are source files saved from a removed worktree's `reviews` folder, and the handoff and other state of a project or branch with `reviews` or `held-findings` in its name, such as `reviews/x`. The reports of such a branch still sync if every check passes. The maintainer accepted this on 2026-12-16, since a file that stays can still be sent and a pushed report can't be taken back.
 12. If you copy or rename a report into a folder with another name, wfctl can't recognize it and pushes it with the rest of the state. No wfctl command does this.
 13. If a mark is missing or names another checkout, the reports stay. Moving a checkout to another disk changes its ID, so the reports it wrote before the move stay too.
+14. Only the store's own fetch and push can use the network, and they go only to an address it has checked. Every other git call is offline, for two reasons. In a partial clone, git downloads a file it lacks in the middle of an ordinary call. `git add` also looks inside a submodule, which can do the same from its own remote. This has three costs:
+    1. If the project is a partial clone that lacks the trunk's `wfctl.json`, reports stay on the machine until you run the command wfctl names.
+    2. The store refuses a state repository that is itself a partial clone, and says how to convert it.
+    3. A hook that runs while the store commits or rebases can't fetch or push with git. A pre-push hook still can.
 
 ## Log
 
 - 2026-12-15  proposed    — #1175: the maintainer limited report sync to one push address, and the rest of the state is pushed only if wfctl can establish that no report goes with it
 - 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review: reports sync to one verified push address · drawing drawings/review-report-single-destination-data-flow.svg sha256:158f9e9f2b7c
-- 2026-12-16  amended     — #1175: says how wfctl tells a report by its path and whose it is by the marks, names the ordinary files that stay, and says the store prints no address and no error from git, and gives what it starts no terminal. The decision and the threat model don't change
+- 2026-12-16  amended     — #1175: says how wfctl tells a report by its path and whose it is by the marks, names the ordinary files that stay, says the store prints no address and no error from git, and keeps every call but its own fetch and push off the network. The threat model adds I15, which is caught, and I16, which the maintainer accepted. The decision doesn't change

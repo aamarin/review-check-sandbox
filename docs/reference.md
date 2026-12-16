@@ -507,6 +507,20 @@ can't tell the cause, it says so and names a git command that shows the error
 and sends nothing. Run it in your own terminal, so a password in the error
 doesn't end up in an agent's log.
 
+Git gives the address to the programs you've set up for it, such as a login
+helper, ssh, or a hook. During a store they can still write it to your terminal,
+as they can whenever you run git yourself.
+
+Only the store's own fetch and push use the network, and they go only to an
+address it has checked. This has three effects:
+
+1. A hook that runs while the store commits or rebases can't fetch or push with
+   git. A `pre-push` hook still can.
+2. The store doesn't push a submodule's commits.
+3. The store refuses a state repository that's a partial clone, one made with
+   `git clone --filter`, since git downloads its missing files on its own. The
+   line it prints says how to convert the repository.
+
 If you move a checkout to another disk, its ID changes. The reports it wrote
 before the move then stay on the machine.
 

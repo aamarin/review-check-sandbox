@@ -65,8 +65,8 @@ LOCAL = _causes(
     (r"^fatal: Unable to create '.*': Permission denied$",
      "git can't write to the state repository, so check the permissions of its `.git` folder"),
     (r"^fatal: transport '.*' not allowed$",
-     "the state repository is a partial clone without a file the store needs, so run `git fetch "
-     "--refetch --no-filter` in it"),
+     "git, or a hook it ran, tried to use the network, and wfctl allows that only for its own "
+     "fetch and push, so check the state repository's hooks and submodules"),
     (r"^error: No such remote '",
      "the remote in the branch's upstream isn't set up, so set the upstream again"),
 )

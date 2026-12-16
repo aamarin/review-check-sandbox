@@ -195,13 +195,14 @@ def test_every_trunk_read_is_offline(env: Env) -> None:
     assert calls and [call for call in calls if not call.startswith("|")] == []
 
 
-def test_every_call_in_a_store_is_offline_or_in_a_checked_repository(env: Env) -> None:
-    """Outside the state repository, nothing needs the network. Inside it, git
-    downloads nothing by itself, since the store has refused a partial clone by
-    then. No call lets git ask for a login (C94 to C96)."""
+def test_only_the_stores_own_fetch_and_push_can_use_the_network(env: Env) -> None:
+    """Git can download a file in the middle of any other call, and no call lets
+    it ask for a login (C94 to C96)."""
     env.sync()
     env.review()
     env.handoff()
+    with env.elsewhere() as other:
+        (other / "theirs.txt").write_text("x\n")
     log = env.tmp / "calls"
 
     stored = env.store(PRIVATE, wrapper=(
@@ -210,8 +211,12 @@ def test_every_call_in_a_store_is_offline_or_in_a_checked_repository(env: Env) -
     assert stored.code == 0, stored.text
     calls = [line.split("|", 2) for line in log.read_text().splitlines()]
     assert [call for call in calls if call[0] != "0"] == []
-    online = [args for _, protocols, args in calls if protocols == "any"]
-    assert online and [a for a in online if not a.startswith(f"-C {env.state} ")] == []
+    online = [args.removeprefix(f"-C {env.state} ").split() for _, protocols, args in calls
+              if protocols]
+    assert {args[0] for args in online} == {"ls-remote", "fetch", "push"}
+    for args in online:
+        assert any(a.startswith("wfctl-") for a in args), args
+        assert args[0] == "ls-remote" or "--no-recurse-submodules" in args, args
 
 
 @pytest.mark.real_remote
@@ -342,16 +347,44 @@ def test_a_fetch_doesnt_contact_a_submodules_remote(
     assert server.visits == [], stored.text
 
 
-def test_a_commit_hook_keeps_the_network_in_an_ordinary_repository(env: Env) -> None:
-    """A user's hook can push or fetch by itself. A control for C94 and C96."""
-    hook = env.state / ".git" / "hooks" / "post-commit"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text(f'#!/bin/sh\necho "${{GIT_ALLOW_PROTOCOL-unset}}" > "{env.tmp}/allowed"\n')
-    hook.chmod(0o755)
+@pytest.mark.real_remote
+@pytest.mark.parametrize("missing", ["HEAD", "HEAD^{tree}"], ids=["commit", "tree"])
+def test_a_submodule_that_lacks_a_file_contacts_nothing(
+    env: Env, server: Server, submodule: Path, missing: str,
+) -> None:
+    """`git add` looks inside a submodule, and a partial clone there downloads
+    what it lacks from its own remote (C99)."""
+    inside = env.state / "old"
+    lacks(inside, git(inside, "rev-parse", missing), server.address)
+    env.handoff()
+
+    stored = env.store()
+
+    assert server.visits == []
+    assert "check the state repository's hooks and submodules" in stored.text
+
+
+@pytest.mark.parametrize("allowed", [None, "file"])
+def test_the_stores_own_calls_keep_the_users_protocols(
+    env: Env, monkeypatch: pytest.MonkeyPatch, allowed: str | None,
+) -> None:
+    """The user can limit git to some protocols, and the store's offline setting
+    uses the same variable. A commit hook sees the store's, and a push hook the
+    user's (C96)."""
+    monkeypatch.delenv("GIT_ALLOW_PROTOCOL", raising=False)
+    if allowed:
+        monkeypatch.setenv("GIT_ALLOW_PROTOCOL", allowed)
+    for name in ("post-commit", "pre-push"):
+        hook = env.state / ".git" / "hooks" / name
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f'#!/bin/sh\necho "${{GIT_ALLOW_PROTOCOL-unset}}" > "{env.tmp}/{name}"\n')
+        hook.chmod(0o755)
     env.handoff()
 
     assert env.store().code == 0
-    assert (env.tmp / "allowed").read_text() == "unset\n"
+    assert (env.tmp / "post-commit").read_text() == "\n"
+    assert (env.tmp / "pre-push").read_text() == f"{allowed or 'unset'}\n"
+    assert os.environ.get("GIT_ALLOW_PROTOCOL") == allowed
 
 
 # --- Ctrl-C -----------------------------------------------------------------------------

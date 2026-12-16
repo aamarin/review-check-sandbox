@@ -6,8 +6,9 @@ import json
 import os
 import re
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import NamedTuple
 
 from ._manifest import load_manifest
@@ -976,6 +977,35 @@ def without_git_location(env: Mapping[str, str]) -> dict[str, str]:
     `rev-parse --show-toplevel` still names the folder, so a check on the top
     folder passes while every later call reads and writes the other one."""
     return {k: v for k, v in env.items() if k not in _GIT_LOCATION_VARS}
+
+
+@contextmanager
+def offline_git() -> Iterator[dict[str, str]]:
+    """Keep every git call inside the block off the network, and give the
+    environment as it was outside.
+
+    In a partial clone, any call that reads an object can download it, from the
+    address in the config, and ask for a login on the way. The setting goes in
+    this process's environment, so each call inherits it, including one added
+    later or made by another module. An option passed to each call was missed on
+    a call nobody expected to read an object (#1175).
+
+    An empty `GIT_ALLOW_PROTOCOL` refuses every transport, and git reads it
+    before any `protocol.*` setting. The messages are in English, since the
+    refusal is recognized by its words. Not for use while another thread starts
+    programs, since they share the environment.
+    """
+    before = dict(os.environ)
+    ours = {"GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+    os.environ.update(ours)
+    try:
+        yield before
+    finally:
+        for key in ours:
+            if key in before:
+                os.environ[key] = before[key]
+            else:
+                os.environ.pop(key, None)
 
 
 def _trusted_env() -> dict[str, str]:

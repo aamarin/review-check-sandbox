@@ -107,7 +107,7 @@ class GitFailed(ReviewError):
     def __init__(self, command: tuple[str, ...], detail: str) -> None:
         super().__init__(f"git {command[0]} failed: {detail}")
         self.command = command
-        # Git says this when `offline` stopped a download.
+        # Git says this when `core.offline_git` stopped a download.
         self.needs_download = bool(re.search(r"^fatal: transport '.*' not allowed$", detail, re.M))
 
 
@@ -197,7 +197,6 @@ def _git(
     answers: tuple[int, ...] = (0,),
     honor_grafts: bool = False,
     encoding: str | None = None,
-    offline: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run git in `repo_root`. An exit code outside `answers` is an error.
 
@@ -215,15 +214,8 @@ def _git(
     call that asks git which grafts file a reviewer's git reads.
 
     Output is decoded with the locale's encoding unless `encoding` names one.
-
-    `offline` refuses every transport. In a partial clone, git downloads a file
-    it lacks, and it can then ask for a password on the terminal, with the
-    remote's address in the question. Turning the question off isn't enough,
-    since a password program or a login helper can write to the terminal too.
     """
     env = dict(os.environ) if honor_grafts else {**os.environ, "GIT_GRAFT_FILE": _NO_GRAFTS}
-    if offline:
-        env |= {"GIT_ALLOW_PROTOCOL": "", "LC_ALL": "C"}
     r = subprocess.run(
         ["git", "--no-replace-objects", *args],
         cwd=repo_root, capture_output=True, text=True, encoding=encoding,
@@ -339,7 +331,7 @@ class ReviewTrunk:
 
 
 def _read_config_at(
-    repo_root: Path, ref: str, timeout: float | None, offline: bool = False,
+    repo_root: Path, ref: str, timeout: float | None,
 ) -> tuple[dict[str, object] | None, str | None]:
     """`wfctl.json` as it is on `ref`, and why it couldn't be read.
 
@@ -350,7 +342,7 @@ def _read_config_at(
     """
     listed = _git(
         repo_root, "ls-tree", "--name-only", ref, "--", _review_config.CONFIG_PATH,
-        timeout=timeout, offline=offline,
+        timeout=timeout,
     ).stdout.strip()
     if not listed:
         return None, None
@@ -361,7 +353,7 @@ def _read_config_at(
     try:
         text = _git(
             repo_root, "show", f"{ref}:{_review_config.CONFIG_PATH}",
-            timeout=timeout, encoding="utf-8", offline=offline,
+            timeout=timeout, encoding="utf-8",
         ).stdout
     except UnicodeDecodeError:
         return None, "it isn't UTF-8"
@@ -386,7 +378,6 @@ def _origin_fetches_every_branch(repo_root: Path, timeout: float | None) -> tupl
 
 def review_trunk(
     repo_root: Path, timeout: float | None = None, *, branch: str | None = None,
-    offline: bool = False,
 ) -> ReviewTrunk:
     """The trunk reviews measure against, read from `wfctl.json` on the
     repository's default branch rather than the branch under review.
@@ -424,7 +415,7 @@ def review_trunk(
     where = f"wfctl.json on {default}"
     warnings: list[str] = []
     used = default
-    data, reason = _read_config_at(repo_root, f"refs/remotes/{default}", timeout, offline)
+    data, reason = _read_config_at(repo_root, f"refs/remotes/{default}", timeout)
     if reason is not None:
         warnings.append(f"can't read wfctl.json on {default} ({reason}); wfctl reviews against {short}")
     elif data is not None and core.TRUNK_KEY in data:
@@ -464,7 +455,6 @@ def trunk_refs(
     *,
     branch: str | None = None,
     trunk: str | None = None,
-    offline: bool = False,
 ) -> list[str]:
     """The trunk branch on `origin` and its local branch, each when it exists,
     by full ref name.
@@ -513,7 +503,7 @@ def trunk_refs(
         if not _has_ref(repo_root, ref, timeout):
             raise NoRemoteTrunk(trunk)
         return [ref]
-    found = review_trunk(repo_root, timeout, branch=branch, offline=offline)
+    found = review_trunk(repo_root, timeout, branch=branch)
     local = found.name.removeprefix("origin/")
     if branch is not None and local == branch:
         where = f"wfctl.json on {found.source}" if found.source else "wfctl.json"
@@ -537,7 +527,6 @@ def trunk_refs(
 
 def _trunk_config(
     repo_root: Path, timeout: float | None, branch: str | None, trunk: str | None = None,
-    offline: bool = False,
 ) -> tuple[str, str, dict[str, object] | None, str | None]:
     """The short name of the trunk ref `trunk_refs` returns first, the full
     ref, and `wfctl.json` as it is there, with why it couldn't be read.
@@ -545,9 +534,9 @@ def _trunk_config(
     That is the ref `commit_range` measures from, so the cap, the commands, and
     the commit range all come from the same trunk.
     """
-    ref = trunk_refs(repo_root, timeout, branch=branch, trunk=trunk, offline=offline)[0]
+    ref = trunk_refs(repo_root, timeout, branch=branch, trunk=trunk)[0]
     short = ref.removeprefix("refs/remotes/").removeprefix("refs/heads/")
-    data, reason = _read_config_at(repo_root, ref, timeout, offline)
+    data, reason = _read_config_at(repo_root, ref, timeout)
     return short, ref, data, reason
 
 
@@ -696,16 +685,24 @@ def trunk_allows(
     that prints a line only when the setting can't be used then says nothing to
     a user who never turned it on.
 
-    Every read is `offline`. The store asks from a removal hook, and its output
-    ends up in agent logs, so it can't start a download that asks for a login.
+    Nothing here uses the network. The store asks from a removal hook, and its
+    output ends up in agent logs, so it can't start a download that asks for a
+    login.
     """
+    with core.offline_git():
+        return _trunk_allows(repo_root, setting, timeout)
+
+
+def _trunk_allows(
+    repo_root: Path, setting: TrunkSetting, timeout: float | None,
+) -> TrunkAnswer:
     try:
         branch = _git(
-            repo_root, "branch", "--show-current", timeout=timeout, offline=True,
+            repo_root, "branch", "--show-current", timeout=timeout,
         ).stdout.strip()
         if not branch:
             return _untrusted(repo_root, setting, setting.detached, timeout)
-        found = review_trunk(repo_root, timeout, branch=branch, offline=True)
+        found = review_trunk(repo_root, timeout, branch=branch)
         if found.source is None:
             fetches_all = _origin_fetches_every_branch(repo_root, timeout)[0]
             return TrunkAnswer("unreadable", NO_DEFAULT_BRANCH if fetches_all else NARROW_FETCH)
@@ -720,7 +717,7 @@ def trunk_allows(
                 f"origin's default branch, {branch}, is the branch checked out; {setting.elsewhere}",
                 timeout,
             )
-        short, _, data, reason = _trunk_config(repo_root, timeout, branch, offline=True)
+        short, _, data, reason = _trunk_config(repo_root, timeout, branch)
     except GitFailed as e:
         if e.needs_download:
             return TrunkAnswer(
@@ -767,7 +764,7 @@ def _untrusted(
 ) -> TrunkAnswer:
     """The answer for a checkout that can't be trusted to name the trunk."""
     try:
-        data = _trunk_config(repo_root, timeout, None, offline=True)[2]
+        data = _trunk_config(repo_root, timeout, None)[2]
     except (ReviewError, subprocess.SubprocessError, OSError):
         data = None
     asked = data is not None and data.get(setting.key) is True

@@ -25,6 +25,7 @@ import secrets
 import socket
 import subprocess
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -102,11 +103,22 @@ _CREDENTIALS = re.compile(
 )
 
 
+_COMMAND = re.compile(r"`[^`]*`")
+
+
 def _clean(text: str) -> str:
     """`text` with the username and token taken out of every address. Git puts
     the address in its own errors, and what the store prints ends up in agent
-    logs."""
-    return _CREDENTIALS.sub("", text)
+    logs.
+
+    A branch name can read like an address. Taking part of one out of a command
+    would name another branch, so the line says the command was left out."""
+    def command(found: re.Match[str]) -> str:
+        if not _CREDENTIALS.search(found[0]):
+            return found[0]
+        return ("that git command (wfctl leaves it out, since a name in it could be read as a "
+                "login)")
+    return _CREDENTIALS.sub("", _COMMAND.sub(command, text))
 
 
 def _count(n: int, noun: str) -> str:
@@ -346,7 +358,7 @@ def _git_in(folder: str) -> Git:
     locale is set on this instance only, so the spec store's calls don't
     change. `strip_location` drops an inherited `GIT_DIR`, which would
     otherwise pass the top-folder check and send the commit elsewhere."""
-    git = Git(folder, strip_location=True, own_session=True)
+    git = Git(folder, strip_location=True)
     git.env = {**git.env, "LC_ALL": "C"}
     return git
 
@@ -379,22 +391,14 @@ class _Addresses(NamedTuple):
 _PLAIN_NAME = re.compile(r"[\w-][\w.-]*", re.ASCII)
 
 
-# The settings git gives a partial clone. The first is the older form.
-_PARTIAL = r"^(extensions\.partialclone|remote\..*\.promisor)$"
-
-
 class Run:
     """One store, collecting the values its line needs as the steps go."""
 
     def __init__(self, git: Git, path: str, top: str) -> None:
         self.git = git
-        # What a call to the remote runs with. In a partial clone every other
-        # call is offline. Git would otherwise download a file it lacks, from the
-        # address in the config, which the store hasn't checked.
-        self.network = git.env
-        if self("config", "--get-regexp", _PARTIAL).returncode == 0:
-            self.network = {**git.env, "GIT_NO_LAZY_FETCH": "1"}
-            git.env = {**git.env, "GIT_ALLOW_PROTOCOL": ""}
+        # The user's own `GIT_ALLOW_PROTOCOL`, for the calls that can use the
+        # network. `git` has it set to refuse every transport.
+        self.protocols: str | None = None
         self.path = path
         self.top = top
         self.files = 0
@@ -422,7 +426,6 @@ class Run:
         raw = subprocess.run(
             ["git", "-C", self.git.root, *args], capture_output=True, env=self.git.env,
             input=b"".join(os.fsencode(p) + b"\0" for p in given or ()),
-            start_new_session=True,
         )
         if raw.returncode:
             return subprocess.CompletedProcess(
@@ -438,7 +441,6 @@ class Run:
         done = subprocess.run(
             ["git", "-C", self.git.root, *args], capture_output=True,
             env={**self.git.env, **(env or {})}, input=os.fsencode(given),
-            start_new_session=True,
         )
         return subprocess.CompletedProcess(
             done.args, done.returncode, os.fsdecode(done.stdout), os.fsdecode(done.stderr),
@@ -456,10 +458,17 @@ class Run:
         So git gets a random name that no rule can match, and one setting that
         maps it to this address, which it applies once. The setting is in the
         environment, after any the user put there, so the address isn't in the
-        argument list. A call that times out reads as one that failed."""
+        argument list. A call that times out reads as one that failed.
+
+        A fetch or push can follow a submodule to that submodule's own remote,
+        which the store hasn't checked, so both are told not to."""
         _spec_store.check_remote(address)
+        if args[0] in ("fetch", "push"):
+            args = (args[0], "--no-recurse-submodules", *args[1:])
         name = f"wfctl-{secrets.token_hex(8)}:"
-        env = dict(self.network)
+        env = {k: v for k, v in self.git.env.items() if k != "GIT_ALLOW_PROTOCOL"}
+        if self.protocols is not None:
+            env["GIT_ALLOW_PROTOCOL"] = self.protocols
         at = int(env.get("GIT_CONFIG_COUNT") or 0)
         for i, key in enumerate(("insteadOf", "pushInsteadOf"), start=at):
             env[f"GIT_CONFIG_KEY_{i}"] = f"url.{address}.{key}"
@@ -469,7 +478,7 @@ class Run:
         try:
             done = subprocess.run(
                 command, capture_output=True, text=True, errors="replace", env=env,
-                timeout=NETWORK_TIMEOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+                timeout=NETWORK_TIMEOUT,
             )
             if done.returncode:
                 return _Explained(command, done.returncode, "", remote_failure(_said(done)))
@@ -545,7 +554,30 @@ def store_state(
     The run stops at the first outcome it reaches, and no outcome leaves a
     rebase in progress. `repo_root` and `branch` name the checkout the command
     runs in, and either is None outside one.
+
+    Only `Run.reach` can use the network. Every other call is offline, with no
+    exception for one that runs the user's hooks. `git add`, `commit`, and
+    `rebase` each look inside a submodule, and git downloads what a submodule
+    lacks from a remote the store knows nothing about. The cost is that a hook
+    can't fetch or push with git, unless it's the push hook.
     """
+    with core.offline_git() as outside:
+        return _store_state(repo_root, branch, lookup, outside)
+
+
+# The settings that make git treat a repository as a partial clone.
+_PARTIAL = r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"
+_REFUSED_PARTIAL = (
+    "the state repository is a partial clone, and git would download a file it lacks from an "
+    "address wfctl hasn't checked. Run `git fetch --refetch --no-filter` in it, then remove each "
+    "setting that `git config --get-regexp 'promisor|partialclone'` lists"
+)
+
+
+def _store_state(
+    repo_root: Path | None, branch: str | None, lookup: Lookup, outside: Mapping[str, str],
+) -> StateStoreResult:
+    """`store_state`, given the environment from `outside` its offline block."""
     start, allowed = _start_folder(repo_root, branch)
     path = str(start)
     if not start.is_dir():
@@ -561,6 +593,13 @@ def store_state(
         return StateStoreResult("foreign_repo", path=path, top=top)
 
     run = Run(_git_in(top), path, os.path.realpath(top))
+    partial = run("config", "--get-regexp", _PARTIAL)
+    if partial.returncode != 1:
+        return StateStoreResult(
+            "commit_failed", path=path, top=top,
+            reason=_reason(partial) if partial.returncode else _REFUSED_PARTIAL,
+        )
+    run.protocols = outside.get("GIT_ALLOW_PROTOCOL")
     run.names_projects = not os.environ.get(core.STATE_DIR_OVERRIDE) and _allowed(top, allowed[-1:])
     sync = ReportSync(run, repo_root, lookup)
     result = _store(run, repo_root, sync)

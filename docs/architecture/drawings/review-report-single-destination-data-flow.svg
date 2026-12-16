@@ -134,6 +134,8 @@
   <text x="720" y="546" text-anchor="middle" class="threat-code">I10</text>
   <circle cx="750" cy="542" r="12" class="threat-caught"/>
   <text x="750" y="546" text-anchor="middle" class="threat-code">I13</text>
+  <circle cx="720" cy="572" r="12" class="threat-caught"/>
+  <text x="720" y="576" text-anchor="middle" class="threat-code">I15</text>
   <path d="M885,580 V548" class="edge" marker-end="url(#arrow)"/>
   <text x="903" y="568" text-anchor="start" class="label">no check</text>
   <circle cx="868" cy="564" r="12" class="threat-accepted"/>
@@ -144,5 +146,8 @@
   <circle cx="405" cy="600" r="12" class="threat-accepted"/>
   <text x="405" y="604" text-anchor="middle" class="threat-code">I12</text>
   <text x="424" y="604" text-anchor="start" class="label">the spec folder is stored separately</text>
+  <circle cx="405" cy="632" r="12" class="threat-accepted"/>
+  <text x="405" y="636" text-anchor="middle" class="threat-code">I16</text>
+  <text x="424" y="636" text-anchor="start" class="label">your own git programs can show an address</text>
   <text x="20" y="670" class="caption">Review reports leave the machine only if the trunk allows it and GitHub confirms the only push address is private.</text>
 </svg>
