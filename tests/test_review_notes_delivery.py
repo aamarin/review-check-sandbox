@@ -548,22 +548,62 @@ def test_the_agents_sign_off_stops_at_the_first_line_it_cannot_write(
 # --- an authorization's own note -------------------------------------------------------
 
 
-def test_an_authorization_whose_note_fails_is_written_by_the_next_round(
-    repo: Path, monkeypatch: pytest.MonkeyPatch,
+EITHER = pytest.mark.parametrize("form", [("rounds", "1", "--delivery", "1"), ("delivery", "2")])
+
+
+@EITHER
+def test_an_authorization_whose_note_fails_authorizes_nothing(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, form: tuple[str, ...],
 ) -> None:
-    """C36. The user already agreed, so the rounds apply here. Running the command
-    again would add them twice, and the message doesn't suggest it."""
-    commit(repo, "a")
+    """C36. The rounds used to be added with only a warning. GitHub reads the
+    notes alone, so it went on counting the agent's earlier sign-off, and the PR
+    could merge without the review the user had just asked for."""
+    evidence.grant_auto_approve(state(repo), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    assert sign(tip).exit_code == 0
+    before = record_path(repo).read_text()
+
     with monkeypatch.context() as patched:
         fail_at(patched, 0)
-        said = authorize("rounds", "2", "--delivery", "1")
-    assert "⚠ couldn't write the review note: disk full" in said
-    assert "The next completed round, or auto-approve's sign-off, writes it." in said
-    assert local_limit(repo) == 6
+        failed = run("review", "authorize", *form, *WHY)
 
-    round_of(repo, "security")
+    said = " ".join(failed.output.split())
+    assert failed.exit_code == 1
+    assert "✗ couldn't write the review note: disk full. Nothing was authorized" in said
+    assert "Run the command again" in said
+    assert record_path(repo).read_text() == before
 
-    assert added(1, 2) in lines_on(repo, head(repo))
+    authorize(*form)
+
+    assert set(_review.pending_at_head(repo, BRANCH).pending) == {"security", "code"}
+    assert run("check", "reviews").exit_code == 1
+
+
+@EITHER
+def test_rounds_that_cannot_be_saved_leave_a_note_that_asks_for_review(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, form: tuple[str, ...],
+) -> None:
+    """The note goes first, so a save that stops between the two asks for a review
+    too many rather than one too few, and the next run repeats no line."""
+    from wfctl.evidence import _deliveries
+
+    evidence.grant_auto_approve(state(repo), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    assert sign(tip).exit_code == 0
+
+    def full(*_: object) -> None:
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_deliveries, "write_atomic", full)
+        assert run("review", "authorize", *form, *WHY).exit_code == 1
+    assert run("check", "reviews").exit_code == 1
+
+    noted = lines_on(repo, tip)
+    authorize(*form)
+    assert lines_on(repo, tip) == noted
 
 
 def test_an_authorization_whose_note_is_not_sent_names_the_command_that_sends_it(
