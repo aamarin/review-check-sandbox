@@ -44,8 +44,9 @@ class SavedRound:
 @dataclass(frozen=True)
 class Section:
     """One review's section of the scan file. `at` is None when its heading
-    has no time wfctl can read. `complete` is whether it has a verdict and a
-    coverage row, and `ran` is False for a review that didn't run."""
+    has no time wfctl can read. `complete` is whether the file, up to the end of
+    this section, has the verdict and the coverage row `scan_reason` looks for.
+    `ran` is False for a review that didn't run."""
 
     at: datetime | None
     reviewed: str | None
@@ -271,12 +272,11 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
     for section in history.sections:
         # The scan mode writes a second section from the same report, and only
         # while the file has no complete one, as `scan_reason` reads it. After
-        # that, the same inputs mean another review.
-        if not section.ran:
-            continue
+        # that, the same inputs mean another review. A review that didn't run
+        # needs no round, but its section can be the complete one.
         copy = not whole and sections and section.reviewed and section.reviewed == sections[-1].reviewed
         whole = whole or section.complete
-        if not copy:
+        if section.ran and not copy:
             sections.append(section)
     began = good[start].at if start in good else None
     last = good[latest].at
@@ -396,19 +396,19 @@ def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
         return None, "scans/plan-review.md has a code block that never closes"
     found: list[Section] = []
     heading, reviewed, ran = None, None, True
-    body: list[str] = []
-    for line in [*_lines(text), "## end"]:
+    lines = [*text.splitlines(), "## end"]
+    for i in (i for i in unfenced(lines)[0] if not lines[i].startswith("    ")):
+        line = lines[i]
         if re.match(r"##?\s", line):
             if heading is not None:
                 found.append(Section(_minute(heading.removeprefix("## Review")), reviewed, heading,
-                                     _evidence.scan_text_reason("\n".join(body)) is None, ran))
+                                     _evidence.scan_text_reason("\n".join(lines[:i])) is None, ran))
             is_review = re.match(r"## Review\b", line)
-            heading, reviewed, ran, body = line.rstrip() if is_review else None, None, True, []
+            heading, reviewed, ran = line.rstrip() if is_review else None, None, True
         elif line.startswith("- Reviewed:") and reviewed is None:
             reviewed = line.removeprefix("- Reviewed:").strip()
         elif re.match(r"- Review type:\s*not run\b", line):
             ran = False
-        body.append(line)
     return tuple(found), ""
 
 
