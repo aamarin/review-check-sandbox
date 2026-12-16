@@ -752,7 +752,7 @@ def test_a_branch_called_reviews_sends_its_reports_and_nothing_else(env: Env) ->
     assert not [f for f in there if "bundle" in f or ".written-by" in f]
 
 
-@pytest.mark.parametrize("branch", ["a/reviews/b", "a/reviews", "feat/unsaved"])
+@pytest.mark.parametrize("branch", ["a/reviews/b", "a/reviews", "feat/unsaved", "reviews/x"])
 def test_a_branch_named_like_one_of_wfctls_folders_sends_its_own_reports(
     env: Env, branch: str,
 ) -> None:
@@ -767,6 +767,21 @@ def test_a_branch_named_like_one_of_wfctls_folders_sends_its_own_reports(
 
     assert result.exit_code == 0, report_line(result)
     assert sent(branch=branch) <= files_at(env.remote)
+
+
+def test_a_project_called_reviews_sends_its_own_reports(
+    env: Env, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its other state stays, and its reports still go through both checks
+    (C78, C87)."""
+    other = another_project(env, monkeypatch, "reviews")
+    other.sync()
+    other.review()
+
+    stored = other.store()
+
+    assert stored.code == 0, stored.text
+    assert sent(project="reviews") <= files_at(env.remote)
 
 
 # --- what the store says about the files that stay -------------------------------------------

@@ -329,13 +329,38 @@ UNSURE = [
     f"{PROJECT}/a/held-findings/b/session-summary.md",
     f"{PROJECT}/a/reviews/session-summary.md",
     f"{PROJECT}/{BRANCH}/unsaved/src/Reviews/index.ts",
-]
-# Files that aren't review files. The first part of a branch's name, and the
-# project's, can be `reviews`.
-ORDINARY = [
-    f"{PROJECT}/{BRANCH}/unsaved/src/x.py",
     "reviews/637-x/session-summary.md",
     f"{PROJECT}/reviews/x/session-summary.md",
+]
+ORDINARY = [
+    f"{PROJECT}/{BRANCH}/unsaved/src/x.py",
+    f"{PROJECT}/{BRANCH}/reviews/security/runs/001/run.json",
+    "shared/reviews/security/runs/001/run.json",
+    "reviews/sign-off.json",
+    "shared/session-summary.md",
+    "session-summary.md",
+]
+# Every place wfctl has kept a branch's state in this repository. The last four
+# come from a `WFCTL_STATE_DIR`, whose path has no project or branch.
+LAYOUTS = {
+    "default": f"{PROJECT}/{BRANCH}/",
+    "branch-with-a-slash": f"{PROJECT}/feat/x/",
+    "project-called-reviews": "reviews/637-x/",
+    "branch-called-reviews": f"{PROJECT}/reviews/x/",
+    "saved-from-a-worktree": f"{PROJECT}/{BRANCH}/unsaved/",
+    "pinned-at-the-top": "",
+    "pinned-one-folder-in": "shared/",
+    "pinned-two-folders-in": "shared/state/",
+    "pinned-deeper": "shared/state/of/mine/",
+}
+# What a review leaves in a branch's state.
+LEFT_BY_A_REVIEW = [
+    "reviews/security/runs/001/s1.md",
+    "reviews/security/runs/001/findings.json",
+    "reviews/security/runs/s1-scratch/probe.py",
+    "reviews/r1.md",
+    "Reviews/security/runs/001/s1.md",
+    "held-findings/001-3fa9c2.md",
 ]
 
 
@@ -346,6 +371,53 @@ def listed(*folders: str) -> list[str]:
             if n == 1 else
             f"{n} files stayed on this machine, because wfctl can't tell them from review findings:")
     return [f"ℹ {what}", *(f"  {folder}: 1 file" for folder in sorted(folders))]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize("left", LEFT_BY_A_REVIEW)
+@pytest.mark.parametrize(("sync", "answer"), [(False, PUBLIC), (True, PRIVATE)])
+def test_a_review_file_in_any_layout_is_never_sent(
+    env: Env, layout: str, left: str, sync: bool, answer: Visibility,
+) -> None:
+    """An earlier wfctl could leave a report anywhere `WFCTL_STATE_DIR` pointed,
+    so the rule has to hold for more than the folders wfctl uses today (C87)."""
+    path = LAYOUTS[layout] + left
+    env.sync(sync)
+    env.write(path)
+    handoff = env.handoff()
+
+    kept = env.store(answer)
+
+    assert kept.code == 0, kept.text
+    assert handoff in files_at(env.remote) and path not in ever_sent(env)
+    assert (env.state / path).exists()
+    assert kept.lines[1:3] == listed(os.path.dirname(path))
+
+    env.committed(path)
+    stopped = env.store(answer)
+
+    assert (stopped.lines[0], stopped.code) == (STOPPED, 1)
+    assert path in stopped.text and path not in ever_sent(env)
+
+
+@pytest.mark.parametrize("left", LEFT_BY_A_REVIEW)
+def test_a_review_file_in_a_dir_still_pinned_is_never_sent(
+    env: Env, monkeypatch: pytest.MonkeyPatch, left: str,
+) -> None:
+    """The same files while `WFCTL_STATE_DIR` is still set (C87)."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(env.state))
+    env.write(left)
+    env.write("session-summary.md")
+
+    kept = env.store(PUBLIC)
+
+    assert kept.code == 0, kept.text
+    assert "session-summary.md" in files_at(env.remote) and left not in ever_sent(env)
+
+    env.committed(left)
+
+    assert env.store(PUBLIC).code == 1
+    assert left not in ever_sent(env)
 
 
 @pytest.mark.parametrize("path", [*SENSITIVE, HELD, *AWKWARD])
@@ -400,8 +472,8 @@ def test_a_file_wfctl_cant_tell_from_a_report_stays_and_is_listed(
     be taken back. The usual line alone would say the remote has everything
     (C82)."""
     if events:
-        above = re.split("/(?:reviews|held-findings)/", path, flags=re.IGNORECASE)[0]
-        env.write(f"{above}/events.jsonl", "{}\n")
+        above = re.split("(?:^|/)(?:reviews|held-findings)/", path, flags=re.IGNORECASE)[0]
+        env.write(f"{above}/events.jsonl".removeprefix("/"), "{}\n")
     env.write(path)
     handoff = env.handoff()
 

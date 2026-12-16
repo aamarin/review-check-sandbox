@@ -7,6 +7,7 @@ lacks, so an old report can reach one that never had it.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -388,3 +389,74 @@ def test_a_store_that_cant_reach_an_address_prints_no_credential(env: Env) -> No
     assert "127.0.0.1" in stored.text
     assert SECRET not in stored.text and "someone" not in stored.text
     assert tip(env.remote) == before
+
+
+# Each holds a character that ends or splits an address, so git can take part of
+# the password for the host and print it alone. `qzkv` and `wjx2` are the halves.
+AWKWARD_ADDRESSES = [
+    *(f"https://someone:qzkv{c}wjx2@127.0.0.1:1/state.git" for c in "'\"/?#\\ @:,;)"),
+    "https://someone:qzkv':wjx2@127.0.0.1:1/state.git",
+    "https://someone:qzkv' wjx2@127.0.0.1:1/state.git",
+    "https://qzkv/wjx2@127.0.0.1:1/state.git",
+    "https://qzkv?wjx2@127.0.0.1:1/state.git",
+    "https://qzkv#wjx2@127.0.0.1:1/state.git",
+    "https://127.0.0.1:1/state.git?private_token=qzkvwjx2",
+    "https://127.0.0.1:1/state.git#qzkvwjx2",
+    "ssh://qzkv'wjx2@127.0.0.1:1/state.git",
+]
+
+
+def fetch_from(env: Env, address: str) -> None:
+    """The address is both where the store fetches and where it pushes."""
+    git(env.state, "config", "remote.origin.url", address)
+
+
+def upstream_is(env: Env, address: str) -> None:
+    """The branch names an address as its remote, so it's also in the upstream's
+    name."""
+    git(env.state, "config", "branch.main.remote", address)
+
+
+def push_only(env: Env, address: str) -> None:
+    push_to(env, address)
+
+
+def one_of_two(env: Env, address: str) -> None:
+    push_to(env, str(env.remote), address)
+
+
+@pytest.mark.real_remote
+@pytest.mark.parametrize("address", AWKWARD_ADDRESSES)
+@pytest.mark.parametrize("place", [push_only, fetch_from, upstream_is, one_of_two],
+                         ids=lambda f: f.__name__)
+@pytest.mark.parametrize("sync", [False, True])
+def test_no_part_of_an_awkward_password_is_printed(
+    env: Env, address: str, place: Callable[[Env, str], None], sync: bool,
+) -> None:
+    """The store once looked for a password by its shape alone, and some
+    passwords don't have it (C88). `Visibility` is private, so the reports get
+    as far as the push."""
+    if sync:
+        env.sync()
+        env.review()
+    place(env, address)
+    env.handoff()
+
+    stored = env.store(PRIVATE)
+
+    assert stored.code == 1, stored.text
+    for part in ("qzkv", "wjx2", "someone"):
+        assert part not in stored.text, stored.text
+
+
+@pytest.mark.real_remote
+def test_an_address_with_no_password_is_printed_whole(env: Env) -> None:
+    """The control: hiding every address would pass the cases above, and the user
+    couldn't tell which one failed (C88)."""
+    push_to(env, "https://127.0.0.1:1/a'b/state.git")
+    env.handoff()
+
+    stored = env.store()
+
+    assert "https://127.0.0.1:1/a'b/state.git" in stored.text
+    assert "Failed to connect" in stored.text or "refused" in stored.text

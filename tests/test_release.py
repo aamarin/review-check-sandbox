@@ -108,6 +108,9 @@ def test_a_removal_goes_ahead_when_the_reports_stay(env: Env) -> None:
     "https://hunter2@example.com/o/r.git",
     "ssh://hunter2@example.com/o/r.git",
     "hunter2@example.com:o/r.git",
+    "https://someone:it's-hunter2@example.com/o/r.git",
+    "https://someone:'hunter2'@example.com/o/r.git",
+    'https://someone:a"hunter2@example.com/o/r.git',
 ])
 def test_every_address_form_is_printed_without_its_user(address: str) -> None:
     """An address can carry a token in either place (C20)."""
