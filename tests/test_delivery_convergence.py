@@ -54,6 +54,24 @@ def test_the_checking_step_names_when_to_open_the_convergence_page(trigger: str)
     assert trigger in step
 
 
+def test_implementation_looks_for_held_work_before_the_first_task() -> None:
+    """In a walkthrough of #1183, the agent edited skill files while three
+    findings on them were open. `/speckit.implement` didn't point to the page
+    that says which work has to wait, so the agent never opened it."""
+    text = (_AGENTS / "commands" / "speckit.implement.md").read_text()
+    heading = "\n## Find the work that has to wait\n"
+    assert heading in text
+    start = text.index(heading)
+    assert start < text.index("\n## Read this feature's design records\n")
+    section = " ".join(text[start : text.index("\n## ", start + 1)].split())
+    page = "resolving-engineering-findings/references/delivery-convergence.md"
+    assert f"`.agents/skills/{page}`" in section
+    assert f"`../skills/{page}`" in section
+    assert "Before the first task, on every run" in section
+    assert "When something is unresolved" in section
+    assert "\n## When something is unresolved\n" in _CONVERGENCE.read_text()
+
+
 def test_every_known_finding_is_settled_before_another_review() -> None:
     """If a round starts with findings still open, its reviewers report the same
     ones again."""
