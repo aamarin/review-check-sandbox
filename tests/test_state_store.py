@@ -1810,7 +1810,7 @@ def test_a_push_beaten_by_another_machine_says_why_and_names_the_rebased_commit(
     result = _run()
 
     assert result.outcome == "push_failed", _lines(result)
-    assert "the remote has commits this machine doesn't have" in _lines(result)
+    assert "the remote changed while the store was running" in _lines(result)
     assert "(To " not in _lines(result)
     assert f"({_short(env.state)})" in _lines(result)
 

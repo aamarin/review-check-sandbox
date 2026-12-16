@@ -36,7 +36,9 @@ _PATHSPEC_VARS = (
 )
 
 
-RefusalCode = Literal["inside-state-repo", "not-ignored", "timed-out", "git-failed"]
+RefusalCode = Literal[
+    "inside-state-repo", "outside-private-folder", "not-ignored", "timed-out", "git-failed",
+]
 
 
 class PrivateFolderRefused(Exception):
@@ -71,7 +73,8 @@ def private_dir(repo_root: Path, branch: str, timeout: float | None = None) -> P
 
 def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
     """Create `folder`, the exact folder a private file is about to go in, or
-    raise `PrivateFolderRefused` when a repository could commit that file.
+    raise `PrivateFolderRefused` when a repository could commit that file or another
+    user could read it.
 
     The exact folder rather than the branch's, because a state repository or a
     link can sit anywhere below the branch's folder, and a check of the folder
@@ -90,6 +93,15 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
                 "Unset WFCTL_STATE_DIR, or remove the link that puts it there.",
                 "inside-state-repo",
             )
+    # Only the root is closed to other users, so a link out of it can lead to a
+    # folder they can read. The root itself can be a link, such as to another
+    # disk, since the mode is set on the folder it leads to.
+    if not real.is_relative_to(root):
+        raise PrivateFolderRefused(
+            f"a link takes the private folder for review reports out of {root}: {real}",
+            f"Remove the link. To keep the reports somewhere else, make {private_root()} the link.",
+            "outside-private-folder",
+        )
     _make(root)
     # Set on every use, since a folder someone restored or made by hand has
     # the umask's mode. Everything below is closed off by the root.

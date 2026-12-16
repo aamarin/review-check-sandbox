@@ -34,7 +34,7 @@ from wfctl._spec_store import NETWORK_TIMEOUT, Git
 from wfctl.evidence import is_sensitive
 from ._edits import restore_edits, saved_edits, set_edits_aside
 from ._protected import is_protected
-from ._git_errors import UNKNOWN, local_failure, remote_failure
+from ._git_errors import DIVERGED, UNKNOWN, local_failure, remote_failure
 from ._reports import ReportSync
 
 Outcome = Literal[
@@ -757,8 +757,10 @@ def _addresses(run: Run, remote: str) -> _Addresses | StateStoreResult:
         )
     return _Addresses(
         remote if run.named(remote) else "the remote",
-        fetch.stdout.strip(),
-        tuple(dict.fromkeys(line.strip() for line in push.stdout.split("\n") if line.strip())),
+        # A local path can end in a space, and without it the path can name the
+        # repository beside it (#1175).
+        fetch.stdout.removesuffix("\n"),
+        tuple(dict.fromkeys(line for line in push.stdout.split("\n") if line)),
     )
 
 
@@ -922,6 +924,12 @@ class _Outgoing:
                 )
         return None
 
+    def checked(self, address: str) -> str | None:
+        """The commit the address's branch held when the store checked it, "" for
+        no branch, or None when the history holds no report to check for."""
+        holds = self._holds.get(address)
+        return holds if isinstance(holds, str) else None
+
     def _read(self, address: str) -> str | subprocess.CompletedProcess[str]:
         """What the address's branch holds, or the call that couldn't say. A
         commit this machine doesn't have can't be compared with."""
@@ -1056,7 +1064,7 @@ def _send(
     # Pushing the checked commit rather than the branch closes the window
     # between the check and the push. `push.followTags` would also send an
     # annotated tag on that commit, outside `refs/heads/`.
-    stopped = _push(run, remote, addresses, f"{held}:{merge}")
+    stopped = _push(run, remote, addresses, outgoing, held, merge)
     if stopped is not None:
         return stopped
     _track(run, tracking, held)
@@ -1073,8 +1081,31 @@ def _changed(run: Run, remote: str, addresses: _Addresses) -> StateStoreResult |
     return run.result("addresses_changed") if now.push != addresses.push else None
 
 
+def _push_to(
+    run: Run, address: str, commit: str, merge: str, checked: str | None,
+) -> subprocess.CompletedProcess[str]:
+    """Push `commit` to `address`, only while its branch holds `checked`.
+
+    The user can take old reports out of the remote after the store checks it.
+    An ordinary push would put them back, since it's still a fast-forward. Git
+    compares the branch with the lease before it sends anything (#1175).
+
+    A lease also lets git replace commits the push doesn't build on, so the store
+    refuses that itself."""
+    lease = []
+    if checked is not None:
+        if checked:
+            kept = run("--no-replace-objects", "merge-base", "--is-ancestor", checked, commit)
+            if kept.returncode:
+                return _Explained([], 1, "", DIVERGED) if kept.returncode == 1 else kept
+        lease = [f"--force-with-lease={merge}:{checked}"]
+    return run.reach(
+        address, "push", "-q", "--no-follow-tags", *lease, _ADDRESS, f"{commit}:{merge}",
+    )
+
+
 def _push(
-    run: Run, remote: str, addresses: _Addresses, refspec: str,
+    run: Run, remote: str, addresses: _Addresses, outgoing: _Outgoing, commit: str, merge: str,
 ) -> StateStoreResult | None:
     """Push to each recorded address, or return the outcome that stopped it.
 
@@ -1085,7 +1116,7 @@ def _push(
         return changed
     failed: list[tuple[str, subprocess.CompletedProcess[str]]] = []
     for address in addresses.push:
-        pushed = run.reach(address, "push", "-q", "--no-follow-tags", _ADDRESS, refspec)
+        pushed = _push_to(run, address, commit, merge, outgoing.checked(address))
         if pushed.returncode:
             failed.append((address, pushed))
     if not failed:

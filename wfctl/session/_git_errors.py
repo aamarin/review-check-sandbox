@@ -22,6 +22,8 @@ def _causes(*rows: tuple[str, str]) -> tuple[tuple[re.Pattern[str], str], ...]:
 # Each pattern matches a whole line or its fixed start or end, since an address in
 # the middle of one can hold any words.
 _HTTP = r"^fatal: unable to access '.*': "
+# Also the reason the store gives when it finds this out itself.
+DIVERGED = "the remote has commits this machine doesn't have, so run `wfctl store state` again"
 REMOTE = _causes(
     (rf"{_HTTP}Could not resolve host|^ssh: Could not resolve hostname ",
      "the remote's host wasn't found, so check the network and the remote's address"),
@@ -44,7 +46,9 @@ REMOTE = _causes(
      r"|^ERROR: Repository not found\.$",
      "git found no repository there, so check the remote's address and what your login can see"),
     (r"^\s*! \[rejected\].* \((?:fetch first|non-fast-forward)\)$",
-     "the remote has commits this machine doesn't have, so run `wfctl store state` again"),
+     DIVERGED),
+    (r"^\s*! \[rejected\].* \(stale info\)$",
+     "the remote changed while the store was running, so run `wfctl store state` again"),
     (r"^\s*! \[remote rejected\] ",
      "the remote refused the push, so check its hooks and branch rules"),
 )

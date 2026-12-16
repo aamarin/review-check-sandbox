@@ -519,8 +519,10 @@ commits, counts, and the issue's number.
 
 `WFCTL_STATE_DIR` doesn't move the private folder. If a repository could commit
 a file there, such as a dotfiles repository that already tracks it, the command
-refuses, exits 1, and writes nothing. Reports from before this change stay in
-the state dir, and wfctl still reads them there.
+refuses, exits 1, and writes nothing. It also refuses if a link inside
+`wfctl-private` leads out of it, since other users could read the reports there.
+To keep them on another disk, make `wfctl-private` itself the link. Reports from
+before this change stay in the state dir, and wfctl still reads them there.
 
 `wfctl review hold --title "<one line>"` saves a security finding that the
 project doesn't let wfctl file. It reads the details from standard input, saves
@@ -605,6 +607,10 @@ such as a report an older wfctl committed, the store pushes nothing, whatever
 the setting says. It names the project and a path, and exits 1. wfctl doesn't
 rewrite your commits, so removing the files from them is up to you. If you push
 the commits without wfctl, the reports go with them. Turning the setting off doesn't take back reports already pushed.
+
+If you take old reports out of the remote while a store is running, the store
+refuses that push and tells you to run it again. The next run finds the reports
+in your local history and stops, as above.
 
 ### Overriding the panel on one machine (`wfctl config review`)
 

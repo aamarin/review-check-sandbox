@@ -44,8 +44,8 @@ when this drawing stops matching it. See **Staleness** below.
    │ ┌ session/ ────────────────────────────────────────────────┐ │
    │ │ _session 247   _session_report 431   _archive 539        │ │
    │ │ _restart 751   _issue_check 295   _spec_copy 173         │ │
-   │ │ _auto_continue 271   _state_store 1217   _reports 102    │ │
-   │ │ _git_errors 89   _edits 111   _protected 23              │ │
+   │ │ _auto_continue 271   _state_store 1248   _reports 102    │ │
+   │ │ _git_errors 93   _edits 111   _protected 23              │ │
    │ │ (_restart_send in surface, _copy_out in mechanism)       │ │
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ evidence/ ───────────────────────────────────────────────┐ │
@@ -65,7 +65,7 @@ when this drawing stops matching it. See **Staleness** below.
       ▼ ┊  tracker._tracker → core.DEFAULT_KEY_PATTERN    edge, and the
    ╭─ resolution ─────────────────────────────────────╮     only cycle
    │ core 218   core/_paths 931   core/_manifest 42   │
-   │ install/_provenance 173   core/_private 252      │
+   │ install/_provenance 173   core/_private 264      │
    ╰──────────────────────────────────────────────────╯
 
    ╭─ mechanism ──────────────────────────────────────╮  ◄── arch session._session
