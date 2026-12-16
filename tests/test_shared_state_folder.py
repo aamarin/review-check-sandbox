@@ -8,15 +8,19 @@ commit, since that is the setup where the mix-up happens
 """
 from __future__ import annotations
 
+import dataclasses
+import fcntl
 import json
 import os
+import threading
 import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.test_review import commit, git
-from wfctl import _evidence, _review
+from wfctl import _evidence, _review, _review_config
 from wfctl.core import _paths
 from wfctl.session._restart import DEFAULT_THRESHOLD, END_TEXT, run_hook
 
@@ -321,10 +325,11 @@ def test_status_says_how_many_rounds_this_branch_ran(
     coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
 
     assert _evidence._capped_reason(coverage, auto_approve=False) == (
-        "code has used its 4 review rounds, so a person has to sign off"
-        if here == 4 else
-        f"code has used its 4 review rounds, and this branch has a record of {here} of them, "
+        "code has run 4 of 4 rounds on this branch, the most review.rounds allows, "
         "so a person has to sign off"
+        if here == 4 else
+        "code has run 4 of 4 rounds, the most review.rounds allows, "
+        f"and this branch has a record of {here} of them, so a person has to sign off"
     )
 
 
@@ -341,9 +346,160 @@ def test_status_gives_each_capped_groups_own_number(
     coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
 
     assert _evidence._capped_reason(coverage, auto_approve=False) == (
-        "security, code have used their 4 review rounds, and this branch has a record of "
-        "1 of them for code, so a person has to sign off"
+        "security has run 4 of 4 rounds on this branch, the most review.rounds allows; "
+        "code has run 4 of 4 rounds, the most review.rounds allows, "
+        "and this branch has a record of 1 of them, so a person has to sign off"
     )
+
+
+def lower_the_limit(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
+    """The trunk's `review.rounds` as it reads after a change there lowers it."""
+    read = _review.trunk_rounds
+    monkeypatch.setattr(
+        _review, "trunk_rounds", lambda *a, **k: dataclasses.replace(read(*a, **k), cap=cap),
+    )
+
+
+def sign_off_at_tip(shared: types.SimpleNamespace, worktree: str) -> str:
+    tip = git(shared.paths[worktree], "rev-parse", "HEAD")
+    signed = shared.run(worktree, "review", "sign-off", input=f"{tip[:7]}\n")
+    assert signed.exit_code == 0, signed.output
+    return tip
+
+
+@pytest.mark.parametrize("here", [0, 3, 4])
+def test_status_and_start_agree_once_the_limit_is_lowered(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, here: int,
+) -> None:
+    """Status printed the limit as the rounds used. With 3 rounds here and 1 on
+    another branch, it said this branch had a record of 3 of 3, so the user could
+    sign off without reading the other branch's findings."""
+    git(shared_worktrees.paths["22-bbb"], "branch", "-m", "11-bbb")
+    start_rounds(shared_worktrees, "22-bbb", here)
+    start_rounds(shared_worktrees, "11-aaa", 4 - here)
+    lower_the_limit(monkeypatch, 3)
+
+    refused = shared_worktrees.run("22-bbb", "review", "start", "code")
+    coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
+
+    line = (
+        "code has run 4 rounds on this branch, more than the 3 review.rounds allows"
+        if here == 4 else
+        "code has run 4 rounds, more than the 3 review.rounds allows, "
+        f"and this branch has a record of {here} of them"
+    )
+    assert refused.exit_code == 1, refused.output
+    assert refused.output.splitlines()[0] == f"✗ {line}"
+    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+        f"{line}, so a person has to sign off"
+    )
+
+
+def test_status_and_start_name_the_sign_off_the_count_starts_at(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """Only `review start` named it, so status gave a count of 4 on an issue that
+    had used 8 rounds and didn't say why."""
+    shared = shared_worktrees
+    git(shared.paths["22-bbb"], "branch", "-m", "11-bbb")
+    start_rounds(shared, "22-bbb", 4)
+    signed = sign_off_at_tip(shared, "22-bbb")
+    commit(shared.paths["22-bbb"], "more")
+    start_rounds(shared, "22-bbb", 1)
+    commit(shared.paths["11-aaa"], "own")
+    sign_off_at_tip(shared, "11-aaa")
+    commit(shared.paths["11-aaa"], "another")
+    start_rounds(shared, "11-aaa", 3)
+
+    refused = shared.run("22-bbb", "review", "start", "code")
+    coverage = _review.pending_at_head(shared.use("22-bbb"), "11-bbb", for_status=True)
+
+    line = (
+        f"code has run 4 of 4 rounds since the sign-off at {signed[:7]}, "
+        "the most review.rounds allows, and this branch has a record of 1 of them"
+    )
+    assert refused.output.splitlines()[0] == f"✗ {line}"
+    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+        f"{line}, so a person has to sign off"
+    )
+
+
+def test_two_branches_starting_at_once_get_one_last_round_between_them(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each branch locked only its own folder here, so both read 3 of 4 and 5
+    rounds ran. The first start waits for the second to get as far as the tally,
+    which it can do only when nothing holds it back."""
+    shared = shared_worktrees
+    git(shared.paths["22-bbb"], "branch", "-m", "11-bbb")
+    start_rounds(shared, "11-aaa", 3)
+    root = shared.use("11-aaa")
+    group = _review_config.Group("code", "code-review", (_review_config.Reviewer("c1", "claude", None),))
+    arrived, tally = threading.Barrier(2), _review._tally_round
+
+    def wait_then_tally(*args: Any) -> Path:
+        try:
+            arrived.wait(timeout=1)
+        except threading.BrokenBarrierError:
+            pass
+        return tally(*args)
+
+    monkeypatch.setattr(_review, "_tally_round", wait_then_tally)
+    said: list[str] = []
+
+    def start(worktree: str, branch: str) -> None:
+        here = shared.paths[worktree]
+        try:
+            started = _review.start(
+                here, _paths.resolve_agent_dir(here, branch), group, branch=branch, cap=4,
+                rounds_dir=_paths.resolve_round_dir(here, branch),
+            )
+            said.append(f"round {started.rounds + 1}")
+        except _review.RoundCapReached:
+            said.append("capped")
+
+    both = [
+        threading.Thread(target=start, args=names)
+        for names in (("11-aaa", "11-aaa"), ("22-bbb", "11-bbb"))
+    ]
+    for t in both:
+        t.start()
+    for t in both:
+        t.join()
+
+    assert sorted(said) == ["capped", "round 4"]
+    rounds = _paths.resolve_round_dir(root, "11-aaa") / "rounds" / "code"
+    assert sorted(p.name for p in rounds.iterdir()) == ["001", "002", "003", "004"]
+
+
+def lock_is_held(folder: Path) -> bool:
+    """Whether another descriptor holds the lock on the folder that counts rounds."""
+    with (folder / "deliveries.lock").open() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def test_a_persons_sign_off_holds_the_lock_a_start_takes(
+    shared_worktrees: types.SimpleNamespace, terminal: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It adds rounds to the count two branches share, as a start does."""
+    shared = shared_worktrees
+    start_rounds(shared, "11-aaa", 1)
+    folder = _paths.resolve_round_dir(shared.use("11-aaa"), "11-aaa")
+    held: list[bool] = []
+    raise_tally = _review.bring_tally_up
+
+    def watched(*args: Any) -> int:
+        held.append(lock_is_held(folder))
+        return raise_tally(*args)
+
+    monkeypatch.setattr(_review, "bring_tally_up", watched)
+    sign_off_at_tip(shared, "11-aaa")
+
+    assert held == [True]
 
 
 def test_a_renamed_branch_gets_no_approval_from_another(

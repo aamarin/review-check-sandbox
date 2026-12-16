@@ -9,12 +9,14 @@ from __future__ import annotations
 import itertools
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.test_review import commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST, run, state_of
 from tests.conftest import BRANCH_ID, MODE_ON
+from tests.test_shared_state_folder import lock_is_held
 from wfctl import _review, _review_notes, evidence
 from wfctl.core import _paths
 
@@ -222,7 +224,7 @@ def at_the_review_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert run("spec", "none", "--reason", "a test of the review step").exit_code == 0
 
 
-def assert_a_person_has_to_sign(repo: Path, branch: str, here: int) -> None:
+def assert_a_person_has_to_sign(repo: Path, branch: str, here: int, since: str = "") -> None:
     """The command refuses and writes nothing, and nothing sends the agent to it."""
     tip = fix(repo)
 
@@ -230,8 +232,8 @@ def assert_a_person_has_to_sign(repo: Path, branch: str, here: int) -> None:
 
     assert result.exit_code == 1, result.output
     assert result.output.splitlines() == [
-        f"✗ security has used 4 of 4 rounds, and {here} of them ran on this branch, so a "
-        "person has to sign off",
+        f"✗ security has run 4 of 4 rounds{since}, the most review.rounds allows, and this "
+        f"branch has a record of {here} of them, so a person has to sign off",
         STOP.format(tip[:7]),
     ]
     agent_dir = _paths.resolve_agent_dir(repo, branch)
@@ -290,20 +292,21 @@ def test_runs_from_before_a_sign_off_do_not_stand_in_for_another_branchs(
     """The second branch ran 4 clean rounds, and a person signed off after them. The
     4 rounds since then ran on the first branch, so counting every run here would
     read as if this branch had run them."""
-    def person_signs() -> None:
+    def person_signs() -> str:
         tip = fix(repo)
         assert run("review", "sign-off", input=f"{tip[:7]}\n").exit_code == 0
+        return tip
 
     switch(repo, SECOND, "-b")
     rounds(repo, 4)
-    person_signs()
+    signed = person_signs()
     git(repo, "checkout", "-q", "637-x")
     person_signs()
     rounds(repo, 4, code=BLOCKER)
     switch(repo, SECOND)
     git(repo, "merge", "-q", "--no-edit", "637-x")
 
-    assert_a_person_has_to_sign(repo, SECOND, 0)
+    assert_a_person_has_to_sign(repo, SECOND, 0, f" since the sign-off at {signed[:7]}")
 
 
 def test_old_rounds_that_name_no_branch_stop_the_agent_below_the_cap_too(
@@ -318,6 +321,26 @@ def test_old_rounds_that_name_no_branch_stop_the_agent_below_the_cap_too(
     rounds(repo, 2)
 
     assert_a_person_has_to_sign(repo, "637-x", 2)
+
+
+def test_the_agents_sign_off_holds_the_lock_a_start_takes(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It counts the rounds again before it writes. Without the lock, another branch's
+    start could change the count between the two."""
+    grant(tmp_path)
+    rounds(repo, 4)
+    held: list[bool] = []
+    write = _review.agent_sign_off
+
+    def watched(*args: Any, **kwargs: Any) -> None:
+        held.append(lock_is_held(_paths.resolve_round_dir(repo, "637-x")))
+        write(*args, **kwargs)
+
+    monkeypatch.setattr(_review, "agent_sign_off", watched)
+
+    assert sign(fix(repo)).exit_code == 0
+    assert held == [True]
 
 
 def test_the_agents_sign_off_names_its_branch_in_the_log(tmp_path: Path, repo: Path) -> None:
