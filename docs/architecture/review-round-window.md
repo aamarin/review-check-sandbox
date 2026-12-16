@@ -214,7 +214,8 @@ matches today's count.
 - The rounds a sign-off gives count only for the branch it was given to
   (`approvals-carry-branch-id.md`). A new branch that reuses a deleted branch's
   name gets none of them. If git can't save the branch's ID, the sign-off still
-  covers its commits, but it opens no rounds and ends none.
+  covers its commits, but it opens no rounds. The rounds the branch already used
+  still count, including any it ran under an earlier name.
 - `wfctl review sign-off` still says "nothing unreviewed" when every commit has
   been reviewed, so the user can't open a window before one is needed. The user
   signs off at the next refusal.
