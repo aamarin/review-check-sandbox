@@ -809,7 +809,7 @@ def test_a_test_plan_only_major_still_puts_its_maintainer_decision_in_the_plan()
     route = route[: route.index("4. Do not run `setup-plan.sh`")]
     step = revise[revise.index("### A decision only the maintainer makes") :]
 
-    assert "except its \"Open for the maintainer\" item" in route
+    assert "except its reassessment and its \"Open for the maintainer\" item" in route
     assert "`Decides` names the maintainer" in route
     assert "before running `/test-planning`" in route
     assert "even when the finding cites only `test-plan.md`" in step
@@ -850,7 +850,7 @@ def test_one_rule_says_what_a_security_finding_puts_in_the_plan_files() -> None:
     assert "The \"Open for the maintainer\" item names only the finding's ID" in rule
     assert "The `Escalations` entry gives the ID in place of the question, and keeps `Decides: maintainer` and a `Held` that doesn't describe the weakness" in rule
     assert "The reassessment holds only the finding IDs, the `- Round:` line, the choice, and a line saying the maintainer has the five answers" in rule
-    assert "under the item or on the test plan's `answered:` line, says only that it was answered, by whom, and where" in rule
+    assert "under the item or on the test plan's `answered:` line, says only that it was answered, by whom, and where, and that the maintainer has the outcome" in rule
     assert _revise().count("a `Held` that doesn't describe the weakness") == 1
 
 
@@ -952,6 +952,17 @@ def test_tasks_records_an_answer_where_later_steps_look() -> None:
     assert "If an escalation has no item in `plan.md`, write only its `answered:` line" in gate
 
 
+def test_tasks_shows_the_form_and_the_place_of_an_answer() -> None:
+    """In both live runs of C47 the agent wrote the line under `Escalations`,
+    where no later step reads it and the edit makes the testing review stale.
+    One run named its source as "this session", which nobody can look up."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+
+    assert "`- <id> answered: <person>: \"<their words>\" (<where, with the date>)`" in tasks
+    assert "Never write it under `Escalations`" in tasks
+    assert "never \"this session\"" in tasks
+
+
 def test_an_answer_closes_the_item_and_its_escalation() -> None:
     """Code review c1, run 005. An answer recorded only under the item left
     the escalation it points to open, and `opening-a-change` and the post-code
@@ -959,7 +970,8 @@ def test_an_answer_closes_the_item_and_its_escalation() -> None:
     revise = _revise()
     step = revise[revise.index("### A decision only the maintainer makes") :]
 
-    assert "If the item points to an `Escalations` entry, add its `answered:` line under the test plan's `Open clarifications` too" in step
+    assert "Add its `answered:` line under the test plan's `Open clarifications` too" in step
+    assert "If the item points to an `Escalations` entry, the line carries that entry's ID, and otherwise the finding's" in step
     assert "and the one `plan.md` row of the test plan's `Inputs` table that \"A decision only the maintainer makes\" names" in revise
 
 
@@ -1030,7 +1042,7 @@ def test_a_waiting_blocker_stops_the_run_whichever_file_it_cites() -> None:
     below = _below_the_table()
     assert "A BLOCKER *waits on a person* when its finding in the report has a `- Waits on:` line" in below
     assert "A BLOCKER without the line waits on nobody" in below
-    assert "An open BLOCKER with a `Waits on` line is another finding this run can't fix" in _revise()
+    assert "An open BLOCKER that waits on a person is another finding this run can't fix" in _revise()
 
 
 def test_an_answered_blocker_no_longer_waits() -> None:
@@ -1040,6 +1052,19 @@ def test_an_answered_blocker_no_longer_waits() -> None:
     below = _below_the_table()
 
     assert "Once its answer is recorded, under the item in `plan.md` or on the test plan's `answered:` line, it waits on nobody and chooses review" in below
+
+
+def test_an_answered_blocker_reaches_review_by_the_table_too() -> None:
+    """Code review c1, run 001. The text below the table chose review, but the
+    revise row also matched an answered BLOCKER that cites `plan.md`. That run
+    could fix nothing, so it repeated until the stall count stopped it."""
+    answered = [r for r in _mode_rows() if "an open BLOCKER whose `Waits on` line has its recorded answer" in r]
+    revise = next(r for r in _mode_rows() if "BLOCKER findings open" in r and _outcome(r) == "revise")
+
+    assert [_outcome(r) for r in answered] == ["review"]
+    assert "no open BLOCKER's `Waits on` line has its recorded answer" in revise
+    assert "it has a `Waits on` line with no recorded answer" in _settling()
+    assert "A BLOCKER whose answer is recorded no longer waits, so apply the answer and record the fix" in _settling()
 
 
 def test_waits_on_is_for_a_named_decision_maker() -> None:
@@ -1536,6 +1561,7 @@ def test_a_lost_round_leaves_its_trace_in_the_plan() -> None:
 
     assert "If a round file can't be read or restored, ask the maintainer what to do with it" in step
     assert "add `- Lost round: <n>` directly under `## Reassessment` in `plan.md`" in step
+    assert "adding that section at the end of the file if it has none" in step
     assert "delete every `- Round:` line that names that round" in step
     assert "put every decision already made on it in the table" in step
     assert "If you can't establish those, treat it as missing history and ask the maintainer" in step
@@ -1556,6 +1582,7 @@ def test_one_list_says_what_a_run_may_write() -> None:
     assert "The test plan's `answered:` line" in allowed
     assert "The round records, through `wfctl review findings`" in allowed
     assert "For a finding that cites `test-plan.md` and not `plan.md`, the reassessment and the item are the only edits to `plan.md`, and both go in before `/test-planning` runs" in allowed
+    assert "except its \"Open for the maintainer\" item" not in allowed
     assert "is the only other thing this run writes" not in revise
     assert "these items are the only edit to `plan.md`" not in decision
     assert "Before a review's reviewers start, the run edits `plan.md` only for these items, the reassessment, and the fixes section 6's first step makes" in decision

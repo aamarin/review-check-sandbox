@@ -1644,6 +1644,7 @@ def test_every_question_an_answer_can_close_has_an_id_and_a_decider() -> None:
     and a `Q` item had no `Decides` to say who may answer it (code run 019,
     c1, c2, c3)."""
     contract = _flat(_CONTRACT.read_text())
+    assert "the plan review finding (`PR`) that an item in `plan.md` names" in contract
     assert "or the testing review finding (`TR`) that the answer closes" in contract
     assert "who decides it, as `Decides: <who>`" in contract
 

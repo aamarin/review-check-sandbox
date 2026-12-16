@@ -510,9 +510,15 @@ def test_the_round_lines_are_read_from_the_plan(spec: Path) -> None:
     assert gaps(pc.read_history(spec), ONE) == ["the `Round` line under PR-001 can't be read: `- Round: two`"]
 
 
-@pytest.mark.parametrize("line, lost", [("- Lost round: 001", (1,)), ("- Lost round: the first", (None,))])
+@pytest.mark.parametrize("line, lost", [
+    ("- Lost round: 001", (1,)), ("- Lost round: the first", (None,)),
+    ("- Lost round 002", (2,)), ("* Lost round: 2", (2,)), ("- Lost Round: 2", (2,)),
+    ("  - Lost round: 2", (2,)), ("- **Lost round:** 2", (2,)),
+    ("- Lost rounds are rare", ()), ("The lost round: 2", ()),
+])
 def test_a_lost_round_line_is_read_from_the_plan(line: str, lost: tuple, spec: Path) -> None:
-    """C61."""
+    """C61. Once a moved file's number is reused, this line is the only sign of
+    the loss, so one written slightly wrong left the count known and too low."""
     review(spec, 10, {ONE: "applied"})
     (spec / "plan.md").write_text(f"# Plan\n\n## Reassessment\n\n{line}\n\n### PR-001\n\n- Round: 001\n")
 
@@ -536,6 +542,10 @@ def test_the_scan_file_says_what_is_wrong_with_it(spec: Path) -> None:
     scan = spec / "scans" / "plan-review.md"
     scan.write_text(scan.read_text().replace("2026-12-01T00:10Z", "this morning"))
     assert "the time in `## Review this morning` can't be read" in gaps(pc.read_history(spec), ONE)
+
+    # Moving this one to UTC lands before the first year Python can hold.
+    scan.write_text(scan.read_text().replace("this morning", "0001-01-01T00:00+14:00"))
+    assert "the time in `## Review 0001-01-01T00:00+14:00` can't be read" in gaps(pc.read_history(spec), ONE)
 
     scan.unlink()
     assert gaps(pc.read_history(spec), ONE) == ["scans/plan-review.md is missing"]
@@ -678,6 +688,7 @@ def test_a_report_that_cant_be_read_gives_no_count(repo: Path, spec: Path, monke
     code, out = command(repo, monkeypatch, "--plan", ONE)
 
     assert (code, "plan-review.md" in out, "earlier correction" in out) == (1, True, False), out
+    assert "Run the plan-review first." in out
     assert out.startswith("✗ ")
 
 
