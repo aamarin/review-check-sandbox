@@ -17,7 +17,7 @@ from typing import Any, get_args
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import git_repo, init_git
+from tests.conftest import as_another_program, git_repo, init_git
 from wfctl.cli import app
 from wfctl.session import _state_store
 from wfctl.session._state_store import StateStoreResult, report_line, store_state
@@ -783,7 +783,9 @@ def test_a_fetch_from_another_remote_during_the_run_doesnt_change_the_upstream(
     def fetch_other_after_each_fetch(args: list[str], *a: Any, **kw: Any) -> Any:
         out = real(args, *a, **kw)
         if args[:1] == ["git"] and _verb(args) == "fetch" and "other" not in args:
-            real(["git", "-C", str(env.state), "fetch", "-q", "other"], check=True, capture_output=True)
+            with as_another_program():
+                real(["git", "-C", str(env.state), "fetch", "-q", "other"], check=True,
+                     capture_output=True)
         return out
 
     monkeypatch.setattr(subprocess, "run", fetch_other_after_each_fetch)
@@ -1800,7 +1802,8 @@ def test_a_push_beaten_by_another_machine_says_why_and_names_the_rebased_commit(
         if args[:3] == ["git", "-C", str(os.path.realpath(env.state))] and _verb(args) == "push":
             _git(env.there, "add", "-A")
             _git(env.there, "commit", "-m", "there again")
-            _git(env.there, "push")
+            with as_another_program():
+                _git(env.there, "push")
         return real(args, *a, **kw)
 
     monkeypatch.setattr(subprocess, "run", push_from_there_first)

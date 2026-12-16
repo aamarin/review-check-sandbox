@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import as_another_program
 from tests.state_repo import (
     OLD, PRIVATE, PUBLIC, Env, Stored, another_project, files_at, make_env, sent, tip,
 )
@@ -173,7 +174,8 @@ def test_an_answer_that_changes_before_the_push_stops_it(edited: Env, what: str)
     before = tip(env.remote)
 
     def off() -> Visibility:
-        push_to_main(env.tmp, env.repo, "wfctl.json", '{"sync_security_findings": false}')
+        with as_another_program():
+            push_to_main(env.tmp, env.repo, "wfctl.json", '{"sync_security_findings": false}')
         return PRIVATE
 
     second = answers(PRIVATE, PUBLIC) if what == "GitHub's answer" else answers(off, PRIVATE)

@@ -5,7 +5,8 @@ import os
 import subprocess
 import types
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -43,6 +44,16 @@ os.environ["NO_COLOR"] = "1"
 # asserting on a line styled bold or dim, while the green `✓` lines NO_COLOR
 # already handled kept passing. Popping it is what makes the two agree.
 os.environ.pop("FORCE_COLOR", None)
+
+
+@contextmanager
+def as_another_program() -> Iterator[None]:
+    """Run git as another program on the machine would, from a step that runs in
+    the middle of a store. The store keeps its own process offline, and a git
+    call a test makes there would inherit that."""
+    with pytest.MonkeyPatch.context() as patched:
+        patched.delenv("GIT_ALLOW_PROTOCOL", raising=False)
+        yield
 
 
 def init_git(path: Path) -> Path:
