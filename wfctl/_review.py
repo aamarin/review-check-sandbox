@@ -2185,6 +2185,29 @@ def uncounted_window(agent_dir: Path, branch_id: str | None) -> str | None:
     return None if record is None else core.uncounted(record.get("branch_id"), branch_id)
 
 
+def runs_under_name(folder: Path) -> dict[str, int]:
+    """Each group's rounds that ran under one branch name, from that name's folder.
+
+    Old rounds in a shared `WFCTL_STATE_DIR` are left out, since no name ran them
+    and `_rounds_used` already starts the issue's count from them. Counting them
+    here too would charge a renamed branch for them again with each earlier name.
+
+    In a shared folder, only the run records count. A name with no issue keeps its
+    tally in this folder, and a start or a sign-off brings that tally up to a count
+    that includes the old rounds.
+    """
+    shared = core.unattributed_state_dir() is not None
+    groups = {
+        p.name for kind in ("reviews", "rounds") if (folder / kind).is_dir()
+        for p in (folder / kind).iterdir() if p.is_dir()
+    }
+    counts = {
+        g: max(runs_started(folder, g), 0 if shared else rounds_tallied(folder, g))
+        for g in sorted(groups)
+    }
+    return {g: n for g, n in counts.items() if n > 0}
+
+
 def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, int]:
     """Each group's round count, counted the way `start` counts it, for every
     group with runs on the branch, a tally on the issue, or old rounds. A

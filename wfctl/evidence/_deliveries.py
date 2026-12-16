@@ -218,7 +218,7 @@ def earlier_name_runs(
         if name == branch or name in found or folder == own:
             continue
         found[name] = EarlierName(
-            name, _review.round_counts(folder),
+            name, _review.runs_under_name(folder),
             same_issue=issue != "unknown" and core.extract_issue_key(name, pattern) == issue,
             renamed=renamed,
         )
