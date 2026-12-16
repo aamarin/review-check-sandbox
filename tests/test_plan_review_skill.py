@@ -227,7 +227,7 @@ def test_the_command_is_granted_every_command_it_tells_the_agent_to_run() -> Non
         "Read", "Glob", "Write", "Edit",
         "Bash(wfctl status*)", "Bash(wfctl feature-paths*)",
         "Bash(git hash-object*)", "Bash(mkdir*)",
-        "Bash(cp*)", "Bash(git diff --no-index*)",
+        "Bash(cp*)", "Bash(git diff --no-index*)", "Bash(wfctl review findings*)",
     )
     missing = [grant for grant in needed if grant not in allowed]
     assert not missing, missing
@@ -366,6 +366,20 @@ def test_the_input_check_names_its_rows_and_never_the_scan_row() -> None:
     assert "`N BLOCKER findings open` rows" in check
     assert "`done` rows" in check
     assert "scan row never runs" in check
+
+
+def test_the_report_lists_the_test_plan_by_its_planned_part() -> None:
+    """The report gave the whole file's hash, which any edit to `Assessment`
+    changes. `wfctl review findings` then had to compare a test plan fix with
+    another review's report, and took an unchanged test plan as the fix (#1182).
+    The input check has to skip the new row, since its name isn't a path."""
+    text = " ".join(_wrapper().split())
+    item = text[text.index("6. The test plan, `FEATURE_DIR/test-plan.md`"):text.index("7. The testing review's report")]
+    skipped = text[text.index("The checked rows are every row except four"):text.index("For each checked row")]
+
+    assert "`test-plan.md (planned part)`" in item and "planned part command in section 1" in item
+    assert "`absent`" in item
+    assert "`test-plan.md (planned part)`" in skipped
 
 
 def test_a_done_pass_with_nothing_changed_reviews_nothing() -> None:
@@ -523,7 +537,7 @@ def test_the_test_plan_exclusion_names_both_checks_that_catch_a_refinement() -> 
     exclusion still named it as what catches a refined test plan, which is
     false on the `done` rows."""
     check = _input_check()
-    item = check[check.index("4. `test-plan.md`.") : check.index("For each checked row")]
+    item = check[check.index("4. `test-plan.md (planned part)`") : check.index("For each checked row")]
 
     assert "`Assessment` check" in item
 
