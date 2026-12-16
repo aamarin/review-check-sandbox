@@ -9767,15 +9767,13 @@ def review_authorize_delivery_cmd(
         _say(f"This opens delivery {number} of {asked.issue.name} and closes delivery {closing}.")
         _typed_delivery_or_exit(number)
     try:
-        opened = open_delivery(asked.repo_root, asked.branch, number)
+        opened = open_delivery(asked.repo_root, asked.branch, number, reason.strip(), asked.approved)
     except (DeliveryError, _review.ReviewError) as e:
         _say_review_error(e)
         raise typer.Exit(1)
-    append_event(
-        asked.agent_dir, "review-authorize", authorization=opened.authorization,
-        delivery=number, added=0, counts=dict(opened.started), earlier=dict(opened.earlier),
-        reason=reason.strip(), approved=asked.approved, branch=asked.branch,
-    )
+    except OSError as e:
+        _say(f"✗ couldn't save the authorization: {e}. Nothing was authorized.")
+        raise typer.Exit(1)
     used = {g: n - started.get(g, 0) for g, n in opened.started.items()}
     said = ", ".join(f"{g} {n}" for g, n in asked.in_run_order(used).items() if n > 0)
     _say(f"✓ opened delivery {number} of {asked.issue.name}; each group has {_rounds_of(asked.cap)}")
@@ -9806,15 +9804,15 @@ def review_authorize_rounds_cmd(
         _say(f"This adds {_rounds_of(rounds)} to delivery {delivery} of {asked.issue.name}.")
         _typed_delivery_or_exit(delivery)
     try:
-        extended, counts = add_rounds(asked.repo_root, asked.branch, delivery, rounds)
+        extended, _ = add_rounds(
+            asked.repo_root, asked.branch, delivery, rounds, reason.strip(), asked.approved,
+        )
     except (DeliveryError, _review.ReviewError) as e:
         _say_review_error(e)
         raise typer.Exit(1)
-    append_event(
-        asked.agent_dir, "review-authorize", authorization=extended.last_authorization,
-        delivery=delivery, added=rounds, counts=counts,
-        reason=reason.strip(), approved=asked.approved, branch=asked.branch,
-    )
+    except OSError as e:
+        _say(f"✗ couldn't save the authorization: {e}. Nothing was authorized.")
+        raise typer.Exit(1)
     _say(f"✓ added {_rounds_of(rounds)} to delivery {delivery} of {asked.issue.name}")
     ledger = replace(asked.ledger, deliveries=(*asked.ledger.deliveries[:-1], extended))
     stands = {g.name: ledger.standing(g.name, asked.cap) for g in asked.groups}
@@ -10216,6 +10214,7 @@ def review_agent_sign_off_cmd(
                 "last sign-off, from another run. Nothing written.",
                 stop,
             )
+        checked = ledger.deliveries
         try:
             ledger = read_ledger()
         except _review.ReviewError as e:
@@ -10229,6 +10228,15 @@ def review_agent_sign_off_cmd(
                     "added some while wfctl review agent-sign-off ran. Nothing written.",
                     f"  Run wfctl review start {name} for its next round, then ask again.",
                 )
+        # A group can be back at its limit because another branch ran the added
+        # round, and the checks above never read that round's reports. With no
+        # record, both reads make up delivery 1, so their times differ.
+        if issue and issue.record.exists() and ledger.deliveries != checked:
+            refuse(
+                "✗ The user authorized more review while wfctl review agent-sign-off ran. "
+                "Nothing written.",
+                stop,
+            )
         _review.agent_sign_off(agent_dir, head, person, branch=branch)
     _say(f"✓ signed off through {short} as auto-approve")
     _say(

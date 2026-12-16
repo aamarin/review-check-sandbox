@@ -38,7 +38,7 @@ _OUTSIDE_ID = ("inconclusive", "dirty")
 
 # Kept for `review-authorize` only. Another event's reason can hold a path or a
 # command, such as what a host said when it refused a push.
-_AUTHORIZATION_FIELDS = ("authorization", "delivery", "added", "approved", "reason")
+_AUTHORIZATION_FIELDS = ("issue", "authorization", "delivery", "added", "approved", "reason")
 
 
 def branch_events(events: list[dict], branch: str, *, shared: bool) -> list[dict]:

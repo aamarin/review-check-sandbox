@@ -342,6 +342,9 @@ def _parse(text: str) -> tuple[Delivery, ...]:
     ]
     if any(later <= before for before, later in zip(numbers, numbers[1:])):
         raise _Broken("its authorization numbers don't count up")
+    for before, after in zip(found, found[1:]):
+        if any(after.started.get(g, 0) < n for g, n in before.started.items()):
+            raise _Broken(f"delivery {after.number} starts below delivery {before.number}")
     return found
 
 
@@ -372,6 +375,33 @@ def _write(issue: Issue, deliveries: tuple[Delivery, ...]) -> None:
     write_atomic(issue.record, json.dumps(record, indent=2) + "\n")
 
 
+def _authorized(issue: Issue) -> bool:
+    """Whether any branch's event log holds an authorization for `issue`.
+
+    The search stays inside the project's state folder, the one that holds the
+    issue's. An event with no `issue` is from a wfctl that also wrote the record
+    first, so it can't show a loss.
+    """
+    from wfctl.core._paths import _ISSUE_STATE_FOLDER
+
+    root = next((p.parent for p in issue.folder.parents if p.name == _ISSUE_STATE_FOLDER), None)
+    if root is None:
+        return False
+    for log in root.rglob("events.jsonl"):
+        try:
+            text = log.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in text.splitlines():
+            if '"review-authorize"' in line:
+                try:
+                    if json.loads(line).get("issue") == issue.key:
+                        return True
+                except ValueError:
+                    continue
+    return False
+
+
 def _rounds_naming_a_delivery(issue: Issue) -> int:
     """How many tally folders hold a `round.json`. A malformed one counts, since
     only a wfctl that also wrote the record creates the file."""
@@ -393,13 +423,19 @@ def read_deliveries(issue: Issue) -> tuple[Delivery, ...]:
         found = _parse(issue.record.read_text(encoding="utf-8"))
     except FileNotFoundError:
         named = _rounds_naming_a_delivery(issue)
+        authorized = not named and _authorized(issue)
         if issue.record.exists():
-            # The first start on the issue wrote it between the two reads.
+            # Another branch's first start or authorization wrote it since the read.
             return read_deliveries(issue)
         if named:
             rounds = "1 round names" if named == 1 else f"{named} rounds name"
             raise DeliveryError(
                 f"{cannot} {issue.record} is missing, and {rounds} a delivery", _RESTORE_RECORD,
+            ) from None
+        if authorized:
+            raise DeliveryError(
+                f"{cannot} {issue.record} is missing, and the user authorized rounds in it",
+                _RESTORE_RECORD,
             ) from None
         return (Delivery(1, _review.utc_now()),)
     except (OSError, UnicodeDecodeError) as e:
@@ -450,7 +486,9 @@ def _next_authorization(deliveries: Sequence[Delivery]) -> int:
     return max(d.last_authorization for d in deliveries) + 1
 
 
-def add_rounds(repo_root: Path, branch: str, number: int, rounds: int) -> tuple[Delivery, dict[str, int]]:
+def add_rounds(
+    repo_root: Path, branch: str, number: int, rounds: int, reason: str = "", approved: str = "",
+) -> tuple[Delivery, dict[str, int]]:
     """Add `rounds` to the open delivery `number`. Returns it with each group's
     count at that moment, which the event log keeps for a restore."""
     from wfctl import _review
@@ -464,11 +502,22 @@ def add_rounds(repo_root: Path, branch: str, number: int, rounds: int) -> tuple[
         check_number(issue, deliveries, number, opens=False)
         added = Added(_next_authorization(deliveries), rounds, _review.utc_now())
         extended = replace(deliveries[-1], added=(*deliveries[-1].added, added))
+        counts = _review.round_counts(agent_dir, issue.folder)
+        # The log goes first, since a record with no event is rounds nobody can
+        # explain, while a repeated event only repeats its number. The record
+        # has to exist before it, or a failed write would read as a lost record.
+        open_first(issue)
+        core.append_event(
+            agent_dir, "review-authorize", issue=issue.key, authorization=added.authorization,
+            delivery=number, added=rounds, counts=counts, reason=reason, approved=approved, branch=branch,
+        )
         _write(issue, (*deliveries[:-1], extended))
-        return extended, _review.round_counts(agent_dir, issue.folder)
+        return extended, counts
 
 
-def open_delivery(repo_root: Path, branch: str, number: int) -> Delivery:
+def open_delivery(
+    repo_root: Path, branch: str, number: int, reason: str = "", approved: str = "",
+) -> Delivery:
     """Open delivery `number` of the issue `branch` names, starting at each
     group's count now, and ending the rounds it ran under earlier names.
 
@@ -491,6 +540,12 @@ def open_delivery(repo_root: Path, branch: str, number: int) -> Delivery:
             number, _review.utc_now(), counts,
             authorization=_next_authorization(deliveries), branch=branch,
             earlier=runs_by_name(names),
+        )
+        open_first(issue)  # for the reason `add_rounds` gives
+        core.append_event(
+            agent_dir, "review-authorize", issue=issue.key, authorization=opened.authorization,
+            delivery=number, added=0, counts=dict(opened.started), earlier=dict(opened.earlier),
+            reason=reason, approved=approved, branch=branch,
         )
         _write(issue, (*deliveries, opened))
     return opened

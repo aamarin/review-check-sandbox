@@ -1511,8 +1511,10 @@ def start(
     )
     first = next((g for g in groups if g.first), None)
     if found.commits and first is not None and first.name != group.name:
+        last, by_user, alone_first = coverage_from_state(agent_dir, [first], agent=False)
         if unreviewed(
-            repo_root, [first], head, *coverage_from_state(agent_dir, [first]),
+            repo_root, [first], head, last,
+            (*by_user, *agent_tip(repo_root, agent_dir, groups, timeout, branch=branch)), alone_first,
             timeout=timeout,
             branch=branch,
         ):
@@ -1541,8 +1543,10 @@ def start(
             # The agent's sign-off covers commits here as it does for the
             # guard, so a capped group at its tip isn't sent to the user. It
             # gives no round back, so a commit after it still meets the cap.
-            by_agent = agent_signed_off(agent_dir)
-            tips = tuple(t for t in (signed, by_agent.sha if by_agent else None) if t)
+            tips = (
+                *((signed,) if signed else ()),
+                *agent_tip(repo_root, agent_dir, groups, timeout, branch=branch),
+            )
             present = present_tips(repo_root, tips, timeout)
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
                 place = ledger.place(repo_root, issue, group.name, stands, head)
@@ -2285,6 +2289,22 @@ def agent_sign_off_unreadable(agent_dir: Path) -> bool:
     return agent_sign_off_path(agent_dir).exists() and agent_signed_off(agent_dir) is None
 
 
+def agent_tip(
+    repo_root: Path, agent_dir: Path, groups: Sequence[Group], timeout: float | None = None,
+    *, branch: str | None = None,
+) -> tuple[str, ...]:
+    """The agent's sign-off, while the review notes still count it."""
+    from wfctl import _review_notes
+
+    by_agent = agent_signed_off(agent_dir)
+    if by_agent is None or not present_tips(repo_root, (by_agent.sha,), timeout):
+        return ()
+    counted = _review_notes.counted_agent_sign_offs(
+        repo_root, by_agent.sha, groups, timeout, branch=branch,
+    )
+    return (by_agent.sha,) if by_agent.sha in counted else ()
+
+
 def coverage_from_state(
     agent_dir: Path, groups: Sequence[Group], *, agent: bool = True,
 ) -> tuple[dict[str, str | None], tuple[str, ...], tuple[str, ...]]:
@@ -2528,7 +2548,8 @@ def pending_at_head(
                 error=f"can't read the review config: {problems[0]}", remedy=CONFIG_REMEDY,
             )
         agent_dir = core.resolve_agent_dir(repo_root, branch, create=False, timeout=timeout)
-        reviewed, signed, first_signed = coverage_from_state(agent_dir, groups)
+        reviewed, signed, first_signed = coverage_from_state(agent_dir, groups, agent=False)
+        signed = (*signed, *agent_tip(repo_root, agent_dir, groups, timeout, branch=branch))
         pending = unreviewed(
             repo_root, groups, head, reviewed, signed, first_signed, timeout, branch=branch,
         )

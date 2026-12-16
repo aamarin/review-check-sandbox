@@ -769,6 +769,16 @@ def _linked(calls: list[dict]) -> dict:
     return value(sum(c["output"] for c in calls), "tokens", "agent", attribution="inferred")
 
 
+def _authorizations(events: list[dict]) -> list[dict]:
+    """Each authorization once, in order. wfctl logs one before it saves it, so a
+    save that failed leaves an event whose number the next run repeats."""
+    given = sorted((e for e in events if e["event"] == "review-authorize"),
+                   key=lambda e: (e["ts"], e.get("authorization") or 0))
+    last = {(e.get("issue"), e.get("authorization")): e for e in given if e.get("authorization")}
+    return [e for e in given if not e.get("authorization")
+            or last[e.get("issue"), e["authorization"]] is e]
+
+
 def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
     return {
         "verify": [{"ts": e["ts"], "verify_kind": e.get("verify_kind"), "exit": e.get("exit"),
@@ -781,8 +791,6 @@ def _outcome(events: list[dict], reports: list[dict], pr: dict) -> dict:
                       for e in events if e["event"] in SIGN_OFFS],
         "authorizations": [{"ts": e["ts"], **{field: e.get(field) for field in
                                               ("delivery", "added", "reason", "approved")}}
-                           for e in sorted(
-                               (e for e in events if e["event"] == "review-authorize"),
-                               key=lambda e: (e["ts"], e.get("authorization") or 0))],
+                           for e in _authorizations(events)],
         "pr": {"value": pr["value"], "availability": pr["availability"]},
     }
