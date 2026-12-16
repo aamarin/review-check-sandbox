@@ -2548,6 +2548,8 @@ def _plan_corrections_or_exit(finding: str) -> None:
     except evidence.FindingsRefused as e:
         for problem in e.problems:
             _say(f"✗ {_one_line(problem)}")
+        if e.hint:
+            _say(f"  {e.hint}")
         raise typer.Exit(1)
 
     since = f" since the round {found.baseline.round:03d} reassessment" if (

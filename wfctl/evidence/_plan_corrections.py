@@ -291,7 +291,9 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
 _HEADING = re.compile(r"### (PR-\d+)\b", re.ASCII)
 _REPEATS = re.compile(r"\s*- Repeats:([^(]*)")
 _ROUND = re.compile(r"- Round:\s*(\d+)(?:,\s*after\s+(PR-\d+(?:\s*,\s*PR-\d+)*))?\s*", re.ASCII)
-_LOST_ROUND = re.compile(r"- Lost round:\s*(\d+)?", re.ASCII)
+# Matched loosely, unlike `_ROUND`. A bad `Round` line is reported, but a missed
+# one of these leaves the count known and too low.
+_LOST_ROUND = re.compile(r"\s*[-*+]\s+\W*lost round\b\W*(\d+)?", re.ASCII | re.IGNORECASE)
 
 
 def count_plan_corrections(spec_dir: Path, finding: str) -> PlanCount:
@@ -337,9 +339,9 @@ def _minute(text: str) -> datetime | None:
     """A time to the minute, since a scan heading has no seconds."""
     try:
         at = datetime.fromisoformat(text.strip())
-    except ValueError:
+        return at.astimezone(timezone.utc).replace(second=0, microsecond=0) if at.tzinfo else None
+    except (ValueError, OverflowError):  # a time near year 1 or 9999 can overflow in UTC
         return None
-    return at.astimezone(timezone.utc).replace(second=0, microsecond=0) if at.tzinfo else None
 
 
 def _lines(text: str) -> list[str]:

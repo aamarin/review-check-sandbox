@@ -43,8 +43,8 @@ _FINDING = {
 # editor can put in place of `-`. Not `\b`, since the underscores of bold text
 # count as part of a word.
 FINDING_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}-\N{{EM DASH}}\N{{MINUS SIGN}}](\d+)",
-                          re.IGNORECASE)
-       for review, prefix in _PREFIX.items()}
+                                 re.IGNORECASE)
+              for review, prefix in _PREFIX.items()}
 # A plan finding's link can outlive the finding it names, and `/plan-review`
 # tells the user which one does.
 _REPEATS = re.compile(r"\s*- Repeats:")
