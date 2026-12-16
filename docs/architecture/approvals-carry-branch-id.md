@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity
 ---
@@ -162,3 +162,4 @@ accepts, by accepting this record.
 
 - 2026-12-15  proposed    — #1212 level 2. The maintainer didn't accept a reused branch name keeping an approval, and approved fixing it here, including the effect on the default setup.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/approvals-carry-branch-id-data-flow.svg sha256:037fff4c6a48
+- 2026-12-16  superseded  — by approvals-need-branch-history

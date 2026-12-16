@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity
 supersedes: approvals-carry-branch-id
@@ -191,3 +191,4 @@ accepts, by accepting this record.
 ## Log
 
 - 2026-12-16  proposed    — #1212 security review run 001 found that a forced rename or copy keeps the approvals. The maintainer approved a check that fails closed, and asked for this record before the next review.
+- 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/approvals-need-branch-history-data-flow.svg sha256:3776d8bb4440
