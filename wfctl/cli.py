@@ -3400,9 +3400,22 @@ class _CheckedAccept:
     drawings: str
 
 
-# What one record's write came to. A record whose older record couldn't be
-# marked superseded is accepted all the same, since its own write came first.
-_AcceptResult = Literal["done", "not written", "predecessor unmarked"]
+class _AcceptResult(NamedTuple):
+    """What one record's write came to.
+
+    `done` and `unmarked` both mean the record is accepted. `unmarked` says
+    its older record couldn't be marked superseded, which comes after the
+    record's own write. Every other kind means nothing was written to it, and
+    each command picks its own words for why:
+
+    - `unreadable`: the record couldn't be read again before the write.
+    - `changed`: the record or a drawing isn't what the check read.
+    - `refused`: the older record can no longer be marked.
+    - `failed`: the write raised, with `detail` saying why when it refused.
+    """
+
+    kind: Literal["done", "unmarked", "unreadable", "changed", "refused", "failed"]
+    detail: str = ""
 
 
 def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
@@ -3470,19 +3483,48 @@ def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
         "confirmed with --yes at a terminal" if at_terminal
         else "approved at the permission prompt"
     )
-    for checked in passed:
-        # Read again, since a write earlier in this run can have changed the
-        # older record, and its status decides whether it gets marked.
-        if checked.predecessor is not None:
-            checked = replace(
-                checked,
-                predecessor=_arch.predecessor_outcome(
-                    checked.record, _arch.load_records(root)
-                ),
-            )
-        if _write_accept(checked, citation, repo_root, agent=False) != "done":
-            raise typer.Exit(1)
+    for position, checked in enumerate(passed):
+        result = _write_accept(checked, citation, repo_root, agent=False)
+        if result.kind == "done":
+            continue
+        # The user may have a line to add by hand, and a later record could
+        # depend on this one, so the run stops rather than going on.
+        if result.kind == "unmarked":
+            position += 1
+        else:
+            _say_not_written(checked.record.slug, result)
+        _say_partly_accepted(slugs, position)
+        raise typer.Exit(1)
     console.print(f"{len(passed)} of {len(slugs)} accepted")
+
+
+def _say_not_written(slug: str, result: _AcceptResult) -> None:
+    """Say why the user's accept wrote nothing to `slug`.
+
+    None of these says to run the command again, since the summary below them
+    prints the command that works now.
+    """
+    from rich.markup import escape
+
+    why = {
+        "changed": f"{slug} changed after wfctl checked it, so it wasn't accepted.",
+        "refused": f"{slug} cannot be accepted yet.\n    {result.detail}",
+    }.get(result.kind, f"wfctl couldn't write {slug}.")
+    console.print(f"[red]✗[/red] {escape(why)}", soft_wrap=True)
+
+
+def _say_partly_accepted(slugs: list[str], accepted: int) -> None:
+    """The count and both lists, for a run that stopped after `accepted` records.
+
+    The records are written in the order named, so the ones accepted are
+    always the first ones.
+    """
+    done, left = slugs[:accepted], slugs[accepted:]
+    _say(f"{len(done)} of {len(slugs)} accepted")
+    _say(f"  Accepted:    {', '.join(done) or 'none'}")
+    _say(f"  Outstanding: {', '.join(left) or 'none'}")
+    if left:
+        _say(f"  To accept the rest: {_accept_command(left)}")
 
 
 def _check_every_accept(
@@ -3570,10 +3612,30 @@ def _agent_accept_record(slug: str) -> None:
         raise typer.Exit(1)
     _refuse_without_grant(agent_dir, record.slug)
     checked = _check_accept(record, records, repo_root, branch, agent=True)
-    if checked is None or (
-        _write_accept(checked, _arch.AGENT_ACCEPT, repo_root, agent=True) != "done"
-    ):
+    if checked is None:
         raise typer.Exit(1)
+    result = _write_accept(checked, _arch.AGENT_ACCEPT, repo_root, agent=True)
+    if result.kind not in ("done", "unmarked"):
+        _say_agent_wrote_nothing(record.slug, result)
+    if result.kind != "done":
+        raise typer.Exit(1)
+
+
+def _say_agent_wrote_nothing(slug: str, result: _AcceptResult) -> None:
+    """Say why the agent's accept wrote nothing, and how it can try again."""
+    from rich.markup import escape
+
+    again = "Restore the record or finish saving it, then run wfctl arch agent-accept again."
+    why = result.detail or {
+        "unreadable": f"wfctl couldn't read {slug} again before writing, so nothing was "
+        f"written.\n  {again}",
+        "changed": f"{slug} changed while wfctl was checking it, so nothing was written.\n"
+        "  Run wfctl arch agent-accept again to check the record as it is now.",
+    }.get(
+        result.kind,
+        f"wfctl couldn't read {slug} while writing, so nothing was written.\n  {again}",
+    )
+    console.print(f"[red]✗[/red] {escape(why)}", soft_wrap=True)
 
 
 def _accept_command(slugs: list[str]) -> str:
@@ -3702,7 +3764,7 @@ def _check_accept(
     from wfctl import arch as _arch
 
     # Taken before any check, and compared again just before the write.
-    drawings = _arch.drawing_fingerprints(record) if agent else ""
+    drawings = _arch.drawing_fingerprints(record)
     # An accepted record whose SVG changed takes the redraw path, which reruns
     # every check below and signs off the new drawing with a `redrawn` Log line
     # (FR-022). Every other record that isn't proposed is refused as before.
@@ -3810,7 +3872,8 @@ def _write_accept(
 ) -> _AcceptResult:
     """Accept a record `_check_accept` passed, and mark the one it supersedes.
 
-    Prints what it wrote, or why it wrote nothing. A new refusal belongs in
+    Prints what it wrote. When it writes nothing it returns why, and the
+    command says so in its own words. A new refusal belongs in
     `_check_accept`, since the dry run never gets this far.
     """
     from datetime import datetime, timezone
@@ -3818,8 +3881,8 @@ def _write_accept(
     from rich.markup import escape
 
     from wfctl import arch as _arch
+    from wfctl.core import arch_location
 
-    command = "wfctl arch agent-accept" if agent else "wfctl arch accept"
     record, pred = checked.record, checked.predecessor
     redraw, reaccept = checked.redraw, checked.reaccept
     if checked.note:
@@ -3830,68 +3893,60 @@ def _write_accept(
     # that is local for one contributor and UTC for another is not orderable,
     # which is the larger of the two costs.
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    # The agent's checks ran on the record and its drawings as they were
-    # loaded, and the write reads both again. If either changed in between,
-    # the write would put in force, or sign off, something no check saw, so
-    # the agent's accept refuses. The person's accept doesn't, since the
-    # person approved the command and reads the result.
-    if agent:
-        try:
-            with record.path.open(newline="") as f:
-                checked_text = f.read()
-        except (OSError, UnicodeDecodeError):
-            console.print(
-                f"[red]✗[/red] wfctl couldn't read {escape(record.slug)} again before "
-                "writing, so nothing was written.\n  Restore the record or finish saving "
-                "it, then run wfctl arch agent-accept again.",
-                soft_wrap=True,
-            )
-            return "not written"
+    # wfctl accepts only the version it checked. The checks ran on the record
+    # and its drawings as they were loaded, and either can be saved again
+    # before this write, so both are compared here.
+    try:
+        with record.path.open(newline="") as f:
+            checked_text = f.read()
+        drawings = _arch.drawing_fingerprints(record)
+    except (OSError, UnicodeDecodeError):
+        return _AcceptResult("unreadable")
     # One read for both comparisons: `checked_text` is what the write is told
     # to expect, so the text compared here is the text that goes in force.
     # `record.body` was read with universal newlines, so CRLF is folded first.
-    if agent and (
+    if (
         checked_text.replace("\r\n", "\n").replace("\r", "\n") != record.body
-        or _arch.drawing_fingerprints(record) != checked.drawings
+        or drawings != checked.drawings
     ):
-        console.print(
-            f"[red]✗[/red] {escape(record.slug)} changed while wfctl was checking it, so "
-            "nothing was written.\n  Run wfctl arch agent-accept again to check the "
-            "record as it is now.",
-            soft_wrap=True,
-        )
-        return "not written"
+        return _AcceptResult("changed")
+    # Read again, since an earlier write in this run can have changed the older
+    # record, and so can anyone else. The record's `accepted` line can't be
+    # taken back, so an older record that can't be marked stops the run here.
+    # The agent's accept refuses a record that supersedes another, and a
+    # drawing sign-off never marks one, so both have nothing to read.
+    if pred is not None:
+        pred = _arch.predecessor_outcome(record, _arch.load_records(record.path.parent))
+        if pred is not None and pred.kind == "refuse":
+            return _AcceptResult("refused", pred.message)
     try:
-        # The agent's write refuses unless the file still reads as checked,
-        # in the same read the write uses (`_refuse_if_changed`).
+        # The write compares the record again in its own read, so an edit
+        # saved since the comparison above is refused too. The agent's accept
+        # doesn't pass the drawings yet (#925).
         entry = (_arch.redraw if redraw else _arch.accept)(
-            record, date, citation, expect=checked_text if agent else None,
+            record, date, citation,
+            expect=checked_text, expect_drawings=None if agent else checked.drawings,
         )
     except ValueError as e:
-        # The three refusals above are chosen from `record.status`, which this
-        # command holds. These are the ones only the write can discover — a record
-        # with no `## Log` section to append to, or no `status:` line to change.
-        # Uncaught they arrive as a traceback, which is the one output shape that
-        # tells a reader nothing about what to do next, in a command whose other
-        # five failures each say it in a sentence.
-        # The path shortened the way every other line this command prints shows
-        # one. `_arch` raises with the absolute path because it has no repo to be
-        # relative to; leaving it that way puts a 120-character path in front of
-        # the sentence that says what to do.
-        detail = str(e).replace(str(record.path), _arch_location(record.path, repo_root))
-        console.print(f"[red]✗[/red] {escape(detail)}", soft_wrap=True)
-        return "not written"
-    except (OSError, UnicodeDecodeError):
-        # The write reads the record once more, and the file can move or stop
-        # decoding in between. The write is atomic, so a failure leaves the
-        # record as it was, and saying so is the truth.
-        console.print(
-            f"[red]✗[/red] wfctl couldn't read {escape(record.slug)} while writing, so "
-            f"nothing was written.\n  Restore the record or finish saving it, then run "
-            f"{command} again.",
-            soft_wrap=True,
+        # The refusals only the write can discover, such as an edit saved just
+        # before it. Uncaught they arrive as a traceback, which is the one
+        # output shape that tells a reader nothing about what to do next. A
+        # file that stopped decoding arrives here too, since
+        # `UnicodeDecodeError` is a `ValueError`.
+        # The path is shortened the way every other line this command prints
+        # shows one. `_arch` raises with the absolute path because it has no
+        # repo to be relative to.
+        detail = str(e).replace(
+            str(record.path), arch_location(record.path, repo_root)
         )
-        return "not written"
+        kind: Literal["changed", "failed"] = (
+            "changed" if isinstance(e, _arch.RecordChanged) else "failed"
+        )
+        return _AcceptResult(kind, detail)
+    except OSError:
+        # The file moved, or its replacement couldn't be written. The write is
+        # atomic, so the record is as it was.
+        return _AcceptResult("failed")
 
     done = (
         "drawing signed off" if redraw
@@ -3908,10 +3963,10 @@ def _write_accept(
     console.print(f"  [dim]Logged:[/dim] {escape(entry)}", soft_wrap=True)
 
     if pred is None:
-        return "done"
+        return _AcceptResult("done")
     if pred.kind == "leave" or pred.record is None:
         console.print(f"ℹ {escape(pred.message)}", soft_wrap=True)
-        return "done"
+        return _AcceptResult("done")
     old = pred.record
     note = f"by {record.slug}"
     try:
@@ -3934,13 +3989,13 @@ def _write_accept(
         console.print(
             f"  {escape(_arch.format_log_line(date, 'superseded', note))}", soft_wrap=True
         )
-        return "predecessor unmarked"
+        return _AcceptResult("unmarked")
     console.print(
         f"[green]✓[/green] {escape(old.slug)} is superseded by {escape(record.slug)}",
         soft_wrap=True,
     )
     console.print(f"  [dim]Logged:[/dim] {escape(old_entry)}", soft_wrap=True)
-    return "done"
+    return _AcceptResult("done")
 
 
 @arch_app.command("check-accept")

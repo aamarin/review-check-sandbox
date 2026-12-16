@@ -726,7 +726,7 @@ def test_a_redraw_of_the_revision_leaves_the_predecessor_alone(
     _record(root, "new", "accepted", supersedes="old")
     monkeypatch.setattr("wfctl.arch.needs_reaccept", lambda r: False)
     monkeypatch.setattr("wfctl.arch.needs_redraw", lambda r: True)
-    monkeypatch.setattr("wfctl.arch.redraw", lambda r, d, c, expect=None: f"- {d}  redrawn     — x")
+    monkeypatch.setattr("wfctl.arch.redraw", lambda r, d, c, **kwargs: f"- {d}  redrawn     — x")
     before = old.read_bytes()
 
     result = _accept()
