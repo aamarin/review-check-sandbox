@@ -467,6 +467,12 @@ def test_a_malformed_round_file_never_hides_a_lost_record(repo: Path, text: str)
 # --- what the cap says --------------------------------------------------------------
 
 
+COST = (
+    "What another round is likely to cost, if `measurement.md` in the branch's spec folder "
+    "shows what earlier rounds cost. Otherwise, say the cost is unknown."
+)
+
+
 def at_the_cap(repo: Path, branch: str = BRANCH) -> list[str]:
     """What `review start` says at the cap, after checking that status gives the
     same count and the same choices."""
@@ -476,7 +482,8 @@ def at_the_cap(repo: Path, branch: str = BRANCH) -> list[str]:
     reading = _evidence.review(_at_review(repo, branch))
     assert reading.reason is not None and reading.remedy is not None
     assert lines[0].removeprefix("✗ ") in reading.reason
-    assert reading.remedy.splitlines() == lines[-4:]
+    asked = reading.remedy.splitlines()
+    assert asked == lines[-len(asked):]
     return lines
 
 
@@ -484,9 +491,7 @@ def _at_review(repo: Path, branch: str) -> Any:
     """What the review step reads once implement is done, on the real coverage."""
     from tests.test_evidence import _implemented
 
-    coverage = _review.pending_at_head(repo, branch, for_status=True)
-    pending = {"security": coverage.pending["security"]}
-    return _implemented(repo, replace(coverage, pending=pending))
+    return _implemented(repo, _review.pending_at_head(repo, branch, for_status=True))
 
 
 def test_the_cap_message_names_the_delivery_and_each_choice(repo: Path) -> None:
@@ -497,10 +502,122 @@ def test_the_cap_message_names_the_delivery_and_each_choice(repo: Path) -> None:
 
     assert at_the_cap(repo) == [
         "✗ security has used 4 of 4 rounds in delivery 1 of #1079, and 4 of them ran on this branch",
-        "  Ask the user which they want, then run it once they say to:",
+        "  Before you mention this stop to the user, even beside another question, read each "
+        "commit listed below (using `git show`). Then tell them:",
+        "    1. What those commits change.",
+        "    2. What could go wrong if they accept those commits without a review, including "
+        "any problem you saw while reading.",
+        f"    3. {COST}",
+        "  Then ask which they want, and run it only once they say to:",
         '  More review of this work: wfctl review authorize rounds <count> --delivery 1 --reason "<why>"',
         '  A new delivery: wfctl review authorize delivery 2 --reason "<why>"',
         f"  Accept the commits unreviewed: wfctl review sign-off --head {head}",
+        "  Commits no review covers:",
+        f"    security, code: {_unreviewed(repo)}",
+    ]
+
+
+def _unreviewed(repo: Path) -> str:
+    """The branch's commits in short form, oldest first, as the message lists them."""
+    shas = git(repo, "log", "--reverse", "--format=%h", "--abbrev=7", "origin/main..HEAD")
+    return shas.replace("\n", " ")
+
+
+def test_more_rounds_at_the_cap_never_read_as_accepting_the_commits(repo: Path) -> None:
+    """#1181 and #1207 each changed this message. The user has to see which commits
+    have no review, and that only the sign-off accepts them. If either authorize line
+    said so too, asking for more review would let the commits merge without one."""
+    commit(repo, "second")
+    start_rounds(4)
+
+    lines = at_the_cap(repo)
+
+    rounds, delivery, sign_off = (
+        next(line for line in lines if command in line)
+        for command in ("authorize rounds", "authorize delivery", "review sign-off")
+    )
+    assert "Accept" in sign_off
+    for line in (rounds, delivery):
+        assert "accept" not in line.lower() and "sign-off" not in line
+    assert lines[-2:] == ["  Commits no review covers:", f"    security, code: {_unreviewed(repo)}"]
+    assert len(_unreviewed(repo).split()) >= 2
+
+
+def test_the_cap_lists_every_commit_the_sign_off_goes_on_to_accept(repo: Path) -> None:
+    """CodeRabbit on PR #1257. A commit on the local main that was never pushed is in
+    no review's range, but a sign-off accepts it. The message left it out, so the user
+    said yes to one commit and the sign-off accepted two."""
+    git(repo, "checkout", "-q", "main")
+    unpushed = commit(repo, "local-main-only")
+    git(repo, "checkout", "-q", BRANCH)
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    start_rounds(4)
+
+    groups, listed = at_the_cap(repo)[-1].strip().split(": ")
+
+    assert unpushed[:7] in listed.split()
+    signed = run("review", "sign-off", "--head", git(repo, "rev-parse", "HEAD"))
+    assert signed.exit_code == 0, signed.output
+    rows = [line.split() for line in signed.output.splitlines() if "✓" not in line]
+    accepted: dict[str, list[str]] = {}
+    for group, sha, *_ in rows:
+        accepted.setdefault(group, []).append(sha)
+    assert accepted == {group: listed.split() for group in groups.split(", ")}
+
+
+def test_the_cap_says_why_when_it_cannot_tell_what_a_sign_off_accepts(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Naming only the commits it could find would bring back the short list."""
+    def fails(*_: object, **__: object) -> None:
+        raise _review.ReviewError("git log timed out")
+
+    start_rounds(4)
+    monkeypatch.setattr(_review_notes, "unlisted", fails)
+
+    lines = at_the_cap(repo)
+
+    assert lines[1] == "  wfctl can't list the unreviewed commits: git log timed out"
+    assert lines[-1].startswith("  Accept the commits unreviewed: ")
+
+
+def test_the_cap_never_points_at_a_commit_list_it_could_not_print(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent told to read the commits below, with none below, would pick some
+    itself and describe them to the user as everything a sign-off accepts."""
+    def fails(*_: object, **__: object) -> None:
+        raise _review.ReviewError("git log timed out")
+
+    start_rounds(4)
+    monkeypatch.setattr(_review_notes, "unlisted", fails)
+
+    lines = at_the_cap(repo)
+
+    assert lines[2:6] == [
+        "  Before you mention this stop to the user, even beside another question, tell them:",
+        "    1. That wfctl can't say which commits have no review, so accepting them could let "
+        "through a change nobody has checked.",
+        f"    2. {COST}",
+        "  Then ask which they want, and run it only once they say to:",
+    ]
+    assert "below" not in "\n".join(lines)
+
+
+def test_the_cap_keeps_its_three_choices_when_the_commits_cannot_be_listed(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed read can't turn the three choices back into a sign-off alone."""
+    start_rounds(4)
+    monkeypatch.setattr(_review, "pending_at_head", lambda *a, **k: _review.HeadCoverage(
+        pending={}, since={}, capped=(), trunk_ref=None, error="git log timed out", remedy=None,
+    ))
+
+    lines = run("review", "start", "security").output.splitlines()
+
+    assert lines[1] == "  wfctl can't list the unreviewed commits: git log timed out"
+    assert [line.split(":")[0].strip() for line in lines[-3:]] == [
+        "More review of this work", "A new delivery", "Accept the commits unreviewed",
     ]
 
 
@@ -563,7 +680,7 @@ def test_the_cap_message_counts_added_rounds_and_only_this_deliverys(repo: Path)
     assert lines[0] == (
         "✗ security has used 5 of 5 rounds in delivery 2 of #1079, and 5 of them ran on this branch"
     )
-    assert "authorize delivery 3" in lines[3]
+    assert any("authorize delivery 3" in line for line in lines)
 
 
 def test_a_count_past_a_lowered_cap_does_not_read_as_a_miscount(

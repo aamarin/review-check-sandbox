@@ -255,6 +255,15 @@ def test_a_predicate_cannot_return_a_state_outside_the_four(tmp_path: Path) -> N
 
 REVIEWED = "3f2a1c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7"
 C1, C2, C3, C4 = (f"{n}" * 40 for n in "1234")
+ASK = (
+    "  Before you mention this stop to the user, even beside another question, read each "
+    "commit listed below (using `git show`). Then tell them:\n"
+    "    1. What those commits change.\n"
+    "    2. What could go wrong if they accept those commits without a review, including "
+    "any problem you saw while reading.\n"
+    "  Then ask whether they accept these commits without a review, and run "
+    "`wfctl review sign-off` only once they authorize it:"
+)
 
 
 def _implemented(tmp_path: Path, coverage: HeadCoverage | None) -> Evidence:
@@ -314,7 +323,23 @@ def test_review_holds_on_a_group_with_no_rounds_left(tmp_path: Path) -> None:
     assert reading.state == "in_progress"
     assert reading.reason == "security has used its 3 review rounds, so a person has to sign off"
     assert reading.display is None
-    assert reading.remedy == "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
+    assert reading.remedy == f"{ASK}\n    security: {C1[:7]}"
+
+
+def test_a_capped_review_names_every_commit_a_sign_off_would_accept(tmp_path: Path) -> None:
+    """Two agents in the #1181 evaluation read only that a person had to sign
+    off. They offered the sign-off without saying that four commits had no
+    review, and took "Finish the review" as a yes. A group with rounds left is
+    listed too, since the sign-off covers its commits as well."""
+    ev = _implemented(tmp_path, _coverage(
+        pending={"security": (C1, C2), "code": (C1, C2), "money": (C2,)},
+        since={"security": REVIEWED, "code": REVIEWED, "money": C1},
+        capped=("security", "code"), cap=1,
+    ))
+
+    assert _evidence.review(ev).remedy == (
+        f"{ASK}\n    security, code: {C1[:7]} {C2[:7]}\n    money: {C2[:7]}"
+    )
 
 
 def test_review_with_only_the_first_group_capped_asks_for_its_own_sign_off(
@@ -384,7 +409,7 @@ def test_review_with_another_group_capped_beside_the_first_asks_for_the_ordinary
     ))
 
     assert _evidence.review(ev).remedy == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
+        f"{ASK}\n    rabbit, security: {C1[:7]}"
     )
 
 

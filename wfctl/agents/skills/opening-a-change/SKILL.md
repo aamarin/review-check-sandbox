@@ -99,8 +99,8 @@ since that one also skips security and code.
 counts each group's runs in the issue's open delivery, or since the latest
 sign-off if that's later, and refuses one past `review.rounds`, which is 4 by
 default. A delivery is a piece of work on an issue that the user authorized. When
-`review start` refuses, stop, show the user the refusal it printed, and ask which
-of these they want:
+`review start` refuses, stop and do what the refusal says: read the commits it
+lists, tell the user what it asks for, and then ask which of these they want:
 
 1. **More review of this work.** `wfctl review authorize rounds <count> --delivery
    <number> --reason "<why>"` adds rounds for every group to the open delivery.

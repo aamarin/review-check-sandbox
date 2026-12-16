@@ -67,6 +67,20 @@ def start_rounds(n: int, group: str = "security") -> None:
         assert run("review", "start", group).exit_code == 0
 
 
+def _ask(repo: Path) -> list[str]:
+    """The lines under the cap refusal on a branch with one unreviewed commit."""
+    return [
+        "  Before you mention this stop to the user, even beside another question, read each "
+        "commit listed below (using `git show`). Then tell them:",
+        "    1. What those commits change.",
+        "    2. What could go wrong if they accept those commits without a review, including "
+        "any problem you saw while reading.",
+        "  Then ask whether they accept these commits without a review, and run "
+        "`wfctl review sign-off` only once they authorize it:",
+        f"    security, code: {git(repo, 'rev-parse', 'HEAD')[:7]}",
+    ]
+
+
 def sign_off(tmp_path: Path, sha: str) -> None:
     """Write the user's sign-off the way `review sign-off` does, without the
     terminal and typed sha the command asks a person for."""
@@ -100,9 +114,38 @@ def test_start_at_the_cap_refuses_and_asks_the_user_to_sign_off(
     assert result.exit_code == 1
     assert result.output.splitlines() == [
         "✗ security has run 4 of 4 rounds on this branch, the most review.rounds allows",
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to.",
+        *_ask(repo),
     ]
     assert sorted(p.name for p in runs(tmp_path).iterdir()) == ["001", "002", "003", "004"]
+
+
+def test_start_at_the_cap_says_why_it_cannot_list_the_commits(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The code review of #1181 found that a failed read left the user asked
+    to accept commits the message didn't name, with no sign that wfctl had
+    failed to list them."""
+    from wfctl import _review
+
+    commit(repo, "a")
+    start_rounds(4)
+    monkeypatch.setattr(_review, "pending_at_head", lambda *a, **k: _review.HeadCoverage(
+        pending={}, since={}, capped=(), trunk_ref=None,
+        error="git log timed out", remedy="  Run it again.",
+    ))
+
+    result = run("review", "start", "security")
+
+    assert result.exit_code == 1
+    assert result.output.splitlines()[1:] == [
+        "  wfctl can't list the unreviewed commits: git log timed out",
+        "  Run it again.",
+        "  Before you mention this stop to the user, even beside another question, tell them "
+        "that wfctl can't say which commits have no review, so accepting them could let "
+        "through a change nobody has checked.",
+        "  Then ask whether they accept the unreviewed commits, and run "
+        "`wfctl review sign-off` only once they authorize it.",
+    ]
 
 
 def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
@@ -120,7 +163,7 @@ def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
     assert result.exit_code == 1
     assert result.output.splitlines() == [
         "✗ security has run 5 rounds on this branch, more than the 4 review.rounds allows",
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to.",
+        *_ask(repo),
     ]
 
 
