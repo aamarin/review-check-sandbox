@@ -1923,14 +1923,18 @@ def read_sign_off(agent_dir: Path, branch_id: str | None) -> _deliveries.SignOff
     Nor did an older wfctl bring the tally up to its counts, so `in_tally` is False.
     A missing or malformed `earlier` reads as none, so every run under an earlier
     name still counts.
+
+    Nothing but the commit counts from a sign-off given to another branch. It opens
+    no rounds here, so it can't end any either: not the ones the user added, and
+    not the ones this branch ran under an earlier name.
     """
     record = _saved_sign_off(agent_dir)
     if record is None:
         return None
     rounds, authorization = record.get("rounds"), record.get("authorization")
-    if core.uncounted(record.get("branch_id"), branch_id):
-        rounds = None
     earlier = record.get("earlier")
+    if core.uncounted(record.get("branch_id"), branch_id):
+        rounds = authorization = earlier = None
     well_formed = isinstance(earlier, dict) and all(
         isinstance(runs, dict) and all(_is_count(n) for n in runs.values())
         for runs in earlier.values()
