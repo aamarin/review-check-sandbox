@@ -269,6 +269,17 @@ def test_the_skills_end_an_auto_approved_review_at_the_cap(skill: Path) -> None:
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])
+def test_the_skills_have_older_reviews_read_before_a_persons_sign_off(skill: Path) -> None:
+    """The message at the cap can leave out another branch's reviews from an older
+    wfctl, so a user who trusts it can sign off over a finding nobody told them
+    about (#1242)."""
+    prose = " ".join(skill.read_text().split())
+
+    assert "at most" in prose and "record which branch" in prose
+    assert "every branch for the issue, including merged and deleted ones" in prose
+
+
+@pytest.mark.parametrize("skill", [_SKILL, _OPENING])
 def test_the_skills_stop_on_a_security_finding_before_filing_anything(skill: Path) -> None:
     """A filed issue on a public tracker can describe an exploit before its
     fix ships, so the agent checks for a blocker or security finding first

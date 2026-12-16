@@ -196,6 +196,19 @@ def test_the_outcome_lists_each_authorization_with_its_reason(tmp_path: Path) ->
     assert "secret plan" not in str(records.by_id) + report
 
 
+def test_an_authorization_run_again_after_a_failed_save_is_listed_once() -> None:
+    """The log is written before the record, so a failed save leaves an event whose
+    number the next run uses again. Two issues can each have a number 1."""
+    events = _sources.event_records([
+        event(3, "review-authorize", issue="7", authorization=1, delivery=1, added=2, reason="failed"),
+        event(4, "review-authorize", issue="7", authorization=1, delivery=2, added=0, reason="saved"),
+        event(5, "review-authorize", issue="8", authorization=1, delivery=1, added=1, reason="other")])
+
+    outcome = _summary.summarize(make(enrollment(), *events))["outcome"]
+
+    assert [a["reason"] for a in outcome["authorizations"]] == ["saved", "other"]
+
+
 def test_a_branch_with_no_authorization_reports_none() -> None:
     """C33. Most branches have none, and the report doesn't add an empty table."""
     summary = _summary.summarize(make(enrollment(), extraction()))

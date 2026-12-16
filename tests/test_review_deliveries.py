@@ -34,6 +34,7 @@ BRANCH = "1079-verification"
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     repo = review_repo(tmp_path, monkeypatch)
     monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.chdir(repo)
     git(repo, "branch", "-m", BRANCH)
     commit(repo, "a")
@@ -212,7 +213,17 @@ def _gap() -> str:
     return json.dumps(record)
 
 
+def _falling() -> str:
+    """Delivery 3 starts below delivery 2, though rounds only count up."""
+    record = deliveries()
+    record["deliveries"].append({
+        **record["deliveries"][1], "number": 3, "started": {}, "authorization": 3, "added": [],
+    })
+    return json.dumps(record)
+
+
 BROKEN = {
+    "a start below the one before": _falling(),
     "empty": "",
     "not json": "{",
     "a list": "[]",
@@ -309,6 +320,51 @@ def test_a_lost_delivery_record_refuses_every_count(repo: Path) -> None:
         assert "can't count the rounds of #1079" in flat, command
         assert f"{record_path(repo)} is missing, and" in flat, command
         assert RESTORE in flat, command
+
+
+def test_a_delivery_that_starts_where_the_last_one_did_is_read(repo: Path) -> None:
+    """A delivery opened before any round ran in the one before it starts at the
+    same count, so only a lower start is damage."""
+    start_rounds(2)
+    for number in ("2", "3"):
+        opened = run("review", "authorize", "delivery", number, "--reason", "x")
+        assert opened.exit_code == 0, opened.output
+
+    start_rounds(1)
+
+
+def _authorize_then_lose_the_record(repo: Path) -> None:
+    """No round ran, so only the event log shows that the record existed."""
+    given = run("review", "authorize", "delivery", "2", "--reason", "x")
+    assert given.exit_code == 0, given.output
+    record_path(repo).unlink()
+
+
+def test_a_lost_record_with_no_rounds_is_found_in_the_event_log(repo: Path) -> None:
+    """Delivery 2 read as delivery 1, so the user's next approval opened a second
+    delivery 2 under a number already used."""
+    _authorize_then_lose_the_record(repo)
+
+    for command, said in _refusals(repo).items():
+        flat = " ".join(said.split())
+        assert f"{record_path(repo)} is missing, and the user authorized" in flat, command
+        assert RESTORE in flat, command
+
+
+def test_another_branchs_event_log_shows_the_lost_record(repo: Path) -> None:
+    """Each branch has its own log, and the issue's record is shared."""
+    _authorize_then_lose_the_record(repo)
+    git(repo, "checkout", "-q", "-b", "1079-second")
+
+    assert "the user authorized" in " ".join(run("review", "start", "security").output.split())
+
+
+def test_another_issues_authorization_shows_no_lost_record(repo: Path) -> None:
+    """A new issue has no record either, and it has to start its first round."""
+    _authorize_then_lose_the_record(repo)
+    git(repo, "checkout", "-q", "-b", "1080-other")
+
+    start_rounds(1)
 
 
 def test_a_tally_below_the_deliverys_start_refuses_every_count(repo: Path) -> None:

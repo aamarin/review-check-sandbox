@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.test_review import commit, git, push_to_main, report, review_repo
+from tests.test_review import agent_signs, commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
 
 
@@ -165,13 +165,11 @@ def test_start_past_a_lowered_cap_with_a_sign_off_says_so_in_the_same_words(
 
 
 def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_together(
-    tmp_path: Path, repo: Path,
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The person's sign-off and the agent's sit on two lines a clean merge
     joins, so neither covers every commit alone. The line names both rather
     than saying one of them covers it all (code review c2, run 018)."""
-    from wfctl import _review
-
     base = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "branch", "--show-current")
     person = commit(repo, "a")
@@ -179,7 +177,7 @@ def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_togethe
     start_rounds(4)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
-    _review.agent_sign_off(tmp_path / "state", agent, person)
+    agent_signs(monkeypatch, tmp_path / "state", agent, person)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
 

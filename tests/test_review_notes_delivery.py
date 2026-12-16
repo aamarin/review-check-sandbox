@@ -722,3 +722,58 @@ def test_more_review_on_a_commit_the_agent_signed_stops_its_sign_off_counting(
 
     note(repo, tip, PERSON)
     assert tip in _review_notes.coverage_from_notes(repo, tip, [SECURITY, CODE])[1]
+
+
+@pytest.mark.parametrize("form", [("rounds", "1", "--delivery", "1"), ("delivery", "2")])
+def test_more_review_of_a_commit_the_agent_signed_reopens_it_locally_too(
+    repo: Path, form: tuple[str, ...],
+) -> None:
+    """The guard let the PR open while GitHub waited for the review the user had
+    just asked for, since it read the agent's saved sign-off alone."""
+    evidence.grant_auto_approve(state(repo), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    assert sign(tip).exit_code == 0
+    assert _review.pending_at_head(repo, BRANCH).pending == {}
+
+    authorize(*form)
+
+    assert set(_review.pending_at_head(repo, BRANCH).pending) == {"security", "code"}
+    assert run("review", "start", "security").exit_code == 0
+    signed = _review.agent_signed_off(state(repo))
+    assert signed is not None and signed.sha == tip
+
+
+def test_a_round_another_branch_runs_while_the_agent_signs_off_stops_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The groups were at their limit again by the time the agent read the rounds
+    a second time, so it signed off over a blocker it had never seen."""
+    evidence.grant_auto_approve(state(repo), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    real = _review_notes.agent_sign_off_counts
+    ran: list[bool] = []
+
+    def run_meanwhile(*args: Any, **kwargs: Any) -> _review_notes.AgentRecount:
+        found = real(*args, **kwargs)
+        if not ran:
+            ran.append(True)
+            git(repo, "checkout", "-q", "-b", "637-second")
+            commit(repo, "theirs")
+            authorize("rounds", "1", "--delivery", "1")
+            round_of(repo, "security", {"s1": "- [blocker] f.py:1 lets anyone in"})
+            assert run("review", "start", "code").exit_code == 0
+            git(repo, "checkout", "-q", BRANCH)
+        return found
+
+    monkeypatch.setattr(_review_notes, "agent_sign_off_counts", run_meanwhile)
+
+    said = sign(tip)
+
+    assert ran and said.exit_code == 1
+    assert (
+        "The user authorized more review while wfctl review agent-sign-off ran. Nothing written."
+        in " ".join(said.output.split())
+    )
+    assert _review.agent_signed_off(state(repo)) is None

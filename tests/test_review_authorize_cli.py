@@ -445,7 +445,7 @@ def test_an_opening_logs_everything_a_restore_needs(repo: Path) -> None:
     event.pop("ts", None)
     event.pop("event")
     assert event == {
-        "authorization": 1, "delivery": 2, "added": 0, "counts": {},
+        "issue": "983", "authorization": 1, "delivery": 2, "added": 0, "counts": {},
         "earlier": {BRANCH: {"security": 4}}, "reason": WHY[1], "approved": "prompt",
         "branch": "983-renamed",
     }
@@ -462,9 +462,81 @@ def test_an_addition_logs_its_rounds_and_the_counts(repo: Path) -> None:
     event.pop("ts", None)
     event.pop("event")
     assert event == {
-        "authorization": 1, "delivery": 1, "added": 2, "counts": {"security": 3, "code": 1},
+        "issue": "1079", "authorization": 1, "delivery": 1, "added": 2,
+        "counts": {"security": 3, "code": 1},
         "reason": WHY[1], "approved": "prompt", "branch": BRANCH,
     }
+
+
+@EITHER
+def test_an_authorization_the_event_log_cannot_take_authorizes_nothing(
+    repo: Path, form: tuple[str, ...],
+) -> None:
+    """The rounds were added with no record of why, and running the command again
+    added them twice."""
+    start_rounds(1)
+    log = agent_dir(repo) / "events.jsonl"
+    kept, before = log.read_text(), recorded(repo)
+    log.unlink()
+    log.mkdir()
+
+    result = authorize(*form)
+
+    assert result.exit_code == 1
+    assert "Nothing was authorized" in " ".join(result.output.split())
+    assert recorded(repo) == before
+
+    log.rmdir()
+    log.write_text(kept)
+    authorized(*form)
+    assert [e["authorization"] for e in events(repo)] == [1]
+
+
+@EITHER
+def test_an_authorization_the_record_cannot_take_is_given_once_when_run_again(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, form: tuple[str, ...],
+) -> None:
+    """The log is written first, so the second run logs the same number."""
+    from wfctl.evidence import _deliveries
+
+    start_rounds(1)
+    before = recorded(repo)
+
+    def full(*_: object) -> None:
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_deliveries, "write_atomic", full)
+        result = authorize(*form)
+    assert result.exit_code == 1
+    assert "Nothing was authorized" in " ".join(result.output.split())
+    assert recorded(repo) == before
+
+    authorized(*form)
+
+    assert [e["authorization"] for e in events(repo)] == [1, 1]
+    last = recorded(repo)[-1]
+    assert [last.get("authorization"), *(a["authorization"] for a in last["added"])] == (
+        [1] if form == DELIVERY else [None, 1]
+    )
+
+
+def test_a_first_authorization_the_record_cannot_take_leaves_the_issue_usable(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An authorization logged with no record reads as a lost record, which would
+    refuse every review after one failed write."""
+    from wfctl.evidence import _deliveries
+
+    def full(*_: object) -> None:
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_deliveries, "write_atomic", full)
+        assert authorize(*ROUNDS).exit_code == 1
+
+    assert events(repo) == []
+    start_rounds(1)
 
 
 # --- two at once --------------------------------------------------------------------
@@ -510,4 +582,4 @@ def test_an_authorization_whose_delivery_changed_while_it_waited_is_refused(
     assert "✗ delivery 2 of #1079 is open" in result.output
     assert len(recorded(repo)) == 2
     assert recorded(repo)[1]["added"] == []
-    assert events(repo) == []
+    assert [(e["delivery"], e["reason"]) for e in events(repo)] == [(2, "")]
