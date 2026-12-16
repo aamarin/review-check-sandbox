@@ -32,6 +32,17 @@ _CODEX_RULES = (
 _RULES = [f"Bash({e.text}:*)" for e in PROMPTED]
 
 
+def test_the_authorize_command_has_a_rule_in_both_hosts(agent_dir: Path) -> None:
+    """C16 of #1207. The other tests here compare the rules with the table, so
+    they'd pass with the command missing from all three."""
+    repo_root = Path(os.environ["WFCTL_REPO_ROOT"])
+
+    runner.invoke(app, ["install-skills", "--agent", "claude"])
+
+    assert "Bash(wfctl review authorize:*)" in _settings(repo_root).read_text()
+    assert 'pattern = ["wfctl", "review", "authorize"]' in _CODEX_RULES.read_text()
+
+
 def _settings(repo_root: Path) -> Path:
     return repo_root / ".claude" / "settings.json"
 

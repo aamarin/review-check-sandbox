@@ -7,6 +7,7 @@ files (`1175-review-folders-value`).
     reviews/<group>/last-reviewed.json     the group's last reviewed commit
     reviews/<group>/start.lock             held while a run is numbered
     reviews/<group>/runs/<NNN>/run.json    a run's expected reviewers and commits
+    reviews/<group>/runs/<NNN>/delivery.json  the issue and delivery the run is in
     reviews/<group>/runs/<NNN>/<id>.md     one report per reviewer, and the files
                                            wfctl builds from the reports
 
@@ -24,6 +25,8 @@ from pathlib import Path
 from wfctl import core
 
 RUN_FILE = "run.json"
+# Names the run's issue and delivery. A run an older wfctl started has none.
+DELIVERY_FILE = "delivery.json"
 FINDINGS_FILE = "findings.json"
 # The branch's security findings the project wouldn't let wfctl file.
 HELD_FOLDER = "held-findings"
@@ -64,6 +67,9 @@ class ReviewFolders:
 
     def run_file(self, group: str, number: int) -> Path:
         return run_file_path(self.state, group, number)
+
+    def delivery_file(self, group: str, number: int) -> Path:
+        return delivery_file_path(self.state, group, number)
 
     def report_dir(self, group: str, number: int) -> Path:
         """The folder the run's new reports are written to."""
@@ -161,7 +167,7 @@ class ReviewFolders:
 _NOT_SENSITIVE = re.compile(
     r"(?:agent-|first-)?sign-off\.json"
     r"|[^/]+/(?:last-reviewed\.json|start\.lock)"
-    r"|[^/]+/runs/[0-9]+/run\.json"
+    r"|[^/]+/runs/[0-9]+/(?:run|delivery)\.json"
 )
 
 
@@ -273,6 +279,26 @@ def run_numbers(state: Path, group: str) -> list[int]:
 
 def run_file_path(state: Path, group: str, number: int) -> Path:
     return _runs(state, group) / f"{number:03d}" / RUN_FILE
+
+
+def delivery_file_path(state: Path, group: str, number: int) -> Path:
+    return _runs(state, group) / f"{number:03d}" / DELIVERY_FILE
+
+
+def runs_naming_no_delivery(state: Path, group: str) -> int:
+    """How many of `group`'s run folders have no `delivery.json`. An interrupted
+    start counts, since it used a round too."""
+    runs = _runs(state, group)
+    if not runs.is_dir():
+        return 0
+    return sum(
+        1 for p in runs.iterdir() if p.name.isdigit() and not (p / DELIVERY_FILE).exists()
+    )
+
+
+def folders_with_reviews(project: Path) -> list[Path]:
+    """Every branch folder under `project` that holds a `reviews` folder, sorted."""
+    return sorted(p.parent for p in project.rglob("reviews"))
 
 
 def last_reviewed_path(state: Path, group: str) -> Path:

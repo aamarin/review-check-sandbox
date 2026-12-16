@@ -1,11 +1,11 @@
 """The spellings of the person-only commands that the agent host asks about.
 
-The agent can run `wfctl arch accept`, `wfctl review sign-off`, and `wfctl arch
-approve-imports` once the user approves each run at the host's permission
-prompt (`prompt-approves-person-commands.md`). That holds only while three
-lists agree: the Claude Code `ask` rules `install-skills` writes, the Codex
-rules file, and the spellings the worktree guard lets through. This table is
-the one list the other three follow (`design/prompted-spellings-one-table.md`).
+The agent can run `wfctl arch accept`, `wfctl review sign-off`, `wfctl arch
+approve-imports`, and `wfctl review authorize` once the user approves each run
+at the host's permission prompt (`prompt-approves-person-commands.md`). That
+holds only while three lists agree: the Claude Code `ask` rules `install-skills`
+writes, the Codex rules file, and the spellings the worktree guard lets through.
+This table is the one list the other three follow (`design/prompted-spellings-one-table.md`).
 
 It lives in evidence because the guard reads it, and the guard can import
 evidence but not install. `cli.py` is wiring and can import either.
@@ -40,6 +40,8 @@ PROMPTED = (
     Prompted("arch accept", ("wfctl", "arch", "accept")),
     Prompted("review sign-off", ("wfctl", "review", "sign-off")),
     Prompted("arch approve-imports", ("wfctl", "arch", "approve-imports")),
+    # One entry for both `authorize delivery` and `authorize rounds`.
+    Prompted("review authorize", ("wfctl", "review", "authorize")),
 )
 
 

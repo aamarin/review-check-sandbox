@@ -28,8 +28,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
 
 
 def review_files(files: set[str]) -> set[str]:
-    """The files under a run folder, without the record of commits and counts."""
-    return {f for f in files if "/runs/" in f and not f.endswith("/run.json")}
+    """The files under a run folder, without the two that name commits, counts,
+    and the issue."""
+    return {f for f in files if "/runs/" in f and not f.endswith(("/run.json", "/delivery.json"))}
 
 
 def test_a_store_pushes_the_handoff_and_no_report(env: Env) -> None:

@@ -30,7 +30,7 @@ PACKAGE = Path(wfctl.__file__).parent
 OWNER = PACKAGE / "evidence" / "_folders.py"
 
 # A name only a file or folder under `reviews/` has.
-_REVIEW_NAMES = {"reviews", "run.json", "findings.json", "brief.md", "last-reviewed.json", "start.lock"}
+_REVIEW_NAMES = {"reviews", "run.json", "delivery.json", "findings.json", "brief.md", "last-reviewed.json", "start.lock"}
 # The modules that handle runs. Elsewhere `f"{slug}.md"` names a record or a
 # skill, so only here does it name a report.
 _HANDLES_RUNS = ("_review.py", "_review_gate.py", "evidence/")
@@ -238,7 +238,7 @@ def test_each_command_finds_a_report_in_either_place(
         ok("review", "check", "security")
     head = commit(repo, "last")
     capped = run("review", "start", "security")
-    assert "Ask the user to sign off" in capped.output
+    assert "Before you mention this stop to the user" in capped.output
     for n in range(4):
         commit(repo, f"code-{n}")
         ok("review", "start", "code")
@@ -390,7 +390,7 @@ def test_the_folders_letter_case_doesnt_matter(path: str) -> None:
 @pytest.mark.parametrize("folder", ["", "shared/", "work/a/"])
 @pytest.mark.parametrize("name", [
     "sign-off.json", "first-sign-off.json", "agent-sign-off.json", "security/last-reviewed.json",
-    "security/start.lock", "security/runs/001/run.json",
+    "security/start.lock", "security/runs/001/run.json", "security/runs/001/delivery.json",
 ])
 def test_commits_and_counts_arent_reports(folder: str, name: str) -> None:
     """The control: a rule that kept everything would pass the cases above, and

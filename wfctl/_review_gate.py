@@ -5,7 +5,7 @@ group has commits it hasn't reviewed.
 process, rather than as a second hook entry that would charge every Bash call a
 second interpreter start (`622-review-check-in-worktree-guard.md`). The guard
 imports this module only when the command holds `gh` in any case, `merge`,
-`sign`, `approve`, `accept`, `arch`, `notes`, `mirror`, `.push`, both `push`
+`sign`, `approve`, `authorize`, `accept`, `arch`, `notes`, `mirror`, `.push`, both `push`
 and `*`, `wfctl` beside a `$`, a backtick, or a `{`, or `$'`, so a command
 holding none of them pays a substring test and nothing else.
 
@@ -38,6 +38,7 @@ import shlex
 import subprocess
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 # Each `gh` and `git` call gets this bound, well under the host's own hook
@@ -49,6 +50,9 @@ SIGN_OFF_REFUSAL = (
 )
 APPROVE_IMPORTS_REFUSAL = (
     "✗ wfctl arch approve-imports is for a person to run in their own terminal, not an agent."
+)
+AUTHORIZE_REFUSAL = (
+    "✗ wfctl review authorize is for a person to run in their own terminal, not an agent."
 )
 ACCEPT_REFUSAL = (
     "✗ wfctl arch accept is for a person to run in their own terminal, not an agent. "
@@ -461,8 +465,8 @@ def _runs_person_command(text: str, p: _PersonCommand, nested: str = "") -> bool
     """Whether the text runs the real person-only command `p`, such as `wfctl
     arch accept` (research R-013), or spells out its three words anywhere.
 
-    The accept was read this way first, and sign-off and approve-imports
-    share the reading, so a `grep` or a commit message naming either runs and
+    The accept was read this way first, and the other commands share the
+    reading, so a `grep` or a commit message naming one runs and
     every wrapped form stays refused. The docstrings below say "the accept"
     for whichever command `p` is.
 
@@ -1140,7 +1144,7 @@ def _gap(stop: str) -> str:
 
 @dataclass(frozen=True)
 class _PersonCommand:
-    """One of the three commands only a person may agree to, and the patterns
+    """One of the commands only a person may agree to, and the patterns
     that read it in a command's text.
 
     `group` and `verb` are the two words after `wfctl`, such as `arch` and
@@ -1201,7 +1205,8 @@ class _PersonCommand:
 _ACCEPT = _PersonCommand.of("arch", "accept", True, ACCEPT_REFUSAL)
 _SIGN_OFF = _PersonCommand.of("review", "sign-off", False, SIGN_OFF_REFUSAL)
 _APPROVE_IMPORTS = _PersonCommand.of("arch", "approve-imports", False, APPROVE_IMPORTS_REFUSAL)
-_PERSON_COMMANDS = (_ACCEPT, _SIGN_OFF, _APPROVE_IMPORTS)
+_AUTHORIZE = _PersonCommand.of("review", "authorize", False, AUTHORIZE_REFUSAL)
+_PERSON_COMMANDS = (_ACCEPT, _SIGN_OFF, _APPROVE_IMPORTS, _AUTHORIZE)
 _MAX_SKIPPED = 64
 _UNREADABLE_DEPTH = 4
 # A heredoc's `<<` or `<<-`, not a here-string's `<<<`.
@@ -1889,10 +1894,13 @@ def _commands(text: str) -> list[list[str]]:
     stand-in before the split and swapped back in each word, and only a
     separator the shell would act on ends a command.
     """
-    return [words for _, words in _separated_commands(text)]
+    return [list(words) for _, words in _separated_commands(text)]
 
 
-def _separated_commands(text: str) -> list[tuple[str, list[str]]]:
+# Cached because the guard reads the same text once for each person-only
+# command, and splitting a long text takes most of the hook's time.
+@lru_cache(maxsize=64)
+def _separated_commands(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """`_commands`, with the separator before each command, such as `|` or
     `&&`, or "" for the first. A newline next to another separator joins it,
     as in `|\\n`."""
@@ -1914,7 +1922,7 @@ def _separated_commands(text: str) -> list[tuple[str, list[str]]]:
             commands.append((token, []))
         else:
             commands[-1][1].append(token.translate(returned))
-    return [(sep, words) for sep, words in commands if words]
+    return tuple((sep, tuple(words)) for sep, words in commands if words)
 
 
 # The separators `shlex` reads as punctuation, each swapped for a
@@ -1968,6 +1976,7 @@ def _quoted_separators_held(text: str, stand_ins: str) -> str:
     return "".join(out)
 
 
+@lru_cache(maxsize=64)
 def _uncommented(text: str) -> tuple[str, str]:
     """The text with each comment removed up to the newline that ends it,
     and the comments it removed.

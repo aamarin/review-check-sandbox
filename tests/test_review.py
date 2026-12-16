@@ -33,6 +33,14 @@ def commit(repo: Path, name: str, text: str | None = None) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+def agent_signs(monkeypatch: pytest.MonkeyPatch, agent_dir: Path, sha: str, after: str | None) -> None:
+    """The agent's sign-off on `sha`, with the notes counting it. The tests that
+    use this ask where a counted sign-off sits among the commits, so they skip
+    the rounds and notes it would take to earn one."""
+    _review.agent_sign_off(agent_dir, sha, after)
+    monkeypatch.setattr(_review_notes, "counted_agent_sign_offs", lambda *_, **__: (sha,))
+
+
 def review_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A clone on branch `637-x`, one commit past `main`, with a bare `origin`
     whose HEAD names `main`.
@@ -96,9 +104,15 @@ def state(tmp_path: Path) -> Path:
     return d
 
 
-def complete(repo: Path, state: Path, group: Group = SECURITY) -> _review.Started:
-    """Start a run of `group` and write a counted report for every reviewer."""
-    started = _review.start(repo, folders_of(state), group, cap=9)
+def complete(
+    repo: Path, state: Path, group: Group = SECURITY, branch: str | None = None,
+) -> _review.Started:
+    """Start a run of `group` and write a counted report for every reviewer. If
+    `branch` is given, the round records it, as `wfctl review start` does."""
+    started = _review.start(
+        repo, folders_of(state), group, cap=9, branch=branch,
+        rounds_dir=_paths.resolve_round_dir(repo, branch) if branch else None,
+    )
     assert started.run is not None
     for r in started.expected:
         started.run.new_file(f"{r}.md").write_text(report(started.head))
@@ -1092,7 +1106,7 @@ def test_start_at_the_cap_allows_a_clean_merge_of_main_after_the_sign_off(
 
 
 def test_start_at_the_cap_names_every_sign_off_when_two_cover_the_range_together(
-    repo: Path, state: Path,
+    repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The person's sign-off and the agent's can sit on two lines that a clean
     merge joins. The cap lets the range through since each commit is under one
@@ -1106,7 +1120,7 @@ def test_start_at_the_cap_names_every_sign_off_when_two_cover_the_range_together
     _review.start(repo, folders_of(state), SECURITY, cap=1)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
-    _review.agent_sign_off(state, agent, person)
+    agent_signs(monkeypatch, state, agent, person)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
 
@@ -2923,7 +2937,7 @@ def test_coverage_for_status_lets_the_agent_sign_only_with_a_grant_and_no_earlie
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     agent_dir = head_state(repo)
     commit(repo, "a")
-    complete(repo, agent_dir, SECURITY)
+    complete(repo, agent_dir, SECURITY, "637-x")
     commit(repo, "b")
 
     def may_sign() -> bool:
@@ -3004,8 +3018,8 @@ def test_coverage_for_status_ignores_an_open_run_in_a_group_that_owes_nothing(
     _review.start(repo, folders_of(agent_dir), RABBIT, cap=1)
     _review.first_sign_off(agent_dir, a, "rabbit")
     b = commit(repo, "b")
-    complete(repo, agent_dir, SECURITY)
-    complete(repo, agent_dir, CODE)
+    complete(repo, agent_dir, SECURITY, "637-x")
+    complete(repo, agent_dir, CODE, "637-x")
     # The commands write these notes, and status recounts the rounds from them.
     _review_notes.record(repo, a, _review_notes.first_sign_off_line("rabbit"))
     _review_notes.record(repo, b, _review_notes.group_line("security"))
@@ -3088,7 +3102,9 @@ def test_since_is_an_approval_made_after_the_last_run(repo: Path) -> None:
     assert since["security"] == signed
 
 
-def test_since_is_the_agent_sign_off_after_a_run_and_a_person_sign_off(repo: Path) -> None:
+def test_since_is_the_agent_sign_off_after_a_run_and_a_person_sign_off(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """With a completed run, a person's sign-off, and the agent's sign-off all
     on the branch, the label compared only the first two and named the
     person's commit, which counts the commits the agent's sign-off covers as
@@ -3099,7 +3115,7 @@ def test_since_is_the_agent_sign_off_after_a_run_and_a_person_sign_off(repo: Pat
     person = commit(repo, "b")
     _review.sign_off(state, person)
     agent = commit(repo, "c")
-    _review.agent_sign_off(state, agent, person)
+    agent_signs(monkeypatch, state, agent, person)
     commit(repo, "d")
 
     since = _review.pending_at_head(repo, "637-x", for_status=True).since
@@ -3107,7 +3123,9 @@ def test_since_is_the_agent_sign_off_after_a_run_and_a_person_sign_off(repo: Pat
     assert since["security"] == agent
 
 
-def test_since_is_a_merge_that_descends_from_two_diverging_commits(repo: Path) -> None:
+def test_since_is_a_merge_that_descends_from_two_diverging_commits(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The last reviewed commit and the person's sign-off sit on two sides of a
     merge, and the agent signed off on the merge. The walk met the diverging
     pair first and answered `not reviewed yet`, though the merge descends
@@ -3123,7 +3141,7 @@ def test_since_is_a_merge_that_descends_from_two_diverging_commits(repo: Path) -
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-edit", "side")
     merge = git(repo, "rev-parse", "HEAD").strip()
-    _review.agent_sign_off(state, merge, person)
+    agent_signs(monkeypatch, state, merge, person)
     commit(repo, "d")
 
     since = _review.pending_at_head(repo, "637-x", for_status=True).since

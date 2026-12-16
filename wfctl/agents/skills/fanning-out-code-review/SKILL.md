@@ -114,7 +114,7 @@ caused by earlier fixes. Leave it out on a first run, or when you can't tell,
 since a guessed 0 reads as a measured one.
 
 ```text
-security run 003 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6
+security run 003 · delivery 1 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6
 run: <state>/reviews/security/runs/003/run.json
 reports: <private>/reviews/security/runs/003/
 s1 claude
@@ -135,8 +135,15 @@ After a sign-off, `review start` runs the group again, up to `review.rounds`
 more times, and its header names the sign-off. Once those rounds are used and
 the sign-off covers every commit left, `review start` says nothing is left to
 review and exits 0. Go on to the next group. When it refuses
-at the cap, stop and follow `opening-a-change` Step 1, which asks the user for a
-sign-off.
+at the cap, stop and follow `opening-a-change` Step 1, which asks the user
+whether they want more rounds, a new delivery, or a sign-off. After either of the
+first two, run `review start` again, since neither marks a commit as reviewed.
+
+If wfctl was upgraded partway through an issue with more than one branch, or the
+refusal says "at most" and "record which branch", it can leave out another
+branch's older reviews. Before the user signs off, read each group's latest
+reports on every branch for the issue, including merged and deleted ones, as
+`opening-a-change` Step 1 says.
 
 Under auto-approve, the refusal's second line says so, and the cap ends the
 review instead. In every round before that, don't defer a blocker, a security
