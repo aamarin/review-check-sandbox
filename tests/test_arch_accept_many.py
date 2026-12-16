@@ -406,17 +406,21 @@ def test_a_failed_write_says_what_was_accepted_and_what_was_not(
 ) -> None:
     """C5 and C45. The first record is in force by the time the second fails,
     and nothing undoes that. Without the two lists, the user would open every
-    record to find out which ones they still have to accept."""
+    record to find out which ones they still have to accept. Without the
+    reason, they would paste a command that fails the same way again."""
     root = _arch_root(agent_dir, monkeypatch)
     for slug in _NAMES:
         _record(root, slug)
     before = _files(root)
     second = root / "record-b.md"
     garbled = b"\xff\xfe not text"
+    why = "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
     if how == "replace-fails":
+        why = "disk full"
         _on_replace(monkeypatch, "record-b", error=OSError("disk full"))
         expected = before["record-b.md"]
     elif how == "moved-away":
+        why = "No such file or directory"
         _on_replace(monkeypatch, "record-c", then=lambda: second.rename(root / "moved.txt"))
         expected = None
     elif how == "undecodable":
@@ -429,7 +433,7 @@ def test_a_failed_write_says_what_was_accepted_and_what_was_not(
     result = _accept(*_NAMES, "--yes")
 
     assert result.exit_code == 1, result.output
-    assert result.output.endswith(f"✗ wfctl couldn't write record-b.\n{_SUMMARY}")
+    assert result.output.endswith(f"✗ wfctl couldn't write record-b.\n    {why}\n{_SUMMARY}")
     after = _files(root)
     assert len(_added(root, "record-c", before)) == 1
     assert _status(root, "record-c") == "accepted"
@@ -499,6 +503,7 @@ def test_a_first_write_that_fails_lists_no_accepted_record(
     assert result.exit_code == 1, result.output
     assert result.output == (
         "✗ wfctl couldn't write record-b.\n"
+        "    disk full\n"
         "0 of 2 accepted\n"
         "  Accepted:    none\n"
         "  Outstanding: record-b, record-a\n"
@@ -583,6 +588,23 @@ def test_an_older_record_that_cant_be_marked_stops_the_run(
         "  To accept the rest: wfctl arch accept another --yes\n"
     )
     assert _files(root)["another.md"] == before["another.md"]
+
+
+def test_the_older_records_path_prints_as_it_is(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user opens this file to add the line by hand. Escaped twice, the
+    path would print as `docs/\\[wip]`, a folder that doesn't exist."""
+    root = _arch_root(agent_dir, monkeypatch, name="[wip]")
+    old = _record(root, "old", "accepted", log=_ACCEPTED)
+    _record(root, "new", supersedes="old")
+    _on_replace(monkeypatch, "old", error=ValueError(f"{old}: held open"))
+
+    result = _accept("new", "--yes")
+
+    assert (
+        "✗ old could not be marked superseded: docs/[wip]/old.md: held open\n" in result.output
+    )
 
 
 def test_a_full_count_still_fails_when_an_older_record_cant_be_marked(
