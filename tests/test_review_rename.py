@@ -41,6 +41,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
     git(repo, "branch", "-m", "626-review-round-cap")
+    # After the rename, since an ID from before one doesn't count.
+    give_id(repo, "626-review-round-cap")
     commit(repo, "a")
     return repo
 

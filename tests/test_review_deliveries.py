@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.conftest import BRANCH_ID
+from tests.conftest import BRANCH_ID, give_id
 from tests.test_review import SECURITY, commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST
 from wfctl import _evidence, _review, _review_notes, evidence
@@ -39,6 +39,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.chdir(repo)
     git(repo, "branch", "-m", BRANCH)
+    # After the rename, since an ID from before one doesn't count.
+    give_id(repo, BRANCH)
     commit(repo, "a")
     return repo
 
