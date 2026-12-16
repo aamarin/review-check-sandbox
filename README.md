@@ -227,10 +227,10 @@ A small change, such as a bug fix or a copy edit, takes a shorter route. Run `/s
 
 1. wfctl checks files. Some checks prove only that an artifact exists or is current, and none proves the software is correct or that a change delivered its value. Qualitative judgment comes from the agent reviewers and from you.
 2. `wfctl status` shows one branch. There's no view across worktrees yet, so finding the one that needs you means checking each (#487).
-3. The review panel runs each group up to 4 times between sign-offs by default (`review.rounds` in `wfctl.json`). That caps how many runs happen, not how many tokens they use.
+3. The review panel runs each group up to 4 times in a delivery by default (`review.rounds` in `wfctl.json`). At the cap, you can add rounds (`wfctl review authorize rounds`), open the issue's next delivery (`wfctl review authorize delivery`), or sign off. The cap limits how many runs happen, not how many tokens they use.
 4. The restart hook works only in the Claude layer. Other agent hosts are untested.
 5. wfctl gates one outward action, opening or merging a PR. Your agent's permission layer decides everything else, and wfctl records those actions without blocking them.
-6. `wfctl arch accept`, `wfctl review sign-off`, and `wfctl arch approve-imports` wait on you. The guard lets an agent run one only in its plain form and only where Claude Code asks you first. In a Claude Code mode that doesn't ask first, such as auto mode, or a host that can't ask, you run them in your own terminal.
+6. `wfctl arch accept`, `wfctl review sign-off`, `wfctl review authorize`, and `wfctl arch approve-imports` wait on you. The guard lets an agent run one only in its plain form and only where Claude Code asks you first. In a Claude Code mode that doesn't ask first, such as auto mode, or a host that can't ask, you run them in your own terminal.
 7. The ten steps are fixed. A repository can add its own passes under any step except review and pre-open.
 8. The method is language-agnostic, and wfctl has been used on C++, firmware, and full-stack web apps. The pattern-selection skill has a reference for Python, TypeScript, and C++, and any other language gets only the skill's core.
 

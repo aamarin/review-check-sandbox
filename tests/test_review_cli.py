@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.test_review import commit, git, push_to_main, report, review_repo
+from tests.test_review import agent_signs, commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
 
 
@@ -67,6 +67,20 @@ def start_rounds(n: int, group: str = "security") -> None:
         assert run("review", "start", group).exit_code == 0
 
 
+def _ask(repo: Path) -> list[str]:
+    """The lines under the cap refusal on a branch with one unreviewed commit."""
+    return [
+        "  Before you mention this stop to the user, even beside another question, read each "
+        "commit listed below (using `git show`). Then tell them:",
+        "    1. What those commits change.",
+        "    2. What could go wrong if they accept those commits without a review, including "
+        "any problem you saw while reading.",
+        "  Then ask whether they accept these commits without a review, and run "
+        "`wfctl review sign-off` only once they authorize it:",
+        f"    security, code: {git(repo, 'rev-parse', 'HEAD')[:7]}",
+    ]
+
+
 def sign_off(tmp_path: Path, sha: str) -> None:
     """Write the user's sign-off the way `review sign-off` does, without the
     terminal and typed sha the command asks a person for."""
@@ -100,9 +114,38 @@ def test_start_at_the_cap_refuses_and_asks_the_user_to_sign_off(
     assert result.exit_code == 1
     assert result.output.splitlines() == [
         "✗ security has run 4 of 4 rounds on this branch, the most review.rounds allows",
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to.",
+        *_ask(repo),
     ]
     assert sorted(p.name for p in runs(tmp_path).iterdir()) == ["001", "002", "003", "004"]
+
+
+def test_start_at_the_cap_says_why_it_cannot_list_the_commits(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The code review of #1181 found that a failed read left the user asked
+    to accept commits the message didn't name, with no sign that wfctl had
+    failed to list them."""
+    from wfctl import _review
+
+    commit(repo, "a")
+    start_rounds(4)
+    monkeypatch.setattr(_review, "pending_at_head", lambda *a, **k: _review.HeadCoverage(
+        pending={}, since={}, capped=(), trunk_ref=None,
+        error="git log timed out", remedy="  Run it again.",
+    ))
+
+    result = run("review", "start", "security")
+
+    assert result.exit_code == 1
+    assert result.output.splitlines()[1:] == [
+        "  wfctl can't list the unreviewed commits: git log timed out",
+        "  Run it again.",
+        "  Before you mention this stop to the user, even beside another question, tell them "
+        "that wfctl can't say which commits have no review, so accepting them could let "
+        "through a change nobody has checked.",
+        "  Then ask whether they accept the unreviewed commits, and run "
+        "`wfctl review sign-off` only once they authorize it.",
+    ]
 
 
 def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
@@ -120,7 +163,7 @@ def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
     assert result.exit_code == 1
     assert result.output.splitlines() == [
         "✗ security has run 5 rounds on this branch, more than the 4 review.rounds allows",
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to.",
+        *_ask(repo),
     ]
 
 
@@ -165,13 +208,11 @@ def test_start_past_a_lowered_cap_with_a_sign_off_says_so_in_the_same_words(
 
 
 def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_together(
-    tmp_path: Path, repo: Path,
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The person's sign-off and the agent's sit on two lines a clean merge
     joins, so neither covers every commit alone. The line names both rather
     than saying one of them covers it all (code review c2, run 018)."""
-    from wfctl import _review
-
     base = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "branch", "--show-current")
     person = commit(repo, "a")
@@ -179,7 +220,7 @@ def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_togethe
     start_rounds(4)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
-    _review.agent_sign_off(tmp_path / "state", agent, person)
+    agent_signs(monkeypatch, tmp_path / "state", agent, person)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
 
@@ -1204,7 +1245,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     assert _review.rounds_in_window(tmp_path / "state", "security") == 1
 
 
-def test_sign_off_with_anything_else_typed_writes_nothing(
+def test_sign_off_with_anything_else_typed_records_no_sign_off(
     tmp_path: Path, repo: Path, terminal: None,
 ) -> None:
     """An `y` or a stray Enter isn't a decision about these commits."""
@@ -1213,7 +1254,7 @@ def test_sign_off_with_anything_else_typed_writes_nothing(
     result = run("review", "sign-off", input="y\n")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[-1].endswith("✗ not signed off; nothing written")
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
     assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
 
 
@@ -2142,7 +2183,7 @@ def test_sign_off_at_a_terminal_still_asks_with_claudecode_set(
     result = run("review", "sign-off", input="y\n")
 
     assert result.exit_code == 1
-    assert "✗ not signed off; nothing written" in result.output
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
 
 
 def test_sign_off_under_claude_code_without_head_refuses_and_names_the_sha(

@@ -222,6 +222,12 @@ Absent, empty or unrecognised reads as **not in force**, never as the common
 case: presenting an unreviewed decision as binding is what the field prevents.
 Write `proposed` while a human still has to agree.
 
+### Asking the user to accept a record
+
+Read `.agents/skills/start-session/references/asking-the-user.md` before you
+ask. Say what the record decides and what changes for the user before any detail
+of how it works, and then ask whether they accept it.
+
 ### Accepting your own record under auto-approve
 
 While auto-approve is on, you accept a record your branch adds as soon as it's

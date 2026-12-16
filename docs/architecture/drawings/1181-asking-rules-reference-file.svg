@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .head { fill: #57606a; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge { stroke: #ff7b72; }
+      .refused-label { fill: #ff7b72; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="900" height="380" rx="8" class="bg"/>
+  <text x="30" y="32" text-anchor="start" class="name">baseline</text>
+  <text x="480" y="32" text-anchor="start" class="name">decision</text>
+  <rect x="30" y="70" width="170" height="50" rx="6" class="box"/>
+  <text x="115" y="100" text-anchor="middle" class="name">skills that ask</text>
+  <rect x="250" y="70" width="170" height="50" rx="6" class="box"/>
+  <text x="335" y="100" text-anchor="middle" class="name">start-session steps</text>
+  <line x1="200" y1="95" x2="248" y2="95" class="edge" marker-end="url(#arrow)"/>
+  <text x="224" y="62" text-anchor="middle" class="label">reads</text>
+  <text x="335" y="140" text-anchor="middle" class="label">holds the asking rules</text>
+  <rect x="480" y="70" width="170" height="50" rx="6" class="box"/>
+  <text x="565" y="100" text-anchor="middle" class="name">skills that ask</text>
+  <rect x="700" y="70" width="170" height="50" rx="6" class="box"/>
+  <text x="785" y="100" text-anchor="middle" class="name">start-session steps</text>
+  <rect x="590" y="230" width="200" height="50" rx="6" class="box"/>
+  <text x="690" y="260" text-anchor="middle" class="name">asking rules file (new)</text>
+  <line x1="565" y1="120" x2="650" y2="228" class="edge" marker-end="url(#arrow)"/>
+  <text x="590" y="180" text-anchor="end" class="label">reads</text>
+  <line x1="785" y1="120" x2="730" y2="228" class="edge" marker-end="url(#arrow)"/>
+  <text x="775" y="180" text-anchor="start" class="label">reads</text>
+  <text x="20" y="360" text-anchor="start" class="caption">The asking rules get their own file, so an agent reads them only when it asks.</text>
+</svg>

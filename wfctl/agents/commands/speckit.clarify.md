@@ -17,6 +17,19 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Read `.agents/skills/speckit-clarify/SKILL.md` (or `../skills/speckit-clarify/SKILL.md` relative to this file, if `.agents/skills` isn't present) for the complete clarification workflow.
 
+## How to ask
+
+Read `.agents/skills/start-session/references/asking-the-user.md` before the
+first question, and follow it for each one. Say what happens now and what it
+affects first. Then give the `**Recommended:**` line and the options table that
+step 4 requires. A question the repository can't settle still carries no
+recommendation, as the next section says.
+
+Under auto-approve, no answer arrives while this step runs. Don't run `wfctl ask`
+or end your turn on a question until the step is finished. Handle each question as
+the next section says, and record every one it leaves open as `Outstanding` in the
+scan file. wfctl then holds the run on those rows, and that's when you ask the user.
+
 ## When nobody answers
 
 **Step 4 is a questioning loop written for a person, and since #325 this step is

@@ -24,10 +24,10 @@ prefix_rule(
     not_match = ["uv run wfctl auto-approve off", "uv run wfctl auto-approve"],
 )
 
-# Codex also asks before each of the three commands only a person may agree
+# Codex also asks before each of the four commands only a person may agree
 # to. The rules ship now, but wfctl still needs a terminal for these commands
 # in Codex until a session there confirms that Codex asks before a command its
-# sandbox allows. None of the three has a `uv run` rule, since each runs the
+# sandbox allows. None of the four has a `uv run` rule, since each runs the
 # installed wfctl on purpose: the branch's own copy may have been edited.
 
 prefix_rule(
@@ -56,4 +56,15 @@ prefix_rule(
     justification = "Approving imports lets the branch widen what the import check allows, so you say yes first.",
     match = ["wfctl arch approve-imports"],
     not_match = ["wfctl arch context"],
+)
+
+prefix_rule(
+    pattern = ["wfctl", "review", "authorize"],
+    decision = "prompt",
+    justification = "Authorizing a delivery or more rounds lets the review loop run longer, so you say yes first.",
+    match = [
+        "wfctl review authorize delivery 2 --reason why",
+        "wfctl review authorize rounds 2 --delivery 2 --reason why",
+    ],
+    not_match = ["wfctl review start", "wfctl review sign-off"],
 )

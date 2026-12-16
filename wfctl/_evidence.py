@@ -2773,9 +2773,69 @@ def implement(ev: Evidence) -> Assessment:
     return Assessment("done", None, tally)
 
 
-# The line `review start` prints when it refuses a capped group other than the
-# first, since the panel this step routes to would be refused the same way.
-REVIEW_CAPPED_REMEDY = "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
+# What the agent tells the user at the cap, before it asks. In #1207's live runs
+# every agent asked before it had read the commits, so it had no risk to give.
+# That's why the first line has the agent read them first. The question was often
+# a side note to another one, so the line covers that case too.
+_BEFORE_ASKING = "  Before you mention this stop to the user, even beside another question,"
+_EXPLAIN_COMMITS = (
+    f"{_BEFORE_ASKING} read each commit listed below (using `git show`). Then tell them:\n"
+    "    1. What those commits change.\n"
+    "    2. What could go wrong if they accept those commits without a review, including "
+    "any problem you saw while reading."
+)
+_COMMITS_UNKNOWN = (
+    "that wfctl can't say which commits have no review, so accepting them could let "
+    "through a change nobody has checked."
+)
+_ROUND_COST = (
+    "What another round is likely to cost, if `measurement.md` in the branch's spec folder "
+    "shows what earlier rounds cost. Otherwise, say the cost is unknown."
+)
+
+
+def ask_at_cap(place: _review.CapPlace | None, coverage: _review.HeadCoverage) -> str:
+    """What to tell the user at the cap, the question, and the commits no review
+    covers.
+
+    `place` is None on a branch with no delivery, where a sign-off is the only
+    choice, so no line asks for the cost of another round. When wfctl can't list
+    every commit a sign-off would accept, it says why and still asks, since a
+    short list would hide the rest. The text then never sends the agent to a list.
+    """
+    error = coverage.error or coverage.accepts_error
+    accepts = coverage.pending if coverage.accepts is None else coverage.accepts
+    if error is not None or not accepts:
+        lines = []
+        if error is not None:
+            lines.append(f"  wfctl can't list the unreviewed commits: {error}")
+        if coverage.remedy is not None:
+            lines.append(coverage.remedy)
+        if place is not None:
+            lines += [
+                f"{_BEFORE_ASKING} tell them:",
+                f"    1. {_COMMITS_UNKNOWN[0].upper()}{_COMMITS_UNKNOWN[1:]}",
+                f"    2. {_ROUND_COST}",
+                place.choices,
+            ]
+        else:
+            lines += [
+                f"{_BEFORE_ASKING} tell them {_COMMITS_UNKNOWN}",
+                "  Then ask whether they accept the unreviewed commits, and run "
+                "`wfctl review sign-off` only once they authorize it.",
+            ]
+        return "\n".join(lines)
+    commits = _review.commits_to_accept(accepts)
+    if place is None:
+        return (
+            f"{_EXPLAIN_COMMITS}\n"
+            "  Then ask whether they accept these commits without a review, and run "
+            f"`wfctl review sign-off` only once they authorize it:\n{commits}"
+        )
+    return (
+        f"{_EXPLAIN_COMMITS}\n    3. {_ROUND_COST}\n{place.choices}\n"
+        f"  Commits no review covers:\n{commits}"
+    )
 
 
 def full_verify(ev: Evidence) -> Assessment:
@@ -2897,7 +2957,8 @@ def _capped_remedy(coverage: _review.HeadCoverage) -> str:
     """
     if first := _first_capped_alone(coverage):
         return f"  {_review.first_sign_off_hint(first)}"
-    return REVIEW_CAPPED_REMEDY
+    # Every place offers the same choices, since the delivery is the issue's.
+    return ask_at_cap(next(iter(coverage.places.values()), None), coverage)
 
 
 def _first_capped_alone(coverage: _review.HeadCoverage) -> str | None:
@@ -2925,7 +2986,7 @@ def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
     capped = (
-        f"{groups} {used} {coverage.cap} review rounds; auto-approve ends the review "
+        f"{groups} {used} {coverage.limit or coverage.cap} review rounds; auto-approve ends the review "
         "with wfctl review agent-sign-off"
     )
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
@@ -2938,7 +2999,10 @@ def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
     if coverage.cap == 0:
         return "review.rounds is 0, so a person has to sign off"
     groups = ", ".join(coverage.capped)
-    if len(coverage.capped) == 1:
+    if coverage.places:
+        said = "; ".join(place.line(group) for group, place in coverage.places.items())
+        reason = f"{said}, so a person has to decide what happens next"
+    elif len(coverage.capped) == 1:
         reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
     else:
         reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"

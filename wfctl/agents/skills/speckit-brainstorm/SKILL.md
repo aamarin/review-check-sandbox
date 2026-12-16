@@ -23,6 +23,10 @@ written. Treat any other answer — the key absent, the command failing, an olde
 wfctl — as `false`; the mode is the thing that removes a human, so an
 inconclusive read has to leave one in.
 
+When the answer is `false`, read
+`.agents/skills/start-session/references/asking-the-user.md` before the first
+question, and follow it for each design question and each approval you ask for.
+
 `true` moves where the approval happens, and this skill is where that override
 is stated. `brainstorming` and `idea-refine` are upstream-derived and stay
 unedited (`vendor-upstream-skills`, accepted: *"Prefer layering to editing"*), so

@@ -164,6 +164,12 @@ allowed-tools: Read Write Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume
    auto-approve it then sends you on without an answer. Don't ask whether to run
    the next command, since the question stops the run until the user replies.
 
+   Before you write the question, read
+   `.agents/skills/start-session/references/asking-the-user.md` and follow it.
+   When `attention` or a stall stops the run, show the line wfctl gives first, and
+   then ask for the decision that way. A detail that starts with `waiting for a
+   reply` is already an open question, so don't write it again.
+
    **Every branch below displays `warnings` first, and none of them changes
    because of it.** Each entry is a problem a check found after its step had
    passed (`check-rework-loop`). Display it as `⚠ {step}: {reason}`, or
