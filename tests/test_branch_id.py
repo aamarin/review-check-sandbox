@@ -3,7 +3,8 @@
 A state folder is named after its branch, and deleting a branch leaves the folder
 behind. A new branch with the same name got the old one's auto-approve and its
 extra review rounds. Each approval now saves the branch's ID, which git deletes
-with the branch and moves with a rename (`approvals-carry-branch-id`).
+with the branch. The ID counts only while git's history shows that it's still the
+same branch (`approvals-need-branch-history`).
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import BRANCH_ID, git_repo
+from tests.conftest import BRANCH_ID, git_repo, give_id
 from tests.test_review import commit, git, push_to_main
 from wfctl import _review, _review_notes
 from wfctl.cli import app
@@ -102,11 +103,12 @@ def owed(found: types.SimpleNamespace, branch: str = BRANCH) -> tuple[str, ...]:
 
 
 def saved_id(repo: Path, branch: str = BRANCH) -> str | None:
+    """The ID in git's settings, without the history entry saved after it."""
     found = subprocess.run(
         ["git", "-C", str(repo), "config", "--local", f"branch.{branch}.wfctl-id"],
         capture_output=True, text=True,
     )
-    return found.stdout.strip() or None
+    return found.stdout.partition(" ")[0].strip() or None
 
 
 @contextmanager
@@ -226,7 +228,7 @@ def test_an_approval_that_names_no_branch_is_given_again(
     for."""
     found = shared_worktrees
     if has_id:
-        git(found.repo, "config", f"branch.{BRANCH}.wfctl-id", "a" * 32)
+        give_id(found.repo, BRANCH)
     use_the_rounds(found)
     write_approvals(found)
 
@@ -245,7 +247,10 @@ def test_a_value_that_is_no_id_grants_nothing(
 ) -> None:
     """C54. An empty ID in both places would match if they were only compared."""
     found = shared_worktrees
-    git(found.repo, "config", f"branch.{BRANCH}.wfctl-id", in_git)
+    if in_git:
+        give_id(found.repo, BRANCH)
+    else:
+        git(found.repo, "config", f"branch.{BRANCH}.wfctl-id", in_git)
     use_the_rounds(found)
     write_approvals(found, branch_id=value)
 

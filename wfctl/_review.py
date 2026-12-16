@@ -1914,7 +1914,7 @@ def read_sign_off(agent_dir: Path, branch_id: str | None) -> _deliveries.SignOff
     `branch_id` is the branch's ID. The counts are None when the sign-off was
     given to another branch, so a new branch with a deleted one's name gets
     none of its rounds. The commit still comes back, since a person did approve
-    it (`approvals-carry-branch-id`).
+    it (`approvals-need-branch-history`).
 
     The counts are None too when it records none. A sign-off from wfctl 0.26.0 or
     older has no `rounds` object, and its window is the whole branch. An entry

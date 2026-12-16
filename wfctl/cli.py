@@ -328,7 +328,7 @@ def _set_auto_approve(
 
     The branch's ID is saved under the lock the grant takes, and the lock is
     released before the grant takes it again. A second first approval then finds
-    the ID rather than saving another (`approvals-carry-branch-id`).
+    the ID rather than saving another (`approvals-need-branch-history`).
     """
     from rich.markup import escape
 
@@ -705,11 +705,11 @@ _AUTO_APPROVE_ON_LINE = f"[yellow]auto-approve on[/yellow] — {_AUTO_APPROVE_ME
 
 # Why a saved approval doesn't count, by the reason the status payload gives.
 _UNCOUNTED_GRANT = {
-    "earlier-branch": "it was turned on for an earlier branch with this name",
+    "earlier-branch": "git doesn't show that this is the branch it was turned on for",
     "no-branch-id": "it was turned on before wfctl recorded which branch it was for",
 }
 _UNCOUNTED_SIGN_OFF = {
-    "earlier-branch": "it was for an earlier branch with this name",
+    "earlier-branch": "git doesn't show that this is the branch it was for",
     "no-branch-id": "it doesn't record which branch it was for",
 }
 

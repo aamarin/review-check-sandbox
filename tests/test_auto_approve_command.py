@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import BRANCH_ID, MODE_ON
+from tests.conftest import BRANCH_ID, MODE_ON, give_id
 from wfctl import evidence
 from wfctl.cli import app
 
@@ -481,9 +481,7 @@ def _save_approvals(storyctl_dir: types.SimpleNamespace, reason: str) -> None:
     """Save an auto-approve and a sign-off that don't count, for `reason`."""
     repo, own = storyctl_dir.repo_root, storyctl_dir.agent_dir
     fields = {"branch_id": "b" * 32} if reason == "earlier-branch" else {}
-    subprocess.run(
-        ["git", "-C", str(repo), "config", "branch.418-storyctl.wfctl-id", "a" * 32], check=True,
-    )
+    give_id(repo, "418-storyctl")
     head = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
     ).stdout.strip()

@@ -84,9 +84,20 @@ MODE_ON = json.dumps({"auto_approve": True, "branch_id": BRANCH_ID})
 
 
 def give_id(repo: Path, branch: str) -> None:
-    """Save `BRANCH_ID` for `branch`, as its first approval would."""
+    """Save `BRANCH_ID` for `branch`, as its first approval would.
+
+    Makes the branch when the repository has none by that name, since a fixture
+    can name one only through `WFCTL_BRANCH`, and an ID needs a branch with a
+    history.
+    """
+    from wfctl.core import _branch_id
+
+    if not _branch_id._history(repo, branch):
+        subprocess.run(["git", "-C", str(repo), "branch", branch], check=True)
+    entry = _branch_id._history(repo, branch)[0][1]
     subprocess.run(
-        ["git", "-C", str(repo), "config", f"branch.{branch}.wfctl-id", BRANCH_ID], check=True,
+        ["git", "-C", str(repo), "config", f"branch.{branch}.wfctl-id", f"{BRANCH_ID} {entry}"],
+        check=True,
     )
 
 

@@ -208,7 +208,7 @@ def test_a_design_record_already_on_trunk_does_not_answer_this_branch(
     _write_design_record(root, "an-older-choice")
     _git(storyctl_dir.repo_root, "add", "-A")
     _git(storyctl_dir.repo_root, "commit", "-m", "on trunk")
-    _git(storyctl_dir.repo_root, "checkout", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-B", "418-storyctl")
     storyctl_dir.make_spec_artifact("brainstorm")
     _answer_architecture()
 
@@ -298,7 +298,7 @@ def test_a_committed_design_record_releases_the_pass(
 ) -> None:
     """Committed on the branch, so it is only in `trunk...HEAD`, the half of the
     listing an uncommitted record never reaches."""
-    _git(storyctl_dir.repo_root, "checkout", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-B", "418-storyctl")
     root = _held_branch(storyctl_dir, monkeypatch)
     _write_design_record(root)
     _git(storyctl_dir.repo_root, "add", "-A")
@@ -371,7 +371,7 @@ def _no_git_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _drop_trunk(repo: Path) -> None:
     """Rename the fixture's default branch to one `trunk_branch` won't guess."""
-    _git(repo, "branch", "-m", "418-storyctl")
+    _git(repo, "branch", "-M", "418-storyctl")
 
 
 def _assert_held_on_git(payload: dict) -> None:
@@ -423,7 +423,7 @@ def test_naming_the_trunk_makes_both_checks_compare_against_it(
     root = _arch_root(storyctl_dir, monkeypatch)
     repo = storyctl_dir.repo_root
     _git(repo, "branch", "-m", "base")
-    _git(repo, "checkout", "-b", "418-storyctl")
+    _git(repo, "checkout", "-B", "418-storyctl")
     _write_config(repo, {"trunk": "base"})
     _git(repo, "add", "wfctl.json")
     _git(repo, "commit", "-m", "declare the trunk")

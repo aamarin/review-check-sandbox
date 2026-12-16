@@ -1059,18 +1059,24 @@ def test_a_reflog_that_cannot_be_read_refuses_every_count(
             return real(repo_root, *args, **kwargs)
 
         monkeypatch.setattr(_review, "_git", broken)
-        cause = "git reflog failed: fatal: bad object"
+        cause = unsigned = "git reflog failed: fatal: bad object"
     else:
         log = renamed / ".git" / "logs" / "refs" / "heads" / NEW
         log.unlink()
         log.mkdir()
         cause = str(log)
+        # Auto-approve counts only while the reflog shows which branch it's for,
+        # so the agent is refused before any round is counted (#1212).
+        unsigned = "runs only while auto-approve is on, and it's off"
     head = git(renamed, "rev-parse", "HEAD")
 
-    refusals = [run("review", "start", "security"), run("review", "agent-sign-off", "--head", head)]
-    for refused in refusals:
+    refusals = [
+        (run("review", "start", "security"), cause),
+        (run("review", "agent-sign-off", "--head", head), unsigned),
+    ]
+    for refused, why in refusals:
         assert refused.exit_code == 1, refused.output
-        assert cause in " ".join(refused.output.split())
+        assert why in " ".join(refused.output.split())
     assert cause in (_review.pending_at_head(renamed, NEW, for_status=True).error or "")
     assert not (_paths.resolve_round_dir(renamed, NEW) / "rounds").exists()
 

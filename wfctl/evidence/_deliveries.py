@@ -26,9 +26,6 @@ from wfctl import core
 from wfctl.core import write_atomic
 
 RECORD_FILE = "deliveries.json"
-# What `git branch -m` and `git branch -c` write to the new name's reflog. The
-# rename tests run both commands, so they fail if git rewords these.
-_RENAME_ENTRY = re.compile(r"Branch: (renamed|copied) refs/heads/(\S+) to refs/heads/\S+")
 
 # In a tally folder, naming the round's delivery and branch.
 ROUND_FILE = "round.json"
@@ -192,7 +189,7 @@ def _rename_entries(repo_root: Path, branch: str, timeout: float | None) -> list
                 raise OSError(f"git read no entries from {log}")
     except (_review.ReviewError, OSError) as e:
         raise DeliveryError(f"can't read the earlier names of {branch}: {e}", remedy) from e
-    found = (_RENAME_ENTRY.fullmatch(line.strip()) for line in shown.stdout.splitlines())
+    found = (core.RENAME_ENTRY.fullmatch(line.strip()) for line in shown.stdout.splitlines())
     return [(m.group(1), m.group(2)) for m in found if m]
 
 

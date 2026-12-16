@@ -96,7 +96,7 @@ def auto_approve(agent_dir: Path, branch_id: str | None) -> bool:
 
     `branch_id` is the current branch's ID. A saved grant counts only for the
     branch it was given to, since the folder outlives its branch and a new one
-    can take the name (`approvals-carry-branch-id`).
+    can take the name (`approvals-need-branch-history`).
 
     The one value here that is not re-derived, and the module docstring's
     carve-out is why: no artifact implies it, so there is nothing to recompute it

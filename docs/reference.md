@@ -2059,9 +2059,35 @@ Old review rounds do count, for every branch that uses the folder, because
 wfctl can't tell which branch ran them. If any of them count toward the round cap,
 the agent can't sign off, so you run `wfctl review sign-off`.
 
+### When an approval stops counting
+
+wfctl counts auto-approve and the extra review rounds from a sign-off only while
+git's history shows that the branch is still the one you approved. Ordinary
+commits, amends, rebases, and adding the worktree again keep the approval. It ends
+in these cases:
+
+1. The branch is deleted and made again.
+2. Another branch is renamed or copied over it, such as with `git branch -M`.
+3. Git no longer has the history from when you approved. By default, git deletes
+   that after 90 days, or after 30 days if the approved commit was amended or
+   rebased away.
+
+Give the approval again if you still want it. The review rounds already used stay
+used, and a sign-off still covers the commits it names.
+
+wfctl can't detect a command that moves a branch to another branch's commits
+without renaming it, such as `git reset --hard`, `git branch -f`, or `git
+update-ref`, or an edit to the files in `.git`. Git records these as ordinary work
+or not at all, so the approval stays on. The worktree guard doesn't block them
+either. It reads the commands an agent runs as text, and it isn't a complete
+security boundary. The moved commits still need a review before the PR opens, and
+a person still merges it.
+
 ### After you upgrade
 
 Auto-approve and your sign-offs now count only for the branch you gave them to.
+[When an approval stops counting](#when-an-approval-stops-counting) says what ends
+one.
 A new branch that reuses the name of a deleted one doesn't inherit them. An older
 wfctl didn't save which branch an approval was for, so redo these on each open
 branch:

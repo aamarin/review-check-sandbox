@@ -73,7 +73,7 @@ def _security_record(root: Path, slug: str = "a-security-control", body: str = _
 
 def _branch(storyctl_dir: types.SimpleNamespace) -> None:
     """Move the fixture off its trunk, so a commit lands in `trunk...HEAD`."""
-    _git(storyctl_dir.repo_root, "checkout", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-B", "418-storyctl")
 
 
 def _commit_all(repo: Path, message: str = "x") -> None:
@@ -370,7 +370,7 @@ def test_no_trunk_holds_when_a_committed_record_cant_be_seen(
     is uncommitted. The drawing check can skip there because `arch accept`
     catches a bad drawing later, and nothing later catches a missing baseline."""
     root = _arch_root(storyctl_dir, monkeypatch)
-    _git(storyctl_dir.repo_root, "branch", "-m", "418-storyctl")
+    _git(storyctl_dir.repo_root, "branch", "-M", "418-storyctl")
     storyctl_dir.make_spec_artifact("brainstorm")
     _security_record(root)
     _commit_all(storyctl_dir.repo_root, "security record")
@@ -391,7 +391,7 @@ def test_no_trunk_releases_the_pass_once_the_baseline_is_committed(
     already has one, so holding blocked brainstorm on a requirement already met
     (CodeRabbit on #856)."""
     root = _arch_root(storyctl_dir, monkeypatch)
-    _git(storyctl_dir.repo_root, "branch", "-m", "418-storyctl")
+    _git(storyctl_dir.repo_root, "branch", "-M", "418-storyctl")
     storyctl_dir.make_spec_artifact("brainstorm")
     _security_record(root)
     _baseline(storyctl_dir.repo_root)

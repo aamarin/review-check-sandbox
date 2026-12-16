@@ -379,7 +379,7 @@ def run_hook(
         granted = _granted(payload.get("cwd") if isinstance(payload, dict) else None)
     except subprocess.TimeoutExpired:
         return _message(
-            "Stopped: the auto-continue hook couldn't read this branch's git settings "
+            "Stopped: the auto-continue hook couldn't read this branch's ID from git "
             f"within {ID_TIMEOUT} seconds."
         )
     if granted is None:

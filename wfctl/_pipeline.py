@@ -1238,7 +1238,7 @@ class PipelineReport:
     # when no "no" is in effect, including one a spec artifact outranks.
     no_spec: "NoSpec | None" = None
     # Each saved approval that doesn't count because it was given to another
-    # branch or names none (`approvals-carry-branch-id`). Without it, a run that
+    # branch or names none (`approvals-need-branch-history`). Without it, a run that
     # stopped being unattended gives no reason.
     uncounted_approvals: tuple[UncountedApproval, ...] = ()
 

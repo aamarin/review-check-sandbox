@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ._branch_id import (
-        EARLIER_BRANCH, NO_BRANCH_ID, BranchIdError, branch_id, ensure_branch_id, uncounted,
+        EARLIER_BRANCH, NO_BRANCH_ID, RENAME_ENTRY, BranchIdError, branch_id, ensure_branch_id,
+        uncounted,
     )
     from ._io import append_event, write_atomic
     from ._manifest import BASE_SKILL_ROOT, MANIFEST_PATH, load_manifest, save_manifest
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
 _LAZY = {
     "EARLIER_BRANCH": ("._branch_id", "EARLIER_BRANCH"),
     "NO_BRANCH_ID": ("._branch_id", "NO_BRANCH_ID"),
+    "RENAME_ENTRY": ("._branch_id", "RENAME_ENTRY"),
     "BranchIdError": ("._branch_id", "BranchIdError"),
     "branch_id": ("._branch_id", "branch_id"),
     "ensure_branch_id": ("._branch_id", "ensure_branch_id"),
@@ -175,6 +177,7 @@ _LAZY = {
 __all__ = [
     "EARLIER_BRANCH",
     "NO_BRANCH_ID",
+    "RENAME_ENTRY",
     "BranchIdError",
     "branch_id",
     "ensure_branch_id",

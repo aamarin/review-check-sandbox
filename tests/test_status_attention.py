@@ -221,7 +221,7 @@ def _on_a_feature_branch(
     storyctl_dir: types.SimpleNamespace, tasks: str = "- [x] T001 done\n",
 ) -> None:
     storyctl_dir.stage_upstream_of("tasks", tasks=tasks)
-    _git(storyctl_dir.repo_root, "checkout", "-q", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-q", "-B", "418-storyctl")
     _commit(storyctl_dir.repo_root, "feature.txt")
 
 
