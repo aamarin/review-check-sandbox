@@ -516,13 +516,16 @@ def test_a_round_number_too_long_to_read_is_reported(spec: Path) -> None:
     assert "the `Round` line under PR-001 can't be read" in gaps(pc.read_history(spec), ONE)[0]
 
 
-@pytest.mark.parametrize("line", [
+LOST_LINES = [
     "- Lost round: 001", "- Lost round: the first", "- Lost round 002", "* Lost round: 2", "- Lost Round: 2",
     "  - Lost round: 2", "    - Lost round: 2", "- **Lost round:** 2", "- _Lost round_: 2", "- __Lost round:__ the first",
     "- Lost rounds: 2, 3", "Lost round: 2", "1. Lost round: 2", "-Lost round: 2", "- Lost  round: 2",
     "- Lost-round: 2", "- [x] Lost round: 2", "- Lost round", "- Lost round number 2", "- Lost rounds are rare",
     "### Lost round: 2", "### Lost rounds: the first", f"- Lost round: {'9' * 5000}",
-])
+]
+
+
+@pytest.mark.parametrize("line", LOST_LINES)
 def test_a_lost_round_line_is_read_from_the_plan(line: str, spec: Path) -> None:
     """C61. Once a moved file's number is reused, this line is the only sign of
     the loss, so one written slightly wrong left the count known and too low.
@@ -544,12 +547,24 @@ def test_other_lines_arent_lost_rounds(line: str, spec: Path) -> None:
     assert pc.read_history(spec).lost == ()
 
 
-def test_a_lost_round_heading_ends_the_family_above_it(spec: Path) -> None:
+@pytest.mark.parametrize("line", [*LOST_LINES, "# Lost round 2", "## Lost round handling", "- Round: two"])
+def test_only_lines_under_the_reassessment_count(line: str, spec: Path) -> None:
+    """C61. A design heading about lost rounds made every count in the plan
+    unknown. Each line is tried before the section, after it, and with none."""
+    review(spec, 10, {ONE: "applied"})
+    for text in (f"{line}\n\n## Reassessment\n", f"## Reassessment\n\n## Design\n\n### PR-001\n\n{line}\n", line):
+        (spec / "plan.md").write_text(f"# Plan\n\n{text}\n")
+
+        assert known(pc.read_history(spec), ONE) == (1, 1), text
+
+
+@pytest.mark.parametrize("level", ["###", "####", "#####"])
+def test_a_lost_round_heading_ends_the_family_above_it(level: str, spec: Path) -> None:
     """C61. A `Round` line below the heading went to PR-001 and took its fixes
     out of the count, which skipped a reassessment it owed."""
     for minute in (10, 20, 30):
         review(spec, minute, {ONE: "applied"})
-    reassess(spec, ONE, "1. **Outcome.** It works.", "", "### Lost round 2", "", "- Round: 003, after PR-001")
+    reassess(spec, ONE, "1. **Outcome.** It works.", "", f"{level} Lost round 2", "", "- Round: 003, after PR-001")
 
     got = pc.count_plan(pc.read_history(spec), ONE)
 
