@@ -59,7 +59,9 @@ if TYPE_CHECKING:
     from wfctl.tracker import AttachResult as _AttachResult
     from wfctl.tracker import SearchResult as _SearchResult
 
-app = typer.Typer(no_args_is_help=True)
+# Typer can print every local variable after a crash, and the state store's hold
+# remote addresses, so this doesn't depend on the installed Typer's default.
+app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 # highlight=False: don't let rich auto-color numbers/paths — this output is parsed
 # by agents and asserted on in tests. Explicit [green]/[cyan]/… markup still applies.
 console = Console(highlight=False)

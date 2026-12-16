@@ -60,6 +60,13 @@ LOCAL = _causes(
     (r"^fatal: detected dubious ownership in repository at '",
      "another user owns the state dir's repository, so fix its owner or add it to git's "
      "`safe.directory`"),
+    (r"^error: insufficient permission for adding an object to repository database ",
+     "git can't write to the state repository, so check the permissions of `.git/objects`"),
+    (r"^fatal: Unable to create '.*': Permission denied$",
+     "git can't write to the state repository, so check the permissions of its `.git` folder"),
+    (r"^fatal: transport '.*' not allowed$",
+     "the state repository is a partial clone without a file the store needs, so run `git fetch "
+     "--refetch --no-filter` in it"),
     (r"^error: No such remote '",
      "the remote in the branch's upstream isn't set up, so set the upstream again"),
 )

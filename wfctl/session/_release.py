@@ -74,7 +74,7 @@ def github_visibility(address: str) -> Visibility:
             ["gh", "api", "--hostname", "github.com", f"repos/{found['owner']}/{found['name']}",
              "--jq", ".visibility"],
             capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
-            timeout=NETWORK_TIMEOUT,
+            timeout=NETWORK_TIMEOUT, start_new_session=True,
         )
     except subprocess.TimeoutExpired:
         return Visibility(False, f"gh timed out after {NETWORK_TIMEOUT}s")

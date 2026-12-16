@@ -495,9 +495,16 @@ class Git:
     with readers that keep the variable, as the worktree guard needs them to,
     and a store that decided with one repository and wrote to another would
     commit in the wrong place.
+
+    `own_session` gives git, and whatever git starts, no terminal. A password
+    program, a login helper, ssh, or a hook can open the terminal itself, so
+    capturing what git prints doesn't keep a remote's address off it. The state
+    store sets this as well.
     """
 
-    def __init__(self, root: str, *, strip_location: bool = False) -> None:
+    def __init__(
+        self, root: str, *, strip_location: bool = False, own_session: bool = False,
+    ) -> None:
         from wfctl.core import without_git_location
 
         def env(ssh: str | None = None) -> dict[str, str]:
@@ -505,6 +512,7 @@ class Git:
             return without_git_location(base) if strip_location else base
 
         self.root = root
+        self.own_session = own_session
         self.env = env(_read(root, "config", "--get", "core.sshCommand", env=env()))
 
     def __call__(
@@ -512,7 +520,8 @@ class Git:
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["git", "-C", self.root, *args], capture_output=True, text=True,
-            env=self.env, timeout=timeout,
+            env=self.env, timeout=timeout, start_new_session=self.own_session,
+            stdin=subprocess.DEVNULL if self.own_session else None,
         )
 
 

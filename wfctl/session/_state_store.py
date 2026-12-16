@@ -65,7 +65,7 @@ class StateStoreResult(NamedTuple):
     upstream: str | None = None
     file: str | None = None
     reason: str | None = None
-    step: str = ""  # the git command that failed before the commit
+    step: str = ""  # the git command that failed
     unpushed: int = 0
     abort_failed: bool = False
     lock_file: str | None = None
@@ -125,22 +125,36 @@ def report_line(result: StateStoreResult) -> list[str]:
     # given as an address is also the first part of the upstream's name.
     lines = [*_outcome_lines(result), *result.notes]
     if any(UNKNOWN in line for line in lines):
-        lines.append(_see_for_yourself(result))
+        lines.append(_see_for_yourself(result, lines))
     return [_printable(_clean(line)) for line in lines]
 
 
-def _see_for_yourself(r: StateStoreResult) -> str:
-    """How to find a cause wfctl couldn't. The command sends nothing, since a
-    plain `git push` would send the reports the store holds back. It's
-    `git commit` only when that's what failed, since the reports can still be
-    staged before then."""
-    if r.outcome == "commit_failed":
-        command = {"add": "git add -A --dry-run", "commit": "git commit"}.get(
-            r.step, "git status")
-    else:
-        command = "git rebase" if r.outcome == "rebase_stopped" else "git push --dry-run"
+# The command that shows the error of each call wfctl can't explain. None sends
+# anything, since a plain `git push` would send the reports the store holds back.
+# `git commit` is here only for a failed commit, since the reports can still be
+# staged before then. The store fetches from one address and can push to others,
+# so a fetch and a push each get their own.
+_SHOWS = {
+    "add": "git add -A --dry-run", "commit": "git commit", "rebase": "git rebase",
+    "ls-remote": "git fetch --dry-run", "fetch": "git fetch --dry-run",
+    "push": "git push --dry-run",
+}
+_UNEXPLAINED = re.compile(rf"`git ([\w-]+)` failed, and {re.escape(UNKNOWN)}")
+
+
+def _see_for_yourself(r: StateStoreResult, lines: list[str]) -> str:
+    """How to find a cause wfctl couldn't. The line that names a failed call
+    decides, then the result's own step. A call with no command of its own gets
+    none, since one that succeeds would read as nothing being wrong."""
+    named = next((m.group(1) for line in lines if (m := _UNEXPLAINED.search(line))), "")
+    command = _SHOWS.get(named or r.step or "push")
+    where = r.top or r.path
+    if command is None:
+        return ("  wfctl doesn't show git's error, since it can hold a password, and no single "
+                f"command shows this one. `git status` and `git fsck` in {where} find the "
+                "usual causes")
     return (f"  wfctl doesn't show git's error, since it can hold a password. To look for the "
-            f"cause, run `{command}` in {r.top or r.path} from your own terminal")
+            f"cause, run `{command}` in {where} from your own terminal")
 
 
 def _printable(line: str) -> str:
@@ -332,7 +346,7 @@ def _git_in(folder: str) -> Git:
     locale is set on this instance only, so the spec store's calls don't
     change. `strip_location` drops an inherited `GIT_DIR`, which would
     otherwise pass the top-folder check and send the commit elsewhere."""
-    git = Git(folder, strip_location=True)
+    git = Git(folder, strip_location=True, own_session=True)
     git.env = {**git.env, "LC_ALL": "C"}
     return git
 
@@ -365,11 +379,22 @@ class _Addresses(NamedTuple):
 _PLAIN_NAME = re.compile(r"[\w-][\w.-]*", re.ASCII)
 
 
+# The settings git gives a partial clone. The first is the older form.
+_PARTIAL = r"^(extensions\.partialclone|remote\..*\.promisor)$"
+
+
 class Run:
     """One store, collecting the values its line needs as the steps go."""
 
     def __init__(self, git: Git, path: str, top: str) -> None:
         self.git = git
+        # What a call to the remote runs with. In a partial clone every other
+        # call is offline. Git would otherwise download a file it lacks, from the
+        # address in the config, which the store hasn't checked.
+        self.network = git.env
+        if self("config", "--get-regexp", _PARTIAL).returncode == 0:
+            self.network = {**git.env, "GIT_NO_LAZY_FETCH": "1"}
+            git.env = {**git.env, "GIT_ALLOW_PROTOCOL": ""}
         self.path = path
         self.top = top
         self.files = 0
@@ -397,6 +422,7 @@ class Run:
         raw = subprocess.run(
             ["git", "-C", self.git.root, *args], capture_output=True, env=self.git.env,
             input=b"".join(os.fsencode(p) + b"\0" for p in given or ()),
+            start_new_session=True,
         )
         if raw.returncode:
             return subprocess.CompletedProcess(
@@ -412,6 +438,7 @@ class Run:
         done = subprocess.run(
             ["git", "-C", self.git.root, *args], capture_output=True,
             env={**self.git.env, **(env or {})}, input=os.fsencode(given),
+            start_new_session=True,
         )
         return subprocess.CompletedProcess(
             done.args, done.returncode, os.fsdecode(done.stdout), os.fsdecode(done.stderr),
@@ -432,7 +459,7 @@ class Run:
         argument list. A call that times out reads as one that failed."""
         _spec_store.check_remote(address)
         name = f"wfctl-{secrets.token_hex(8)}:"
-        env = dict(self.git.env)
+        env = dict(self.network)
         at = int(env.get("GIT_CONFIG_COUNT") or 0)
         for i, key in enumerate(("insteadOf", "pushInsteadOf"), start=at):
             env[f"GIT_CONFIG_KEY_{i}"] = f"url.{address}.{key}"
@@ -442,7 +469,7 @@ class Run:
         try:
             done = subprocess.run(
                 command, capture_output=True, text=True, errors="replace", env=env,
-                timeout=NETWORK_TIMEOUT,
+                timeout=NETWORK_TIMEOUT, stdin=subprocess.DEVNULL, start_new_session=True,
             )
             if done.returncode:
                 return _Explained(command, done.returncode, "", remote_failure(_said(done)))
@@ -477,7 +504,8 @@ class Run:
 
     def unreached(self, called: str, proc: subprocess.CompletedProcess[str]) -> StateStoreResult:
         """A failed call to the address a line names as `called`."""
-        return self.result("push_failed", reason=f"{called}: {_reason(proc)}")
+        return self.result(
+            "push_failed", reason=f"{called}: {_reason(proc)}", step=_step(proc.args))
 
     def named(self, remote: str) -> bool:
         """Whether `remote` is a name that can be printed. The branch's upstream

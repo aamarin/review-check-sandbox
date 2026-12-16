@@ -54,6 +54,7 @@ LOCAL = [
     ("error: No such remote 'x'", "isn't set up"),
     ("error: insufficient permission for adding an object to repository database .git/objects\n"
      "error: a: failed to insert into database\nfatal: adding files failed", "can't write to"),
+    ("fatal: Unable to create '/s/.git/index.lock': Permission denied", "can't write to"),
     ("fatal: transport 'https' not allowed\n"
      "fatal: could not fetch 1a2b from promisor remote", "partial clone"),
 ]

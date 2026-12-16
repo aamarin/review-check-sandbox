@@ -261,8 +261,9 @@ def test_every_git_call_in_a_store_is_one_that_cant_ask(env: Env) -> None:
 
 
 def test_a_crash_prints_no_variables() -> None:
-    """Typer's older releases print every local variable after an unexpected
-    error, and the store's hold each address (C97)."""
+    """Typer can print every local variable after an unexpected error, and the
+    store's hold each address. The setting is wfctl's own, whatever the
+    installed Typer's default is (C97)."""
     assert app.pretty_exceptions_show_locals is False
 
 

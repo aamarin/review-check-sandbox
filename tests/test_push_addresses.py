@@ -588,7 +588,7 @@ def test_a_rewrite_rule_with_a_line_break_is_never_contacted(
 
 
 @pytest.mark.parametrize(("step", "command"), [
-    ("add", "git add -A --dry-run"), ("diff", "git status"), ("reset", "git status"),
+    ("add", "git add -A --dry-run"), ("diff", "git status"), ("reset", "git fsck"),
     ("commit", "git commit"),
 ])
 def test_the_command_the_store_names_commits_no_report(
@@ -604,7 +604,7 @@ def test_the_command_the_store_names_commits_no_report(
         wrapper=f'case " $* " in *" {step} "*) echo broken >&2; exit 128;; esac')
 
     assert f"`git {step}` failed, and wfctl can't tell why" in stored.lines[0], stored.text
-    assert f"run `{command}` in {env.state}" in stored.text
+    assert f"`{command}`" in stored.lines[-1] and str(env.state) in stored.lines[-1]
     subprocess.run(command.split(), cwd=env.state, capture_output=True, check=False)
     assert OLD not in git(env.state, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
 
