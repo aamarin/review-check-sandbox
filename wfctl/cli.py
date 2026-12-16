@@ -6,7 +6,8 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -56,7 +57,9 @@ if TYPE_CHECKING:
     from wfctl import session as _session
     from wfctl.arch import Record
     from wfctl._pipeline import PipelineReport, StepWarning
+    from wfctl._review import RoundLedger as _RoundLedger
     from wfctl._review_config import Group as _ReviewGroup
+    from wfctl.evidence import Issue as _Issue
     from wfctl._review_notes import Rerun as _ReviewRerun
     from wfctl.evidence import Request as _Request
     from wfctl.tracker import AttachResult as _AttachResult
@@ -927,6 +930,59 @@ def report_block_cmd(
         )
 
 
+@app.command("ask")
+def ask_cmd(
+    source: Path = typer.Option(
+        ..., "--from", help="A file holding what you need the user to decide, in one sentence."
+    ),
+) -> None:
+    """Record a question for the user, which holds an unattended run until they reply.
+
+    The question comes only from a file. Typed into the command, the shell would
+    run any command in backticks inside it, and the worktree guard would refuse
+    one that names `gh pr create`.
+
+    The auto-continue hook also finds a question by its question mark, but it
+    misses a request worded as a statement. Nothing here closes a question: only
+    the user's reply does (`question-holds-unattended-run`).
+    """
+    from rich.markup import escape
+
+    from wfctl.evidence import WAITING, auto_approve, logs_replies
+    from wfctl.session import QUESTION_MAX, question_line, record_question
+
+    agent_dir, repo_root, branch, _ = _resolve_context()
+    try:
+        asked = question_line(source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:
+        console.print(f"[red]✗ can't read {escape(str(source))}: {escape(str(e))}[/red]")
+        raise typer.Exit(1)
+    if not asked:
+        console.print("[red]✗ the question is empty, so nothing holds the run[/red]")
+        raise typer.Exit(1)
+    if len(asked) > QUESTION_MAX:
+        # Refused rather than cut, since the question can be at either end.
+        console.print(
+            f"[red]✗ the question is {len(asked)} characters, and status shows at most "
+            f"{QUESTION_MAX}[/red]"
+        )
+        console.print("  Nothing was recorded. Keep the question, and put its options in your reply.")
+        raise typer.Exit(1)
+    if not auto_approve(agent_dir, _branch_id(repo_root, branch)):
+        console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")
+        return
+    if not logs_replies(agent_dir, branch):
+        console.print(
+            "[red]✗ no hook has logged a reply on this branch, so nothing could close the "
+            "question[/red]"
+        )
+        console.print("  Nothing was recorded. Ask the user in your reply, then stop.")
+        raise typer.Exit(1)
+    record_question(agent_dir, branch, _caller_identity() or "", asked)
+    console.print(f'[green]✓[/green] {WAITING}"{escape(asked)}"', soft_wrap=True, emoji=False)
+    console.print("  Ask it in your reply too, then stop. Only the user's reply closes it.")
+
+
 @app.command("status")
 def status_cmd(
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON"),
@@ -950,7 +1006,7 @@ def status_cmd(
         warnings_payload,
     )
     from wfctl.core import resolve_spec_dir
-    from wfctl.evidence import revoked as read_revoked
+    from wfctl.evidence import WAITING, revoked as read_revoked
 
     agent_dir, repo_root, branch, issue = _resolve_context()
     spec_dir = resolve_spec_dir(branch, repo_root)
@@ -1265,6 +1321,12 @@ def status_cmd(
         console.print(
             "  [dim]this needs a person — re-running it has not moved the work[/dim]"
         )
+    # Printed here because a new session reads this view, and a question asked
+    # before a restart is nowhere else on its screen (#1104). One line however
+    # long, so the next reader copies the question as it was asked.
+    held = report.attention
+    if held is not None and held.kind == "approval" and held.detail.startswith(WAITING):
+        console.print(escape(held.detail), soft_wrap=True, emoji=False)
     console.print(f"[dim]next:[/dim] {report.next_command or STORY_COMPLETE_CONSOLE}")
 
     # Rendered from the payload, not composed here. The console used to resolve
@@ -1904,6 +1966,8 @@ def end_cmd(
 @app.command("log")
 def log_cmd() -> None:
     """Print the event log for the current session."""
+    from rich.markup import escape
+
     agent_dir, _, _, _ = _resolve_context()
     events_file = agent_dir / "events.jsonl"
 
@@ -1933,8 +1997,13 @@ def log_cmd() -> None:
         event = e.get("event", "?")
         color = _STYLES.get(event, "white")
         extras = {k: v for k, v in e.items() if k not in ("ts", "event")}
-        detail = "  ".join(f"{k}={v}" for k, v in extras.items())
-        console.print(f"[dim]{ts}[/dim]  [{color}]{event:<10}[/{color}]  [dim]{detail}[/dim]")
+        # A field can hold text an agent wrote, such as a question, and rich
+        # raises on a stray `[/b]`.
+        detail = escape("  ".join(f"{k}={v}" for k, v in extras.items()))
+        console.print(
+            f"[dim]{ts}[/dim]  [{color}]{event:<10}[/{color}]  [dim]{detail}[/dim]",
+            emoji=False,
+        )
 
 
 @app.command("state-dir")
@@ -2941,6 +3010,10 @@ def _context_refusal(context: str | None, bare_command: str, repo_root: Path) ->
     return None
 
 
+# An example's `<why>`, pasted back as the reason.
+_PLACEHOLDER = re.compile(r"<[^>]*>")
+
+
 def _refuse_an_empty_reason(reason: str, empty: str, placeholder: str) -> None:
     """Exit 1 on an empty reason or a placeholder such as `<why>`, the shared
     refusal of every command that records a "no" with a reason.
@@ -2959,7 +3032,7 @@ def _refuse_an_empty_reason(reason: str, empty: str, placeholder: str) -> None:
     if not reason.strip():
         console.print(f"[red]✗[/red] --reason cannot be empty: {empty}.")
         raise typer.Exit(1)
-    if re.fullmatch(r"<[^>]*>", reason.strip()):
+    if _PLACEHOLDER.fullmatch(reason.strip()):
         console.print(
             f'[red]✗[/red] "{escape(reason.strip())}" is a placeholder, not a reason — '
             f"{placeholder}."
@@ -8515,6 +8588,26 @@ def _prompt_kind(prompt: str, commands: frozenset[str]) -> str:
     return "user"
 
 
+# What Claude Code submits as a prompt when a subagent or background task ends.
+_REPORT_OPENINGS = ("<task-notification>", "[SYSTEM NOTIFICATION")
+
+
+def _is_reply(prompt: str) -> bool:
+    """Whether the user sent this prompt, which closes a question the agent asked.
+
+    A typed pipeline command counts, since the user read the question and chose
+    what runs next. Two kinds of prompt don't:
+
+    1. `/start-session` and `/end-session`, which the restart worker types.
+    2. A subagent's report, which Claude Code submits with no person involved.
+    """
+    text = prompt.lstrip()
+    if text.startswith(_REPORT_OPENINGS):
+        return False
+    words = text.split(maxsplit=1)
+    return not words or words[0] not in ("/start-session", "/end-session")
+
+
 def _record_prompt(repo_root: Path) -> None:
     """Append a `prompt` event saying whether a pipeline command started this turn.
 
@@ -8528,6 +8621,10 @@ def _record_prompt(repo_root: Path) -> None:
     anyway, and a first `/start-session` that also turns auto-approve on would
     otherwise leave the Stop hook no pipeline prompt to find. Any failure
     writes nothing and leaves the digests to print, as before.
+
+    The event also says whether the prompt is the user's reply, and on which
+    branch, so status can tell when a question the agent asked has been answered
+    (`1104-prompt-event-marks-replies`).
     """
     from wfctl._pipeline import pipeline_commands
     from wfctl.core import append_event
@@ -8542,12 +8639,14 @@ def _record_prompt(repo_root: Path) -> None:
         if not isinstance(session, str) or not session or not isinstance(prompt, str):
             return
         kind = _prompt_kind(prompt, pipeline_commands(repo_root))
-        agent_dir = resolve_agent_dir(
-            repo_root, resolve_branch(repo_root), create=kind == "pipeline",
-        )
+        branch = resolve_branch(repo_root)
+        agent_dir = resolve_agent_dir(repo_root, branch, create=kind == "pipeline")
         if not agent_dir.is_dir():
             return
-        append_event(agent_dir, "prompt", session=session, kind=kind)
+        append_event(
+            agent_dir, "prompt", session=session, kind=kind,
+            reply=_is_reply(prompt), branch=branch,
+        )
     except Exception:
         return
 
@@ -8968,6 +9067,68 @@ def _record_review_note(repo_root: Path, sha: str, line: str, again: str) -> boo
         return None
 
 
+def _record_review_lines(
+    repo_root: Path, sha: str, lines: Iterable[str], again: str,
+) -> bool | None:
+    """Add each of `lines` to the commit's note in order, stopping at the first
+    one that fails, since a later line can depend on the ones before it.
+    Returns what `_record_review_note` does, with True when any was added."""
+    added = False
+    for line in lines:
+        wrote = _record_review_note(repo_root, sha, line, again)
+        if wrote is None:
+            return None
+        added = added or wrote
+    return added
+
+
+def _round_note_lines(repo_root: Path, agent_dir: Path, branch: str, group: str, run: Path) -> list[str]:
+    """What a completed round adds to its commit's note: today's line, the
+    delivery the run started in, and every authorization that still applies.
+
+    The run's own file names the delivery, since another one may have opened
+    since it started. A file that can't be read leaves its lines out with a
+    warning, since the review is done either way.
+    """
+    from wfctl import _review, _review_notes
+    from wfctl.evidence import DeliveryError, issue_of, read_deliveries, read_run
+
+    lines = [_review_notes.group_line(group)]
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        return lines
+    try:
+        ran_in = read_run(run)
+    except DeliveryError as e:
+        _say(f"⚠ {e}, so the note names no delivery")
+        return lines
+    if ran_in is None:
+        return lines
+    lines.append(_review_notes.round_line(*ran_in, group))
+    try:
+        lines += _review_notes.authorization_lines(
+            issue.key, read_deliveries(issue)[-1],
+            _review.read_sign_off(agent_dir, _branch_id(repo_root, branch)),
+        )
+    except (DeliveryError, _review.ReviewError) as e:
+        _say(f"⚠ {_one_line(e)}, so the note leaves out any added rounds")
+    return lines
+
+
+def _person_note_lines(repo_root: Path, agent_dir: Path, branch: str) -> list[str]:
+    """What a person's sign-off adds to its commit's note: today's line, then the
+    authorization it follows, whose added rounds it ends. The number comes from
+    the saved sign-off, so running the command again writes the same one."""
+    from wfctl import _review, _review_notes
+    from wfctl.evidence import issue_of
+
+    issue = issue_of(repo_root, branch)
+    signed = _review.read_sign_off(agent_dir, _branch_id(repo_root, branch))
+    follows = signed.authorization if signed else 0
+    ends = [_review_notes.follows_line(issue.key, follows)] if issue and follows else []
+    return [_review_notes.SIGN_OFF_LINE, *ends]
+
+
 def _note_covers_only_reviewed(
     repo_root: Path, agent_dir: Path, group: str, head: str, branch: str,
 ) -> bool:
@@ -9171,28 +9332,32 @@ def review_start_cmd(
                 f"  {e.old.count} of these rounds are from an older wfctl and name no "
                 f"branch: {e.old.path}"
             )
+        for name, ran in e.earlier.items():
+            _say(f"  {ran} of them ran while this branch was named {name}")
         # An ordinary sign-off would also waive security and code, which a
         # first group stuck at the cap has no reason to cost.
         if any(g.first and g.name == e.group for g in groups):
             _say(f"  {_review.first_sign_off_hint(e.group)}")
         else:
-            _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap))
+            ask = e.place.choices if e.place else _ASK_FOR_SIGN_OFF
+            _say(_cap_line_under_auto_approve(repo_root, branch, agent_dir, e.cap, ask))
         raise typer.Exit(1)
     except _review.ReviewError as e:
-        _say(f"✗ {e}")
+        _say_review_error(e)
         raise typer.Exit(1)
 
     since = f" since the sign-off at {started.since[:7]}" if started.since else ""
     if started.sign_off:
         if cap == 0:
             said = f"review.rounds is 0, so {group} doesn't run"
-        elif started.rounds > cap:
+        elif started.rounds > started.limit:
+            allows = "review.rounds" if started.limit == cap else "this delivery"
             said = (
                 f"{group} has run {started.rounds} rounds{since}, "
-                f"more than the {cap} review.rounds allows"
+                f"more than the {started.limit} {allows} allows"
             )
         else:
-            said = f"{group} has run {started.rounds} of {cap} rounds{since}"
+            said = f"{group} has run {started.rounds} of {started.limit} rounds{since}"
         if len(started.sign_off) == 1:
             covers = f"the sign-off at {started.sign_off[0][:7]} covers"
         else:
@@ -9204,8 +9369,10 @@ def review_start_cmd(
         _say(f"{group} is up to date at {started.head[:7]}")
         return
     n = len(started.commits)
+    delivery = f"delivery {started.delivery} · " if started.delivery else ""
     _say(
-        f"{group} run {started.run.number:03d} · round {started.rounds + 1} of {cap}{since} · "
+        f"{group} run {started.run.number:03d} · {delivery}"
+        f"round {started.rounds + 1} of {started.limit}{since} · "
         f"{n} commit{'s' if n != 1 else ''} "
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
@@ -9235,23 +9402,51 @@ def review_start_cmd(
 
 @review_app.command("findings")
 def review_findings_cmd(
-    group: str = typer.Argument(..., help="The review group whose run the table is for."),
-    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list with one entry per finding."),
+    group: str = typer.Argument(None, help="The review group whose run the table is for."),
+    file: Path = typer.Option(..., "--file", help="The finding table, a JSON list."),
     run: int = typer.Option(None, "--run", help="The run number. Default: the latest completed run."),
+    report: str = typer.Option(
+        None, "--report", help="Record a round of plan-review or testing-review instead of a group's run."),
 ) -> None:
-    """Record one finding per entry of a completed run's disposition table, in
-    `findings.json` beside its reports.
+    """Record what was decided about each finding of a review.
 
-    wfctl numbers each report's findings by their severity lines, and refuses
-    the whole table when one has no entry, a report holds a finding it can't
-    number, or a commit isn't on this branch.
+    For a group's completed run, the table has one entry per finding, and wfctl
+    writes `findings.json` beside the run's reports. wfctl numbers each
+    report's findings by their severity lines, and refuses the whole table when
+    one has no entry, a report holds a finding it can't number, or a commit
+    isn't on this branch.
+
+    With `--report`, wfctl reads the spec folder's `plan-review.md` or
+    `testing-review.md` and writes one entry for each finding to
+    `findings/<review>/<round>.json` there. The table holds only the findings
+    you decided, so `[]` is valid, and the rest are recorded as undecided.
     """
-    from wfctl.evidence import FindingsRefused, record_findings
+    from wfctl import core
+    from wfctl.evidence import REVIEWS, FindingsRefused, record_findings, record_round
+
+    problem = None
+    if report is None and group is None:
+        problem = "name a review group, or give --report plan-review or --report testing-review"
+    elif report is not None and group is not None:
+        problem = "give a review group or --report, not both"
+    elif report is not None and run is not None:
+        problem = "--run is for a review group; wfctl finds a report's round itself"
+    elif report is not None and report not in REVIEWS:
+        problem = f"--report takes {' or '.join(REVIEWS)}, not {_one_line(report)}"
+    if problem:
+        _say(f"✗ {problem}")
+        raise typer.Exit(1)
 
     repo_root = _get_repo_root_or_exit()
-    agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root))
+    branch = resolve_branch(repo_root)
     try:
-        done = record_findings(agent_dir, repo_root, group, file, run)
+        if report is not None:
+            recorded = record_round(repo_root, core.feature_dir(branch, repo_root), report, file)
+            _say(f"✓ recorded {recorded.count} findings for {report} round {recorded.round:03d}, "
+                 f"{recorded.undecided} undecided")
+            _say(f"  {recorded.path}")
+            return
+        done = record_findings(resolve_agent_dir(repo_root, branch), repo_root, group, file, run)
     except FindingsRefused as e:
         for problem in e.problems:
             _say(f"✗ {_one_line(problem)}")
@@ -9306,13 +9501,11 @@ def review_check_cmd(
         # push failed. The name passed `PLAIN_NAME` and the run exists, and no
         # group list is loaded, so a broken `review` key on the trunk can't
         # stop a finished review from being recorded (PR-024).
-        from wfctl import _review_notes
-
-        line = _review_notes.group_line(group)
         again = f"wfctl review check {group}"
         if not _note_covers_only_reviewed(repo_root, agent_dir, group, checked.run.head, branch):
             return
-        if _record_review_note(repo_root, checked.run.head, line, again) is not None:
+        lines = _round_note_lines(repo_root, agent_dir, branch, group, checked.run.path)
+        if _record_review_lines(repo_root, checked.run.head, lines, again) is not None:
             _send_review_notes(repo_root, agent_dir, branch)
         return
     if not checked.expected:
@@ -9601,7 +9794,9 @@ def review_sign_off_cmd(
         # and unreviewed in CI, and signing off again is the only way back to
         # the note (PR-009).
         if _review.signed_off(agent_dir) == head:
-            added = _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again)
+            added = _record_review_lines(
+                repo_root, head, _person_note_lines(repo_root, agent_dir, branch), again,
+            )
             if added is None:
                 return
             if added:
@@ -9614,9 +9809,7 @@ def review_sign_off_cmd(
         _say(line)
     # Counted before the prompt, so a run an agent starts while the person reads
     # it counts against the window this sign-off opens.
-    rounds = _review.round_counts(
-        agent_dir, resolve_round_dir(repo_root, branch, create=False),
-    )
+    rounds, authorization, earlier = _ended_by_sign_off(repo_root, branch, agent_dir)
     if not prompted:
         _typed_head_or_exit(head)
     # Under the lock the agent's sign-off takes for its last reads and its
@@ -9632,7 +9825,10 @@ def review_sign_off_cmd(
                 own_id = ensure_branch_id(repo_root, branch)
             except BranchIdError as e:
                 own_id, no_id = None, e
-            _review.sign_off(agent_dir, head, own_id, rounds, branch=branch)
+            _review.sign_off(
+                agent_dir, head, own_id, rounds, branch=branch,
+                authorization=authorization, earlier=earlier,
+            )
     except _review.EventNotSaved as e:
         no_event = e
     except OSError as e:
@@ -9646,8 +9842,232 @@ def review_sign_off_cmd(
         )
     if no_event is not None:
         _say(f"⚠ The sign-off is saved, but its event isn't: {_one_line(no_event)}")
-    if _record_review_note(repo_root, head, _review_notes.SIGN_OFF_LINE, again) is not None:
+    lines = _person_note_lines(repo_root, agent_dir, branch)
+    if _record_review_lines(repo_root, head, lines, again) is not None:
         _send_review_notes(repo_root, agent_dir, branch)
+
+
+authorize_app = typer.Typer(
+    no_args_is_help=True,
+    help="Give this branch's issue more review rounds, once the user agrees to it.",
+)
+review_app.add_typer(authorize_app, name="authorize")
+
+
+@authorize_app.command("delivery")
+def review_authorize_delivery_cmd(
+    number: int = typer.Argument(..., help="The delivery to open, one past the open one."),
+    reason: str = typer.Option("", "--reason", help="Why the issue needs another delivery."),
+) -> None:
+    """Open the issue's next delivery, so every review group starts again at
+    round 1.
+
+    Run it once the user says the next change on this issue is a delivery of its
+    own, such as after the last one merged. It marks no commit as reviewed.
+    Under Claude Code, the prompt is the approval. At a terminal, the command
+    asks you to type the delivery's number.
+    """
+    from wfctl import _review
+    from wfctl.evidence import DeliveryError, open_delivery
+
+    asked = _authorization_or_exit(number, reason, opens=True)
+    before = asked.ledger.delivery
+    closing = before.number if before else number - 1
+    started = before.started if before else {}
+    if not asked.prompted:
+        _say(f"This opens delivery {number} of {asked.issue.name} and closes delivery {closing}.")
+        _typed_delivery_or_exit(number)
+    try:
+        opened = open_delivery(asked.repo_root, asked.branch, number, reason.strip(), asked.approved)
+    except (DeliveryError, _review.ReviewError) as e:
+        _say_review_error(e)
+        raise typer.Exit(1)
+    except OSError as e:
+        _say(f"✗ couldn't save the authorization: {e}. Nothing was authorized.")
+        raise typer.Exit(1)
+    used = {g: n - started.get(g, 0) for g, n in opened.started.items()}
+    said = ", ".join(f"{g} {n}" for g, n in asked.in_run_order(used).items() if n > 0)
+    _say(f"✓ opened delivery {number} of {asked.issue.name}; each group has {_rounds_of(asked.cap)}")
+    _say(f"  delivery {closing} used: {said or 'no rounds'}")
+    _say("  No commit is marked as reviewed.")
+    _send_review_notes(asked.repo_root, asked.agent_dir, asked.branch)
+
+
+@authorize_app.command("rounds", context_settings={"ignore_unknown_options": True})
+def review_authorize_rounds_cmd(
+    count: str = typer.Argument("", help="How many rounds to add, 1 or more."),
+    delivery: int = typer.Option(..., "--delivery", help="The open delivery's number."),
+    reason: str = typer.Option("", "--reason", help="Why this work needs more rounds."),
+) -> None:
+    """Add rounds for every review group to the issue's open delivery.
+
+    Run it once the user wants the same work reviewed further. A sign-off that
+    covers every group, or the next delivery, ends the added rounds. It marks no
+    commit as reviewed. Under Claude Code, the prompt is the approval. At a
+    terminal, the command asks you to type the delivery's number.
+    """
+    from wfctl import _review
+    from wfctl.evidence import DeliveryError, add_rounds
+
+    rounds = int(count) if re.fullmatch(r"[0-9]+", count) else 0
+    asked = _authorization_or_exit(delivery, reason, opens=False, rounds=rounds)
+    if not asked.prompted:
+        _say(f"This adds {_rounds_of(rounds)} to delivery {delivery} of {asked.issue.name}.")
+        _typed_delivery_or_exit(delivery)
+    try:
+        extended, _ = add_rounds(
+            asked.repo_root, asked.branch, delivery, rounds, reason.strip(), asked.approved,
+        )
+    except (DeliveryError, _review.ReviewError) as e:
+        _say_review_error(e)
+        raise typer.Exit(1)
+    except OSError as e:
+        _say(f"✗ couldn't save the authorization: {e}. Nothing was authorized.")
+        raise typer.Exit(1)
+    _say(f"✓ added {_rounds_of(rounds)} to delivery {delivery} of {asked.issue.name}")
+    ledger = replace(asked.ledger, deliveries=(*asked.ledger.deliveries[:-1], extended))
+    stands = {g.name: ledger.standing(g.name, asked.cap) for g in asked.groups}
+    _say("  " + ", ".join(f"{g} {s.used} of {s.limit}" for g, s in stands.items()))
+    _say("  No commit is marked as reviewed.")
+    _send_review_notes(asked.repo_root, asked.agent_dir, asked.branch)
+
+
+def _rounds_of(n: int) -> str:
+    return f"{n} round" if n == 1 else f"{n} rounds"
+
+
+@dataclass(frozen=True)
+class _Authorization:
+    """What `review authorize` read before it asked anyone."""
+
+    repo_root: Path
+    branch: str
+    agent_dir: Path
+    issue: _Issue
+    groups: list[_ReviewGroup]
+    cap: int
+    ledger: _RoundLedger
+    prompted: bool
+
+    @property
+    def approved(self) -> str:
+        return "prompt" if self.prompted else "terminal"
+
+    def in_run_order(self, counts: Mapping[str, int]) -> dict[str, int]:
+        """`counts` with the groups the branch runs first, then any other."""
+        names = [g.name for g in self.groups if g.name in counts]
+        return {g: counts[g] for g in (*names, *(g for g in counts if g not in names))}
+
+
+def _authorization_or_exit(
+    number: int, reason: str, *, opens: bool, rounds: int | None = None,
+) -> _Authorization:
+    """Everything that refuses an authorization, checked before anyone is asked.
+
+    A state that changes while the person reads is caught by the write, which
+    checks the delivery again under the issue's lock.
+    """
+    from wfctl import _review
+    from wfctl.evidence import DeliveryError, check_number, issue_of, prompted_host
+
+    def refuse(line: str) -> NoReturn:
+        _say(line)
+        raise typer.Exit(1)
+
+    # The sign-off's own check, and no more enforcement than it is there.
+    prompted = not _at_terminal() and prompted_host()
+    if not _at_terminal() and not prompted:
+        refuse("✗ wfctl review authorize needs a person at an interactive terminal")
+    _refuse_unprotected("wfctl review authorize")
+    repo_root = _get_repo_root_or_exit()
+    branch = resolve_branch(repo_root)
+    if unattributed_state_dir() is not None:
+        refuse("✗ WFCTL_STATE_DIR is set, so issues may share this state folder (#1212)")
+    issue = issue_of(repo_root, branch)
+    if issue is None:
+        refuse(f"✗ '{branch}' names no issue, so it has no delivery")
+    groups, _ = _required_groups_or_exit(repo_root, branch)
+    agent_dir = resolve_agent_dir(repo_root, branch)
+    try:
+        cap = _review.trunk_rounds(repo_root, branch=branch).cap
+        if cap == 0:
+            refuse("✗ review.rounds is 0, so no review runs. Change it on the trunk first")
+        ledger = _review.round_ledger(repo_root, branch, agent_dir, issue.folder, issue)
+        check_number(issue, ledger.deliveries, number, opens=opens)
+    except (DeliveryError, _review.ReviewError) as e:
+        _say_review_error(e)
+        raise typer.Exit(1)
+    if rounds is not None and rounds < 1:
+        refuse("✗ the number of rounds is a whole number of 1 or more")
+    if not reason.strip() or _PLACEHOLDER.fullmatch(reason.strip()):
+        refuse("✗ --reason has to say why")
+    return _Authorization(repo_root, branch, agent_dir, issue, groups, cap, ledger, prompted)
+
+
+def _typed_delivery_or_exit(number: int) -> None:
+    """Ask the person at the terminal to type the delivery's number, and exit
+    with nothing written unless they do."""
+    try:
+        typed = input(f"Type {number} to authorize it: ")
+    except EOFError:
+        typed = ""
+    if typed.strip() != str(number):
+        _say("✗ not authorized; nothing written")
+        raise typer.Exit(1)
+
+
+def _ended_by_sign_off(
+    repo_root: Path, branch: str, agent_dir: Path,
+) -> tuple[dict[str, int], int | None, dict[str, dict[str, int]] | None]:
+    """What a person's sign-off ends: each group's rounds so far, the issue's
+    latest authorization, and the runs under the branch's earlier names.
+
+    The rounds go into the issue's tally before the user confirms, so one started
+    meanwhile gets a later number. If the user cancels, they stay there. The issue
+    used them, and this branch's next `review start` would add them too.
+
+    Either of the last two is None when there is none to end or it can't be read.
+    The second case warns and doesn't refuse, since the user's decision about the
+    commits doesn't depend on it.
+    """
+    from wfctl import _review
+    from wfctl.evidence import (
+        DeliveryError, earlier_name_runs, issue_lock, issue_of, read_deliveries, runs_by_name,
+    )
+
+    # Signing off again on the same commit writes nothing, so it can't end them.
+    later = "The user's next sign-off, after another commit, ends them."
+    rounds = _review.round_counts(agent_dir, resolve_round_dir(repo_root, branch, create=False))
+    authorization, earlier = None, None
+    issue = issue_of(repo_root, branch)
+    try:
+        if issue is not None:
+            with issue_lock(issue):
+                # Read first, since it notices a lost tally, and adding to one hides that.
+                deliveries = read_deliveries(issue)
+                rounds = _review.bring_tally_to_counts(agent_dir, issue.folder)
+            authorization = max(d.last_authorization for d in deliveries)
+    except DeliveryError as e:
+        _say(
+            f"⚠ {e}, so this sign-off couldn't end any added rounds, and the agent can't "
+            "sign off at the cap until a later sign-off"
+        )
+        _say(f"  {e.remedy}. {later}")
+    try:
+        earlier = runs_by_name(earlier_name_runs(repo_root, branch))
+    except DeliveryError as e:
+        _say(f"⚠ {e}, so the earlier rounds still count")
+        _say(f"  {e.remedy}. {later}")
+    return rounds, authorization, earlier
+
+
+def _say_review_error(error: Exception) -> None:
+    """Print why a review command refused, and the step that fixes it when the
+    error carries one."""
+    _say(f"✗ {error}")
+    remedy = getattr(error, "remedy", None)
+    if remedy:
+        _say(f"  {remedy}")
 
 
 @review_app.command("agent-sign-off")
@@ -9671,7 +10091,14 @@ def review_agent_sign_off_cmd(
     (`agent-signs-off-at-round-cap`).
     """
     from wfctl import _review, _review_notes
-    from wfctl.evidence import auto_approve, holding_mode, newest_is_grant, revoked
+    from wfctl.evidence import (
+        auto_approve,
+        holding_mode,
+        issue_lock,
+        issue_of,
+        newest_is_grant,
+        revoked,
+    )
 
     _refuse_unprotected("wfctl review agent-sign-off")
     repo_root = _get_repo_root_or_exit()
@@ -9710,6 +10137,16 @@ def review_agent_sign_off_cmd(
         )
     groups, _ = _required_groups_or_exit(repo_root, branch, head)
     again = f"wfctl review agent-sign-off --head {short}"
+    issue = issue_of(repo_root, branch)
+    rounds_dir = resolve_round_dir(repo_root, branch, create=False)
+
+    def read_ledger() -> _RoundLedger:
+        return _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
+
+    def note_lines(counted: _RoundLedger) -> tuple[str, ...]:
+        # The sign-off's own line goes last, since CI counts it only beside the
+        # lines that say how many rounds it needed.
+        return (*counted.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE)
     try:
         person = _review.signed_off(agent_dir)
         if _review.agent_sign_off_unreadable(agent_dir):
@@ -9724,9 +10161,7 @@ def review_agent_sign_off_cmd(
         if earlier is not None and earlier.sha == head and earlier.after == person:
             # The state file is written before the note, so a failed note write
             # is repaired by running the command again (research R3b).
-            added = _record_review_note(
-                repo_root, head, _review_notes.AGENT_SIGN_OFF_LINE, again,
-            )
+            added = _record_review_lines(repo_root, head, note_lines(read_ledger()), again)
             if added is None:
                 raise typer.Exit(1)
             if not added:
@@ -9757,9 +10192,6 @@ def review_agent_sign_off_cmd(
                     f"✗ {g.name} hasn't reviewed this branch, and the trunk runs it first.",
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
-        rounds_dir = resolve_round_dir(repo_root, branch, create=False)
-        counted = person and _review.signed_off_rounds(agent_dir, own_id) is not None
-        since = f" since the sign-off at {person[:7]}" if person and counted else " on this branch"
         # Before the rounds left, since a group capped by old rounds keeps the
         # sign-off refused whatever another group's next round finds.
         for g in groups:
@@ -9769,15 +10201,34 @@ def review_agent_sign_off_cmd(
                     "no branch.",
                     stop,
                 )
+        ledger = read_ledger()
+        if names := ledger.unaccepted_names():
+            refuse(
+                f"✗ this branch ran reviews as {' and '.join(names)}, so a person has to sign off",
+                stop,
+            )
         for g in groups:
             if g.name not in owing:
                 continue
-            used = _review.rounds_in_window(agent_dir, g.name, own_id, rounds_dir)
-            if used < cap:
+            stands = ledger.standing(g.name, cap)
+            if stands.used < stands.limit:
+                start = ledger.since(g.name)
+                if start:
+                    since = f" since the sign-off at {start[:7]}"
+                elif issue and ledger.delivery:
+                    since = f" in delivery {ledger.delivery.number} of {issue.name}"
+                else:
+                    since = " on this branch"
                 refuse(
-                    f"✗ {g.name} has run {used} of {cap} rounds{since}.",
+                    f"✗ {g.name} has run {stands.used} of {stands.limit} rounds{since}.",
                     f"  Run wfctl review start {g.name} for its next round, then ask again.",
                 )
+        for g in groups:
+            if g.name not in owing:
+                continue
+            place = ledger.place(repo_root, issue, g.name, ledger.standing(g.name, cap), head)
+            if place is not None and not place.agent_can_read:
+                refuse(f"✗ {place.line(g.name)}, so a person has to sign off", stop)
         for g in groups:
             latest = _review.latest_run(agent_dir, g.name)
             if g.name in owing and latest is not None and not latest.record.get("completed_at"):
@@ -9792,10 +10243,10 @@ def review_agent_sign_off_cmd(
                     stop,
                 )
         recount = _review_notes.agent_sign_off_counts(
-            repo_root, head, groups, cap, branch=branch,
+            repo_root, head, groups, cap, branch=branch, adding=ledger.agent_lines(issue),
         )
     except _review.ReviewError as e:
-        _say(f"✗ {e}")
+        _say_review_error(e)
         raise typer.Exit(1)
     ci = "so the review check on GitHub wouldn't count this sign-off."
     if recount.first_owed is not None:
@@ -9806,11 +10257,17 @@ def review_agent_sign_off_cmd(
             f"since the user's last sign-off, {ci}",
             stop,
         )
+    if recount.no_issue:
+        refuse(
+            "✗ The review notes on this branch name an issue's delivery, and this sign-off "
+            f"would name none, {ci}",
+            stop,
+        )
     if recount.shortfall is not None:
         name, noted, start = recount.shortfall
         window = f"since {start[:7]}" if start else "on this branch"
         refuse(
-            f"✗ The review notes show {name} reviewed on {noted} of {cap} commits {window}, {ci}",
+            f"✗ The review notes show {name} reviewed on {noted} of {recount.limit} commits {window}, {ci}",
             stop,
         )
     # The grant is read again under the lock `auto-approve off` takes, so a
@@ -9820,7 +10277,10 @@ def review_agent_sign_off_cmd(
     # it, so neither can land between these reads and the write. A commit
     # takes no lock, so the tip read only narrows that window: a commit made
     # after it isn't covered, since the sign-off names `head`.
-    with holding_mode(agent_dir):
+    #
+    # The issue's lock is inside it, since `review authorize` takes that one to
+    # add rounds. Every command that takes both takes them in this order.
+    with holding_mode(agent_dir), issue_lock(issue) if issue else nullcontext():
         own_id = _branch_id(repo_root, branch)
         if not (auto_approve(agent_dir, own_id) and newest_is_grant(agent_dir, own_id)):
             refuse(
@@ -9856,15 +10316,36 @@ def review_agent_sign_off_cmd(
                 "last sign-off, from another run. Nothing written.",
                 stop,
             )
+        checked = ledger.deliveries
+        try:
+            ledger = read_ledger()
+        except _review.ReviewError as e:
+            _say_review_error(e)
+            raise typer.Exit(1)
+        for name in owing:
+            stands = ledger.standing(name, cap)
+            if stands.used < stands.limit:
+                refuse(
+                    f"✗ {name} has run {stands.used} of {stands.limit} rounds, since the user "
+                    "added some while wfctl review agent-sign-off ran. Nothing written.",
+                    f"  Run wfctl review start {name} for its next round, then ask again.",
+                )
+        # A group can be back at its limit because another branch ran the added
+        # round, and the checks above never read that round's reports. With no
+        # record, both reads make up delivery 1, so their times differ.
+        if issue and issue.record.exists() and ledger.deliveries != checked:
+            refuse(
+                "✗ The user authorized more review while wfctl review agent-sign-off ran. "
+                "Nothing written.",
+                stop,
+            )
         _review.agent_sign_off(agent_dir, head, person, branch=branch)
     _say(f"✓ signed off through {short} as auto-approve")
     _say(
         f"  Name this sign-off and {short} in the PR body, with the issues filed "
         "for unfixed nonmaterial findings."
     )
-    if _record_review_note(
-        repo_root, head, _review_notes.AGENT_SIGN_OFF_LINE, again,
-    ) is None:
+    if _record_review_lines(repo_root, head, note_lines(ledger), again) is None:
         raise typer.Exit(1)
     _send_review_notes(repo_root, agent_dir, branch)
 
@@ -9875,9 +10356,10 @@ _ASK_FOR_SIGN_OFF = (
 
 
 def _cap_line_under_auto_approve(
-    repo_root: Path, branch: str, agent_dir: Path, cap: int,
+    repo_root: Path, branch: str, agent_dir: Path, cap: int, ask: str,
 ) -> str:
-    """The second line of the cap refusal for any group but the first.
+    """The second line of the cap refusal for any group but the first. `ask` is
+    the one that leaves the decision to the user.
 
     Under auto-approve the cap ends the review, and the agent's own command
     checks the rest (`agent-signs-off-at-round-cap`). A group that owes commits
@@ -9894,12 +10376,12 @@ def _cap_line_under_auto_approve(
     from wfctl.evidence import auto_approve
 
     if cap < 1 or not auto_approve(agent_dir, _branch_id(repo_root, branch)):
-        return _ASK_FOR_SIGN_OFF
+        return ask
     # A person's sign-off doesn't rewrite the file, and the agent never runs
     # its own command once this line asks, so this is where the user hears of it.
     if _review.agent_sign_off_unreadable(agent_dir):
         return (
-            f"{_ASK_FOR_SIGN_OFF}\n  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
+            f"{ask}\n  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
             "and a person's sign-off doesn't rewrite it, so the agent can't sign off at "
             "the cap until the user deletes it."
         )
@@ -9909,10 +10391,10 @@ def _cap_line_under_auto_approve(
     try:
         head = _review.head_commit(repo_root)
     except _review.ReviewError:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     coverage = _review.pending_at_head(repo_root, branch, head=head, for_status=True)
     if coverage.error is not None:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     left = [g for g in coverage.pending if g not in coverage.capped]
     if left and coverage.agent_sign_off_open:
         return (
@@ -9921,12 +10403,12 @@ def _cap_line_under_auto_approve(
             "commits has used its rounds."
         )
     if not coverage.agent_may_sign:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     try:
         if _review.head_commit(repo_root) != head:
-            return _ASK_FOR_SIGN_OFF
+            return ask
     except _review.ReviewError:
-        return _ASK_FOR_SIGN_OFF
+        return ask
     return (
         "  Auto-approve is on: on a blocker, any security finding, a material finding "
         "that wasn't fixed or couldn't be checked in any round since the user's last "
@@ -9971,7 +10453,7 @@ def _unlisted_or_exit(
 
 def _typed_head_or_exit(head: str) -> None:
     """Ask the person at the terminal to type the head's short sha, and exit
-    with nothing written unless they do.
+    with no sign-off written unless they do.
 
     An agent's shell has no terminal to type into, so there the user's yes at
     the host's prompt stands in for the typed sha. That yes comes before the
@@ -9983,7 +10465,7 @@ def _typed_head_or_exit(head: str) -> None:
     except EOFError:
         typed = ""
     if typed.strip() != head[:7]:
-        _say("✗ not signed off; nothing written")
+        _say("✗ not signed off")
         raise typer.Exit(1)
 
 

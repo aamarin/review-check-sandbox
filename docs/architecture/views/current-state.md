@@ -49,10 +49,10 @@ when this drawing stops matching it. See **Staleness** below.
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ evidence/ ───────────────────────────────────────────────┐ │
    │ │ evidence 85   _events 342   _mode 110                    │ │
-   │ │ _prompted 114   _timings 443                             │ │
+   │ │ _prompted 117   _timings 443                             │ │
    │ │ _faults 880   _fault_copy 360   _fault_outcome 139       │ │
    │ │ _junit 82   _corrections 308   _brief 411                │ │
-   │ │ _findings 759                                            │ │
+   │ │ _findings 821   _rounds 522   _deliveries 632            │ │
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ tracker/ ────────────────────────────────────────────────┐ │
    │ │ tracker 66   _tracker 497                                │ │
@@ -83,7 +83,7 @@ sits in domain. `guard._hook` imports `guard._guard` directly. It imports `core`
 when a command is about to be refused, to find the spec root and the state
 root, and `_spec_store` only when that command also runs git, to ask whether
 the spec root takes commits. It imports `_review_gate` only when a command
-contains `gh`, `merge`, `sign`, `notes`, or `--mirror`. That module imports `_review`,
+contains `gh`, `merge`, `sign`, `authorize`, `notes`, or `--mirror`. That module imports `_review`,
 `_review_config`, and `core` only after a command has matched. When the check
 can't reach an answer, it raises, and `guard._hook` prints the refusal from
 `guard._guard`, since evidence may not import the guard.
@@ -354,7 +354,7 @@ red rather than stale.
 
 ```layers
 surface     cli _entry guard guard._hook session session._restart_send
-domain      _pipeline _evidence arch arch._records arch._drawing arch._threat_codes arch._frontmatter arch._contexts arch._views session._archive _spec_store session._state_store session._spec_copy guard._guard _verify tracker tracker._tracker tracker._attach session._issue_check _shape session._session session._session_report _change _sections _stall session._restart session._auto_continue _declared _contract _plan_review _completion _review_config _review _review_gate _review_notes _design_exceptions _record_gate evidence evidence._events evidence._mode evidence._import_check evidence._pre_open evidence._prompted evidence._timings evidence._faults evidence._fault_copy evidence._fault_outcome evidence._junit evidence._overrides evidence._corrections evidence._findings evidence._brief evidence._measure evidence._measure._activity evidence._measure._claude evidence._measure._collect evidence._measure._enrollment evidence._measure._records evidence._measure._render evidence._measure._sources evidence._measure._summary install install._bundle install._settings install._workmux install._bob_settings install._pr_template
+domain      _pipeline _evidence arch arch._records arch._drawing arch._threat_codes arch._frontmatter arch._contexts arch._views session._archive _spec_store session._state_store session._spec_copy guard._guard _verify tracker tracker._tracker tracker._attach session._issue_check _shape session._session session._session_report _change _sections _stall session._restart session._auto_continue _declared _contract _plan_review _completion _review_config _review _review_gate _review_notes _design_exceptions _record_gate evidence evidence._events evidence._mode evidence._import_check evidence._pre_open evidence._prompted evidence._timings evidence._faults evidence._fault_copy evidence._fault_outcome evidence._junit evidence._overrides evidence._corrections evidence._findings evidence._rounds evidence._brief evidence._deliveries evidence._measure evidence._measure._activity evidence._measure._claude evidence._measure._collect evidence._measure._enrollment evidence._measure._records evidence._measure._render evidence._measure._sources evidence._measure._summary install install._bundle install._settings install._workmux install._bob_settings install._pr_template
 resolution  core core._paths core._manifest core._branch_id install._provenance
 mechanism   core._io core._md session._copy_out
 ```

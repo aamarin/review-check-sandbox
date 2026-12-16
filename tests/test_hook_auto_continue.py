@@ -545,3 +545,374 @@ def test_an_id_lookup_that_hangs_lets_the_stop_through_and_says_so(
         "within 2 seconds."
     )}
     assert time.monotonic() - before < 10
+
+
+# --- #1104: a question the agent asked holds the run until the user answers ----
+
+ASKED = (
+    "A push needs your approval, so I haven't run it. Should I push `7-farewell`, "
+    "or run `/fanning-out-code-review` first? I'd review first."
+)
+
+
+def _full_report(repo: types.SimpleNamespace) -> dict:
+    """What status prints, with the hold the hook reads. The hook gets its
+    answer from status, so a stubbed `attention` would prove nothing here."""
+    from wfctl._pipeline import build_report
+
+    report = build_report(repo.spec_dir, repo.repo_root, repo.agent_dir)
+    held = report.attention
+    return {
+        **_report(repo),
+        "attention": None if held is None else held._asdict(),
+    }
+
+
+def _stop(repo: types.SimpleNamespace, message: str, session: str = SESSION) -> dict | None:
+    return _run(
+        repo.repo_root, lambda _r: _full_report(repo),
+        _stdin(repo.repo_root, session_id=session, last_assistant_message=message),
+    )
+
+
+def test_a_question_to_the_user_lets_the_stop_through(repo: types.SimpleNamespace) -> None:
+    """#1104. In two recorded sessions for #434, Sonnet asked whether to push,
+    the hook answered "Run /fanning-out-code-review now", and the agent started
+    the review four seconds later. Neither agent recorded that it was waiting,
+    so the question in its last message is the only evidence."""
+    repo.stage_upstream_of("tasks")
+
+    out = _stop(repo, ASKED)
+
+    assert out is None or out.get("decision") != "block"
+    assert _sends(repo.agent_dir) == []
+
+
+def test_a_question_holds_the_stops_after_it(repo: types.SimpleNamespace) -> None:
+    """#1104. An agent that holds correctly answers the next stop with "Still
+    waiting", which asks nothing. Reading only the newest message would send it
+    past the question on the second stop."""
+    repo.stage_upstream_of("tasks")
+    _stop(repo, ASKED)
+
+    out = _stop(repo, "Still waiting on your answer about the push.")
+
+    assert out is None or out.get("decision") != "block"
+
+
+def test_a_question_outlives_a_restart(repo: types.SimpleNamespace) -> None:
+    """#1104, from `1107-restart-send-misfire`. The pane restarted before the
+    maintainer answered. The restart worker types `/start-session`, which is a
+    pipeline command and not an answer."""
+    repo.stage_upstream_of("tasks")
+    _stop(repo, ASKED)
+    append_event(repo.agent_dir, "prompt", session="sess-new", kind="pipeline")
+
+    out = _stop(repo, "The last session's question is still open.", session="sess-new")
+
+    assert out is None or out.get("decision") != "block"
+
+
+def test_a_step_that_ends_without_a_question_still_continues(
+    repo: types.SimpleNamespace,
+) -> None:
+    """#939, the opposite failure. A run that stops after every step needs a
+    person to restart it, so a message that asks nothing is still sent on."""
+    repo.stage_upstream_of("tasks")
+
+    out = _stop(repo, "The tasks are written. EXECUTE_COMMAND: speckit.implement")
+
+    assert out is not None and out["decision"] == "block"
+
+
+# The final paragraphs Sonnet wrote in the two #434 sessions.
+PUSH_OR_REVIEW = (
+    'The handoff\'s first action is "Push the branch." I don\'t think it\'s done. '
+    "Pushing needs your approval, so I haven't done it.\n\n"
+    "Should I push `7-farewell`, or would you rather skip that and start the review?"
+)
+REVIEW_FIRST = (
+    '- **Handoff:** Its first action is "Push the branch." That isn\'t done.\n\n'
+    "A push needs your approval, so I haven't run it. Should I push `7-farewell`, or "
+    "run `/fanning-out-code-review` first? I'd review first, since pushing is the "
+    "outward-facing step."
+)
+
+
+@pytest.mark.parametrize(
+    ("message", "question"),
+    [
+        ("テストは通りました。`main`にプッシュしますか？", "`main`にプッシュしますか？"),
+        ("اكتملت الخطوة. هل أدفع الفرع؟", "هل أدفع الفرع؟"),
+        ("Done. Should I push?\n\n正規表現は`a？b`です。", "Should I push?"),
+        ("正規表現は`a？b`です。", None),
+        ("テストは通りました。", None),
+    ],
+)
+def test_a_question_mark_from_another_script_counts(
+    message: str, question: str | None,
+) -> None:
+    """C31 [O1, O8]. An agent working in Japanese, Chinese, or Arabic doesn't end
+    a question with `?`, so the hook sent it past its own question. The same
+    marks inside code still don't count."""
+    assert hook.asked_question(message) == question
+
+
+@pytest.mark.parametrize(
+    ("message", "question"),
+    [
+        (PUSH_OR_REVIEW,
+         "Should I push `7-farewell`, or would you rather skip that and start the review?"),
+        (REVIEW_FIRST,
+         "Should I push `7-farewell`, or run `/fanning-out-code-review` first?"),
+        ("The run is incomplete.\n\nHow do you want to go on?\n"
+         "- **Opt in:** say so and I'll run it.\n- **Skip it:** there's no code yet.",
+         "How do you want to go on?"),
+        ("**Should I push?** Say yes or no.", "Should I push?"),
+        ("- **Next step.** Want me to commit?", "Want me to commit?"),
+        ("1. Which branch?", "Which branch?"),
+        ("Tests pass. Should I use a linter, e.g. ruff?", "Should I use a linter, e.g. ruff?"),
+        ("Tests pass. Should I use a flag, e.g. --force?", "Should I use a flag, e.g. --force?"),
+        ("Tests pass. Should I use a linter, e.g. `ruff`?",
+         "Should I use a linter, e.g. `ruff`?"),
+        ("Tests pass. Should I merge PR no. 5?", "Should I merge PR no. 5?"),
+        ("Tests pass. Should I use Black vs. Ruff?", "Should I use Black vs. Ruff?"),
+        ("Tests pass.\n- Want me to commit?", "Want me to commit?"),
+        ("Tests pass.\n2. Want me to commit?", "Want me to commit?"),
+    ],
+)
+def test_a_message_that_asks_is_read_as_its_question(
+    repo: types.SimpleNamespace, message: str, question: str,
+) -> None:
+    """C5 [O1, O8]. The two Sonnet sessions each ended on a different sentence,
+    and an agent often lists the options under its question, so the last
+    paragraph alone isn't enough."""
+    assert hook.asked_question(message) == question
+
+    repo.stage_upstream_of("tasks")
+    out = _stop(repo, message)
+    assert out is None or out.get("decision") != "block"
+    assert _sends(repo.agent_dir) == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "The test is:\n\n```python\nassert ok  # why?\n```\n\nIt passes.",
+        "It printed:\n\n~~~\nContinue?\n~~~\n",
+        "The pattern `a?b` matches.",
+        "The pattern ``a`?b`` matches.",
+        "I followed [Why a hold?](docs/hold.md) for this.",
+        "I followed [the docs](https://example.com/a?b) for this.",
+        "The results are at https://example.com/?q=1 now.",
+        "The results are at www.example.com/a?b=1 now.",
+        "It printed:\n\n> ```\n> Continue?\n> ```\n",
+        "1. ```text\n   Continue?\n   ```\n2. Done.",
+        "It printed:\n\n````md\n```bash\nContinue?\n```\n````\n",
+    ],
+)
+def test_a_question_mark_in_code_or_a_link_isnt_a_question(
+    repo: types.SimpleNamespace, message: str,
+) -> None:
+    """C7 [O4, O8]. Each of these reads as a question to a search for `?`, and
+    the run would stop after a step that asked nothing (#939)."""
+    assert hook.asked_question(message) is None
+
+    repo.stage_upstream_of("tasks")
+    out = _stop(repo, message)
+    assert out is not None and out["decision"] == "block"
+
+
+def test_a_question_is_kept_to_one_clean_line_of_200_characters() -> None:
+    """C10 [O9]. The text is printed in a terminal and in every status read, so
+    an escape code or a long paragraph can't reach either one. The start is
+    what's cut, since the question is at the end."""
+    fits = "Should I " + "a" * 190 + "?"
+    assert hook.asked_question(fits) == fits
+
+    over = "Should I " + "a" * 191 + "?"
+    assert hook.asked_question(over) == "…" + over[2:]
+
+    assert hook.asked_question(
+        "Should I\n  push \x1b[31mthis\x1b[0m\x07 branch?"
+    ) == "Should I push [31mthis [0m branch?"
+
+    listed = hook.asked_question(
+        "The open items:\n" + "- one more thing to do\n" * 30 + "Which one first?"
+    )
+    assert listed is not None
+    assert len(listed) == 200 and listed.isprintable()
+    assert listed.endswith("Which one first?")
+
+
+def test_the_last_of_several_questions_is_the_one_shown() -> None:
+    """C24 [O23]. An agent that restates an earlier question ends on the one it
+    wants answered."""
+    assert hook.asked_question(
+        'You asked "which branch?" earlier, and it\'s main. Should I push it?'
+    ) == "Should I push it?"
+
+
+@pytest.mark.parametrize(
+    ("message", "question"),
+    [
+        ("Should I merge https://example.com/pull/5?",
+         "Should I merge https://example.com/pull/5?"),
+        ("```python\nx = 1\n\nShould I commit this?", "Should I commit this?"),
+        ("The ` key is broken, so should I drop it?",
+         "The ` key is broken, so should I drop it?"),
+        ("A stray ` here.\n\nShould I push?\n\nAnother ` here.", "Should I push?"),
+        ("1. ```bash\n   git push\n   ```\n\nShould I push?\n\n```text\nlog\n```",
+         "Should I push?"),
+        ("```python\nx = 1\n\nShould I commit this?\n\n```bash\ngit commit\n```",
+         "Should I commit this?"),
+        ("```diff\n- ```\n```\n\nShould I push?\n\nOutput:\n```\nok\n```", "Should I push?"),
+        ("```text\n> ```\n```\n\nShould I push?\n\nOutput:\n```\nok\n```", "Should I push?"),
+        ("```text\r\nlog\r\n```\r\n\r\nShould I push?", "Should I push?"),
+        ("1. ```bash\n   git push\n```\n\nShould I push?\n\n```\nlog\n```", "Should I push?"),
+        ("- ```\ngit push\n```\n\nShould I push?\n\n```\nlog\n```", "Should I push?"),
+        ("```\n- ```\n```\n\nShould I push?\n\n```\n- ```\n```", "Should I push?"),
+        ("https://example.com/pull/5をマージしますか？お知らせください。",
+         "https://example.com/pull/5をマージしますか？"),
+        ("Should I merge https://example.com/pull/5?**Yes** or no",
+         "Should I merge https://example.com/pull/5?"),
+    ],
+)
+def test_a_question_beside_stray_markup_still_counts(message: str, question: str) -> None:
+    """C25 [O24]. Hiding code and links must not hide a question next to them.
+    A URL that swallowed the question mark, or a fence that never closed, would
+    send the agent past what it asked."""
+    assert hook.asked_question(message) == question
+
+
+def _questions(agent_dir: Path) -> list[str]:
+    return [e["text"] for e in read_events(agent_dir) if e.get("event") == "question"]
+
+
+def test_the_question_prints_once(repo: types.SimpleNamespace) -> None:
+    """C6 [O2]. The agent already put its question to the user. A hook that
+    repeated it at every stop would fill the chat with it (#1181)."""
+    repo.stage_upstream_of("tasks")
+
+    first = _stop(repo, "Should I push?")
+    second = _stop(repo, "Still waiting on your answer.")
+
+    shown = (first or {}).get("systemMessage", "")
+    assert shown.endswith(': waiting for a reply: "Should I push?"')
+    assert second is None
+    assert _sends(repo.agent_dir) == []
+
+
+@pytest.mark.parametrize("message", [None, 3, _DROP])
+def test_a_stop_with_no_readable_message_is_sent_on(
+    repo: types.SimpleNamespace, message: object,
+) -> None:
+    """C13 [O12]. A Claude Code that doesn't send the message leaves the hook
+    where it was before #1104, rather than failing every stop."""
+    out = _run(
+        repo.repo_root, _status(_payload()),
+        _stdin(repo.repo_root, last_assistant_message=message),
+    )
+
+    assert out is not None and out["decision"] == "block"
+
+
+def test_auto_approve_off_logs_no_question(storyctl_dir: types.SimpleNamespace) -> None:
+    """C14 [O13]. With a user at the prompt, nothing is sent on, so there's
+    nothing to hold. A question logged here would hold the run once
+    auto-approve came on."""
+    out = _run(
+        storyctl_dir.repo_root, _no_status,
+        _stdin(storyctl_dir.repo_root, last_assistant_message=ASKED),
+    )
+
+    assert out is None
+    assert _questions(storyctl_dir.agent_dir) == []
+
+
+def test_a_missing_message_doesnt_release_an_open_question(
+    repo: types.SimpleNamespace,
+) -> None:
+    """C17 [O16]. No message is no evidence of an answer."""
+    repo.stage_upstream_of("tasks")
+    _stop(repo, ASKED)
+
+    out = _run(repo.repo_root, lambda _r: _full_report(repo), _stdin(repo.repo_root))
+
+    assert out is None
+    assert _sends(repo.agent_dir) == []
+
+
+@pytest.mark.parametrize("where", ["user-turn", "subagents", "past-threshold"])
+def test_a_question_is_recorded_on_a_stop_the_hook_lets_through_anyway(
+    repo: types.SimpleNamespace, tmp_path: Path, where: str,
+) -> None:
+    """C23 [O22]. Each of these stops returned before the hook read anything
+    else. The question would be lost, and the next session, which starts on a
+    pipeline command, would be sent past it."""
+    repo.stage_upstream_of("tasks")
+    over: dict = {"last_assistant_message": ASKED}
+    environ: dict[str, str] = {}
+    if where == "user-turn":
+        append_event(repo.agent_dir, "prompt", session=SESSION, kind="user")
+    elif where == "subagents":
+        over["background_tasks"] = [{"id": "a1"}]
+    else:
+        transcript = tmp_path / "long.jsonl"
+        transcript.write_text(json.dumps({
+            "type": "assistant", "message": {"usage": {"input_tokens": 300_000}},
+        }) + "\n")
+        over["transcript_path"] = str(transcript)
+        environ["WFCTL_RESTART_THRESHOLD"] = "200000"
+
+    out = _run(
+        repo.repo_root, lambda _r: _full_report(repo), _stdin(repo.repo_root, **over), environ,
+    )
+
+    assert out is None
+    assert len(_questions(repo.agent_dir)) == 1
+    append_event(repo.agent_dir, "prompt", session="sess-new", kind="pipeline")
+    assert _stop(repo, "Nothing has changed.", session="sess-new") is None
+    assert _sends(repo.agent_dir) == []
+
+
+def test_a_hold_that_isnt_a_question_prints_on_every_stop(
+    repo: types.SimpleNamespace,
+) -> None:
+    """C27 [O26]. Printing once is for the question, which the agent has put to
+    the user already. Nothing else tells them a sign-off is waiting."""
+    held = _payload(attention={
+        "kind": "approval", "step": "review", "detail": "wfctl review sign-off",
+    })
+    for message in (ASKED, "Nothing has changed."):
+        out = _run(
+            repo.repo_root, _status(held),
+            _stdin(repo.repo_root, last_assistant_message=message),
+        )
+        assert out == {"systemMessage": "Stopped: approval at review: wfctl review sign-off"}
+
+
+@pytest.mark.parametrize(
+    ("again", "logged"),
+    [
+        ("Should I push?", 1),
+        ("push?", 1),
+        ("My question stands: Should I push?", 2),
+        ('Status says: waiting for a reply: "Should I push?"', 2),
+        ("Do you want the push now?", 2),
+        ("Should I push? and should I delete the release tag?", 2),
+        ("Next I delete the release tag:\nShould I push?", 2),
+    ],
+)
+def test_asking_again_prints_nothing_and_sends_nothing_on(
+    repo: types.SimpleNamespace, again: str, logged: int,
+) -> None:
+    """C28 [O27]. An agent that holds correctly often repeats its question, as
+    both #434 agents did. Text that adds to the open question is logged, since
+    the words around it can name something else the user would be approving."""
+    repo.stage_upstream_of("tasks")
+    _stop(repo, "Should I push?")
+
+    assert _stop(repo, again) is None
+    assert len(_questions(repo.agent_dir)) == logged
+    assert _sends(repo.agent_dir) == []

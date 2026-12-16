@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -92,7 +93,7 @@ def sign_off(found: types.SimpleNamespace, branch: str = BRANCH) -> str:
 def refused_at_the_cap(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
     result = found.run(branch, "review", "start", "code")
     assert result.exit_code == 1, result.output
-    assert "code has run 4 of 4 rounds" in result.output
+    assert re.search("code has (run|used) 4 of 4 rounds", result.output), result.output
 
 
 def owed(found: types.SimpleNamespace, branch: str = BRANCH) -> tuple[str, ...]:

@@ -1136,3 +1136,27 @@ def test_the_hook_never_lets_the_state_root_take_commits(
 
     assert _hook(feature, f"touch {state}/129.md").exit_code == 0
     assert _hook(feature, f"git -C {state} commit -m x").exit_code == 2
+
+
+@pytest.mark.parametrize("command", [
+    "wfctl review authorize delivery 2 --reason x",
+    'wfctl review auth""orize delivery 2 --reason x',
+    "wfctl review auth\\orize rounds 2 --delivery 2 --reason x",
+    "wfctl review auth\\\norize delivery 2 --reason x",
+    "uv run wfctl review authorize delivery 2 --reason x",
+    'bash -c "wfctl review authorize delivery 2 --reason x"',
+    "printf '%s\\n' 'wfctl review authorize delivery 2 --reason x' | sh",
+])
+def test_the_hook_loads_the_review_check_for_every_authorize(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str,
+) -> None:
+    """C43 of #1207. The hook imports the review check only when a word in the
+    command calls for it. Without `authorize` among those words, each of these
+    passes with the check never run, while the check's own tests still pass."""
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    main = git_repo(tmp_path / "project")
+
+    result = _hook(main, command)
+
+    assert result.exit_code == 2, result.output
+    assert "wfctl review authorize" in (result.stderr or result.output)

@@ -11,6 +11,8 @@ import re
 from importlib.resources import files
 from pathlib import Path
 
+from wfctl.evidence import PROMPTED
+
 _SKILLS = Path(str(files("wfctl"))) / "agents" / "skills"
 _REFERENCE = _SKILLS / "architecture-decisions" / "references" / "threat-model.md"
 _REVIEWER = _SKILLS / "reviewing-security" / "SKILL.md"
@@ -48,6 +50,17 @@ def test_the_author_and_the_reviewer_both_link_the_one_reference() -> None:
     suffix is what all three share."""
     for skill in ("design-levels", "reviewing-security", "architecture-decisions"):
         assert _LINK_SUFFIX in (_SKILLS / skill / "SKILL.md").read_text(), skill
+
+
+def test_both_guides_list_every_person_only_command() -> None:
+    """An author who adds or changes one of these commands needs a threat model.
+    Both guides left out `wfctl review authorize` when it was added (code review c1
+    and c2 on #1207, run 001)."""
+    guides = (_REFERENCE, _REFERENCE.with_name("threat-model-agent-commands.md"))
+    for guide in guides:
+        prose = " ".join(guide.read_text().split())
+        for command in PROMPTED:
+            assert f"`{command.text}`" in prose, (guide.name, command.text)
 
 
 def test_every_design_skill_states_the_same_trigger() -> None:

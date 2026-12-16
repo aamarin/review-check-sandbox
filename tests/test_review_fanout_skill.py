@@ -68,7 +68,7 @@ def test_the_skill_shows_the_round_in_the_start_header_and_the_cap_outcomes() ->
     prose = _prose()
 
     assert (
-        "security run 003 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6"
+        "security run 003 · delivery 1 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6"
     ) in prose
     assert (
         "After a sign-off, `review start` runs the group again, up to "
@@ -81,7 +81,8 @@ def test_the_skill_shows_the_round_in_the_start_header_and_the_cap_outcomes() ->
     ) in prose
     assert (
         "When it refuses at the cap, stop and follow `opening-a-change` Step 1, "
-        "which asks the user for a sign-off."
+        "which asks the user whether they want more rounds, a new delivery, or a "
+        "sign-off."
     ) in prose
 
 
@@ -265,6 +266,17 @@ def test_the_skills_end_an_auto_approved_review_at_the_cap(skill: Path) -> None:
     assert _FILES_AN_ISSUE in prose
     assert "blocker" in prose and "security finding" in prose
     assert "3 by default" not in prose
+
+
+@pytest.mark.parametrize("skill", [_SKILL, _OPENING])
+def test_the_skills_have_older_reviews_read_before_a_persons_sign_off(skill: Path) -> None:
+    """The message at the cap can leave out another branch's reviews from an older
+    wfctl, so a user who trusts it can sign off over a finding nobody told them
+    about (#1242)."""
+    prose = " ".join(skill.read_text().split())
+
+    assert "at most" in prose and "record which branch" in prose
+    assert "every branch for the issue, including merged and deleted ones" in prose
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])

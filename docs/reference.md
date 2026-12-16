@@ -366,6 +366,43 @@ A run has four steps, and `/fanning-out-code-review` drives them:
    decided about each finding, with its evidence, in `findings.json` beside the
    reports. `wfctl measure` reads it, and a run without it shows as unavailable.
 
+The plan review and the testing review each overwrite one report per round, so
+`wfctl review findings --report plan-review --file <table.json>` records a
+round before the next one replaces it. `--report testing-review` does the same
+for `testing-review.md`. wfctl reads the report in the spec folder and writes
+one entry for each finding to `findings/<review>/<round>.json` there:
+
+1. The table holds only the findings the agent decided, such as
+   `[{"id": "PR-002", "disposition": "deferred", "evidence": {"kind": "issue",
+   "ref": "#1234"}}]`. `[]` is valid. Every other finding is recorded with no
+   disposition, which means nobody decided it.
+2. Recording the same report again updates its round and keeps the decisions the
+   new table leaves out. A changed report starts the next round. A finding that
+   comes back links to its entry in the earlier round and starts undecided.
+3. A finding fixed by editing a planning file has no commit, so its evidence is
+   `{"kind": "doc", "ref": "plan.md <identity>"}`, with the identity from
+   `cat plan.md | git hash-object --stdin` after the edit. `test-plan.md` is
+   identified by its planned part. wfctl refuses an identity that isn't the
+   file's current one, or that the same review's report lists as the one it
+   read. For `test-plan.md`, and for `plan.md` in a plan review, it also
+   refuses the fix when that report has no row for the file, since nothing
+   shows what changed. A plan review report from before it listed
+   `test-plan.md (planned part)` has no such row. Cite the commit that fixed
+   it, or leave the finding undecided. A file the review listed as `absent`
+   needs no earlier identity. A changed file doesn't show that the finding is
+   resolved, and the next review decides that.
+4. wfctl refuses a report that holds a finding it can't read, and names the
+   line. It also refuses a report that names a finding ID, such as `TR-004`,
+   when no heading in the report gives that ID, since that can be a finding
+   written the wrong way. Text in a code block and a plan finding's `Repeats`
+   link aren't checked. A plan review report also needs a `BLOCKER`, `MAJOR`, and `MINOR` count
+   that matches the open findings it lists.
+
+`wfctl measure` counts each round's findings raised, repeated, fixed, and
+undecided, and shows a round nobody recorded as unavailable. The `plan findings
+decided` line of `wfctl status` names each open MAJOR finding in the current
+plan review that has no disposition. It reports only, and holds no step.
+
 wfctl reads `trunk` from `wfctl.json` on the default branch, not the branch
 under review, since the agent can edit the branch. It then reads
 `review.commands` and `review.rounds` from `wfctl.json` on that trunk. A
@@ -383,15 +420,72 @@ When a model's command isn't on `PATH`, or the trunk's `review.commands` sets
 no command for it, `review start` leaves its reviewers out of the run and
 prints a `⚠` line naming them.
 
-`review.rounds` caps how many runs each group gets between sign-offs, and the
-default is 4. Past the cap, `review start` refuses until a person runs `wfctl
-review sign-off` in their own terminal. Each sign-off resets every group's
-rounds, except a sign-off of the first group alone, which resets none.
+`review.rounds` caps how many runs each group gets in a delivery, and the
+default is 4. A delivery is a piece of work on an issue that you authorized. An
+issue's first delivery opens with its first review round, and every branch that
+names the issue shares its rounds. Merging, restarting, rebasing, or renaming a
+branch doesn't reset them.
+
+At the cap, `review start` refuses and names the three things you can do:
+
+1. **Review this work further.** `wfctl review authorize rounds <count>
+   --delivery <number> --reason "<why>"` adds rounds for every group to the open
+   delivery. A sign-off or the next delivery ends them.
+2. **Start the issue's next delivery.** `wfctl review authorize delivery <number>
+   --reason "<why>"` closes the open delivery and starts every group again at
+   round 1. Use it when the next change is work of its own, such as a second PR
+   for the issue.
+3. **Accept the commits unreviewed.** `wfctl review sign-off --head <sha>` covers
+   the commits no group reviewed. It also resets every group's rounds, except a
+   sign-off of the first group alone, which resets none.
+
+   Check the older reviews by hand first if wfctl was upgraded partway through an
+   issue with more than one branch, or if the message says "at most" and "record
+   which branch". The message can leave out another branch's older reviews
+   (#1242). Read each group's latest reports on every branch for the issue,
+   including merged and deleted ones, and confirm that each finding is resolved
+   or that you accept it. By default, the reports are in
+   `~/.local/state/wfctl/<project>/<branch>/reviews/`.
+
+For example, security has used its 4 rounds in delivery 1, and you want its last
+fix reviewed:
+
+```bash
+wfctl review authorize rounds 1 --delivery 1 --reason "Review the parser fix"
+```
+
+The next run prints `delivery 1 · round 5 of 5`. The first two commands mark no
+commit as reviewed, so a PR still waits for its reviews or a sign-off. You give
+the delivery's number so that a command meant for one delivery can't change
+another.
+
+wfctl saves each authorization in the branch's event log and in a review note, so
+the `review` check on GitHub counts the same rounds. If wfctl can't save one of
+them, it authorizes nothing, and you can run the command again. `wfctl measure` lists each
+one with its reason. Both commands refuse on a branch that names no issue, and
+while `WFCTL_STATE_DIR` is set.
+
+wfctl keeps an issue's deliveries in `deliveries.json` in the issue's state
+folder. If that file goes missing or can't be read, `review start` refuses rather
+than count from 0, and names the file to restore. It finds a missing file from
+the issue's rounds or from an authorization in any branch's event log. It also
+refuses if one of those logs can't be read, or holds a damaged authorization that
+could be for this issue, and names the log. If a branch is renamed after a
+review ran, its rounds go with it, and only you can sign off on it the next time.
 
 Under auto-approve, the agent signs off itself once every group that owes
 commits has used its rounds (using `wfctl review agent-sign-off --head
 <sha>`). It refuses on a blocker or any security finding in a group's last
-completed run, and a second agent sign-off waits for a person's. Before it
+completed run, and a second agent sign-off waits for a person's. It also refuses
+if another branch for the issue ran any of a group's rounds, or if this branch ran
+reviews under an earlier name, since this branch's reports don't hold what those
+rounds found.
+
+wfctl 0.33.0 and older didn't record which branch ran a round, and 0.24.1 and
+older didn't count rounds for the issue. After you upgrade, the agent's sign-off
+refuses when the rounds at the cap include one of those, when your last sign-off
+came from one of those versions, or when another branch for the issue was
+reviewed with one. Your next sign-off or a new delivery clears all three. Before it
 runs the command, the agent stops for you on a material finding that wasn't
 fixed or couldn't be checked, which wfctl can't detect. The agent's
 sign-off resets no rounds, and the review check on GitHub counts it only
@@ -399,7 +493,8 @@ after recounting the rounds from the review notes.
 
 While any group has commits it hasn't reviewed, the worktree guard refuses `gh
 pr create` and `gh pr merge` and lists those commits under each group. It also
-refuses `wfctl review sign-off` from an agent. It refuses any hand-written
+refuses `wfctl review sign-off` and `wfctl review authorize` from an agent
+wherever Claude Code wouldn't ask you first. It refuses any hand-written
 `git notes` write or push of a notes ref too, because a note the agent writes
 would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
 the unreviewed commits from the git notes and exits 1 while any remain, so a CI
@@ -756,12 +851,15 @@ it and only the implementation ships.
 | `review check` | Check the latest run's reports, and complete the run once every expected reviewer has reported |
 | `review groups` | List the review groups in the order they run, with each one's skill and reviewers |
 | `review sign-off` | Sign off on the commits no review covered, as a person at a terminal; the guard refuses it from an agent. `--group <name>` signs off on the first review group alone |
+| `review authorize delivery` | Open the issue's next delivery, so every review group starts again at round 1. A person approves it, at a terminal or at Claude Code's prompt |
+| `review authorize rounds` | Add review rounds for every group to the issue's open delivery, with the same approval |
 | `fault run` | Run one or more patches as faults against unchanged tests in a copy of `HEAD`, and record whether the tests caught each one (see above) |
 | `fault probe` | Run one patch that adds tests, with no baseline, and record what its tests did |
 | `fault list` | List the branch's fault and probe records, marking any from an older commit |
 | `issue` | Run the active issue tracker for a verb (`list`/`view`/`close`/`comment`/`create`/`label`/`edit`/`start`/`stop`) |
 | `report-action` | Record an outward action wfctl didn't perform itself (a `git push`); lifts a matching hold |
 | `report-block` | Record that your agent's own host refused an outward action before wfctl ran; holds the step |
+| `ask` | Record a question the agent needs you to answer. Under auto-approve, the run holds until you reply |
 | `change` | List/view/check code changes — GitHub PRs, Gerrit patchsets — via the tracker's `changes` backend |
 | `install-skills` | Copy the skills, commands and speckit `.specify/` runtime wfctl ships into the current project |
 | `uninstall-skills` | Remove what `install-skills` installed for `--agent`, restoring anything it overwrote |
@@ -844,7 +942,8 @@ files to the branch's spec folder:
    found, and what it cost.
 
 None of the three holds a message, a command line, a path, or a credential,
-since they're stored with the specs. A figure no source records, such as
+since they're stored with the specs. The one typed text they keep is the
+`--reason` you gave `wfctl review authorize`, so don't put anything private in it. A figure no source records, such as
 active effort, reads `unavailable` with its reason instead of 0.
 
 You can run it on any branch, and it reads the agent's logs from

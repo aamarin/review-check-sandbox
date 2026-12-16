@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,8 +35,8 @@ DISPOSITIONS = ("applied", "accepted", "rejected", "unverified", "deferred", "es
 KINDS = ("test", "check", "code", "issue", "held", "doc", "none")
 VULNERABILITIES = ("confirmed", "weakness", "not-security")
 SEVERITIES = tuple(_WORDS.split("|"))
-_FIELDS = ("slot", "n", "disposition", "evidence", "same_as", "commits", "rule", "summary",
-           "security", "vulnerability")
+DECISION_FIELDS = ("disposition", "evidence", "same_as", "commits", "rule", "summary", "security",
+                    "vulnerability")
 WITHHELD = ("summary", "evidence.ref", "rule", "commits")
 RULE = re.compile(r"[a-z0-9][a-z0-9/._-]{0,79}")
 SHA = re.compile(r"[0-9a-fA-F]{7,40}")
@@ -99,7 +102,7 @@ class _Context:
 
 
 @dataclass(frozen=True)
-class _GroupRules:
+class GroupRules:
     """What the trunk's and the branch's `wfctl.json` say about the group."""
 
     escalation: bool
@@ -120,6 +123,30 @@ def withheld_fields(security: bool, opted_in: bool) -> tuple[str, ...]:
     return WITHHELD if security and not opted_in else ()
 
 
+@contextmanager
+def locked(folder: Path) -> Iterator[None]:
+    """Hold `folder`'s lock from the first read of its records to the last write,
+    so two recordings at once don't lose a decision or a security mark.
+
+    The lock is on the folder itself, so it leaves no file behind. The OS drops
+    it when the process exits."""
+    # Imported here because `fcntl` is POSIX only.
+    import fcntl
+
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError as e:
+        raise FindingsRefused([f"can't open {folder}: {e}"]) from e
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as e:
+            raise FindingsRefused([f"can't lock {folder}: {e}"]) from e
+        yield
+    finally:
+        os.close(fd)
+
+
 def record_findings(
     agent_dir: Path, repo_root: Path, group: str, table: Path, number: int | None = None,
 ) -> Recorded:
@@ -129,15 +156,21 @@ def record_findings(
     if not _review_config.PLAIN_NAME.fullmatch(group):
         raise FindingsRefused([f"not a review group name: {group}"])
     run = _completed_run(agent_dir, group, number)
+    # On every run of the group, since a later table can withhold an earlier run's details.
+    with locked(run.path.parent):
+        return _record(agent_dir, repo_root, group, table, run)
+
+
+def _record(agent_dir: Path, repo_root: Path, group: str, table: Path, run: _review.Run) -> Recorded:
     reports = _counted_reports(run)
     _check_formats(run, reports)
     marked = _recorded_marks(run, reports)
     context = _Context(
         repo_root, agent_dir, group, run.number, str(run.record.get("skill", "")), reports)
     records = _other_records(context)
-    entries, elsewhere = _validate(context, _read_table(table), records, marked)
+    entries, elsewhere = _validate(context, read_table(table), records, marked)
     # Before this run's record, so a failure between the two leaves less stored.
-    _withhold_elsewhere(records, elsewhere)
+    withhold_elsewhere(records, elsewhere)
     record = {
         "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review.utc_now(),
         "reports": {slot: r.digest for slot, r in reports.items()}, "entries": entries,
@@ -351,7 +384,7 @@ def _rewrites(old: str, new: str, shape: int) -> bool:
 # --- the table ------------------------------------------------------------------
 
 
-def _read_table(path: Path) -> list[object]:
+def read_table(path: Path) -> list[object]:
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -361,15 +394,21 @@ def _read_table(path: Path) -> list[object]:
     return rows
 
 
-def _shape_problems(row: object) -> list[str]:
-    """What is wrong with one entry on its own, before anything is looked up."""
+def shape_problems(row: object, named_by: tuple[str, ...] = ("slot", "n")) -> list[str]:
+    """What is wrong with one entry on its own, before anything is looked up.
+
+    `named_by` is the fields that say which finding the entry is for: a report
+    and a number in a code review, and the reviewer's own ID in a plan or
+    testing review.
+    """
     if not isinstance(row, dict):
         return ["is not an object"]
-    problems = [f"has an unknown field: {key}" for key in row if key not in _FIELDS]
-    problems += [f"needs {key} as text" for key in ("slot", "disposition")
-                 if not isinstance(row.get(key), str)]
+    problems = [f"has an unknown field: {key}" for key in row
+                if key not in (*named_by, *DECISION_FIELDS)]
+    problems += [f"needs {key} as text" for key in (*named_by, "disposition")
+                 if key != "n" and not isinstance(row.get(key), str)]
     n = row.get("n")
-    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+    if "n" in named_by and (not isinstance(n, int) or isinstance(n, bool) or n < 1):
         problems.append("n must be a whole number of 1 or more")
     evidence = row.get("evidence")
     if not isinstance(evidence, dict) or not isinstance(evidence.get("kind"), str):
@@ -409,7 +448,7 @@ def _numbered(context: _Context, rows: list[object]) -> dict[str, dict]:
         name = f"entry {position}"
         if isinstance(row, dict) and isinstance(row.get("slot"), str) and isinstance(row.get("n"), int):
             name = context.finding_id(row["slot"], row["n"])
-        shape = _shape_problems(row)
+        shape = shape_problems(row)
         problems += [f"{name} {problem}" for problem in shape]
         if shape or not isinstance(row, dict):
             continue
@@ -436,7 +475,7 @@ def _finding_ids(context: _Context) -> list[str]:
             for n in range(1, len(report.severities) + 1)]
 
 
-def _group_rules(context: _Context) -> _GroupRules:
+def _group_rules(context: _Context) -> GroupRules:
     """The trunk alone allows `escalated`, since it loosens a rule and the agent
     edits the branch. Either copy makes a group security, and a copy that can't
     be read makes every group security, since withholding protects disclosure."""
@@ -447,7 +486,7 @@ def _group_rules(context: _Context) -> _GroupRules:
     trunk, trunk_problems = _review_config.required_at(context.repo_root, ref, ref)
     branch, branch_problems = _review_config.required_at(context.repo_root, "HEAD", "HEAD")
     listed = [g for g in (*trunk, *branch) if g.name == context.group]
-    return _GroupRules(
+    return GroupRules(
         escalation=any(g.name == context.group and g.skill == "testing-review" for g in trunk),
         security=(bool(trunk_problems or branch_problems)
                   or any(_review.is_security_group(g)
@@ -523,8 +562,8 @@ def _link_problems(context: _Context, rows: dict[str, dict], earlier: dict[str, 
     return problems
 
 
-def _security_findings(
-    rules: _GroupRules, rows: dict[str, dict], others: dict[str, dict], marked: set[str],
+def security_findings(
+    rules: GroupRules, rows: dict[str, dict], others: dict[str, dict], marked: set[str],
 ) -> set[str]:
     """Every security finding among this table and the other runs' records:
     marked so itself, or linked by `same_as`, either way and through any number
@@ -546,7 +585,7 @@ def _security_findings(
     return security
 
 
-def _withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str]) -> None:
+def withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str]) -> None:
     """Strip another run's record of what a security finding can't hold. A later
     table can make an earlier finding one after its details were stored."""
     for _, path, record in records:
@@ -554,23 +593,28 @@ def _withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str
         for entry in record["entries"]:
             if entry["id"] not in security or entry.get("withheld"):
                 continue
-            entry.get("evidence", {}).pop("ref", None)
-            entry.pop("summary", None)
-            entry.pop("rule", None)
-            commits = entry.pop("commits", None)
-            if commits:
-                entry["commit_count"] = len(commits)
-            entry["security"] = True
-            entry["withheld"] = list(WITHHELD)
+            withhold(entry)
             changed = True
         if changed:
             core.write_atomic(path, json.dumps(record, indent=2) + "\n")
 
 
-def _branch_commits(context: _Context) -> set[str]:
+def withhold(entry: dict) -> None:
+    """Strip one stored entry of what a security finding can't hold."""
+    entry.get("evidence", {}).pop("ref", None)
+    entry.pop("summary", None)
+    entry.pop("rule", None)
+    commits = entry.pop("commits", None)
+    if commits:
+        entry["commit_count"] = len(commits)
+    entry["security"] = True
+    entry["withheld"] = list(WITHHELD)
+
+
+def branch_commits(repo_root: Path) -> set[str]:
     try:
-        refs = _review.trunk_refs(context.repo_root, branch=core.resolve_branch(context.repo_root))
-        return set(_review.branch_commits(context.repo_root, "HEAD", refs))
+        refs = _review.trunk_refs(repo_root, branch=core.resolve_branch(repo_root))
+        return set(_review.branch_commits(repo_root, "HEAD", refs))
     except _review.ReviewError as e:
         raise FindingsRefused([str(e)]) from e
 
@@ -583,13 +627,13 @@ def _full_sha(repo_root: Path, sha: str) -> str | None:
     return found.stdout.strip() or None
 
 
-def _resolve_commits(
-    context: _Context, name: str, commits: list[str], on_branch: set[str],
+def resolve_commits(
+    repo_root: Path, name: str, commits: list[str], on_branch: set[str],
 ) -> tuple[list[str], list[str]]:
     """The full SHAs of `commits`, and what is wrong with any of them."""
     resolved, problems = [], []
     for commit in commits:
-        full = _full_sha(context.repo_root, commit)
+        full = _full_sha(repo_root, commit)
         if full is None:
             problems.append(f"{name}: {commit} isn't a commit; give at least 7 characters of its SHA")
         elif full not in on_branch:
@@ -599,20 +643,27 @@ def _resolve_commits(
     return resolved, problems
 
 
-def _rule_problems(
-    name: str, row: dict, rules: _GroupRules, is_security: bool, withheld: tuple[str, ...],
+def rule_problems(
+    name: str, row: dict, rules: GroupRules, is_security: bool, withheld: tuple[str, ...],
+    *, document_fix: bool = False,
 ) -> list[str]:
-    """What is wrong with one entry's disposition and evidence."""
+    """What is wrong with one entry's disposition and evidence.
+
+    `document_fix` says the entry's ref is a document identity the caller
+    checks in place of a commit. The caller drops it from the record when it's
+    withheld, so giving one isn't a disclosure.
+    """
     disposition, kind = row["disposition"], row["evidence"]["kind"]
     ref = row["evidence"].get("ref")
     given = {"summary": "summary" in row, "evidence.ref": ref is not None, "rule": "rule" in row}
     problems = [
         f"{name} gives {field}, which a security finding can't carry unless the trunk's "
         "wfctl.json sets file_security_findings to true"
-        for field in withheld if given.get(field)
+        for field in withheld if given.get(field) and not (document_fix and field == "evidence.ref")
     ]
     if disposition == "escalated" and not rules.escalation:
-        problems.append(f"{name}: escalated is only for a group that runs testing-review on the trunk")
+        problems.append(f"{name}: escalated is only for a testing review finding, or for a "
+                        "group that runs testing-review on the trunk")
     if disposition == "deferred":
         if is_security:
             problems.append(f"{name}: a security finding can't be deferred; use unverified with "
@@ -625,7 +676,7 @@ def _rule_problems(
         problems.append(f"{name}: held is only for an unverified security finding")
     if ref is None and kind != "none" and "evidence.ref" not in withheld:
         problems.append(f"{name} needs evidence.ref")
-    if disposition in ("applied", "accepted") and not row.get("commits"):
+    if disposition in ("applied", "accepted") and not row.get("commits") and not document_fix:
         problems.append(f"{name} names no commit, which {disposition} needs")
     return problems
 
@@ -634,15 +685,21 @@ def _stored(
     context: _Context, name: str, row: dict, is_security: bool, withheld: tuple[str, ...],
     commits: list[str],
 ) -> dict:
-    """The entry as `findings.json` holds it. A field nobody gave is left out."""
-    evidence = {"kind": row["evidence"]["kind"]}
-    if "ref" in row["evidence"]:
-        evidence["ref"] = row["evidence"]["ref"]
-    entry: dict = {
+    """The entry as `findings.json` holds it."""
+    return {
         "id": name, "slot": row["slot"], "n": row["n"],
         "severity": context.reports[row["slot"]].severities[row["n"] - 1],
-        "disposition": row["disposition"], "evidence": evidence,
+        **decision_fields(row, is_security, withheld, commits),
     }
+
+
+def decision_fields(row: dict, is_security: bool, withheld: tuple[str, ...], commits: list[str]) -> dict:
+    """What the agent decided about one finding, as a record holds it. A field
+    nobody gave is left out."""
+    evidence = {"kind": row["evidence"]["kind"]}
+    if "ref" in row["evidence"] and "evidence.ref" not in withheld:
+        evidence["ref"] = row["evidence"]["ref"]
+    entry: dict = {"disposition": row["disposition"], "evidence": evidence}
     if "same_as" in row:
         entry["same_as"] = row["same_as"]
     if commits and "commits" in withheld:
@@ -670,16 +727,16 @@ def _validate(
     earlier = {e["id"]: e for number, _, record in records if number < context.run
                for e in record["entries"]}
     problems = _link_problems(context, rows, earlier)
-    security = _security_findings(rules, rows, others, marked & set(rows))
+    security = security_findings(rules, rows, others, marked & set(rows))
     opted_in = _review.trunk_security_findings(context.repo_root).allowed
-    on_branch = _branch_commits(context) if any(r.get("commits") for r in rows.values()) else set()
+    on_branch = branch_commits(context.repo_root) if any(r.get("commits") for r in rows.values()) else set()
     entries = []
     for name in _finding_ids(context):
         row = rows[name]
         is_security = name in security
         withheld = withheld_fields(is_security, opted_in)
-        problems += _rule_problems(name, row, rules, is_security, withheld)
-        commits, bad = _resolve_commits(context, name, row.get("commits") or [], on_branch)
+        problems += rule_problems(name, row, rules, is_security, withheld)
+        commits, bad = resolve_commits(context.repo_root, name, row.get("commits") or [], on_branch)
         problems += bad
         entries.append(_stored(context, name, row, is_security, withheld, commits))
     if problems:

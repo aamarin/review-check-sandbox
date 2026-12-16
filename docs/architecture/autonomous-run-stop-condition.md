@@ -42,7 +42,9 @@ read every record that added a reason, and the code, to find out.
 An autonomous run keeps going until one of a short, fixed list of reasons holds.
 Then it stops and says which one. wfctl owns the list. Nothing else stops an
 autonomous run, and a question only a person can answer that isn't on the list
-goes to the reviewer at the pull request instead.
+goes to the reviewer at the pull request instead. If the agent asks the user a
+question and ends its turn, that question is on the list, and the run stops
+until the user replies (`question-holds-unattended-run`).
 
 Each reason has a default, and the list says which ones a repository may change.
 None can be changed today. When one can, a repository sets it in `wfctl.json`
@@ -51,7 +53,7 @@ under `stop_conditions`, keyed by the reason's name.
 | The run stops when | Name | Default | Can a repository change it? |
 |---|---|---|---|
 | the host refused an action | `blocked` | stop | no, the host's permissions decide |
-| a step is held until a person approves or answers something, such as a sign-off, an accept, or a clarify question the repository can't answer | `approval` | stop | no, the command that approves decides |
+| a step is held until a person approves or answers something, such as a sign-off, an accept, a clarify question the repository can't answer, or a question the agent asked the user | `approval` | stop | no, the command that approves or the user's reply decides |
 | the next check is done by hand | `manual` | stop | only by adding the check or not |
 | a step repeated and nothing changed | `stalled` | stop | not yet |
 
@@ -74,6 +76,11 @@ conversation gets cleared partway, and the agent's count resets to zero right
 when it matters (`wfctl-counts-the-passes`). wfctl reads the count from disk
 every time.
 
+A question the agent asks is the one reason that starts with the agent. wfctl
+still decides whether it holds, by reading the agent's message and the event
+log. The agent can't clear it, and stopping to ask skips no work, so the rule
+about self-reports still stands.
+
 The repository owns "how should this reason be handled here?", for the reasons
 the list says it may change. wfctl can't decide that, because the answer is how
 much autonomous work a repository is comfortable with, and a default only fits a
@@ -93,9 +100,10 @@ stateDiagram-v2
 ```
 
 The arrow into `stopped` is the decision. wfctl takes it from its own reading of
-the list, and nothing the agent says can move the run onto it or keep it off. The
-arrow into `deferred_to_reviewer` is the other half: a question that needs a
-person but isn't on the list doesn't stop the run.
+the list. The agent can move the run onto it only by asking the user a question,
+and nothing the agent says can take the run off it. The arrow into
+`deferred_to_reviewer` is the other half: a question the agent leaves for the
+pull request, without stopping to ask it, doesn't stop the run.
 
 ## Considered
 
@@ -139,3 +147,5 @@ silently ignored.
   so, and `stop-hook-continues-autonomous-run.md` enforces the list at the
   agent's stop. Still proposed
 - 2026-12-08  accepted    — approved at the permission prompt
+- 2026-12-15  amended     — #1104: a question the agent asks the user is a listed reason under `approval`, and only the user's reply clears it (`question-holds-unattended-run`)
+- 2026-12-15  accepted    — approved at the permission prompt

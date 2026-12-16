@@ -19,8 +19,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from wfctl import _review, _review_config, _review_gate
+from wfctl.cli import app
 from wfctl.guard import _hook
 from wfctl.core._paths import resolve_agent_dir
 
@@ -3059,6 +3061,10 @@ _PERSON_ONLY = "✗ wfctl {} is for a person to run in their own terminal, not a
     ("wfctl arch accept s", "wfctl arch accept", "arch accept"),
     ("wfctl review sign-off", "wfctl review sign-off", "review sign-off"),
     ("wfctl arch approve-imports", "wfctl arch approve-imports", "arch approve-imports"),
+    ('wfctl review authorize delivery 2 --reason "The second change of #1079"',
+     "wfctl review authorize", "review authorize"),
+    ('wfctl review authorize rounds 2 --delivery 2 --reason "Review the parser fix"',
+     "wfctl review authorize", "review authorize"),
 ])
 def test_a_plain_spelling_passes_and_each_broken_condition_refuses_it(
     prompted_repo, command: str, rule: str, name: str,
@@ -3310,3 +3316,115 @@ def test_a_command_naming_sign_off_or_approve_imports_runs(guard: Guard, command
     search or a commit message about them was refused too. They now share the
     accept's reader, which lets a program that only reads text through."""
     assert guard(command, None) == (0, "")
+
+
+# --- more review rounds (#1207) -----------------------------------------------------
+
+AUTHORIZE = [
+    "wfctl review authorize delivery 2 --reason x",
+    "wfctl review authorize rounds 2 --delivery 2 --reason x",
+]
+
+
+@pytest.mark.parametrize("wrapped", [
+    "uv run {}",
+    'bash -c "{}"',
+    "echo '{}' | sh",
+    "{}; git push",
+    "cd docs && {}",
+    "NO_COLOR=1 {}",
+    "env {}",
+    " {}",
+    "{} # then more",
+    "{} $(date)",
+])
+@pytest.mark.parametrize("command", AUTHORIZE, ids=["delivery", "rounds"])
+def test_every_wrapped_authorize_is_refused(prompted_repo, command: str, wrapped: str) -> None:
+    """C14. Claude Code's rule matches only the plain command, so it would run
+    each of these without asking, and the agent would give itself rounds."""
+    code, err = prompted_repo.run(wrapped.format(command))
+
+    assert code == 2
+    assert err.splitlines()[0] == _NEEDS_APPROVAL.format("review authorize")
+
+
+@pytest.mark.parametrize("command", [
+    'wfctl "review" authorize delivery 2 --reason x',
+    'wfctl review auth""orize delivery 2 --reason x',
+    "wfctl review auth\\orize delivery 2 --reason x",
+    "wfctl review $'authorize' delivery 2 --reason x",
+    "WFCTL review authorize delivery 2 --reason x",
+    "wfctl review $V delivery 2 --reason x",
+])
+def test_an_authorize_written_another_way_is_refused(prompted_repo, command: str) -> None:
+    """C14. The shell runs each of these as the authorize command, or could."""
+    code, err = prompted_repo.run(command)
+
+    assert code == 2
+    assert _NEEDS_APPROVAL.format("review authorize") in err
+
+
+@pytest.mark.parametrize("mode", ["auto", "bypassPermissions", "dontAsk", None])
+@pytest.mark.parametrize("command", AUTHORIZE, ids=["delivery", "rounds"])
+def test_an_authorize_is_refused_where_claude_code_wont_reliably_ask(
+    prompted_repo, command: str, mode: str | None,
+) -> None:
+    """C14. With auto-approve on too, since it answers wfctl's stops and not this."""
+    prompted_repo.auto_approve(True)
+
+    code, err = prompted_repo.run(command, mode=mode)
+
+    assert code == 2
+    assert err.splitlines()[0] == _PERSON_ONLY.format("review authorize")
+
+
+def test_a_plain_authorize_reaches_the_prompt_while_auto_approve_is_on(prompted_repo) -> None:
+    """C15."""
+    prompted_repo.auto_approve(True)
+
+    for command in AUTHORIZE:
+        assert prompted_repo.run(command) == (0, "")
+
+
+@pytest.mark.parametrize(("form", "said"), [
+    (["delivery", "2"], "opened delivery 2 of #604"),
+    (["rounds", "2", "--delivery", "1"], "added 2 rounds to delivery 1 of #604"),
+])
+def test_an_authorization_reviews_no_commit(
+    repos: Repos, guard: Guard, monkeypatch: pytest.MonkeyPatch, form: list[str], said: str,
+) -> None:
+    """C18. It gives more rounds, so the pull request still waits for a review."""
+    monkeypatch.chdir(repos.feature)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr("wfctl.cli._protection_gaps", lambda *_: [])
+    result = CliRunner().invoke(app, ["review", "authorize", *form, "--reason", "x"])
+    assert result.exit_code == 0, result.output
+    assert said in result.output
+
+    code, err = guard("gh pr create --fill", repos.feature)
+
+    assert code == 2
+    assert "604-x has commits no review covered" in err
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "Explain wfctl review authorize"',
+    'grep -rn "wfctl review authorize" wfctl/',
+    "wfctl review start security",
+])
+def test_a_command_that_only_names_authorize_runs(guard: Guard, command: str) -> None:
+    """C15."""
+    assert guard(command, None) == (0, "")
+
+
+@pytest.mark.parametrize("command", [
+    "git notes --ref=wfctl-review append -m 'issue 1079 authorization 2 by a person: delivery 2, 2 more rounds'",
+    "git notes --ref=wfctl-review add -f -m 'issue 1079 authorization 2 by a person: delivery 2, opened' HEAD",
+    "GIT_NOTES_REF=refs/notes/wfctl-review git notes append -m 'issue 1079 sign-off follows authorization 2'",
+])
+def test_an_authorization_note_written_by_hand_is_refused(
+    guard: Guard, tmp_path: Path, command: str,
+) -> None:
+    """C37. GitHub trusts every note it finds, so one written by hand would raise
+    or end the rounds it asks for."""
+    assert guard(command, tmp_path) == (2, NOTES_REFUSAL)

@@ -337,7 +337,7 @@ def test_plan_review_keeps_the_whole_file_row_skipped_and_reviews_on_a_missing_r
     `testing-review.md`, and its first run after the upgrade has to get a
     testing review rather than read the missing file as a match (P2, PR-008)."""
     check = _input_check()
-    assert "4. `test-plan.md`." in check
+    assert "4. `test-plan.md (planned part)`, or `test-plan.md` in an older report." in check
     assert "`testing-review.md` is missing" in check
     assert "chooses review" in check
 

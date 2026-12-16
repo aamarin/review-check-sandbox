@@ -113,16 +113,36 @@ def test_the_findings_reach_the_person_as_one_table_naming_id_and_model() -> Non
 def test_the_panel_step_says_wfctl_enforces_the_round_cap() -> None:
     """FR-013. wfctl counts each group's runs and refuses one past
     `review.rounds`, so the skill no longer carries a cap of its own for the
-    agent to track. An agent still can't sign off, since the guard refuses that
-    command."""
+    agent to track. At the cap the user has three choices, and a sign-off isn't
+    offered as a way to get more review, since it merges commits nobody read
+    (#1207)."""
     prose = _prose()
 
     assert "**wfctl stops a group after the repository's round cap.**" in prose
     assert "refuses one past `review.rounds`" in prose
-    assert "The agent shouldn't start another round, or sign off unless the user asks." in prose
+    assert "The agent shouldn't run any of these commands unless the user asks." in prose
+    for command in (
+        "wfctl review authorize rounds <count> --delivery <number>",
+        "wfctl review authorize delivery <number>",
+        "wfctl review sign-off --head <sha>",
+    ):
+        assert command in prose
+    assert "Don't offer a sign-off as the way to get more review" in prose
     assert "Stop after three complete rounds" not in prose
     assert "#626" not in prose
     assert "you track this limit yourself" not in prose
+
+
+def test_the_panel_step_lists_the_refusals_over_who_ran_a_round() -> None:
+    """The agent's sign-off reads only its own branch's reports. The skill listed each
+    case where a round may not be this branch's, and the list went out of date with
+    every new case (code review c1 and c2 on #1207, run 002). It gives the rule
+    instead."""
+    assert (
+        "It also refuses when wfctl can't show that this branch ran every one of those "
+        "rounds. Another branch for the issue may have run some, or reviews and sign-offs "
+        "from an older wfctl may not record who did."
+    ) in _prose()
 
 
 def test_the_panel_step_runs_each_group_once_per_round() -> None:
@@ -142,8 +162,9 @@ def test_the_guard_refusal_bullet_points_at_the_cap_refusal() -> None:
     prose = _prose()
 
     assert (
-        "If `review start` refuses a group at the round cap, ask the user for a "
-        "sign-off, or under auto-approve sign off yourself, as Step 1 says."
+        "If `review start` refuses a group at the round cap, ask the user which of "
+        "its three choices they want, or under auto-approve sign off yourself, as "
+        "Step 1 says."
     ) in prose
     assert "After three complete rounds" not in prose
 
