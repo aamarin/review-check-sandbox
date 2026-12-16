@@ -342,12 +342,10 @@ def test_a_moved_round_whose_number_was_reused_is_still_lost() -> None:
         4: {ONE: "open", FOUR: "applied"}, 5: {ONE: "open", FOUR: "open"},
     }
     h = history(rounds, {2: 30, 3: 40, 4: 50, 5: 60}, sections=sections(10, 20, 30, 40, 50, 60),
-                baselines=(base(ONE, 2), base(FOUR, 2)), lost=(2,))
+                baselines=(base(ONE, 2), base(FOUR, 2)), lost=("- Lost round: 002",))
 
     for finding in (ONE, FOUR):
-        assert gaps(h, finding) == ["round 002 is lost: plan.md says its file was moved out"]
-    unread = replace(h, lost=(None,))
-    assert gaps(unread, ONE) == ["a round is lost: plan.md has a `Lost round` line whose number can't be read"]
+        assert gaps(h, finding) == ["a round is lost: plan.md says `- Lost round: 002`"]
 
 
 def test_a_lost_round_can_hold_the_only_link() -> None:
@@ -510,23 +508,52 @@ def test_the_round_lines_are_read_from_the_plan(spec: Path) -> None:
     assert gaps(pc.read_history(spec), ONE) == ["the `Round` line under PR-001 can't be read: `- Round: two`"]
 
 
-@pytest.mark.parametrize("line, lost", [
-    ("- Lost round: 001", (1,)), ("- Lost round: the first", (None,)),
-    ("- Lost round 002", (2,)), ("* Lost round: 2", (2,)), ("- Lost Round: 2", (2,)),
-    ("  - Lost round: 2", (2,)), ("- **Lost round:** 2", (2,)),
-    ("- Lost rounds: 2, 3", (2,)), ("Lost round: 2", (2,)), ("1. Lost round: 2", (2,)), ("-Lost round: 2", (2,)),
-    ("- Lost  round: 2", (2,)), ("- _Lost round_: 2", (2,)), ("- __Lost round:__ the first", (None,)),
-    ("### Lost round: 2", (2,)), ("### Lost rounds", ()), ("- Lost-round: 2", (2,)), ("    - Lost round: 2", (2,)),
-    ("- Lost round", (None,)), ("- Lost round number 2", (None,)), ("- Lost rounds are rare", (None,)),
-    ("- Lost rounding: 2", ()), ("The lost round: 2", ()), ("```\n- Lost round: 2\n```", ()),
+def test_a_round_number_too_long_to_read_is_reported(spec: Path) -> None:
+    """C43. Python refuses to convert a number this long, which was a traceback."""
+    review(spec, 10, {ONE: "applied"})
+    reassess(spec, ONE, f"- Round: {'9' * 5000}")
+
+    assert "the `Round` line under PR-001 can't be read" in gaps(pc.read_history(spec), ONE)[0]
+
+
+@pytest.mark.parametrize("line", [
+    "- Lost round: 001", "- Lost round: the first", "- Lost round 002", "* Lost round: 2", "- Lost Round: 2",
+    "  - Lost round: 2", "    - Lost round: 2", "- **Lost round:** 2", "- _Lost round_: 2", "- __Lost round:__ the first",
+    "- Lost rounds: 2, 3", "Lost round: 2", "1. Lost round: 2", "-Lost round: 2", "- Lost  round: 2",
+    "- Lost-round: 2", "- [x] Lost round: 2", "- Lost round", "- Lost round number 2", "- Lost rounds are rare",
+    "### Lost round: 2", "### Lost rounds: the first", f"- Lost round: {'9' * 5000}",
 ])
-def test_a_lost_round_line_is_read_from_the_plan(line: str, lost: tuple, spec: Path) -> None:
+def test_a_lost_round_line_is_read_from_the_plan(line: str, spec: Path) -> None:
     """C61. Once a moved file's number is reused, this line is the only sign of
-    the loss, so one written slightly wrong left the count known and too low."""
+    the loss, so one written slightly wrong left the count known and too low.
+    The reason quotes it, so a sentence read as a loss can be reworded."""
     review(spec, 10, {ONE: "applied"})
     (spec / "plan.md").write_text(f"# Plan\n\n## Reassessment\n\n{line}\n\n### PR-001\n\n- Round: 001\n")
 
-    assert pc.read_history(spec).lost == lost
+    assert gaps(pc.read_history(spec), ONE)[0] == f"a round is lost: plan.md says `{line.strip()}`"
+
+
+@pytest.mark.parametrize("line", [
+    "- Lost rounding: 2", "The lost round: 2", "```\n- Lost round: 2\n```", "### Lost round", "### Lost rounds",
+])
+def test_other_lines_arent_lost_rounds(line: str, spec: Path) -> None:
+    """C61. A heading of the bare words is a family's title, as in #1190's own plan."""
+    review(spec, 10, {ONE: "applied"})
+    (spec / "plan.md").write_text(f"# Plan\n\n## Reassessment\n\n{line}\n\n### PR-001\n\n- Round: 001\n")
+
+    assert pc.read_history(spec).lost == ()
+
+
+def test_a_lost_round_heading_ends_the_family_above_it(spec: Path) -> None:
+    """C61. A `Round` line below the heading went to PR-001 and took its fixes
+    out of the count, which skipped a reassessment it owed."""
+    for minute in (10, 20, 30):
+        review(spec, minute, {ONE: "applied"})
+    reassess(spec, ONE, "1. **Outcome.** It works.", "", "### Lost round 2", "", "- Round: 003, after PR-001")
+
+    got = pc.count_plan(pc.read_history(spec), ONE)
+
+    assert (got.count, got.baseline) == (3, None)
 
 
 def test_a_review_that_didnt_run_and_a_sign_off_need_no_round(spec: Path) -> None:

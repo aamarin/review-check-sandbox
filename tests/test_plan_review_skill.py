@@ -972,6 +972,8 @@ def test_an_answer_closes_the_item_and_its_escalation() -> None:
     step = revise[revise.index("### A decision only the maintainer makes") :]
 
     assert "Add its `answered:` line under the test plan's `Open clarifications` too" in step
+    assert "`/speckit.tasks` gives the line's form and says which place to name" in step
+    assert "such as the conversation or an issue comment" not in step
     assert "If the item points to an `Escalations` entry, the line carries that entry's ID, and otherwise the finding's" in step
     assert "and the one `plan.md` row of the test plan's `Inputs` table that \"A decision only the maintainer makes\" names" in revise
 
