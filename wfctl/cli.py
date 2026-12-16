@@ -3412,10 +3412,15 @@ class _AcceptResult(NamedTuple):
     - `changed`: the record or a drawing isn't what the check read.
     - `refused`: the older record can no longer be marked.
     - `failed`: the write raised, with `detail` saying why when it refused.
+
+    `cause` is what the system said when a file couldn't be read or written.
+    Only the user's accept prints it. The agent's has its own sentence for
+    that, which says what to do next.
     """
 
     kind: Literal["done", "unmarked", "unreadable", "changed", "refused", "failed"]
     detail: str = ""
+    cause: str = ""
 
 
 def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
@@ -3518,8 +3523,20 @@ def _say_not_written(slug: str, result: _AcceptResult) -> None:
     why = {
         "changed": f"{slug} changed after wfctl checked it, so it wasn't accepted.",
         "refused": f"{slug} cannot be accepted yet.\n    {result.detail}",
-    }.get(result.kind, f"wfctl couldn't write {slug}.")
+    }.get(
+        result.kind,
+        f"wfctl couldn't write {slug}.\n    {result.detail or result.cause}",
+    )
     console.print(f"[red]✗[/red] {escape(why)}", soft_wrap=True)
+
+
+def _system_reason(error: OSError | UnicodeDecodeError) -> str:
+    """Why a file couldn't be read or written, such as `No space left on device`.
+
+    Without the path an `OSError` adds, since that can be the temporary file an
+    atomic write uses, and the line above already names the record.
+    """
+    return (error.strerror if isinstance(error, OSError) else None) or str(error)
 
 
 def _say_partly_accepted(slugs: list[str], accepted: int) -> None:
@@ -3909,8 +3926,8 @@ def _write_accept(
         with record.path.open(newline="") as f:
             checked_text = f.read()
         drawings = _arch.drawing_fingerprints(record)
-    except (OSError, UnicodeDecodeError):
-        return _AcceptResult("unreadable")
+    except (OSError, UnicodeDecodeError) as e:
+        return _AcceptResult("unreadable", cause=_system_reason(e))
     # One read for both comparisons: `checked_text` is what the write is told
     # to expect, so the text compared here is the text that goes in force.
     # `record.body` was read with universal newlines, so CRLF is folded first.
@@ -3952,10 +3969,10 @@ def _write_accept(
             "changed" if isinstance(e, _arch.RecordChanged) else "failed"
         )
         return _AcceptResult(kind, detail)
-    except OSError:
+    except OSError as e:
         # The file moved, or its replacement couldn't be written. The write is
         # atomic, so the record is as it was.
-        return _AcceptResult("failed")
+        return _AcceptResult("failed", cause=_system_reason(e))
 
     done = (
         "drawing signed off" if redraw
