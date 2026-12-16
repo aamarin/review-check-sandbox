@@ -1,0 +1,287 @@
+"""The correction count against generated histories (#1190).
+
+Reviews kept finding one more history where the count came out too low, and each
+fix covered only that history. These tests generate the histories instead. The
+generator plays reviews forward and keeps its own log of every fix, so the
+expected count never comes from the rules under test. The two histories the
+maintainer asked to keep are fixed cases in `test_plan_corrections.py`.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from hypothesis import assume, given, settings
+from hypothesis import strategies as st
+
+from wfctl.evidence import _plan_corrections as pc
+
+# The same histories on every run, so a red build is never a lucky draw.
+FIXED = settings(max_examples=400, deadline=None, database=None, derandomize=True)
+START = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+DISPOSITIONS = ("deferred", "rejected")
+DAMAGE = ("deleted", "unreadable", "bad-time", "no-scan", "no-section")
+
+
+def _at(minute: int) -> datetime:
+    return START + timedelta(minutes=minute)
+
+
+def _root(links: dict[str, str], finding: str) -> str:
+    while finding in links:
+        finding = links[finding]
+    return finding
+
+
+class Case:
+    """One generated history, and what really happened in it.
+
+    `since`, `total`, `start`, and `first` are by finding. `start` is the review
+    its rule's baseline names, and `first` the review that first raised the rule.
+    `reviews` maps each recorded review to its round, and `left_out` is every
+    finding a round lists and the current report doesn't.
+    """
+
+    def __init__(self) -> None:
+        self.rounds: dict[int, pc.SavedRound | None] = {}
+        self.sections: list[pc.Section] | None = []
+        self.repeats: dict[str, str] = {}
+        self.baselines: list[pc.Baseline] = []
+        self.since: dict[str, int] = {}
+        self.total: dict[str, int] = {}
+        self.start: dict[str, int | None] = {}
+        self.first: dict[str, int] = {}
+        self.reviews: dict[int, int] = {}
+        self.last = 0
+        self.unrecorded: int | None = None
+        self.left_out: set[str] = set()
+        self.fixes: list[tuple[int, str]] = []
+        # What `damaged` did: its kind, the review it hit, and whether a link
+        # between two findings may be gone with it.
+        self.kind = ""
+        self.hit: int | None = None
+        self.link_gone = False
+
+    @property
+    def history(self) -> pc.History:
+        return pc.History(dict(self.rounds), tuple(self.repeats.items()),
+                          None if self.sections is None else tuple(self.sections), tuple(self.baselines))
+
+    def listed(self, finding: str) -> bool:
+        return any(r is not None and finding in r.entries for r in self.rounds.values())
+
+
+@st.composite
+def histories(draw: Any, damage: bool = False) -> Case:
+    """Plays 1 to 6 reviews forward. Each can raise, carry, reopen, fix, or leave
+    out findings, and a reassessment can follow any fix."""
+    case = Case()
+    n = case.last = draw(st.integers(1, 6))
+    repeats: dict[str, str] = {}
+    same: dict[str, str] = {}
+    both: dict[str, str] = {}
+    status: dict[str, str] = {}
+    silent: set[str] = set()
+    just_fixed: set[str] = set()
+    saved_before: set[str] = set()
+    log: list[tuple[int, str]] = []
+    held: dict[str, tuple[int, set[int]]] = {}
+    clock = 0
+    skip = draw(st.integers(1, n)) if damage and draw(st.booleans()) else None
+    assert case.sections is not None
+    entries: dict[str, pc.Entry] = {}
+    for i in range(1, n + 1):
+        clock += 10
+        # Only a finding a saved round lists is left out, since the files show
+        # no trace of any other. It's rare in the last report, where it makes
+        # every count unknown.
+        left = {f for f in sorted(saved_before) if draw(st.integers(0, 4 if i < n else 24)) == 0}
+        for f in status:
+            if f in left:
+                continue
+            if f in silent:
+                status[f] = "fixed"
+            elif f in just_fixed:
+                status[f] = draw(st.sampled_from(["fixed", "open"]))
+            elif status[f] == "fixed" and draw(st.integers(0, 2)) == 0:
+                status[f] = "open"
+        silent &= left
+        just_fixed &= left
+        for _ in range(draw(st.integers(0 if status else 1, 3))):
+            f = f"PR-{len(status) + 1:03d}"
+            if status and draw(st.integers(0, 3)):
+                both[f] = draw(st.sampled_from(sorted(status)))
+                (repeats if draw(st.integers(0, 2)) else same)[f] = both[f]
+            status[f] = "fixed" if draw(st.integers(0, 7)) == 0 else "open"
+            case.first.setdefault(_root(both, f), i)
+            if status[f] == "fixed":
+                log.append((i, f))
+        case.sections.append(pc.Section(_at(clock), f"r{i}", f"## Review {i}"))
+        # The recorder keeps a given link only in the finding's first saved
+        # round. Each later entry links to the finding's own earlier one.
+        entries = {f: pc.Entry(s, None, f if f in saved_before else same.get(f))
+                   for f, s in status.items() if f not in left}
+        recorded = i != skip
+        number = len(case.rounds) + 1
+        for f in draw(st.permutations([f for f in sorted(entries) if entries[f].status == "open"])):
+            move = draw(st.sampled_from(["none", "applied", "accepted", "applied", "other", "silent"]))
+            if move in ("applied", "accepted"):
+                entries[f] = replace(entries[f], disposition=move)
+                just_fixed.add(f)
+                log.append((i, f))
+            elif move == "other":
+                entries[f] = replace(entries[f], disposition=draw(st.sampled_from(DISPOSITIONS)))
+            elif move == "silent" and i < n:
+                silent.add(f)
+                log.append((i, f))
+            if recorded and draw(st.integers(0, 4)) == 0:
+                top = _root(both, f)
+                mine = {k for k, (j, g) in enumerate(log) if _root(both, g) == top and not (j == i and g in silent)}
+                after = frozenset(log[k][1] for k in mine if log[k][0] == i)
+                case.baselines.append(pc.Baseline(f, number, after))
+                held[top] = (i, mine)
+        if not recorded:
+            case.unrecorded = i
+            continue
+        case.reviews[i] = number
+        case.rounds[number] = pc.SavedRound(_at(clock + draw(st.integers(0, 4))), entries)
+        saved_before.update(entries)
+        if draw(st.integers(0, 5)) == 0:
+            case.sections.append(pc.Section(_at(clock + 6), f"r{i}", f"## Review {i}, again"))
+    if draw(st.booleans()):
+        # File order says nothing about which round is later.
+        case.baselines.sort(key=lambda line: -(line.round or 0))
+    if draw(st.integers(0, 5)) == 0:
+        case.sections.append(pc.Section(_at(clock + 8), "later", "## Review later"))
+    case.repeats = {f: g for f, g in repeats.items() if f in entries}
+    case.left_out = {f for r in case.rounds.values() if r for f in r.entries} - set(entries)
+    case.fixes = log
+    for f in status:
+        top = _root(both, f)
+        start, done = held.get(top, (None, set()))
+        mine = {k for k, (_, g) in enumerate(log) if _root(both, g) == top}
+        case.since[f], case.total[f] = len(mine - done), len(mine)
+        case.start[f], case.first[f] = start, case.first[top]
+    return case
+
+
+@st.composite
+def damaged(draw: Any) -> Case:
+    """A history with one review nobody recorded, or one file damaged after."""
+    case: Case = draw(histories(damage=True))
+    case.link_gone = bool(case.left_out)
+    if case.unrecorded is not None:
+        case.kind, case.hit = "unrecorded", case.unrecorded
+        return case
+    case.kind = draw(st.sampled_from(DAMAGE))
+    case.hit = draw(st.sampled_from(sorted(case.reviews)))
+    number = case.reviews[case.hit]
+    assert case.sections is not None
+    if case.kind == "deleted":
+        del case.rounds[number]
+    elif case.kind == "unreadable":
+        case.rounds[number] = None
+    elif case.kind == "bad-time":
+        case.sections = [replace(s, at=None) if s.reviewed == f"r{case.hit}" else s for s in case.sections]
+    elif case.kind == "no-section":
+        case.sections = [s for s in case.sections if s.reviewed != f"r{case.hit}"]
+    else:
+        case.sections, case.hit = None, None
+    return case
+
+
+def _count(case: Case, finding: str) -> pc.PlanCount | None:
+    """The count, or None when the latest file is gone. The command refuses that
+    one, since the report then has no saved round."""
+    if case.kind == "deleted" and case.hit == case.last:
+        return None
+    return pc.count_plan(case.history, finding)
+
+
+@FIXED
+@given(histories())
+def test_a_complete_history_gives_the_number_of_fixes_made(case: Case) -> None:
+    """C52. A report that leaves a finding out may have dropped its link too, so
+    that one history is never known."""
+    for finding in case.since:
+        got = pc.count_plan(case.history, finding)
+        if case.left_out:
+            assert got.missing and all(gap.lost for gap in got.missing), got
+        else:
+            assert got.missing == (), got
+            assert (got.count, got.total) == (case.since[finding], case.total[finding]), got
+
+
+@FIXED
+@given(histories())
+def test_one_more_fix_adds_one_to_its_own_rule_and_nothing_else(case: Case) -> None:
+    """C53."""
+    assume(not case.left_out)
+    latest = case.rounds[max(case.rounds)]
+    assert latest is not None
+    free = [f for f, e in latest.entries.items() if e.status == "open" and e.disposition is None]
+    assume(free)
+    before = {f: pc.count_plan(case.history, f).count for f in case.since}
+    links = {f: g for f, g in case.repeats.items()}
+    links |= {f: e.same_as for r in case.rounds.values() if r for f, e in r.entries.items()
+              if e.same_as and e.same_as != f}
+
+    latest.entries[free[0]] = replace(latest.entries[free[0]], disposition="applied")
+
+    for finding in case.since:
+        same_rule = _root(links, finding) == _root(links, free[0])
+        assert pc.count_plan(case.history, finding).count == before[finding] + same_rule, finding
+
+
+@FIXED
+@given(damaged())
+def test_a_known_count_is_never_lower_than_the_fixes_made(case: Case) -> None:
+    """C54. A count that's too low lets a third fix through."""
+    for finding, since in case.since.items():
+        got = _count(case, finding)
+        assert got is None or got.missing or got.count >= since, got
+
+
+@FIXED
+@given(damaged())
+def test_damage_matters_only_from_where_the_history_starts(case: Case) -> None:
+    """C54. A count that's unknown for no reason asks the maintainer for nothing."""
+    whole = [i for i in case.reviews if case.kind not in ("deleted", "unreadable") or i != case.hit]
+    for finding in case.since:
+        got = _count(case, finding)
+        if got is None:
+            continue
+        start = case.start[finding]
+        if start is None:
+            # The last whole round from before the rule was raised.
+            start = max((i for i in whole if i < case.first[finding]), default=0)
+        if case.link_gone or not case.listed(finding) or case.kind in ("deleted", "unreadable"):
+            assert got.missing, got
+        elif case.kind == "no-scan":
+            assert bool(got.missing) == (start != case.last), got
+        else:
+            assert case.hit is not None
+            # A time nobody can read in the starting round's own section could
+            # also be a later review that nobody recorded.
+            after = case.hit > start or (case.kind == "bad-time" and case.hit == start)
+            assert bool(got.missing) == (after and start != case.last), got
+
+
+@FIXED
+@given(damaged())
+def test_copying_the_printed_line_always_settles_the_count(case: Case) -> None:
+    """C55. Otherwise the maintainer is asked the same question again."""
+    for finding in case.since:
+        got = _count(case, finding)
+        if got is None or got.next_round is None or not case.listed(finding):
+            continue
+        line = pc.Baseline(finding, got.next_round, frozenset(got.next_after))
+
+        after = pc.count_plan(replace(case.history, baselines=(*case.baselines, line)), finding)
+
+        # Only a loss outlives a reassessment, and the agent reuses the answer
+        # it has for that.
+        assert all(gap.lost for gap in after.missing), after
+        assert after.count == 0, after
