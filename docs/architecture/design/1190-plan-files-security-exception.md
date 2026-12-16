@@ -31,7 +31,7 @@ Keep `git show`, and add the branch checks to the rule's text. The agent compare
 
 ## Decision
 
-The rule stays in one place, "What a security finding puts in the plan files" in `/plan-review`, and covers four things: the item for the maintainer, the escalation, the reassessment, and the answer. The test plan contract, the testing rubric, and `/speckit.tasks` point to it.
+The rule stays in one place, "What a security finding puts in the plan files" in `/plan-review`, and covers five things: the item for the maintainer, the escalation, the reassessment, the answer, and everything the test plan and `tasks.md` say about testing that answer. The test plan contract, the testing rubric, and `/speckit.tasks` point to it.
 
 wfctl tells the agent whether the rule is off (using `wfctl check security-findings`). The command calls `trunk_security_findings` and exits 0 only when the trunk allows security details. Any other exit, including a command that can't run, keeps the rule on. The `git show` grant is removed from both commands.
 
@@ -39,6 +39,13 @@ Where the rule is on:
 
 1. An escalation with no finding behind it is named by its own `E` ID.
 2. An `answered:` line says who answered and where, and that the maintainer has the outcome. The testing rubric accepts that line as the outcome's source.
+
+A private answer still gets a test. The files that get pushed follow it by ID only:
+
+1. The test plan has an obligation for the answer. Its `Expected outcome` says only `the maintainer has the outcome`, and its other rows give IDs and commits.
+2. A task for that obligation names only the IDs. This holds even when the trunk allows security details, since that setting covers `plan.md` and `test-plan.md` and not `tasks.md`.
+3. The implementing agent asks the maintainer for the outcome before it writes the test, and doesn't push the failing test before the fix.
+4. The review after the code doesn't quote the answer or say what its test checks. It asks the maintainer to confirm that the test shows their answer. The `answered:` line closes the question without the reviewer reading the answer, so a private answer can't hold the review open.
 
 ## Diagram
 
@@ -81,8 +88,10 @@ It keeps that control's known limit: an agent that points `origin/HEAD` at some 
 - A test checks that a trunk with the setting on exits 0.
 - Text tests check the pointers, the `E` ID, the rubric's short answer, and that neither command still grants `git show`.
 - A live run with the setting off writes only IDs in the plan files.
+- Text tests check that a private answer gets an obligation, that its task and case rows give only IDs and commits, and that the review after the code closes its question without quoting it.
 
 ## Log
 
 - 2026-12-15  proposed  — #1190 gaps 3, 4, 9, and 11: the rule was recorded for the reassessment only, and a branch could turn it off for itself
 - 2026-12-15  accepted  — Andre, in the #1190 session, after plan review round 1 and before any code was written
+- 2026-12-16  amended   — #1190 PR review: an answered question had no test, so the rule now also covers the obligation, the task, the test, and the review after the code for a private answer

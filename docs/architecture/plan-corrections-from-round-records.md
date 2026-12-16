@@ -14,10 +14,18 @@ wfctl counts in four steps:
 
 1. **It finds the related findings.** The reviewer links a finding to an earlier one of the same kind with `Repeats` in the report, and a record's `same_as` links two IDs for one finding. Every finding reachable through those links counts toward the same rule. A finding with no link counts alone.
 2. **It counts corrections.** A finding is corrected in a round when it's `open` there, and either its recorded disposition is `applied` or `accepted`, or the next round that lists it says `fixed`. A finding first listed as `fixed` counts as one correction. Each finding counts at most once per round.
-3. **It checks that the history is complete.** Each review that ran has a `## Review` section with a time in `scans/plan-review.md`. If no round was recorded between one review and the next, the count is unknown. It's also unknown for every finding in the plan if any round file is lost, since that round may have held a link between two of them. A round file is lost if it's missing, can't be read, or was moved out of the folder. The count is unknown for the same reason if the latest report leaves out a finding that a saved round lists, or if a link names a finding that no round lists. A review from before the rule's first finding doesn't matter, so it's ignored once a saved round lists none of the related findings.
+3. **It checks that the history is complete.** Each review that ran has a `## Review` section with a time in `scans/plan-review.md`. If no round was recorded between one review and the next, the count is unknown. It's also unknown for every finding in the plan if any round file is missing, incomplete, or changed, since that round may have held a link between two of them. wfctl finds those with a checksum list, described below. The count is unknown for the same reason if the latest report leaves out a finding that a saved round lists, or if a link names a finding that no round lists. A review from before the rule's first finding doesn't matter, so it's ignored once a saved round lists none of the related findings.
 4. **It restarts after a reassessment.** The reassessment in `plan.md` sets a new baseline for the rule. It names the round it was written in and the corrections already made in that round. wfctl counts every correction after that point, including later ones in the same round. The earlier corrections stay in the round records, and wfctl still prints how many there were in all. An unrecorded review from before the baseline no longer matters. A lost round file or link still does.
 
-The maintainer's answer and the count are separate. The answer settles what the agent does next, and only evidence settles the count. If evidence the count needs is missing, the count stays unknown after the maintainer answers, and wfctl doesn't rebuild the lost history. The evidence of the loss is kept: if the agent moves a damaged round file out of the folder, it adds a line to `plan.md` that names the lost round, and the line stays until the file is restored. The agent reuses the earlier answer while it covers every reason wfctl prints, and asks again only for a new reason.
+wfctl keeps the checksum list in `plan-review.rounds.json`, in the spec folder beside the report. Each time wfctl saves a round, it writes the round's number and the checksum of its file to the list. Before it counts or saves another round, it compares every file with the list:
+
+1. If a listed round has no file, the round is missing. wfctl never gives a listed number to another round, so the gap stays until the file is restored.
+2. If a file's checksum doesn't match, the file is incomplete or was changed. The count is unknown, and wfctl saves no other round until the file is restored or moved out of the folder. An older copy of the same round counts as changed.
+3. If a file isn't on the list, nothing shows that it's whole. This is the case for every round saved before the list existed, for a save that stopped partway, and for every round if the list itself is lost. wfctl never adds such a round to the list later, because that would vouch for a file it can't check.
+
+In all three cases, the count is unknown for every finding in the plan, and restoring the original file or list makes it known again.
+
+The maintainer's answer and the count are separate. The answer settles what the agent does next, and only evidence settles the count. If evidence the count needs is missing, the count stays unknown after the maintainer answers, and wfctl doesn't rebuild the lost history. The checksum list keeps the evidence of the loss, so the agent writes nothing to `plan.md` when it moves a damaged file out. The agent reuses the earlier answer while it covers every reason wfctl prints, and asks again only for a new reason.
 
 For example, PR-001 is fixed, and then PR-002 is added with `Repeats: PR-001`. Fixing PR-002 brings PR-001 back. The rule has been corrected twice, so wfctl prints 2, and the agent reassesses before the third fix.
 
@@ -27,7 +35,7 @@ This replaces the count in `design/1039-plan-repeats-counted-from-report.md`. Th
 
 ## Boundary
 
-![wfctl counts plan corrections from the saved rounds, and a missing round makes the count unknown.](drawings/plan-corrections-from-round-records-data-flow.svg)
+![wfctl counts plan corrections from the saved rounds, and a missing or changed round makes the count unknown.](drawings/plan-corrections-from-round-records-data-flow.svg)
 
 A solid arrow is a write or a result handed back, and a dotted arrow is a file read later. The red edge is refused: wfctl takes no count from the agent.
 
@@ -58,17 +66,29 @@ The reviewer owns "is this the same kind of defect as an earlier one?". wfctl ca
 - Counting only findings that go from `open` to `fixed`. We didn't choose this because a fix that didn't work wouldn't count, so an agent could make three failed corrections with no reassessment.
 - Counting each review round once, however many related findings it fixed. This is closer to how commits are counted. We didn't choose this because the accepted record already counts each finding, and counting rounds would delay the reassessment.
 - Reassessing on an unknown count and then going ahead with the fix. We didn't choose this because the agent would be approving what could be a third correction without knowing what the earlier ones were.
+- Comparing each round with the other files that name its findings: the report, the rounds around it, and the scan file. This was the approach until 2026-12-16. We stopped using it because two fixes in a row each left another kind of damage that gave a known count that was too low, such as a removed decision in an earlier round.
+- A checksum inside each round file. We didn't choose this because a deleted round takes its checksum with it, and an older copy of a round still matches its own.
+- A checksum inside each round file that also covers the round before it. We didn't choose this because nothing covers the latest round, so a deleted or older copy of it goes unnoticed.
+- Adding the rounds that already exist to the list. We didn't choose this because a round that's already damaged would then pass the check.
 - Finding a missed round from a gap in the round numbers. We didn't choose this because an unrecorded review leaves no gap.
 
 ## Consequences
 
-The count needs no new file and no new field in the round records. The reassessment in `plan.md` gains one line naming its round and the corrections already made in it. wfctl prints that line for the agent to copy. If the line leaves a correction out, that correction still counts, so a mistake can only cost an extra reassessment. The agent records each fix before it counts for the next related finding, so fixes made in the same run count too.
+The count needs one new file, the checksum list, and no new field in the round records. The comparisons with other files and the `Lost round` line in `plan.md` are removed. The reassessment in `plan.md` gains one line naming its round and the corrections already made in it. wfctl prints that line for the agent to copy. If the line leaves a correction out, that correction still counts, so a mistake can only cost an extra reassessment. The agent records each fix before it counts for the next related finding, so fixes made in the same run count too.
 
 A plan that was already under review when #1182 shipped has reviews with no record. Its older findings read as unknown, so the next fix to one of them waits for the maintainer unless the history can be recovered. Once the maintainer answers, the agent writes a reassessment, and the count covers only the corrections after its baseline. That count is known if the history it needs is complete. The agent never writes a reassessment to clear an unknown count before that answer.
 
+A plan with rounds saved before the checksum list existed reads as unknown for good, even after a reassessment. wfctl still prints "at least n", and the maintainer answers once for that reason. A plan whose first round is saved after the change isn't affected.
+
 A lost round keeps every count in the plan unknown, even after a reassessment, because wfctl can't tell which findings that round linked. For example, only the lost round said that PR-004 is the same defect as PR-001. A fix of PR-004 also counts toward PR-001, and wfctl can't see that. It prints "at least n", counted from the baseline. At "at least 2", the agent still reassesses first. This costs the maintainer one answer for each reason, and not one for each fix. It can also ask about a lost round that held no link.
 
-If nothing on disk shows that a round or a finding is missing, wfctl can't detect the loss, and the count can be too low. For example, the latest round file disappears unnoticed, and the next review reuses its number.
+wfctl can't detect three kinds of loss, and the count can then be too low:
+
+1. The whole spec folder goes back to an earlier copy, so the rounds, the list, and the report all agree with each other.
+2. A plan has only one saved round, and that round and the list are lost together.
+3. Someone edits a round and writes a matching checksum to the list. The list detects accidents, and it isn't a security control.
+
+An unknown count never allows another fix by itself. `wfctl corrections --plan` exits 1 and says not to read it as zero, and `/plan-review` has the agent make no fix until the maintainer answers, whether auto-approve is on or off. wfctl doesn't block an edit to `plan.md`, so an agent that ignores the command can still make one.
 
 If the agent records a round late, after the next review has started, wfctl treats the earlier review as unrecorded. This can cost an extra question to the maintainer, and never skips a reassessment.
 
@@ -88,3 +108,4 @@ The count still depends on the reviewer linking a repeat. If the reviewer misses
 - 2026-12-15  amended     — #1190 plan review: the maintainer's answer settles what the agent does and not the count, so a count with a link that may be lost stays unknown after a reassessment, and the agent reuses an answer that still applies
 - 2026-12-15  amended     — #1190 testing review: any lost round file makes every count in the plan unknown, instead of a list of signs that a link was lost, and a line in plan.md keeps the evidence of a moved file
 - 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:365f9a50f089
+- 2026-12-16  amended     — #1190 code review: wfctl keeps a checksum list of the saved rounds, so a damaged, incomplete, or missing round makes the count unknown, in place of comparing each round with other files

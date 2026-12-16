@@ -38,7 +38,8 @@
   <rect x="340" y="60" width="160" height="50" rx="6" class="box"/>
   <text x="420" y="90" text-anchor="middle" class="name">report</text>
   <rect x="340" y="140" width="160" height="50" rx="6" class="box"/>
-  <text x="420" y="170" text-anchor="middle" class="name">round records</text>
+  <text x="420" y="161" text-anchor="middle" class="name">round records</text>
+  <text x="420" y="179" text-anchor="middle" class="caption">and checksum list</text>
   <rect x="340" y="220" width="160" height="50" rx="6" class="box"/>
   <text x="420" y="250" text-anchor="middle" class="name">scan file</text>
   <rect x="340" y="300" width="160" height="50" rx="6" class="box"/>
@@ -61,7 +62,7 @@
   <path d="M500,325 H690 V272" class="edge later" marker-end="url(#arrow)"/>
   <text x="590" y="316" text-anchor="middle" class="label">where to restart</text>
   <path d="M750,270 V400 H120 V352" class="edge" marker-end="url(#arrow)"/>
-  <text x="430" y="391" text-anchor="middle" class="label">the count, or unknown when a round is missing</text>
+  <text x="430" y="391" text-anchor="middle" class="label">the count, or unknown when a round is missing or changed</text>
   <path d="M60,350 V440 H810 V276" class="refused-edge"/>
   <text x="810" y="284" text-anchor="middle" class="refused-label">✗</text>
   <text x="430" y="431" text-anchor="middle" class="refused-label">says how many times it corrected the rule</text>
