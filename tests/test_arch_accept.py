@@ -20,6 +20,12 @@ runner = CliRunner()
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
+# What the `Log` line says about how the user agreed, in each of the two
+# settings that can accept. Typed out here rather than read from the code, so a
+# reworded line fails a test instead of changing the record silently.
+_AT_TERMINAL = "confirmed with --yes at a terminal"
+_AT_PROMPT = "approved at the permission prompt"
+
 
 def _record(
     root: Path, slug: str, status: str, log: str = "- 2026-03-14  proposed    — x",
@@ -102,15 +108,18 @@ def test_the_success_line_quotes_the_log_entry_it_wrote(
 
     A ✓ that only names the slug sends the reader to open the file to see what
     was recorded, which is the one thing they cannot check afterwards if it is
-    wrong — the citation is unverifiable by anything but a person reading it.
+    wrong. Nobody types the wording any more (#756), so it says only how the
+    user agreed, and at a terminal that is the `--yes`.
     """
     root = _arch_root(agent_dir, monkeypatch)
-    _record(root, "a-decision", "proposed")
+    path = _record(root, "a-decision", "proposed")
 
-    out = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #321"]).output
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
-    assert "a-decision is accepted — on #321" in out
-    assert "accepted    — on #321" in out
+    assert result.exit_code == 0, result.output
+    assert f"✓ a-decision is accepted — {_AT_TERMINAL}" in result.output
+    assert f"accepted    — {_AT_TERMINAL}" in result.output
+    assert path.read_text().endswith(f"accepted    — {_AT_TERMINAL}\n")
 
 
 def test_accepting_twice_refuses_and_names_when_the_first_one_happened(
@@ -147,18 +156,24 @@ def test_accepting_an_amended_record_writes_a_new_accepted_line(
 ) -> None:
     """#838: on #407 a record was amended after acceptance, the user ran the
     accept again, and the file didn't change, so the Log showed an amendment
-    nobody had agreed to. The new line is the user's agreement to it."""
+    nobody had agreed to. The new line is the user's agreement to it.
+
+    `_AMENDED_LOG` carries a citation someone typed before #756, and it's the
+    only place that says where they agreed. So every earlier line is compared,
+    not only the last one."""
     root = _arch_root(agent_dir, monkeypatch)
     path = _record(root, "a-decision", "accepted", log=_AMENDED_LOG)
+    before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #838"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 0, result.output
-    assert "a-decision: amendment accepted — on #838" in result.output
-    log = path.read_text().split("## Log\n", 1)[1].strip().splitlines()
-    assert log[-1].startswith("- ") and "accepted    — on #838" in log[-1]
-    assert log[-2].startswith("- 2026-03-16  amended")
-    assert "status: accepted\n" in path.read_text()
+    assert f"a-decision: amendment accepted — {_AT_TERMINAL}" in result.output
+    after = path.read_text()
+    assert after.startswith(before)
+    added = after.removeprefix(before).splitlines()
+    assert len(added) == 1
+    assert added[0].startswith("- ") and added[0].endswith(f"accepted    — {_AT_TERMINAL}")
 
 
 def test_an_amended_record_accepted_again_refuses_the_third_time(
@@ -345,23 +360,30 @@ def test_an_empty_or_placeholder_citation_is_refused(
     assert path.read_text() == before
 
 
+@pytest.mark.parametrize("flags", [[], ["--yes"]], ids=["bare", "yes"])
 def test_naming_no_record_lists_what_could_be_accepted(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
 ) -> None:
     """FR-007. The count in `arch context` says how many are withheld and never
     which — which is how a backlog reached fourteen — so the names live here,
-    where someone is already acting on one."""
+    where someone is already acting on one.
+
+    `--yes` with no name lists too. The user approves the command by its text,
+    so a command that names no record can't accept one (#756)."""
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "waiting", "proposed")
     _record(root, "also-waiting", "proposed")
     _record(root, "in-force", "accepted")
+    before = _snapshot(root)
 
-    result = runner.invoke(app, ["arch", "accept"])
+    result = runner.invoke(app, ["arch", "accept", *flags])
 
     assert result.exit_code == 1
-    assert "waiting" in result.output
-    assert "also-waiting" in result.output
+    assert "    waiting\n" in result.output
+    assert "    also-waiting\n" in result.output
     assert "in-force" not in result.output
+    assert result.output.endswith("\n  wfctl arch accept <slug>... --yes\n")
+    assert _snapshot(root) == before
 
 
 def test_naming_no_record_with_nothing_promotable_still_exits_one(
@@ -537,18 +559,15 @@ def _no_terminal(monkeypatch: pytest.MonkeyPatch, claudecode: str | None) -> Non
         monkeypatch.setenv("CLAUDECODE", claudecode)
 
 
-@pytest.mark.parametrize(("args", "line"), [
-    (["--agreed", "on #833"], "accepted    — on #833"),
-    ([], "accepted    — approved at the permission prompt"),
-    (["--agreed", ""], "accepted    — approved at the permission prompt"),
-    (["--agreed", "   "], "accepted    — approved at the permission prompt"),
-])
+@pytest.mark.parametrize("args", [[], ["--yes"]], ids=["bare", "yes"])
 def test_with_no_terminal_under_claude_code_the_accept_writes_its_log_line(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], line: str,
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, args: list[str],
 ) -> None:
     """Claude Code asked the user before the command ran, and that yes is the
-    agreement, so the citation is optional. With none, the Log line claims
-    only what wfctl saw, and a blank one says nothing, so it counts as none."""
+    agreement, so `--yes` is optional. The Log line claims only what wfctl saw,
+    which is the prompt. `--yes` is a word the agent typed, so it doesn't
+    change the wording."""
+    line = f"accepted    — {_AT_PROMPT}"
     root = _arch_root(agent_dir, monkeypatch)
     _no_terminal(monkeypatch, "1")
     path = _record(root, "a-decision", "proposed")
@@ -560,30 +579,59 @@ def test_with_no_terminal_under_claude_code_the_accept_writes_its_log_line(
     assert line in result.output
 
 
-def test_at_a_terminal_the_citation_is_still_required(
+def test_at_a_terminal_yes_is_still_required(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """At a terminal nobody saw a prompt, so nothing but the citation records
-    where the person agreed, even with `CLAUDECODE` set in that shell."""
+    """At a terminal nobody saw a prompt, so `--yes` is how the person says
+    they agree, even with `CLAUDECODE` set in that shell. The Log line then
+    names the terminal, since no prompt appeared."""
     root = _arch_root(agent_dir, monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
     path = _record(root, "a-decision", "proposed")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision"])
+    refused = runner.invoke(app, ["arch", "accept", "a-decision"])
 
-    assert result.exit_code == 1
-    assert "--agreed is required" in result.output
+    assert refused.exit_code == 1
+    assert refused.output == "✗ Add --yes to accept:\n  wfctl arch accept a-decision --yes\n"
     assert path.read_text() == before
 
+    accepted = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
+    assert accepted.exit_code == 0, accepted.output
+    assert path.read_text().endswith(f"accepted    — {_AT_TERMINAL}\n")
+
+
+@pytest.mark.parametrize("terminal", [True, False], ids=["terminal", "claude-code"])
+def test_the_removed_citation_option_is_refused_and_accepts_nothing(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, terminal: bool,
+) -> None:
+    """#756. A command copied from an old document still carries `--agreed`.
+    Ignoring the option would accept the record and drop the sentence the
+    person typed, so it's an unknown option, refused before anything runs."""
+    root = _arch_root(agent_dir, monkeypatch)
+    if not terminal:
+        _no_terminal(monkeypatch, "1")
+    _record(root, "a-decision", "proposed")
+    before = _snapshot(root)
+
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "x"])
+
+    assert result.exit_code == 2
+    assert "No such option" in result.output
+    assert "--agreed" in result.output
+    assert _snapshot(root) == before
+
+
+@pytest.mark.parametrize("flags", [[], ["--yes"]], ids=["bare", "yes"])
 @pytest.mark.parametrize("env", [{}, {"WFCTL_AGENT": "claude"}])
 def test_with_no_terminal_and_no_claude_code_the_accept_still_refuses(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str],
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], flags: list[str],
 ) -> None:
     """A host wfctl doesn't support runs no guard and shows no prompt. The
     user's profile sets `WFCTL_AGENT` in every shell, their own terminal
-    included, so it says nothing about whether a prompt appeared."""
+    included, so it says nothing about whether a prompt appeared. Nor does
+    `--yes`, which an agent can type (#756)."""
     root = _arch_root(agent_dir, monkeypatch)
     _no_terminal(monkeypatch, None)
     for key, value in env.items():
@@ -591,7 +639,7 @@ def test_with_no_terminal_and_no_claude_code_the_accept_still_refuses(
     path = _record(root, "a-decision", "proposed")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #833"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", *flags])
 
     assert result.exit_code == 1
     assert "needs a person at an interactive terminal" in result.output
