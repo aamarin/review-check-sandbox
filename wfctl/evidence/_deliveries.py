@@ -378,16 +378,13 @@ def _write(issue: Issue, deliveries: tuple[Delivery, ...]) -> None:
 def _authorized(issue: Issue) -> bool:
     """Whether any branch's event log holds an authorization for `issue`.
 
-    The search stays inside the project's state folder, the one that holds the
-    issue's. An event with no `issue` is from a wfctl that also wrote the record
+    The search stays inside the project's state folder. The issue's own is below
+    it, at `.issues/<key>` (`resolve_round_dir`), and a tracker's keys can hold a
+    slash. An event with no `issue` is from a wfctl that also wrote the record
     first, so it can't show a loss.
     """
-    from wfctl.core._paths import _ISSUE_STATE_FOLDER
-
-    root = next((p.parent for p in issue.folder.parents if p.name == _ISSUE_STATE_FOLDER), None)
-    if root is None:
-        return False
-    for log in root.rglob("events.jsonl"):
+    project = issue.folder.parents[len(Path(issue.key).parts)]
+    for log in project.rglob("events.jsonl"):
         try:
             text = log.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
