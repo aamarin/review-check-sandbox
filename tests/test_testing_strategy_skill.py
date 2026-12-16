@@ -918,13 +918,18 @@ def test_code_review_applies_an_area_relaxation_only_inside_its_area() -> None:
     assert "## Relaxes" in section
 
 
-def test_every_accept_command_the_skill_prints_carries_a_citation() -> None:
-    """At a terminal, `wfctl arch accept` refuses a run without `--agreed`.
-    The skill prints the command for the maintainer to copy, so a line
-    without the citation fails on the first try in their own shell."""
+def test_every_accept_command_the_skill_prints_works_at_a_terminal() -> None:
+    """At a terminal, the accept refuses a run without `--yes`, and it has no
+    `--agreed` (#756). The skill prints the command for the maintainer to copy,
+    and the template tells them to run it too, so either form fails on the
+    first try in their own shell."""
     text = _SKILL.read_text()
     closing = text[text.index("## 12. Closing lines") : text.index("## What this skill never does")]
     lines = [line for line in closing.splitlines() if "wfctl arch accept " in line]
     assert lines, "section 12 prints no accept command"
     for line in lines:
-        assert "--agreed" in line, f"accept line has no --agreed: {line.strip()}"
+        assert line.strip() == "wfctl arch accept <slug> --yes"
+    template = (_SKILL.parent / "policy-record-template.md").read_text()
+    assert "`wfctl arch accept <slug> --yes`" in template
+    for name, whole in (("skill", text), ("template", template)):
+        assert "--agreed" not in whole, f"the {name} still names --agreed"

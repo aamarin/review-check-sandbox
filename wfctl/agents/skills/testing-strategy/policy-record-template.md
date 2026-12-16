@@ -8,7 +8,7 @@ reads `None.`, and is never deleted, since a missing section reads as one
 nobody wrote.
 
 Both skeletons set `status: proposed`. Only the maintainer moves a record to
-`accepted`, with `wfctl arch accept <slug> --agreed "<where they agreed>"`.
+`accepted`, with `wfctl arch accept <slug> --yes`.
 They also declare `diagram:
 data-flow` and carry a drawing under `## Boundary`, because `wfctl arch accept`
 refuses a record without either. The drawing shows who classifies a change,

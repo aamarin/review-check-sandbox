@@ -3160,6 +3160,27 @@ def test_a_plain_spelling_passes_in_a_mode_that_asks(prompted_repo, mode: str) -
     assert prompted_repo.run("wfctl arch accept s", mode=mode) == (0, "")
 
 
+@pytest.mark.parametrize("command", [
+    "wfctl arch accept a b --yes",
+    "wfctl arch accept --yes",
+])
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto"])
+def test_several_names_and_yes_reach_the_prompt_only_in_a_mode_that_asks(
+    prompted_repo, command: str, mode: str,
+) -> None:
+    """#756. The user approves every named record at one prompt, so the guard
+    has to let the longer form through where Claude Code asks. `--yes` is a word
+    the agent can type, so it changes nothing in auto mode, where nobody is
+    asked."""
+    code, err = prompted_repo.run(command, mode=mode)
+
+    if mode == "auto":
+        assert code == 2
+        assert err.splitlines()[0] == _PERSON_ONLY.format("arch accept")
+    else:
+        assert (code, err) == (0, "")
+
+
 @pytest.mark.parametrize("mode", ["auto", "default", "acceptEdits", "bypassPermissions", None])
 @pytest.mark.parametrize("command", [
     "wfctl arch agent-accept s",
