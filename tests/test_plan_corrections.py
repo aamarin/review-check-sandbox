@@ -165,7 +165,9 @@ def test_an_unrecorded_review_from_before_the_rule_is_ignored() -> None:
 
     assert known(before, ONE) == (1, 1)
     assert gaps(after, ONE) == ["the review at 2026-12-01T00:20Z has no saved round"]
-    assert gaps(dropped, THREE) == ["the review at 2026-12-01T00:20Z has no saved round"]
+    assert gaps(dropped, THREE) == [
+        "the review at 2026-12-01T00:20Z has no saved round",
+        "round 002 is damaged: it leaves out PR-001, which rounds 001 and 003 list"]
 
 
 def test_a_section_that_isnt_another_review_changes_nothing() -> None:
@@ -192,6 +194,12 @@ def test_a_second_review_of_the_same_inputs_needs_its_own_round() -> None:
 
     assert gaps(unrecorded, ONE) == ["the review at 2026-12-01T00:20Z has no saved round"]
     assert known(recorded, ONE) == (1, 1)
+
+    # The scan mode runs only while the whole file has no complete section.
+    late = history({1: {ONE: "applied"}, 2: {ONE: "open"}, 3: {ONE: "open"}}, {3: 40},
+                   sections=(first, replace(second, at=at(20), complete=False), replace(second, at=at(30)),
+                             pc.Section(at(40), "last")))
+    assert gaps(late, ONE) == ["the review at 2026-12-01T00:30Z has no saved round"]
 
 
 def test_a_round_with_no_section_is_named() -> None:
@@ -711,6 +719,37 @@ def test_an_entry_dropped_from_an_earlier_round_makes_the_count_unknown(spec: Pa
     for finding in (ONE, TWO):
         assert gaps(pc.read_history(spec), finding) == [
             "round 002 is damaged: it leaves out PR-001, which round 003 links to"]
+
+
+def test_recording_the_next_round_doesnt_hide_a_dropped_entry(spec: Path) -> None:
+    """C71. Security review s1, run 005. A round recorded after the loss links
+    past the damaged round to an older one, so the count was a known 1 and the
+    third fix went ahead."""
+    review(spec, 10, {ONE: "applied"})
+    review(spec, 20, {ONE: "applied", TWO: "applied"})
+    drop(spec, 2, ONE)
+    review(spec, 30, {ONE: "open", TWO: "open"})
+    link(spec, 3, ONE, "plan-review.md/001/PR-001")
+
+    for finding in (ONE, TWO):
+        assert "round 002 is damaged: it leaves out PR-001, which rounds 001 and 003 list" in gaps(
+            pc.read_history(spec), finding)
+
+
+def test_a_finding_the_scan_names_and_its_round_doesnt_makes_the_count_unknown(spec: Path) -> None:
+    """C71. A new finding dropped from its first round leaves no earlier entry to
+    miss. The review's own scan section still names it."""
+    review(spec, 10, {ONE: "applied"})
+    review(spec, 20, {ONE: "open", TWO: "applied"})
+    scan = spec / "scans" / "plan-review.md"
+    scan.write_text(scan.read_text() + "\n### Findings\n\n- **PR-002, MAJOR, open.** No test.\n")
+    review(spec, 30, {ONE: "open", TWO: "open"})
+    assert known(pc.read_history(spec), TWO) == (1, 1)
+
+    drop(spec, 2, TWO)
+
+    assert gaps(pc.read_history(spec), TWO) == [
+        "round 002 is damaged: it leaves out PR-002, which its section in scans/plan-review.md names"]
 
 
 def test_a_second_section_is_a_copy_only_when_the_first_is_incomplete(spec: Path) -> None:

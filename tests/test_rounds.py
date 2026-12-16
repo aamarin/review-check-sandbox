@@ -427,6 +427,34 @@ def test_a_damaged_round_file_is_refused_and_left_alone(text: str, repo: Path, s
     assert path.read_text() == text and files(spec) == ["001.json"]
 
 
+@pytest.mark.parametrize("review", ["plan-review", "testing-review"])
+def test_recording_over_a_damaged_round_is_refused(review: str, repo: Path, spec: Path) -> None:
+    """Recording wrote the lost entry again as undecided, which took its fix out
+    of the history and the loss with it. The next report would hide it too."""
+    plan = review == "plan-review"
+    one, two = ("PR-001", "PR-002") if plan else ("TR-001", "TR-002")
+    found = ((one, "MAJOR", "open"), (two, "MAJOR", "open"))
+    reviewed(spec, plan_report(*found) if plan else tr_report(*found), review)
+    record(repo, spec, [decided(one)], review)
+    path = spec / "findings" / review / "001.json"
+    whole = path.read_text()
+    stored = json.loads(whole)
+
+    for entries_left, said in (
+        ([e for e in stored["entries"] if e["finding"] != one], f"it leaves out {one}, which its report lists"),
+        ([e | {"status": "fixed"} if e["finding"] == two else e for e in stored["entries"]],
+         f"it says {two} is fixed, and its report says open"),
+    ):
+        path.write_text(json.dumps(stored | {"entries": entries_left}))
+        before = path.read_text()
+        out = refused(repo, spec, [], review)
+        assert said in out
+        assert path.read_text() == before
+
+    path.write_text(whole)
+    assert record(repo, spec, [], review).round == 1
+
+
 @pytest.mark.parametrize("change", [
     {"entries": {}}, {"evidence": {}}, {"evidence": {"kind": "unheard-of"}}, "doubled",
 ], ids=["entries in no list", "no evidence kind", "an unknown evidence kind", "a doubled finding"])

@@ -461,6 +461,18 @@ def test_each_example_counts_at_its_own_head_and_not_at_another() -> None:
     assert verdict_at_end(warning_only) == "request changes"
 
 
+def test_the_post_code_review_takes_a_private_case_by_its_ids() -> None:
+    """C72. Security review s1, run 005. Only the pre-code rubric took a private
+    outcome, so this review asked for the failure line and the answer's words,
+    and the fix would have put them in the pushed test plan."""
+    rubric = _flat(_skill_text("testing-review/references/post-code-rubric.md"))
+    report = _flat(_skill_text("testing-review/references/post-code-report.md"))
+
+    assert "A case for an obligation whose outcome is `the maintainer has the outcome` gives only IDs and commits. Don't ask for its failure line" in rubric
+    assert "Never quote a private answer or describe what its test checks" in report
+    assert "add one `WARNING` asking the maintainer to confirm that the test shows their answer" in report
+
+
 def _flat(text: str) -> str:
     """The text with its line breaks and runs of spaces collapsed, so a phrase
     a reflow splits across two lines still matches."""

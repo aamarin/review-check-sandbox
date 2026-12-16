@@ -53,6 +53,7 @@ class Section:
     reviewed: str | None
     heading: str = ""
     complete: bool = True
+    names: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

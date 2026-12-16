@@ -125,7 +125,8 @@ def histories(draw: Any, damage: bool = False) -> Case:
                 log.append((i, f))
         # A review can read the same inputs as the one before it.
         reviewed = case.sections[-1].reviewed if case.sections and draw(st.integers(0, 3)) == 0 else f"r{i}"
-        case.sections.append(pc.Section(_at(clock), reviewed, f"## Review {i}"))
+        case.sections.append(pc.Section(_at(clock), reviewed, f"## Review {i}", names=frozenset(
+            f for f in status if f not in left and f not in saved_before)))
         # The recorder keeps a given link only in the finding's first saved
         # round. Each later entry links to the finding's own earlier one.
         number = len(case.rounds) + 1
@@ -158,7 +159,8 @@ def histories(draw: Any, damage: bool = False) -> Case:
         case.reviews[i] = number
         case.rounds[number] = pc.SavedRound(_at(clock + draw(st.integers(0, 4))), entries)
         saved_before.update(dict.fromkeys(entries, number))
-        if draw(st.integers(0, 5)) == 0:
+        # The scan mode copies a section only while the file has no complete one.
+        if len(case.sections) == 1 and draw(st.integers(0, 2)) == 0:
             case.sections[-1] = replace(case.sections[-1], complete=False)
             case.sections.append(pc.Section(_at(clock + 6), reviewed, f"## Review {i}, again"))
     if draw(st.booleans()):
@@ -168,6 +170,9 @@ def histories(draw: Any, damage: bool = False) -> Case:
         case.sections.append(pc.Section(_at(clock + 8), "later", "## Review later"))
     case.repeats = {f: g for f, g in repeats.items() if f in entries}
     case.left_out = {f for r in case.rounds.values() if r for f in r.entries} - set(entries)
+    saved = [set(r.entries) for r in case.rounds.values() if r]
+    # A report that skips a finding and lists it again looks like a lost entry.
+    case.left_out |= {f for k, r in enumerate(saved) for f in set().union(*saved[:k]) & set().union(*saved[k + 1:]) - r}
     case.fixes = log
     case.reported = {f: e.status for f, e in entries.items()}
     for f in status:
@@ -213,9 +218,17 @@ def damaged(draw: Any) -> Case:
         saved = case.rounds[number]
         assert saved is not None
         # A loss leaves a trace when the report or a later link names the entry.
+        listed = {n: set(r.entries) for n, r in case.rounds.items() if r}
         traced = set(case.reported) if number == max(case.rounds) else {
-            f for r in case.rounds.values() if r for f, e in r.entries.items()
-            if e.same_as == f and e.link_round == number}
+            f for f in saved.entries if any(f in r for n, r in listed.items() if n > number)}
+        if draw(st.booleans()):
+            # What wfctl writes when the next round is recorded after the loss.
+            for r in case.rounds.values():
+                for f, e in list(r.entries.items()) if r else ():
+                    if r and e.same_as == f and e.link_round == number:
+                        older = [n for n, held in listed.items() if n < number and f in held]
+                        r.entries[f] = replace(e, link_round=max(older)) if older else replace(
+                            e, same_as=None, link_round=None)
         assume(traced & set(saved.entries))
         case.gone = draw(st.sampled_from(sorted(traced & set(saved.entries))))
         case.rounds[number] = replace(saved, entries={f: e for f, e in saved.entries.items() if f != case.gone})
