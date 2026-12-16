@@ -11,7 +11,7 @@ governs: evidence-and-derivation, session-continuity, design-method, consumer-re
 
 Review reports and held security findings stay on the machine where they were written. `wfctl store state` never sends them, even if the trunk's `wfctl.json` sets `sync_security_findings` to `true`. In that case it keeps the reports, says so, and exits 1.
 
-This is a partial delivery of #1175. The requirements for sending reports, in `review-report-single-destination.md`, aren't withdrawn. They're outstanding until wfctl can guarantee that a report reaches only a repository it confirmed is private, and that work has its own issue.
+This is a partial delivery of #1175. The requirements for sending reports, in `review-report-single-destination.md`, aren't withdrawn. They're outstanding until wfctl can guarantee that a report reaches only a repository it confirmed is private, and #1261 tracks that work.
 
 wfctl keeps these files in a private folder outside the state repository, `$XDG_STATE_HOME/wfctl-private/<project>/<branch>`. wfctl picks the folder, creates it so only the user can read it, and tells each reviewer where to write.
 
@@ -82,7 +82,7 @@ I10 is outside #1175, which covers review runs. Those reports are already stored
 
 I11 exposes a remote's address, which can hold a password, rather than a report. Git gives these programs the address whenever you use it, with or without wfctl. The maintainer accepted this on 2026-12-16.
 
-I12 sends no report, because wfctl refuses a push while an unpushed commit holds one. It works the same way on the trunk before this change. The follow-up issue covers it.
+I12 sends no report, because wfctl refuses a push while an unpushed commit holds one. It works the same way on the trunk before this change. #1261 covers it.
 
 ### Must let through
 
@@ -102,7 +102,7 @@ The maintainer owns "may reports leave the machine at all?", and the answer is n
 ## Considered
 
 - **Turn off each git setting that can make a push contact another address.** This is the direct baseline. We didn't choose this because a list of exceptions can't support a guarantee about everything git does.
-- **Run git in a repository wfctl creates, with only the settings wfctl allows.** This could support the guarantee. We didn't choose it for #1175 because it replaces how the store syncs, nobody has tried it, and some hooks and logins could stop working. The follow-up issue starts from it.
+- **Run git in a repository wfctl creates, with only the settings wfctl allows.** This could support the guarantee. We didn't choose it for #1175 because it replaces how the store syncs, nobody has tried it, and some hooks and logins could stop working. #1261 tests it with an experiment first, and it isn't an accepted design.
 - **Keep the code and turn it off with a flag.** We didn't choose this because a flag can be turned back on by mistake, and nothing would run or test the code behind it. Git's history keeps the code for the follow-up.
 - **Ignore `sync_security_findings` without a message.** We didn't choose this because a project that turned sync on would take its reports to be backed up.
 
@@ -116,7 +116,7 @@ The maintainer owns "may reports leave the machine at all?", and the answer is n
 6. Some ordinary files are no longer backed up, because their path looks like a report's, such as source files saved from a removed worktree's `reviews` folder. The store lists each folder it left out.
 7. The state store never prints a remote's address or git's own error, since either can hold a password. It names the remote and gives the cause from a fixed list, or names a command the user can run.
 8. Only the store's own fetch and push use the network. A hook that runs while the store commits or rebases can't fetch or push with git, and the store refuses a state repository that's a partial clone.
-9. If you press Ctrl-C while the store is rebasing, you have to run `git rebase --abort` in the state repository before the next store. The trunk works the same way today, and the follow-up issue covers it.
+9. If you press Ctrl-C while the store is rebasing, you have to run `git rebase --abort` in the state repository before the next store. The trunk works the same way today, and #1261 covers it.
 
 ## Log
 
