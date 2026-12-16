@@ -38,6 +38,15 @@ RUN_FILE = "delivery.json"
 _RESTORE_RECORD = (
     "Ask the user to restore it from the review-authorize events in this issue's event logs"
 )
+_REPAIR_LOG = (
+    "Ask the user to repair that log, or to restore the record if they authorized rounds for "
+    "this issue"
+)
+
+# What decoding puts in place of a byte that isn't UTF-8.
+_LOST_BYTE = "\N{REPLACEMENT CHARACTER}"
+# The issue in an event line that isn't valid JSON, when no byte of it was lost.
+_LEGIBLE_ISSUE = re.compile(f'"issue": "([^"{_LOST_BYTE}]+)"')
 
 
 class DeliveryError(Exception):
@@ -375,28 +384,47 @@ def _write(issue: Issue, deliveries: tuple[Delivery, ...]) -> None:
     write_atomic(issue.record, json.dumps(record, indent=2) + "\n")
 
 
-def _authorized(issue: Issue) -> bool:
-    """Whether any branch's event log holds an authorization for `issue`.
+def _authorized(issue: Issue) -> tuple[str, str] | None:
+    """What shows that the user may have authorized rounds for `issue`, from
+    every branch's event log, and the step that fixes it. None when nothing does.
 
     The search stays inside the project's state folder. The issue's own is below
     it, at `.issues/<key>` (`resolve_round_dir`), and a tracker's keys can hold a
     slash. An event with no `issue` is from a wfctl that also wrote the record
     first, so it can't show a loss.
+
+    A log or an authorization it can't read counts too. Skipping one would start
+    the issue again in delivery 1 without the rounds the user authorized. A
+    damaged line counts only while it still reads `review-authorize` and names no
+    other issue, since every new issue's first round reads these logs.
     """
     project = issue.folder.parents[len(Path(issue.key).parts)]
+    unread = None
     for log in project.rglob("events.jsonl"):
         try:
-            text = log.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            text = log.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            continue  # Its worktree was removed during the search.
+        except OSError as e:
+            unread = f"wfctl can't read {log}: {e.strerror or e}", _REPAIR_LOG
             continue
         for line in text.splitlines():
-            if '"review-authorize"' in line:
-                try:
-                    if json.loads(line).get("issue") == issue.key:
-                        return True
-                except ValueError:
-                    continue
-    return False
+            if '"review-authorize"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                named = _LEGIBLE_ISSUE.search(line)
+                if named is None or named[1] == issue.key:
+                    unread = f"{log} has an authorization wfctl can't read", _REPAIR_LOG
+                continue
+            if not isinstance(event, dict) or event.get("event") != "review-authorize":
+                continue
+            if event.get("issue") == issue.key:
+                return "the user authorized rounds in it", _RESTORE_RECORD
+            if _LOST_BYTE in str(event.get("issue")):
+                unread = f"{log} has an authorization wfctl can't read", _REPAIR_LOG
+    return unread
 
 
 def _rounds_naming_a_delivery(issue: Issue) -> int:
@@ -420,7 +448,7 @@ def read_deliveries(issue: Issue) -> tuple[Delivery, ...]:
         found = _parse(issue.record.read_text(encoding="utf-8"))
     except FileNotFoundError:
         named = _rounds_naming_a_delivery(issue)
-        authorized = not named and _authorized(issue)
+        authorized = None if named else _authorized(issue)
         if issue.record.exists():
             # Another branch's first start or authorization wrote it since the read.
             return read_deliveries(issue)
@@ -431,8 +459,7 @@ def read_deliveries(issue: Issue) -> tuple[Delivery, ...]:
             ) from None
         if authorized:
             raise DeliveryError(
-                f"{cannot} {issue.record} is missing, and the user authorized rounds in it",
-                _RESTORE_RECORD,
+                f"{cannot} {issue.record} is missing, and {authorized[0]}", authorized[1],
             ) from None
         return (Delivery(1, _review.utc_now()),)
     except (OSError, UnicodeDecodeError) as e:

@@ -468,7 +468,9 @@ while `WFCTL_STATE_DIR` is set.
 wfctl keeps an issue's deliveries in `deliveries.json` in the issue's state
 folder. If that file goes missing or can't be read, `review start` refuses rather
 than count from 0, and names the file to restore. It finds a missing file from
-the issue's rounds or from an authorization in any branch's event log. If a branch is renamed after a
+the issue's rounds or from an authorization in any branch's event log. It also
+refuses if one of those logs can't be read, or holds a damaged authorization that
+could be for this issue, and names the log. If a branch is renamed after a
 review ran, its rounds go with it, and only you can sign off on it the next time.
 
 Under auto-approve, the agent signs off itself once every group that owes
