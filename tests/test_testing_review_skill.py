@@ -1283,13 +1283,28 @@ def test_the_report_says_which_kind_of_fresh_context_ran() -> None:
     assert "`fresh` or `new session`" in _flat(_FORMAT.read_text())
 
 
-def test_a_refined_plan_with_its_blocker_still_carried_goes_to_review() -> None:
+def test_a_finding_already_fixed_isnt_refined_again() -> None:
     """The open BLOCKER in the last report sent every new session to
     `/test-planning` again, since only a review clears it. On a host with no
     subagent each session then wrote the plan and none could review it (code
-    run 013, c1)."""
-    item_6 = _flat(_section(_PLAN_REVIEW.read_text(), "## 4. What this pipeline names that the method does not"))
-    assert "and the planned part still matches the `test-plan.md (planned part)` row" in item_6
+    run 013, c1). The round record now shows that the finding is settled, so a
+    changed planned part no longer hides the findings that aren't (#1190)."""
+    text = _PLAN_REVIEW.read_text()
+    item_6 = _flat(_section(text, "## 4. What this pipeline names that the method does not"))
+    settling = _flat(_section(text, "## 6. Independence"))
+
+    assert "This report's round record gives it `applied` or `accepted`" in settling
+    assert "each finding section 6's first step decided to fix" in item_6
+    assert "and the planned part still matches the `test-plan.md (planned part)` row" not in item_6
+
+
+def test_a_short_security_answer_is_a_source() -> None:
+    """C23. Where the security rule is on, the line leaves the outcome out, and
+    the reviewer would have filed it as an outcome no source states."""
+    outcomes = _flat(_section(_RUBRIC.read_text(), "### Expected outcomes and their sources"))
+
+    assert "Where that rule is on, an `answered:` line that says who answered, where, and that the maintainer has the outcome is a source too" in outcomes
+    assert "Where it's off, the line gives the outcome" in outcomes
 
 
 def test_a_persons_answer_is_recorded_below_the_reviewed_part() -> None:

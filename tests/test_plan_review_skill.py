@@ -13,15 +13,17 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import subprocess
 from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.test_review import commit, push_to_main, review_repo
-from wfctl.arch import _records as _arch
 from wfctl._plan_review import COPY_NAME, REPORT_NAME, read_report
+from wfctl.arch import _records as _arch
+from wfctl.cli import app
+from wfctl.evidence import _plan_corrections
 
 # Resolved through `files("wfctl")` for `test_skill_cross_references`' reason:
 # conftest's autouse `bundle` fixture repoints `install.BUNDLE_ROOT` at a fake
@@ -549,17 +551,50 @@ def test_the_revise_row_is_named_rather_than_counted() -> None:
     assert "Only the second row revises" not in _below_the_table()
 
 
-def test_the_refinement_gets_the_ids_of_the_test_plan_blockers() -> None:
-    """Plan review passed `/test-planning` its open BLOCKERs, and the skill
-    fixed every open finding citing the test plan. Passing IDs is what lets
-    the skill fix those and leave the MAJOR and MINOR findings for the next
-    review (#1065 item 3)."""
-    text = " ".join(_wrapper().split())
-    assert (
-        "pass `/test-planning` the IDs of the open BLOCKERs that cite `test-plan.md`, "
-        "so it fixes those and no other finding" in text
-    )
-    assert "pass `/test-planning` the open BLOCKERs that cite" not in text
+def test_the_refinement_gets_the_ids_of_every_finding_to_fix() -> None:
+    """C63. The refinement got the open BLOCKERs and "no other finding", so a
+    MAJOR about the test plan reached the next reviewers undecided (#1190)."""
+    item_6 = _flat("6. The test plan, `FEATURE_DIR/test-plan.md`", "7. The testing review's report")
+
+    assert "Pass `/test-planning` the ID of each finding section 6's first step decided to fix that cites `test-plan.md`, BLOCKER or MAJOR" in item_6
+    assert "Pass no IDs when only an input changed" in item_6
+    assert "no other finding" not in item_6
+    assert "don't refine it again" not in item_6 and "still matches the `test-plan.md (planned part)` row" not in item_6
+    assert "counts only while that finding is still open in `testing-review.md`" in item_6
+    assert "Findings that share a rule go in separate `/test-planning` runs, with the first fix recorded and the count run again in between" in item_6
+
+
+def _settling() -> str:
+    assert "### Settle the last report first" in _wrapper()
+    return _flat("### Settle the last report first", "### The two reviewers")
+
+
+def test_a_review_settles_the_last_report_before_its_reviewers_start() -> None:
+    """C63. A review replaces the report, so a finding nobody decided was lost
+    or raised again in the next round (#1190, comment 7744361727)."""
+    step = _settling()
+    section_6 = _wrapper()[_wrapper().index("## 6. Independence") :]
+
+    assert section_6.index("### Settle the last report first") < section_6.index("1. Start the testing reviewer first")
+    assert "Only the session that invoked this command runs this step, and never a reviewer" in step
+    assert "before opening the method, whichever row of section 1 chose review" in step
+    assert "Every open BLOCKER and undecided MAJOR in `plan-review.md` gets a disposition before the testing reviewer starts, whichever file it cites" in step
+    assert "Section 3's checking, approval, count, and disposition rules apply, and so does its list of what a run may write" in step
+    assert "With auto-approve off, the reviewers wait until the user answers" in step
+    assert "1. This report's round record gives it `applied` or `accepted`" in step
+    assert "2. The handoff has a counting `deferred` or `rejected` line for it" in step
+    assert "3. It waits on a person" in step and "Say who" in step
+    assert "A BLOCKER with a `stands` entry isn't settled until a fix made after that ruling is recorded" in step
+    assert "record that and don't fix it again" in step
+    assert "MINOR findings get no disposition here" in step
+
+
+def test_a_fix_outside_the_spec_folder_cites_its_commit() -> None:
+    """C63. The recorder refuses an identity for a file outside the spec folder,
+    so a BLOCKER fixed in a design record had no way to be recorded."""
+    record = _flat("## Record each round's findings", "## 8. Hand back")
+
+    assert "A fix in a repository file, such as a design record, cites the commit that made it" in record
 
 
 def test_the_revise_mode_passes_the_finding_id_for_the_test_plan_half() -> None:
@@ -814,7 +849,7 @@ def test_one_rule_says_what_a_security_finding_puts_in_the_plan_files() -> None:
     assert "neither one describes a weakness that isn't fixed" in rule
     assert "The \"Open for the maintainer\" item names only the finding's ID" in rule
     assert "The `Escalations` entry gives the ID in place of the question, and keeps `Decides: maintainer` and a `Held` that doesn't describe the weakness" in rule
-    assert "The reassessment holds only the finding IDs, the choice, and a line saying the maintainer has the five answers" in rule
+    assert "The reassessment holds only the finding IDs, the `- Round:` line, the choice, and a line saying the maintainer has the five answers" in rule
     assert "under the item or on the test plan's `answered:` line, says only that it was answered, by whom, and where" in rule
     assert _revise().count("a `Held` that doesn't describe the weakness") == 1
 
@@ -827,28 +862,29 @@ def _trunk_read() -> str:
     return blocks[0].strip()
 
 
-def test_the_security_rule_is_off_only_where_the_trunk_reads_true() -> None:
-    """The maintainer, 2026-12-15: a repository that files security findings on
-    its tracker writes them in its plan files too. Code review run 006 found
-    the rule named no read and no default, so an agent could read the branch's
-    copy, and a branch could turn the rule off for itself (#1190, gap 6)."""
+def test_the_security_rule_is_off_only_where_the_command_says_so() -> None:
+    """C50. The maintainer, 2026-12-15: a repository that files security findings
+    on its tracker writes them in its plan files too. The rule had the agent
+    read the trunk's file and judge it, which gave a different answer from
+    `wfctl issue create --security` in some clones (#1190, gap 6)."""
     rule = _security_text()
 
-    assert "never from the working tree, since a branch can edit its own copy" in rule
-    assert "This rule is off only when every copy you read sets `file_security_findings` to `true`" in rule
-    assert "It stays on for anything else: a missing file or key, any other value, such as `\"yes\"`, or a read that fails or can't run" in rule
-    assert "If that copy's `trunk` names another branch, read `git show origin/<trunk>:wfctl.json` too" in rule
+    assert "This rule is off only when the command exits 0" in rule
+    assert "It stays on for every other exit, and when the command can't run" in rule
+    assert "git show" not in rule
     assert rule.index("This rule is off only") < rule.index("`plan.md` and `test-plan.md` are both pushed")
 
 
 def test_the_security_rules_read_is_granted_where_the_rule_is_followed() -> None:
-    """`allowed-tools` is a ceiling on the turn, so a read with no grant stops
-    at a prompt nobody answers in an unattended run. `/speckit.tasks` records
-    answers under the same rule, so it needs the read too."""
-    assert _trunk_read() == "git show origin/HEAD:wfctl.json"
+    """C20. `allowed-tools` is a ceiling on the turn, so a command with no
+    grant stops at a prompt nobody answers in an unattended run.
+    `/speckit.tasks` records answers under the same rule, so it needs it too."""
+    assert _trunk_read() == "wfctl check security-findings"
     for command in (_WRAPPER, _TASKS_COMMAND):
         allowed = _arch._frontmatter(command.read_text()).get("allowed-tools", "")
-        assert "Bash(git show origin/*:wfctl.json)" in allowed, command.name
+        assert "Bash(wfctl check security-findings*)" in allowed, command.name
+        assert "git show" not in allowed, command.name
+    assert "`wfctl check security-findings`" in _TASKS_COMMAND.read_text()
 
 
 @pytest.mark.parametrize(("trunk", "branch", "off"), [
@@ -868,10 +904,29 @@ def test_the_security_rules_read_answers_from_the_trunk(
         push_to_main(tmp_path, repo, "wfctl.json", json.dumps(trunk))
     commit(repo, "wfctl.json", json.dumps(branch))
 
-    read = subprocess.run(shlex.split(_trunk_read()), cwd=repo, capture_output=True, text=True)
-    setting = json.loads(read.stdout).get("file_security_findings") if read.returncode == 0 else None
+    monkeypatch.chdir(repo)
 
-    assert (setting is True) is off
+    program, *args = shlex.split(_trunk_read())
+
+    assert program == "wfctl"
+    assert (CliRunner().invoke(app, args).exit_code == 0) is off
+
+
+def test_an_escalation_with_no_finding_is_named_by_its_own_id() -> None:
+    """C22. The rule gave the finding's ID in place of the question, and an
+    escalation the test plan raised itself has no finding (#1190, gap 4)."""
+    assert "An escalation with no finding behind it is named by its `E` ID" in _security_text()
+
+
+def test_every_file_that_records_an_outcome_points_to_the_security_rule() -> None:
+    """C21. A second copy of the rule would drift from the one it copies."""
+    section = "What a security finding puts in the plan files"
+    assert f"### {section}\n" in _wrapper()
+    contract = _AGENTS / "skills" / "test-planning" / "references" / "plan-contract.md"
+    rubric = _AGENTS / "skills" / "testing-review" / "references" / "pre-code-rubric.md"
+    for path in (contract, rubric, _TASKS_COMMAND):
+        text = " ".join(path.read_text().split())
+        assert f'"{section}"' in text and "/plan-review" in text, path.name
 
 
 def test_tasks_records_a_security_answer_by_the_same_rule() -> None:
@@ -956,8 +1011,60 @@ def test_the_stop_row_matches_blockers_that_wait_on_the_maintainer() -> None:
     stop = [r for r in _mode_rows() if _outcome(r).startswith("none: name the rejected BLOCKERs")]
 
     assert len(stop) == 1, stop
-    assert "is an unanswered \"Open for the maintainer\" item" in stop[0]
-    assert "\"Open for the maintainer\" items that wait on the maintainer" in _outcome(stop[0])
+    assert "every open BLOCKER either waits on a person or has a `rejected` entry at the current `plan.md` identity" in stop[0]
+    assert "who each waiting one waits on" in _outcome(stop[0])
+
+
+def test_a_waiting_blocker_stops_the_run_whichever_file_it_cites() -> None:
+    """C24. A BLOCKER about the test plan that waited on the maintainer chose
+    review, so an unattended run reviewed the same files until the cap."""
+    stop = next(r for r in _mode_rows() if _outcome(r).startswith("none: name the rejected BLOCKERs"))
+    revise = next(r for r in _mode_rows() if "BLOCKER findings open" in r and _outcome(r) == "revise")
+    review = next(r for r in _mode_rows() if "and not `plan.md`" in r)
+
+    assert "test-plan.md" not in stop
+    assert "every open BLOCKER that cites `test-plan.md` also cites `plan.md`, waits on a person, or has a counting `rejected` entry" in revise
+    assert "an open BLOCKER neither waits on a person nor has a `rejected` entry" in revise
+    assert "that neither waits on a person nor has a counting `rejected` entry" in review and _outcome(review) == "review"
+    assert "unless it waits on a person or has a counting `rejected` entry" in _input_check()
+    below = _below_the_table()
+    assert "A BLOCKER *waits on a person* when its finding in the report has a `- Waits on:` line" in below
+    assert "A BLOCKER without the line waits on nobody" in below
+    assert "An open BLOCKER with a `Waits on` line is another finding this run can't fix" in _revise()
+
+
+def test_an_answered_blocker_no_longer_waits() -> None:
+    """C24. The reviewer drops the line only in the next review, and an answer
+    on the test plan's `answered:` line changes no identity the input check
+    reads. Without this, the run would stop on an answered question."""
+    below = _below_the_table()
+
+    assert "Once its answer is recorded, under the item in `plan.md` or on the test plan's `answered:` line, it waits on nobody and chooses review" in below
+
+
+def test_waits_on_is_for_a_named_decision_maker() -> None:
+    """C24 and C27. The skill works without this pipeline, so it names the
+    decision-maker and not a section of the plan."""
+    fields = _report_format()
+    fields = fields[fields.index("## A finding") :]
+    skill = " ".join((_SKILL_DIR / "SKILL.md").read_text().split())
+
+    assert "`- Waits on: <decision-maker>`" in fields
+    assert "a decision reserved for a named decision-maker" in fields and "a decision reserved for a named decision-maker" in skill
+    assert "A finding without the line waits on nobody" in fields
+    assert "Drop it once the answer is recorded" in skill
+    assert "Open for the maintainer" not in fields + skill
+
+
+@pytest.mark.parametrize("extra", ["", "- Waits on: the maintainer\n"])
+def test_the_reader_is_unchanged_by_a_waits_on_line(extra: str, tmp_path: Path) -> None:
+    """C25."""
+    plain, report = tmp_path / "plain.md", tmp_path / REPORT_NAME
+    plain.write_text(_example())
+    report.write_text(_example().replace("- Repeats: PR-001", f"{extra}- Repeats: PR-001"))
+
+    assert read_report(report) == read_report(plain)
+    assert read_report(report).plan_identity and read_report(report).open_blockers is not None
 
 
 def test_a_maintainer_decision_becomes_a_blocker_the_agent_never_clears() -> None:
@@ -970,12 +1077,13 @@ def test_a_maintainer_decision_becomes_a_blocker_the_agent_never_clears() -> Non
 
     assert "a reassessment chooses `escalate`" in step
     assert "\"Open for the maintainer\" section" in step
-    assert "A security finding follows the rule at the end of this section instead" in step
+    assert 'A security finding follows "What a security finding puts in the plan files" instead' in step
+    assert "the end of this section" not in step
+    assert "`/speckit.tasks` accepts an answered item too" in step
     assert "Never answer an item, edit `plan.md` to make one moot, or run `wfctl step sign-off`" in step
     assert "with auto-approve on or off" in step
     assert "A revise run leaves such a BLOCKER, as step 5 says" in step
     assert "with who gave it and where" in step
-    assert "unanswered \"Open for the maintainer\" item is another finding this run can't fix" in revise
 
 
 def test_the_rubric_grades_security_and_reserved_decisions_as_blockers() -> None:
@@ -1104,12 +1212,11 @@ def test_the_skill_marks_repeats_and_checks_for_a_reassessment() -> None:
 
 def test_the_command_writes_a_reassessment_before_the_third_fix() -> None:
     """C10 (O10, O21). #622 ran 12 reviews fixing one kind of defect. The
-    count comes from the report, since plan edits are never commits and
-    `wfctl corrections` counts nothing for a plan."""
+    count comes from wfctl, since a report drops the fix of a finding that
+    reopened (#1190)."""
     revise = _revise()
     step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
 
-    assert "as `.agents/skills/plan-review/references/report-format.md` defines the family and its count" in step
     assert "either direction" not in step
     assert "When the count reaches two, write the reassessment before the third fix" in step
     assert "one `### <first ID in the family>` subsection" in step
@@ -1117,7 +1224,6 @@ def test_the_command_writes_a_reassessment_before_the_third_fix() -> None:
     assert "the `Reviewed` lines of the earlier sections in `FEATURE_DIR/scans/plan-review.md`" in step
     assert "report's `## Reviewed inputs` rows" not in step
     assert "`.agents/skills/design-levels/SKILL.md`" in step
-    assert "tell the user which link dangles" in step
     for path in re.findall(r"`\.agents/skills/([^`]+)`", step):
         assert (_AGENTS / "skills" / path).exists(), path
 
@@ -1333,15 +1439,105 @@ def test_a_major_citing_both_plans_gets_its_test_plan_half_fixed() -> None:
     assert "An undecided MAJOR that cites `test-plan.md` and not `plan.md` goes to `/test-planning`" in revise
 
 
-def test_the_reassessment_count_includes_this_runs_own_fixes() -> None:
-    """A revise run leaves the report unchanged, so two open findings of one
-    family were both fixed at a count of one and the third fix had no
-    reassessment (PR #1195)."""
+def _defect() -> str:
     revise = _revise()
-    step = revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
+    return revise[revise.index("### A defect that keeps coming back") : revise.index("### Approving MAJOR dispositions")]
 
-    assert "add each finding of the family that this run has already fixed, or will fix ahead of this one" in step
+
+def test_wfctl_gives_the_only_count_before_a_fix() -> None:
+    """C51 and C15. The agent counted `fixed` findings in the report by hand, and
+    a finding that reopened took its earlier fix out of that count (#1190)."""
+    step = _defect()
+    allowed = _arch._frontmatter(_wrapper()).get("allowed-tools", "")
+
+    assert "Bash(wfctl corrections --plan*)" in allowed
+    assert "Before each fix, run `wfctl corrections --plan <ID>`" in step
+    assert "no other count decides this" in step
+    assert "count the `fixed` findings" not in step and "add each finding of the family" not in step
     assert "When the count reaches two, write the reassessment before the third fix" in step
+    assert "This count is the reviewer's check after the fixes" in _report_format()
+
+
+def test_each_fix_is_recorded_before_the_next_count() -> None:
+    """C15 and C64. Saving every fix at the end gives the second fix of a rule a
+    count that leaves out the first."""
+    step = _defect()
+    record = _flat("## Record each round's findings", "## 8. Hand back")
+
+    assert "Record each fix as soon as it's made, as *Record each round's findings* says, before counting the next finding" in step
+    assert "Never fix two findings of one rule in one step" in step
+    assert "Record at three points" in record
+    assert "**As soon as each fix is made,** before counting the next finding" in record
+    assert "The table holds only that fix" in record
+    assert "Unrelated findings that one edit fixed go in one table" in record
+    assert "If wfctl refuses to record a fix, correct the table and record it again, and never edit the report" in record
+    assert "make no other fix of that rule, since the count would leave this one out, and ask the maintainer" in record
+
+
+def test_an_unknown_count_allows_no_fix() -> None:
+    """C16 and C62. Reading it as zero would let a third fix through, and asking
+    about the same loss before every fix would stop the run each time."""
+    step = _defect()
+
+    assert "Make no fix, and write no reassessment yet" in step
+    assert "look for the maintainer's recorded answer, under the item in `plan.md` or on the test plan's `answered:` line" in step
+    assert "If it covers every reason the command prints, apply it and don't ask again" in step
+    assert "A new reason needs a new answer" in step
+    assert '"at least 2" still means a reassessment before the next fix' in step
+
+
+def test_the_reassessment_carries_the_line_wfctl_prints() -> None:
+    """C44. Without the line the count never restarts, and the next fix asks for
+    the same reassessment again. The sample is the form the parser reads."""
+    step = _defect()
+
+    assert "copy the `- Round:` line the command prints under its heading, as printed" in step
+    assert "Once the answer is recorded, write the reassessment with the `- Round:` line the command prints, and never before" in step
+    sample = re.search(r"such as `(- Round: [^`]+)`", step)
+    assert sample and _plan_corrections._ROUND.fullmatch(sample.group(1)), step
+
+
+def test_a_lost_round_leaves_its_trace_in_the_plan() -> None:
+    """C56. The recorder gives a moved file's number to the next round, so only
+    a line in the plan shows that a round is gone."""
+    step = _defect()
+
+    assert "If a round file can't be read or restored, ask the maintainer what to do with it" in step
+    assert "add `- Lost round: <n>` directly under `## Reassessment` in `plan.md`" in step
+    assert "delete every `- Round:` line that names that round" in step
+    assert "put every decision already made on it in the table" in step
+    assert "If you can't establish those, treat it as missing history and ask the maintainer" in step
+    assert "a reassessment that comes due after the user answered the table gets its own row and answer before that fix" in step
+
+
+def test_one_list_says_what_a_run_may_write() -> None:
+    """C30, C31, and C66. The rules allowed an edit in one place and ruled it out
+    in another, so a run could neither record the maintainer's answer nor
+    write a reassessment for a test plan finding (#1190, gaps 8 and 12)."""
+    revise = _revise()
+    assert "3. This run may write these, and nothing else:" in revise
+    allowed = revise[revise.index("3. This run may write these, and nothing else:") : revise.index("4. Do not run `setup-plan.sh`")]
+    decision = revise[revise.index("### A decision only the maintainer makes") :]
+    opening = " ".join(_wrapper().split("The method lives in")[0].split())
+
+    assert "its `## Reassessment` section" in allowed
+    assert "The test plan's `answered:` line" in allowed
+    assert "The round records, through `wfctl review findings`" in allowed
+    assert "For a finding that cites `test-plan.md` and not `plan.md`, the reassessment and the item are the only edits to `plan.md`, and both go in before `/test-planning` runs" in allowed
+    assert "is the only other thing this run writes" not in revise
+    assert "these items are the only edit to `plan.md`" not in decision
+    assert "Before a review's reviewers start, the run edits `plan.md` only for these items, the reassessment, and the fixes section 6's first step makes" in decision
+    assert "first settles what the last report left undecided, which can edit `plan.md`" in opening
+    assert "Section 3 lists everything a run may write" in opening
+
+
+def test_a_refused_tracker_write_can_be_reported() -> None:
+    """C28. A deferral searches, then comments on or edits a matching issue, and
+    each of those can be refused (#1190, gap 2)."""
+    allowed = _arch._frontmatter(_wrapper()).get("allowed-tools", "")
+
+    for verb in ("create", "comment", "edit"):
+        assert f"Bash(wfctl report-block issue-{verb}*)" in allowed, verb
 
 
 def test_a_full_review_keeps_earlier_findings_so_repeat_counts_survive() -> None:
