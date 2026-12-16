@@ -606,7 +606,7 @@ def test_review_start_at_the_cap_names_an_unreadable_agent_sign_off_file(
     assert result.exit_code == 1
     lines = result.output.splitlines()
     assert lines[1] == ASK
-    assert lines[3:5] == [
+    assert lines[-1:] == [
         f"  wfctl can't read {path}, and a person's sign-off doesn't rewrite it, so "
         "the agent can't sign off at the cap until the user deletes it.",
     ]

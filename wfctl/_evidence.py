@@ -2773,21 +2773,35 @@ def implement(ev: Evidence) -> Assessment:
     return Assessment("done", None, tally)
 
 
-# The line `review start` prints when it refuses a capped group other than the
-# first, since the panel this step routes to would be refused the same way.
-# The commits follow it, from `_review.commits_to_accept`.
-REVIEW_CAPPED_REMEDY = (
-    "  Ask the user whether to accept these commits without a review, and run "
-    "`wfctl review sign-off` only once they authorize it:"
+# What the agent tells the user at the cap, before it asks. In #1207's live runs
+# every agent asked before it had read the commits, so it had no risk to give.
+# That's why the first line has the agent read them first. The question was often
+# a side note to another one, so the line covers that case too.
+_BEFORE_ASKING = "  Before you mention this stop to the user, even beside another question,"
+_EXPLAIN_COMMITS = (
+    f"{_BEFORE_ASKING} read each commit listed below (using `git show`). Then tell them:\n"
+    "    1. What those commits change.\n"
+    "    2. What could go wrong if they accept those commits without a review, including "
+    "any problem you saw while reading."
+)
+_COMMITS_UNKNOWN = (
+    "that wfctl can't say which commits have no review, so accepting them could let "
+    "through a change nobody has checked."
+)
+_ROUND_COST = (
+    "What another round is likely to cost, if `measurement.md` in the branch's spec folder "
+    "shows what earlier rounds cost. Otherwise, say the cost is unknown."
 )
 
 
 def ask_at_cap(place: _review.CapPlace | None, coverage: _review.HeadCoverage) -> str:
-    """The question for the user at the cap, and the commits no review covers.
+    """What to tell the user at the cap, the question, and the commits no review
+    covers.
 
     `place` is None on a branch with no delivery, where a sign-off is the only
-    choice. When wfctl can't list every commit a sign-off would accept, it says
-    why and still asks, since a short list would hide the rest.
+    choice, so no line asks for the cost of another round. When wfctl can't list
+    every commit a sign-off would accept, it says why and still asks, since a
+    short list would hide the rest. The text then never sends the agent to a list.
     """
     error = coverage.error or coverage.accepts_error
     accepts = coverage.pending if coverage.accepts is None else coverage.accepts
@@ -2797,16 +2811,31 @@ def ask_at_cap(place: _review.CapPlace | None, coverage: _review.HeadCoverage) -
             lines.append(f"  wfctl can't list the unreviewed commits: {error}")
         if coverage.remedy is not None:
             lines.append(coverage.remedy)
-        lines.append(
-            place.choices if place is not None else
-            "  Ask the user whether to accept the unreviewed commits, and run "
-            "`wfctl review sign-off` only once they authorize it."
-        )
+        if place is not None:
+            lines += [
+                f"{_BEFORE_ASKING} tell them:",
+                f"    1. {_COMMITS_UNKNOWN[0].upper()}{_COMMITS_UNKNOWN[1:]}",
+                f"    2. {_ROUND_COST}",
+                place.choices,
+            ]
+        else:
+            lines += [
+                f"{_BEFORE_ASKING} tell them {_COMMITS_UNKNOWN}",
+                "  Then ask whether they accept the unreviewed commits, and run "
+                "`wfctl review sign-off` only once they authorize it.",
+            ]
         return "\n".join(lines)
     commits = _review.commits_to_accept(accepts)
     if place is None:
-        return f"{REVIEW_CAPPED_REMEDY}\n{commits}"
-    return f"{place.choices}\n  Commits no review covers:\n{commits}"
+        return (
+            f"{_EXPLAIN_COMMITS}\n"
+            "  Then ask whether they accept these commits without a review, and run "
+            f"`wfctl review sign-off` only once they authorize it:\n{commits}"
+        )
+    return (
+        f"{_EXPLAIN_COMMITS}\n    3. {_ROUND_COST}\n{place.choices}\n"
+        f"  Commits no review covers:\n{commits}"
+    )
 
 
 def full_verify(ev: Evidence) -> Assessment:

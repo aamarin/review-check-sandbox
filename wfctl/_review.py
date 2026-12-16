@@ -188,7 +188,7 @@ class CapPlace:
         """The three decisions, each with its own command, since none of them
         stands in for another (`delivery-rounds-limit-agent-sign-off`)."""
         return "\n".join((
-            "  Ask the user which they want, then run it once they say to:",
+            "  Then ask which they want, and run it only once they say to:",
             "  More review of this work: wfctl review authorize rounds <count> "
             f'--delivery {self.delivery} --reason "<why>"',
             f'  A new delivery: wfctl review authorize delivery {self.delivery + 1} --reason "<why>"',

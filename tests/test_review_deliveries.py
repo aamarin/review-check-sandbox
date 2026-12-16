@@ -680,7 +680,7 @@ def test_the_cap_message_counts_added_rounds_and_only_this_deliverys(repo: Path)
     assert lines[0] == (
         "✗ security has used 5 of 5 rounds in delivery 2 of #1079, and 5 of them ran on this branch"
     )
-    assert "authorize delivery 3" in lines[3]
+    assert any("authorize delivery 3" in line for line in lines)
 
 
 def test_a_count_past_a_lowered_cap_does_not_read_as_a_miscount(

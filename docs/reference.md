@@ -426,8 +426,11 @@ issue's first delivery opens with its first review round, and every branch that
 names the issue shares its rounds. Merging, restarting, rebasing, or renaming a
 branch doesn't reset them.
 
-At the cap, `review start` refuses, lists the commits no review covers, and names
-the three things you can do:
+At the cap, `review start` refuses and lists the commits no review covers. It tells
+the agent to read them, and to explain what they change, what could go wrong if you
+accept them without a review, and what another round is likely to cost. When no
+measurement shows the cost, the agent says it's unknown. The refusal then names the
+three things you can do:
 
 1. **Review this work further.** `wfctl review authorize rounds <count>
    --delivery <number> --reason "<why>"` adds rounds for every group to the open
