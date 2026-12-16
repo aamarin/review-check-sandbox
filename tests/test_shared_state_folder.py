@@ -241,6 +241,38 @@ def test_a_rename_to_no_issue_in_a_shared_folder_is_refused(
     assert "'scratch' names no issue" in result.output
 
 
+def test_a_rename_to_another_issue_in_a_shared_folder_keeps_the_round_count(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """C57. The new number's tally is empty, so only the branch's earlier name shows
+    the rounds it ran."""
+    start_rounds(shared_worktrees, "11-aaa", 4)
+    git(shared_worktrees.paths["11-aaa"], "branch", "-m", "33-ccc")
+
+    result = shared_worktrees.run("11-aaa", "review", "start", "code")
+
+    assert result.exit_code == 1, result.output
+    assert "code has run 4 of 4 rounds" in result.output
+    assert "4 of them ran while this branch was named 11-aaa" in result.output
+
+
+def test_a_rename_to_no_issue_in_the_main_checkout_keeps_the_round_count(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """C57. The main checkout can review a branch that names no issue, so nothing
+    refuses the name there, and the count has to follow the branch."""
+    shared = shared_worktrees
+    shared.paths["main"] = shared.repo
+    git(shared.repo, "checkout", "-q", "-b", "44-ddd", shared.head)
+    start_rounds(shared, "main", 4)
+    git(shared.repo, "branch", "-m", "scratch")
+
+    result = shared.run("main", "review", "start", "code")
+
+    assert result.exit_code == 1, result.output
+    assert "code has run 4 of 4 rounds" in result.output
+
+
 def test_a_second_branch_on_the_issue_continues_the_count(
     shared_worktrees: types.SimpleNamespace,
 ) -> None:

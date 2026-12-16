@@ -381,6 +381,32 @@ def test_a_sign_off_with_no_id_covers_its_commits_and_opens_no_rounds(
         refused_at_the_cap(worktrees)
 
 
+@pytest.mark.parametrize("given_to", [None, "b" * 32])
+def test_a_sign_off_for_another_branch_ends_no_rounds_from_an_earlier_name(
+    worktrees: types.SimpleNamespace, terminal: None, given_to: str | None,
+) -> None:
+    """PR-040 of the plan review. After a rename to another issue, the sign-off saves
+    the rounds run under the old name as ended. With no branch ID, or another
+    branch's, it opens no rounds, so it can't end those either. Otherwise the
+    branch starts again at round 1."""
+    use_the_rounds(worktrees)
+    git(worktrees.paths[BRANCH], "branch", "-m", "33-ccc")
+    with locked_settings(worktrees.repo):
+        sign_off(worktrees)
+    path = state(worktrees, "33-ccc") / "reviews" / "sign-off.json"
+    saved = json.loads(path.read_text())
+    assert saved["earlier"] == {BRANCH: {"code": 4}} and "branch_id" not in saved
+    if given_to:
+        path.write_text(json.dumps({**saved, "branch_id": given_to}))
+    commit(worktrees.paths[BRANCH], "later")
+
+    refused_at_the_cap(worktrees)
+
+    sign_off(worktrees)
+    commit(worktrees.paths[BRANCH], "after a sign-off that counts")
+    ok(worktrees, BRANCH, "review", "start", "code")
+
+
 def test_a_sign_off_that_cant_be_saved_covers_nothing_and_says_so(
     worktrees: types.SimpleNamespace, terminal: None,
 ) -> None:
