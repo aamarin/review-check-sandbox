@@ -10040,6 +10040,11 @@ def _ended_by_sign_off(
     rounds = _review.round_counts(agent_dir, resolve_round_dir(repo_root, branch, create=False))
     authorization, earlier = None, None
     issue = issue_of(repo_root, branch)
+    if unattributed_state_dir() is not None:
+        # The counts include an older wfctl's rounds, which the user can move out of
+        # the folder later. The tally has to hold them too, or the count drops below
+        # the saved one, and the group gets a second window when it catches up.
+        _review.bring_tally_to_counts(agent_dir, resolve_round_dir(repo_root, branch))
     try:
         if issue is not None:
             with issue_lock(issue):

@@ -2238,8 +2238,8 @@ def _in_window(used: int, recorded: Mapping[str, int] | None, group: str) -> int
 
     A recorded count above `used` counts the whole branch, since read as written
     it would give the group a window the cap never closes. wfctl never lowers a
-    count, but one drops when the user moves an older wfctl's files out of a
-    shared folder after signing off, because the sign-off counted them.
+    count, and a sign-off brings the tally up to the counts it saves
+    (`bring_tally_to_counts`), so this takes a hand edit or a deleted tally.
     """
     start = (recorded or {}).get(group, 0)
     return used if start > used else used - start
