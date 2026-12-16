@@ -188,3 +188,9 @@ what the reviewer found at the head.
     says. The obligation's status still comes from its disposition and evidence, so
     an answer that changes what the plan expects reaches the report once the
     plan's disposition changes.
+22. An obligation whose outcome is `the maintainer has the outcome` has a
+    private answer, so rule 21's quote doesn't apply to it. Never quote a
+    private answer or describe what its test checks, and name only IDs and
+    commits. Read its status from the commits, and add one `WARNING` asking the
+    maintainer to confirm that the test shows their answer, ending
+    ` · Decides: maintainer`, unless an `answered:` line says they confirmed it.
