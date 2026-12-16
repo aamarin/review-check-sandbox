@@ -439,6 +439,14 @@ At the cap, `review start` refuses and names the three things you can do:
    the commits no group reviewed. It also resets every group's rounds, except a
    sign-off of the first group alone, which resets none.
 
+   Check the older reviews by hand first if wfctl was upgraded partway through an
+   issue with more than one branch, or if the message says "at most" and "record
+   which branch". The message can leave out another branch's older reviews
+   (#1242). Read each group's latest reports on every branch for the issue,
+   including merged and deleted ones, and confirm that each finding is resolved
+   or that you accept it. By default, the reports are in
+   `~/.local/state/wfctl/<project>/<branch>/reviews/`.
+
 For example, security has used its 4 rounds in delivery 1, and you want its last
 fix reviewed:
 
@@ -458,7 +466,8 @@ while `WFCTL_STATE_DIR` is set.
 
 wfctl keeps an issue's deliveries in `deliveries.json` in the issue's state
 folder. If that file goes missing or can't be read, `review start` refuses rather
-than count from 0, and names the file to restore. If a branch is renamed after a
+than count from 0, and names the file to restore. It finds a missing file from
+the issue's rounds or from an authorization in any branch's event log. If a branch is renamed after a
 review ran, its rounds go with it, and only you can sign off on it the next time.
 
 Under auto-approve, the agent signs off itself once every group that owes

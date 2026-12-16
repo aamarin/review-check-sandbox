@@ -110,6 +110,16 @@ of these they want:
 3. **Accept the commits unreviewed.** `wfctl review sign-off --head <sha>`, with
    the branch's head commit, covers every commit no group reviewed.
 
+Before anyone signs off, check whether older reviews are missing from that
+refusal. It can leave out another branch's reviews if wfctl was upgraded partway
+through an issue with more than one branch, or if it says "at most" and "record
+which branch". In either case, read each group's latest reports on every branch
+for the issue, including merged and deleted ones. wfctl keeps them under each
+branch's folder, beside the one `wfctl state-dir` prints. Tell the user which
+commits those reports cover and which findings are unresolved, so they can
+decide with the full picture. Do this wherever a step below asks the user to
+sign off, too.
+
 Run the one they choose, with the numbers from the refusal and their reason.
 Claude Code asks them to approve it before it runs. The first two mark no commit
 as reviewed, so start the group's next round afterwards. Don't offer a sign-off

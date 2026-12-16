@@ -137,6 +137,12 @@ at the cap, stop and follow `opening-a-change` Step 1, which asks the user
 whether they want more rounds, a new delivery, or a sign-off. After either of the
 first two, run `review start` again, since neither marks a commit as reviewed.
 
+If wfctl was upgraded partway through an issue with more than one branch, or the
+refusal says "at most" and "record which branch", it can leave out another
+branch's older reviews. Before the user signs off, read each group's latest
+reports on every branch for the issue, including merged and deleted ones, as
+`opening-a-change` Step 1 says.
+
 Under auto-approve, the refusal's second line says so, and the cap ends the
 review instead. In every round before that, don't defer a blocker, a security
 finding, or a material finding: fix it on this branch. If the fix doesn't
