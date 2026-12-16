@@ -195,6 +195,14 @@ def test_a_round_with_no_section_is_named() -> None:
     assert gaps(missing, ONE) == ["scans/plan-review.md is missing"]
 
 
+def test_a_round_cant_use_the_starting_rounds_section() -> None:
+    """C43. The next round after a reassessment has the starting round's section
+    as its nearest one, so taking it hides that its own is missing."""
+    h = history({1: {ONE: "applied"}, 2: {ONE: "open"}}, sections=sections(10), baselines=(base(ONE, 1, ONE),))
+
+    assert gaps(h, ONE) == ["round 002 has no section in scans/plan-review.md"]
+
+
 # --- a reassessment ---------------------------------------------------------------
 
 
