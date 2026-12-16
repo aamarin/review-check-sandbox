@@ -213,6 +213,28 @@ def test_the_listing_names_the_agents_command(repo: Repo) -> None:
     assert "--yes" not in result.output
 
 
+@pytest.mark.parametrize(("name", "reply"), [
+    ("branch-decisoin", "did you mean one of these?\n    branch-decision\n"),
+    (
+        "zzzz",
+        "Proposed, and promotable:\n    branch-decision\n\n  wfctl arch agent-accept <slug>\n",
+    ),
+], ids=["close", "unlike-any"])
+def test_an_unknown_name_gets_the_agents_own_help(repo: Repo, name: str, reply: str) -> None:
+    """The user's accept and the agent's find their records separately since
+    #756, so the user's tests no longer cover this. The command named at the
+    end has to be the one the agent may run."""
+    path = _new(repo)
+    before = path.read_bytes()
+
+    result = repo.run("arch", "agent-accept", name)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.startswith(f"✗ No record '{name}'")
+    assert result.output.endswith(reply)
+    assert path.read_bytes() == before
+
+
 def test_the_agents_accept_still_takes_one_record(repo: Repo) -> None:
     """The user's accept takes several names since #756, and the agent's was
     left as it is, so the agent still decides about one record at a time."""
