@@ -531,6 +531,44 @@ def test_more_rounds_at_the_cap_never_read_as_accepting_the_commits(repo: Path) 
     assert len(_unreviewed(repo).split()) >= 2
 
 
+def test_the_cap_lists_every_commit_the_sign_off_goes_on_to_accept(repo: Path) -> None:
+    """CodeRabbit on PR #1257. A commit on the local main that was never pushed is in
+    no review's range, but a sign-off accepts it. The message left it out, so the user
+    said yes to one commit and the sign-off accepted two."""
+    git(repo, "checkout", "-q", "main")
+    unpushed = commit(repo, "local-main-only")
+    git(repo, "checkout", "-q", BRANCH)
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    start_rounds(4)
+
+    groups, listed = at_the_cap(repo)[-1].strip().split(": ")
+
+    assert unpushed[:7] in listed.split()
+    signed = run("review", "sign-off", "--head", git(repo, "rev-parse", "HEAD"))
+    assert signed.exit_code == 0, signed.output
+    rows = [line.split() for line in signed.output.splitlines() if "✓" not in line]
+    accepted: dict[str, list[str]] = {}
+    for group, sha, *_ in rows:
+        accepted.setdefault(group, []).append(sha)
+    assert accepted == {group: listed.split() for group in groups.split(", ")}
+
+
+def test_the_cap_says_why_when_it_cannot_tell_what_a_sign_off_accepts(
+    repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Naming only the commits it could find would bring back the short list."""
+    def fails(*_: object, **__: object) -> None:
+        raise _review.ReviewError("git log timed out")
+
+    start_rounds(4)
+    monkeypatch.setattr(_review_notes, "unlisted", fails)
+
+    lines = at_the_cap(repo)
+
+    assert lines[1] == "  wfctl can't list the unreviewed commits: git log timed out"
+    assert lines[-1].startswith("  Accept the commits unreviewed: ")
+
+
 def test_the_cap_keeps_its_three_choices_when_the_commits_cannot_be_listed(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
