@@ -14,27 +14,25 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from wfctl import _evidence
 
 from ._findings import FindingsRefused
-from ._rounds import PLAN, FINDING_ID, ROUND_ID, read_round, load_report, round_damage, unfenced, round_files
+from ._rounds import PLAN, FINDING_ID, ROUND_ID, CHANGED, damaged_rounds, load_report, read_round, round_files, unfenced
 
 PLAN_FINDING = re.compile(r"PR-\d+", re.ASCII)
 
 
 @dataclass(frozen=True)
 class Entry:
-    """One finding in one saved round. `same_as` is a finding's ID, and
-    `link_round` the round whose entry the link names."""
+    """One finding in one saved round. `same_as` is a finding's ID."""
 
     status: str
     disposition: str | None = None
     same_as: str | None = None
-    link_round: int | None = None
 
 
 @dataclass(frozen=True)
@@ -47,13 +45,12 @@ class SavedRound:
 class Section:
     """One review's section of the scan file. `at` is None when its heading
     has no time wfctl can read. `complete` is whether it has a verdict and a
-    coverage row, and `names` is each finding its list gives."""
+    coverage row, and `ran` is False for a review that didn't run."""
 
     at: datetime | None
     reviewed: str | None
     heading: str = ""
     complete: bool = True
-    names: frozenset[str] = frozenset()
     ran: bool = True
 
 
@@ -71,17 +68,14 @@ class Baseline:
 class History:
     """What the files in the spec folder say. A round is None when its file
     can't be read, and `sections` is None when there's no scan file to read.
-    `reported` is each finding's status in the current report, or None when
-    there's no report to compare the latest round with."""
+    `damaged` is what the checksum list says is wrong with a round, by number."""
 
     rounds: dict[int, SavedRound | None]
     repeats: tuple[tuple[str, str], ...] = ()
     sections: tuple[Section, ...] | None = ()
     baselines: tuple[Baseline, ...] = ()
-    lost: tuple[str, ...] = ()
     scan_problem: str = "scans/plan-review.md is missing"
     problems: tuple[str, ...] = ()
-    reported: dict[str, str] | None = None
     damaged: dict[int, str] = field(default_factory=dict)
 
 
@@ -249,12 +243,12 @@ def _lost(history: History, latest: int) -> list[Gap]:
     is the only place that says what it held, so wfctl doesn't guess which
     losses are harmless."""
     said = []
-    for n in range(1, latest + 1):
+    for n in range(1, max([latest, *history.damaged]) + 1):
         if history.rounds.get(n) is None:
             how = "can't be read" if n in history.rounds else "is missing"
             said.append(f"round {n:03d} is lost: its file {how}")
-    said += [f"a round is lost: plan.md says `{line}`" for line in history.lost]
-    said += _damaged(history, latest)
+        elif n in history.damaged:
+            said.append(f"round {n:03d} {history.damaged[n]}")
     saved = _saved_findings(history)
     current = history.rounds.get(latest)
     if current is not None:
@@ -262,53 +256,6 @@ def _lost(history: History, latest: int) -> list[Gap]:
     said += [f"no saved round lists {b}, which {a} repeats, so a link may be lost"
              for a, b in sorted(set(_links(history))) if b not in saved]
     return [Gap(text, lost=True) for text in said]
-
-
-def _damaged(history: History, latest: int) -> list[str]:
-    """What's wrong with a round that can be read but isn't what wfctl wrote.
-
-    Nothing in a round file shows that an entry is gone, so this compares it with
-    everything else that names the entry: the current report, for the latest
-    round, and for every round a later link, the rounds on both sides of it, and
-    the review's own scan section. Recording a later round replaces the report
-    and links past the loss, so no one of them is enough."""
-    said = []
-    current = history.rounds.get(latest)
-    if current is not None and history.reported is not None:
-        said += [f"round {latest:03d} is damaged: {problem}" for problem in
-                 round_damage(history.reported, {f: e.status for f, e in current.entries.items()})]
-    left_out: dict[tuple[int, str], str] = {}
-    linked: dict[tuple[int, str], int] = {}
-    for n, saved in sorted(history.rounds.items()):
-        for entry in saved.entries.values() if saved else ():
-            if entry.same_as and entry.link_round is not None:
-                linked.setdefault((entry.link_round, entry.same_as), n)
-    for (n, finding), by in sorted(linked.items()):
-        named = history.rounds.get(n)
-        # `_lost` already names a round with no file.
-        if named is not None and finding not in named.entries:
-            left_out[n, finding] = f"round {by:03d} links to"
-    good = {n: saved for n, saved in sorted(history.rounds.items()) if saved is not None}
-    for finding in _saved_findings(history):
-        listed = [n for n, saved in good.items() if finding in saved.entries]
-        for before, after in zip(listed, listed[1:]):
-            for n in (n for n in good if before < n < after):
-                left_out.setdefault((n, finding), f"rounds {before:03d} and {after:03d} list")
-    for n, names in _named_in_scan(history, good).items():
-        for finding in names - set(good[n].entries):
-            left_out.setdefault((n, finding), "its section in scans/plan-review.md names")
-    return said + [f"round {n:03d} is damaged: it leaves out {finding}, which {where}"
-                   for (n, finding), where in sorted(left_out.items())]
-
-
-def _named_in_scan(history: History, good: dict[int, SavedRound]) -> dict[int, frozenset[str]]:
-    """The findings each round's own scan section lists. A section that two
-    rounds could both own shows nothing about either."""
-    sections = history.sections or ()
-    own = {n: max((i for i, s in enumerate(sections) if s.at and s.at <= saved.at), default=None)
-           for n, saved in good.items()}
-    owners = list(own.values())
-    return {n: sections[i].names for n, i in own.items() if i is not None and owners.count(i) == 1}
 
 
 def _review_gaps(history: History, good: dict[int, SavedRound], start: int, latest: int) -> list[Gap]:
@@ -320,14 +267,16 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
     if history.sections is None:
         return [Gap(history.scan_problem)]
     sections: list[Section] = []
+    whole = False
     for section in history.sections:
         # The scan mode writes a second section from the same report, and only
         # while the file has no complete one, as `scan_reason` reads it. After
         # that, the same inputs mean another review.
-        short = sections and not any(s.complete for s in sections)
-        if short and section.reviewed and section.reviewed == sections[-1].reviewed:
-            sections[-1] = replace(sections[-1], complete=section.complete)
-        else:
+        if not section.ran:
+            continue
+        copy = not whole and sections and section.reviewed and section.reviewed == sections[-1].reviewed
+        whole = whole or section.complete
+        if not copy:
             sections.append(section)
     began = good[start].at if start in good else None
     last = good[latest].at
@@ -353,16 +302,8 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
 
 _HEADING = re.compile(r"### (PR-\d+)\b", re.ASCII)
 _REPEATS = re.compile(r"\s*- Repeats:([^(]*)")
-# One finding in a scan section's list, such as `- **PR-003, BLOCKER, open.**`.
-_LISTED = re.compile(r"- \**(PR-\d+)\b", re.ASCII)
 # Nine digits, since `int` refuses a very long number.
 _ROUND = re.compile(r"- Round:\s*(\d{1,9})(?:,\s*after\s+(PR-\d+(?:\s*,\s*PR-\d+)*))?\s*", re.ASCII)
-# A line that opens with these words is a loss, whatever follows. A sentence read
-# as one costs the maintainer a question, and the reason quotes it so it can be
-# reworded. A line that's missed leaves the count known and too low. The one
-# exception is a heading of the bare words, which can be a family's title.
-_LOST_ROUND = re.compile(r"(?:[\W\d_]|\[x\])*lost[\W_]+rounds?(?![a-z])", re.ASCII | re.IGNORECASE)
-_LOST_TITLE = re.compile(r"#+\s+lost rounds?\s*", re.IGNORECASE)
 
 
 def count_plan_corrections(spec_dir: Path, finding: str) -> PlanCount:
@@ -378,7 +319,7 @@ def read_history(spec_dir: Path) -> History:
     raises, since nothing can be counted from one that can't be read or that
     nobody recorded.
     """
-    data, findings = load_report(spec_dir, PLAN)
+    data, _ = load_report(spec_dir, PLAN)
     digest = hashlib.sha256(data).hexdigest()
     rounds: dict[int, SavedRound | None] = {}
     recorded = None
@@ -390,23 +331,25 @@ def read_history(spec_dir: Path) -> History:
             continue
         at = _minute(record["recorded_at"])
         rounds[number] = None if at is None else SavedRound(at, {
-            e["finding"]: Entry(e["status"], e.get("disposition"), *_link(e.get("same_as"))) for e in record["entries"]})
+            e["finding"]: Entry(e["status"], e.get("disposition"), _link(e.get("same_as"))) for e in record["entries"]})
         recorded = record["reports"].get(f"{PLAN}.md") if at else None
-    # An unreadable latest round can't say which report it was recorded from.
-    # It's reported as lost instead.
-    if not rounds or (rounds[max(rounds)] is not None and recorded != digest):
+    damaged = damaged_rounds(spec_dir)
+    latest = max(rounds, default=0)
+    # A damaged latest round can't say which report it was recorded from. It's
+    # reported as lost or changed instead.
+    if not rounds or (rounds[latest] is not None and recorded != digest and damaged.get(latest) != CHANGED):
         raise PlanNotRecorded
 
     sections, scan_problem = _sections(spec_dir / "scans" / "plan-review.md")
-    baselines, lost, problems = _reassessments(spec_dir / "plan.md")
+    baselines, problems = _reassessments(spec_dir / "plan.md")
     return History(rounds, _repeats(data.decode("utf-8", errors="replace")), sections, baselines,
-                   lost, scan_problem, problems, {f.id: f.status for f in findings})
+                   scan_problem, problems, damaged)
 
 
-def _link(same_as: str | None) -> tuple[str | None, int | None]:
-    """The finding and the round a stored link names."""
+def _link(same_as: str | None) -> str | None:
+    """The finding a stored link names."""
     named = ROUND_ID.fullmatch(same_as or "")
-    return (named.group(3), int(named.group(2))) if named else (None, None)
+    return named.group(3) if named else None
 
 
 def _minute(text: str) -> datetime | None:
@@ -418,11 +361,10 @@ def _minute(text: str) -> datetime | None:
         return None
 
 
-def _lines(text: str, indented: bool = False) -> list[str]:
-    """The lines outside every code block. `indented` keeps a line four spaces
-    in, which can be a nested list item."""
+def _lines(text: str) -> list[str]:
+    """The lines outside every code block."""
     lines = text.splitlines()
-    return [lines[i] for i in unfenced(lines)[0] if indented or not lines[i].startswith("    ")]
+    return [lines[i] for i in unfenced(lines)[0] if not lines[i].startswith("    ")]
 
 
 def _never_closes(text: str) -> bool:
@@ -443,7 +385,7 @@ def _repeats(text: str) -> tuple[tuple[str, str], ...]:
 
 
 def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
-    """Each review that ran, in file order, or None and what's wrong with the file."""
+    """Each review's section, in file order, or None and what's wrong with the file."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
@@ -457,10 +399,9 @@ def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
     body: list[str] = []
     for line in [*_lines(text), "## end"]:
         if re.match(r"##?\s", line):
-            if heading is not None and ran:
+            if heading is not None:
                 found.append(Section(_minute(heading.removeprefix("## Review")), reviewed, heading,
-                                     _evidence.scan_text_reason("\n".join(body)) is None,
-                                     frozenset(m.group(1) for m in map(_LISTED.match, body) if m)))
+                                     _evidence.scan_text_reason("\n".join(body)) is None, ran))
             is_review = re.match(r"## Review\b", line)
             heading, reviewed, ran, body = line.rstrip() if is_review else None, None, True, []
         elif line.startswith("- Reviewed:") and reviewed is None:
@@ -476,7 +417,7 @@ def _under_reassessment(text: str) -> list[str]:
     cut out before any line is read, so nothing else in the plan can change a
     count."""
     found, inside = [], False
-    for line in _lines(text, indented=True):
+    for line in _lines(text):
         if re.match(r"##?\s", line):
             inside = line.rstrip() == "## Reassessment"
         if inside:
@@ -484,29 +425,25 @@ def _under_reassessment(text: str) -> list[str]:
     return found
 
 
-def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[str, ...], tuple[str, ...]]:
-    """The `Round` and `Lost round` lines under the plan's `## Reassessment`,
-    and what's wrong with the file."""
+def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[str, ...]]:
+    """The `Round` lines under the plan's `## Reassessment`, and what's wrong
+    with the file."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
-        return (), (), ()
+        return (), ()
     except OSError:
-        return (), (), ("plan.md can't be read",)
+        return (), ("plan.md can't be read",)
     if _never_closes(text):
-        return (), (), ("plan.md has a code block that never closes",)
+        return (), ("plan.md has a code block that never closes",)
     baselines: list[Baseline] = []
-    lost: list[str] = []
     finding = None
     for line in _under_reassessment(text):
-        is_lost = bool(_LOST_ROUND.match(line)) and not _LOST_TITLE.fullmatch(line)
-        if is_lost:
-            lost.append(line.strip())
-        if line.startswith(("## ", "### ")) or (is_lost and line.startswith("#")):
+        if line.startswith(("## ", "### ")):
             heading = _HEADING.match(line)
             finding = heading.group(1) if heading else None
         elif finding and line.startswith("- Round:"):
             given = _ROUND.fullmatch(line)
             after = re.findall(r"PR-\d+", given.group(2) or "", re.ASCII) if given else []
             baselines.append(Baseline(finding, int(given.group(1)) if given else None, frozenset(after), line.rstrip()))
-    return tuple(baselines), tuple(lost), ()
+    return tuple(baselines), ()

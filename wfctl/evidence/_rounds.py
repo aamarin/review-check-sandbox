@@ -55,6 +55,9 @@ _COUNT = re.compile(r"(BLOCKER|MAJOR|MINOR):\s*(\d+)\s*$")
 _NOT_RUN = re.compile(r"Review state:\s*not run\b")
 _DOCUMENT = re.compile(r"(\S.*) ([0-9a-f]{40})")
 _TEST_PLAN = "test-plan.md"
+ROUND_LIST = "plan-review.rounds.json"
+_LIST_FORMAT = "rounds 1"
+CHANGED = "changed after wfctl saved it"
 
 _REPORT_HINT = "Correct the report's format, then record again. Nothing was written."
 _TABLE_HINT = "Fix the table, then run again with the same --file. Nothing was written."
@@ -224,6 +227,67 @@ def read_round(review: str, number: int, path: Path) -> dict:
     return record
 
 
+# --- the checksum list ----------------------------------------------------------------
+
+
+def _checksum(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _read_list(spec_dir: Path) -> dict[int, str] | None:
+    """The checksum wfctl kept for each plan review round, or None when the list
+    can't be read. With no list, it's empty.
+
+    The list is a file of its own, outside the rounds' folder. A checksum inside
+    a round is deleted along with it, and matches the round's older copies too
+    (`plan-corrections-from-round-records`)."""
+    try:
+        found = json.loads((spec_dir / ROUND_LIST).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(found, dict) or found.get("format") != _LIST_FORMAT or not isinstance(found.get("rounds"), dict):
+        return None
+    if not all(re.fullmatch(r"\d{3,9}", n, re.ASCII) and isinstance(held, str) for n, held in found["rounds"].items()):
+        return None
+    return {int(n): held for n, held in found["rounds"].items()}
+
+
+def _write_list(spec_dir: Path, listed: dict[int, str]) -> None:
+    rounds = {f"{n:03d}": held for n, held in sorted(listed.items())}
+    core.write_atomic(spec_dir / ROUND_LIST, json.dumps({"format": _LIST_FORMAT, "rounds": rounds}, indent=2) + "\n")
+
+
+def _listed_or_refuse(spec_dir: Path, rounds: list[tuple[int, Path, dict]]) -> dict[int, str]:
+    """The list, when every round on it is the one wfctl saved. Saving over a
+    changed round, or over a list nobody can read, would hide the loss."""
+    listed = _read_list(spec_dir)
+    if listed is None:
+        raise FindingsRefused([f"can't read {spec_dir / ROUND_LIST}"], _ROUND_HINT)
+    changed = [path for n, path, _ in rounds if n in listed and _checksum(path) != listed[n]]
+    if changed:
+        raise FindingsRefused([f"{path} {CHANGED}" for path in changed], _ROUND_HINT)
+    return listed
+
+
+def damaged_rounds(spec_dir: Path) -> dict[int, str]:
+    """What's wrong with each plan review round, by number, as the list shows it."""
+    listed, files = _read_list(spec_dir) or {}, dict(round_files(spec_dir, PLAN))
+    said = {n: "is lost: its file is missing" for n in listed if n not in files}
+    for n, path in files.items():
+        if n not in listed:
+            said[n] = "has no checksum, so nothing shows it's whole"
+            continue
+        try:
+            whole = _checksum(path) == listed[n]
+        except OSError:
+            whole = False
+        if not whole:
+            said[n] = CHANGED
+    return said
+
+
 def round_problem(review: str, number: int, record: dict) -> str | None:
     """Why `record` isn't a round wfctl can have written, or None when it is.
 
@@ -286,19 +350,6 @@ def missing_entries(reported: list[Reported], record: dict) -> list[str]:
     return [finding.id for finding in reported if finding.id not in held]
 
 
-def round_damage(reported: dict[str, str], held: dict[str, str]) -> list[str]:
-    """How a round differs from the report it was recorded from, given each
-    finding's status in both. wfctl writes them the same, so any difference is
-    damage."""
-    said = []
-    for finding, status in reported.items():
-        if finding not in held:
-            said.append(f"it leaves out {finding}, which its report lists")
-        elif held[finding] != status:
-            said.append(f"it says {finding} is {held[finding]}, and its report says {status}")
-    return said
-
-
 def _undecided(entries: list[dict]) -> list[dict]:
     return [e for e in entries if e["status"] == "open" and "disposition" not in e]
 
@@ -334,16 +385,12 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     digest = hashlib.sha256(data).hexdigest()
     rounds = [(number, path, read_round(review, number, path))
               for number, path in round_files(spec_dir, review)]
+    listed = _listed_or_refuse(spec_dir, rounds) if review == PLAN else {}
     current = None
     if rounds and rounds[-1][2]["reports"].get(f"{review}.md") == digest:
         current = rounds.pop()
-        # Recording would write a lost entry again as undecided, which hides
-        # the loss and whatever was decided.
-        damage = round_damage({f.id: f.status for f in reported},
-                              {e["finding"]: e["status"] for e in current[2]["entries"]})
-        if damage:
-            raise FindingsRefused([f"{current[1]} is damaged: {problem}" for problem in damage], _ROUND_HINT)
-    number = current[0] if current else (rounds[-1][0] + 1 if rounds else 1)
+    # A listed round whose file is gone keeps its number, so the gap shows the loss.
+    number = current[0] if current else max([n for n, _, _ in rounds] + list(listed), default=0) + 1
     path = current[1] if current else spec_dir / "findings" / review / f"{number:03d}.json"
     before = {e["finding"]: e for e in current[2]["entries"]} if current else {}
 
@@ -362,6 +409,13 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     # Before this round's record, so a failure between the two leaves less stored.
     withhold_elsewhere(rounds, elsewhere)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
+    if review == PLAN:
+        # Last, so a save that stops before this leaves a round with no checksum
+        # and never a checksum for a round that isn't there. A round that was
+        # already here without one never gets one, since nothing vouches for it.
+        new = {number} if current is None else set()
+        _write_list(spec_dir, listed | {n: _checksum(p) for n, p in round_files(spec_dir, PLAN)
+                                        if n in listed or n in new})
     return RecordedRound(review, number, len(entries), len(_undecided(entries)), path)
 
 
