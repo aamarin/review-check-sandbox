@@ -86,6 +86,20 @@ def test_the_rules_leave_findings_and_scope_to_their_own_skill() -> None:
     assert ".agents/skills/resolving-engineering-findings/SKILL.md" in sentence
 
 
+def test_a_question_that_can_wait_goes_to_its_issue() -> None:
+    """On PFMS #1470, six questions about later server work held up a frontend
+    PR, and the agent never said why they needed answers then. A question moved
+    without a record is lost, and one this work depends on can't move at all."""
+    rules = " ".join(_RULES.read_text().split())
+    explain = rules.split("## Explain the decision")[1].split(" ## ")[0]
+    assert "what can't go ahead until it's answered" in explain
+    assert "If nothing in the current work depends on the answer, don't ask for it now" in explain
+    assert "record the question there" in explain
+    never = next((s for s in re.split(r"(?<=\.) ", explain) if "Never put off" in s), "")
+    for kept in ("security requirements", "acceptance criteria", "architectural decisions"):
+        assert kept in never
+
+
 def test_unattended_clarify_records_open_questions_before_it_stops() -> None:
     """In the #1181 evaluation, three unattended runs asked with `wfctl ask` and
     stopped before they recorded the question the repository couldn't settle.
