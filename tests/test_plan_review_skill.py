@@ -1578,6 +1578,16 @@ def test_each_fix_is_recorded_before_the_next_count() -> None:
     assert "make no other fix of that rule, since the count would leave this one out, and ask the maintainer" in record
 
 
+def test_a_report_with_no_saved_round_is_recorded_before_the_next_review() -> None:
+    """A session that ended before it recorded the review leaves a report with no
+    round. The next run skipped it, since it held no decision, and the reviewer
+    overwrote the only copy."""
+    record = _flat("## Record each round's findings", "## 8. Hand back")
+
+    assert "A report with no saved round is recorded even when nothing is decided, with the table `[]`" in record
+    assert "one whose saved round already holds every decision" in record
+
+
 def test_an_unknown_count_allows_no_fix() -> None:
     """C16 and C62. Reading it as zero would let a third fix through, and asking
     about the same loss before every fix would stop the run each time."""

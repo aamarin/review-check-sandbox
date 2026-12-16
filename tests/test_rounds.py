@@ -563,9 +563,58 @@ def test_a_save_that_stops_partway_leaves_the_round_unlisted(
         with pytest.raises(OSError, match="stopped"):
             record(repo, spec, table)
 
-    assert _rounds.damaged_rounds(spec)[1] == "has no checksum, so nothing shows it's whole"
+    unlisted = "has no checksum, so nothing shows it's whole"
+    assert _rounds.damaged_rounds(spec)[1] == unlisted
     record(repo, spec, table)
-    assert "001" not in checksums(spec)
+    assert _rounds.damaged_rounds(spec)[1] == unlisted
+
+
+def test_a_half_saved_round_keeps_its_number(
+    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interrupted save took the number off the list. When the round's file
+    was then lost, the next save reused the number, and nothing showed the loss."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001")])
+    write = _rounds.core.write_atomic
+
+    def stop(path: Path, text: str) -> None:
+        if path.parent.name == "plan-review":
+            raise OSError("stopped")
+        write(path, text)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_rounds.core, "write_atomic", stop)
+        with pytest.raises(OSError, match="stopped"):
+            record(repo, spec, [decided("PR-002")])
+    (spec / "findings" / "plan-review" / "001.json").unlink()
+
+    record(repo, spec, [])
+
+    assert files(spec) == ["002.json"]
+    assert _rounds.damaged_rounds(spec) == {1: "is lost: its file is missing"}
+
+
+def test_a_save_vouches_only_for_the_rounds_it_wrote(
+    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The end of a save took every round's checksum again, so a round that
+    another process changed during the save was listed as whole."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    reviewed(spec, plan_report(*THREE, ("PR-004", "MINOR", "open")))
+    first, write = spec / "findings" / "plan-review" / "001.json", _rounds.core.write_atomic
+
+    def change_the_first(path: Path, text: str) -> None:
+        write(path, text)
+        if path.name == "002.json":
+            first.write_text(first.read_text() + "\n")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_rounds.core, "write_atomic", change_the_first)
+        record(repo, spec, [])
+
+    assert _rounds.damaged_rounds(spec) == {1: _rounds.CHANGED}
 
 
 def test_a_testing_review_keeps_no_list(repo: Path, spec: Path) -> None:
