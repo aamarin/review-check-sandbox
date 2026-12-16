@@ -68,7 +68,7 @@ class History:
     repeats: tuple[tuple[str, str], ...] = ()
     sections: tuple[Section, ...] | None = ()
     baselines: tuple[Baseline, ...] = ()
-    lost: tuple[int | None, ...] = ()
+    lost: tuple[str, ...] = ()
     scan_problem: str = "scans/plan-review.md is missing"
     problems: tuple[str, ...] = ()
 
@@ -241,9 +241,7 @@ def _lost(history: History, latest: int) -> list[Gap]:
         if history.rounds.get(n) is None:
             how = "can't be read" if n in history.rounds else "is missing"
             said.append(f"round {n:03d} is lost: its file {how}")
-    for number in history.lost:
-        said.append("a round is lost: plan.md has a `Lost round` line whose number can't be read"
-                    if number is None else f"round {number:03d} is lost: plan.md says its file was moved out")
+    said += [f"a round is lost: plan.md says `{line}`" for line in history.lost]
     saved = _saved_findings(history)
     current = history.rounds.get(latest)
     if current is not None:
@@ -290,11 +288,14 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
 
 _HEADING = re.compile(r"### (PR-\d+)\b", re.ASCII)
 _REPEATS = re.compile(r"\s*- Repeats:([^(]*)")
-_ROUND = re.compile(r"- Round:\s*(\d+)(?:,\s*after\s+(PR-\d+(?:\s*,\s*PR-\d+)*))?\s*", re.ASCII)
-# Any line whose first words are these is a loss, whatever follows. A sentence
-# read as one costs a question to the maintainer, and a line that's missed
-# leaves the count known and too low, so this never asks for a form.
-_LOST_ROUND = re.compile(r"[\W\d_]*lost[\W_]+rounds?(?![a-z])[\W_]*(\d+)?", re.ASCII | re.IGNORECASE)
+# Nine digits, since `int` refuses a very long number.
+_ROUND = re.compile(r"- Round:\s*(\d{1,9})(?:,\s*after\s+(PR-\d+(?:\s*,\s*PR-\d+)*))?\s*", re.ASCII)
+# A line that opens with these words is a loss, whatever follows. A sentence read
+# as one costs the maintainer a question, and the reason quotes it so it can be
+# reworded. A line that's missed leaves the count known and too low. The one
+# exception is a heading of the bare words, which can be a family's title.
+_LOST_ROUND = re.compile(r"(?:[\W\d_]|\[x\])*lost[\W_]+rounds?(?![a-z])", re.ASCII | re.IGNORECASE)
+_LOST_TITLE = re.compile(r"#+\s+lost rounds?\s*", re.IGNORECASE)
 
 
 def count_plan_corrections(spec_dir: Path, finding: str) -> PlanCount:
@@ -387,7 +388,7 @@ def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
     return tuple(found), ""
 
 
-def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[int | None, ...], tuple[str, ...]]:
+def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[str, ...], tuple[str, ...]]:
     """The `Round` and `Lost round` lines under the plan's `## Reassessment`,
     and what's wrong with the file."""
     try:
@@ -397,17 +398,16 @@ def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[int | None, 
     except OSError:
         return (), (), ("plan.md can't be read",)
     baselines: list[Baseline] = []
-    lost: list[int | None] = []
+    lost: list[str] = []
     inside, finding = False, None
     for line in _lines(text, indented=True):
         if re.match(r"##?\s", line):
             inside, finding = line.rstrip() == "## Reassessment", None
         elif not inside:
             continue
-        elif (moved := _LOST_ROUND.match(line)) and (moved.group(1) or not line.startswith("###")):
-            # A heading with no number can be the title of a reassessment.
-            lost.append(int(moved.group(1)) if moved.group(1) else None)
-        elif line.startswith("### "):
+        if _LOST_ROUND.match(line) and not _LOST_TITLE.fullmatch(line):
+            lost.append(line.strip())
+        if line.startswith("### "):
             heading = _HEADING.match(line)
             finding = heading.group(1) if heading else None
         elif finding and line.startswith("- Round:"):
