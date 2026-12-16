@@ -291,10 +291,10 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
 _HEADING = re.compile(r"### (PR-\d+)\b", re.ASCII)
 _REPEATS = re.compile(r"\s*- Repeats:([^(]*)")
 _ROUND = re.compile(r"- Round:\s*(\d+)(?:,\s*after\s+(PR-\d+(?:\s*,\s*PR-\d+)*))?\s*", re.ASCII)
-# Matched loosely, unlike `_ROUND`. A bad `Round` line is reported, but a missed
-# one of these leaves the count known and too low.
-# The number or the colon is what tells it from a sentence about lost rounds.
-_LOST_ROUND = re.compile(r"[\W_]*(?:\d+[.)])?[\W_]*lost\s+rounds?(?:[\W_]*(\d+)|[\s_*]*:)", re.ASCII | re.IGNORECASE)
+# Any line whose first words are these is a loss, whatever follows. A sentence
+# read as one costs a question to the maintainer, and a line that's missed
+# leaves the count known and too low, so this never asks for a form.
+_LOST_ROUND = re.compile(r"[\W\d_]*lost[\W_]+rounds?(?![a-z])[\W_]*(\d+)?", re.ASCII | re.IGNORECASE)
 
 
 def count_plan_corrections(spec_dir: Path, finding: str) -> PlanCount:
@@ -345,10 +345,11 @@ def _minute(text: str) -> datetime | None:
         return None
 
 
-def _lines(text: str) -> list[str]:
-    """The lines outside every code block."""
+def _lines(text: str, indented: bool = False) -> list[str]:
+    """The lines outside every code block. `indented` keeps a line four spaces
+    in, which can be a nested list item."""
     lines = text.splitlines()
-    return [lines[i] for i in unfenced(lines)[0] if not lines[i].startswith("    ")]
+    return [lines[i] for i in unfenced(lines)[0] if indented or not lines[i].startswith("    ")]
 
 
 def _repeats(text: str) -> tuple[tuple[str, str], ...]:
@@ -398,16 +399,17 @@ def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[int | None, 
     baselines: list[Baseline] = []
     lost: list[int | None] = []
     inside, finding = False, None
-    for line in _lines(text):
+    for line in _lines(text, indented=True):
         if re.match(r"##?\s", line):
             inside, finding = line.rstrip() == "## Reassessment", None
         elif not inside:
             continue
+        elif (moved := _LOST_ROUND.match(line)) and (moved.group(1) or not line.startswith("###")):
+            # A heading with no number can be the title of a reassessment.
+            lost.append(int(moved.group(1)) if moved.group(1) else None)
         elif line.startswith("### "):
             heading = _HEADING.match(line)
             finding = heading.group(1) if heading else None
-        elif moved := _LOST_ROUND.match(line):
-            lost.append(int(moved.group(1)) if moved.group(1) else None)
         elif finding and line.startswith("- Round:"):
             given = _ROUND.fullmatch(line)
             after = re.findall(r"PR-\d+", given.group(2) or "", re.ASCII) if given else []
