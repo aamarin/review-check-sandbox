@@ -270,6 +270,62 @@ def test_the_exact_folder_is_checked_and_not_only_the_branchs(
 
 
 @pytest.mark.parametrize("name", COMMANDS)
+@pytest.mark.parametrize("level", ["project", "branch", "top", "exact"])
+def test_a_link_out_of_the_private_folder_is_refused(
+    name: str, level: str, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the private folder itself is closed to other users, so a report
+    written through a link to an open folder could be read by anyone on the
+    machine (C108)."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
+    call = command(name, repo, tmp_path)
+    branch = branch_folder(repo)
+    top = branch / ("held-findings" if name == "hold" else "reviews")
+    # `start` checks the folder above the new run's, which doesn't exist yet.
+    exact = written_to(name, repo).parent if name == "start" else written_to(name, repo)
+    link = {"project": branch.parent, "branch": branch, "top": top, "exact": exact}[level]
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    link.parent.mkdir(parents=True)
+    link.symlink_to(shared)
+
+    result = call()
+
+    assert result.exit_code == 1, result.output
+    assert result.output.startswith("✗ a link takes the private folder for review reports "), (
+        result.output)
+    assert tree(shared) == set()
+
+
+def test_a_link_that_stays_in_the_private_folder_is_used(home: Path, tmp_path: Path) -> None:
+    """The control for C108: the folder it leads to is closed off too."""
+    open_private_folder(private_root() / "work" / "637-x", tmp_path / "state", timeout=10)
+    (private_root() / "old-name").symlink_to(private_root() / "work")
+
+    open_private_folder(private_root() / "old-name" / "638-y", tmp_path / "state", timeout=10)
+
+    assert (private_root() / "work" / "638-y").is_dir()
+
+
+def test_the_private_folder_can_be_a_link_and_is_closed_to_others(
+    home: Path, tmp_path: Path,
+) -> None:
+    """A user can keep the whole folder on another disk. wfctl closes the folder
+    it leads to, whatever mode it had (C108)."""
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    disk.chmod(0o755)
+    private_root().parent.mkdir(parents=True)
+    private_root().symlink_to(disk)
+
+    open_private_folder(private_root() / "work" / "637-x", tmp_path / "state", timeout=10)
+
+    assert (disk / "work" / "637-x").is_dir()
+    assert mode(disk) == 0o700
+
+
+@pytest.mark.parametrize("name", COMMANDS)
 @pytest.mark.parametrize("setup", ["project is a repository", "file is tracked", "repository is broken"])
 def test_a_repository_that_wouldnt_ignore_the_report_is_refused(
     name: str, setup: str, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

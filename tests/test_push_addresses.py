@@ -222,6 +222,122 @@ def test_a_report_the_user_removed_from_the_remote_isnt_sent_again(either: Env, 
     )
 
 
+REMOTE_CHANGED = "the remote changed while the store was running, so run `wfctl store state` again"
+
+
+def swapped_before_the_push(env: Env, remote: Path, seed: Path) -> str:
+    """Shell that replaces `remote` with `seed` after the store has checked what
+    it holds, and before the push that goes there."""
+    return (
+        f'case " $* " in *" push "*) if env | grep -qF "url.{remote}."; then '
+        f'rm -rf "{remote}"; cp -R "{seed}" "{remote}"; fi;; esac'
+    )
+
+
+@pytest.mark.parametrize("mirror", [False, True], ids=["fetch address", "second address"])
+@pytest.mark.parametrize("how", ["rewritten", "recreated"])
+def test_a_report_removed_from_the_remote_during_the_store_isnt_sent_again(
+    env: Env, how: str, mirror: bool,
+) -> None:
+    """The store checked that the remote already had the old report, and pushed
+    after a user took it back. The push is an ordinary fast-forward, so git
+    accepted it, sent the report again, and the store said it worked (C105)."""
+    seed = env.bare("seed.git")
+    if how == "rewritten":
+        git(env.state, "push", "-q", str(seed), "main")
+    old_report(env)
+    report = git(env.state, "rev-parse", f"HEAD:{OLD}")
+    target = env.remote
+    if mirror:
+        target = env.bare("mirror.git")
+        git(env.state, "push", "-q", str(target), "main")
+        push_to(env, str(env.remote), str(target))
+    handoff, left = env.handoff(), tip(seed)
+
+    stored = env.store(wrapper=swapped_before_the_push(env, target, seed))
+
+    assert tip(target) == left
+    # The file itself, since a refused push can still leave what it sent behind.
+    there = subprocess.run(["git", "-C", str(target), "cat-file", "-e", report], capture_output=True)
+    assert there.returncode != 0
+    assert stored.code == 1 and REMOTE_CHANGED in stored.lines[0], stored.text
+    if mirror:
+        assert "push address 2 of 2 for origin" in stored.lines[0]
+        assert handoff in files_at(env.remote)
+    else:
+        # The line says to run it again, which then finds the report.
+        assert_nothing_sent(
+            env, env.remote, says="because unpushed commits hold review reports", names=OLD,
+        )
+
+
+@pytest.mark.parametrize("mirror", [False, True], ids=["fetch address", "second address"])
+def test_a_commit_another_machine_pushes_during_the_store_is_kept(env: Env, mirror: bool) -> None:
+    """Naming the commit the store checked lets git replace it, so the push could
+    drop history it used to refuse to drop (C106)."""
+    old_report(env)
+    target = env.remote
+    if mirror:
+        target = env.bare("mirror.git")
+        git(env.state, "push", "-q", str(target), "main")
+        push_to(env, str(env.remote), str(target))
+    seed = env.bare("seed.git")
+    git(env.state, "push", "-q", str(seed), "main")
+    with env.elsewhere(seed) as other:
+        (other / "notes.md").write_text("theirs\n")
+    env.handoff()
+
+    stored = env.store(wrapper=swapped_before_the_push(env, target, seed))
+
+    assert tip(target) == tip(seed) and "notes.md" in files_at(target)
+    assert stored.code == 1 and "run `wfctl store state` again" in stored.lines[0], stored.text
+
+
+def test_a_second_address_with_its_own_commits_keeps_them(env: Env) -> None:
+    """The store checked that address's commit, so git would let a push replace
+    it. The commit is on this machine, which is how the store can read what it
+    holds (C106)."""
+    old_report(env)
+    mirror = env.bare("mirror.git")
+    git(env.state, "push", "-q", str(mirror), "main")
+    with env.elsewhere(mirror) as other:
+        (other / "notes.md").write_text("theirs\n")
+    git(env.state, "fetch", "-q", str(mirror), "main")
+    push_to(env, str(env.remote), str(mirror))
+    theirs, handoff = tip(mirror), env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 1, stored.text
+    assert "push address 2 of 2 for origin: the remote has commits this machine doesn't have" in (
+        stored.lines[0])
+    assert tip(mirror) == theirs
+    assert handoff in files_at(env.remote)
+
+
+# The third ends in a no-break space, which Python also counts as a space.
+@pytest.mark.parametrize("name", ["state.git ", "state.git  ", f"state.git{chr(160)}", 'a=b "c" .git '])
+@pytest.mark.parametrize("place", ["fetch", "push"])
+def test_an_address_is_used_exactly_as_git_gives_it(env: Env, name: str, place: str) -> None:
+    """Dropping the space at the end of a local path sent the state to the
+    repository beside it, and the store said it worked (C107)."""
+    meant, beside = env.bare(name), env.bare(name.strip())
+    for remote in (meant, beside):
+        git(env.state, "push", "-q", str(remote), "main")
+    before = tip(beside)
+    if place == "fetch":
+        git(env.state, "config", "remote.origin.url", str(meant))
+    else:
+        push_to(env, str(meant))
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert handoff in files_at(meant)
+    assert tip(beside) == before
+
+
 def test_a_recreated_remote_gets_the_whole_state(env: Env) -> None:
     """The control for C69."""
     env.recreate_remote()
