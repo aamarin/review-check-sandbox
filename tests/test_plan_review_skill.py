@@ -1359,7 +1359,25 @@ def test_the_tasks_command_stops_on_an_unanswered_maintainer_item() -> None:
     assert "with auto-approve on or off" in step
     assert "doesn't name who gave it and where counts as no answer" in step
     assert "unless an unanswered" not in step
+    assert "quote the maintainer's words, and say who gave the answer and where" in step
     assert step.index("unanswered \"Open for the maintainer\" item") < step.index("counting `deferred` or `rejected` line")
+
+
+def test_a_recorded_answer_stays_valid_in_a_later_session() -> None:
+    """C29. In the live run of C47 the answer was in both files with who gave it
+    and where, and the next `/speckit.tasks` session asked for it again. It
+    read "the `/speckit.tasks` session on 2026-12-16" as itself, and the text
+    said only when an answer doesn't count (#1190)."""
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    step = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+    decision = _revise()[_revise().index("### A decision only the maintainer makes") :]
+
+    assert "A recorded answer stays valid in every later session" in step
+    assert "Its evidence is the answer itself, with who gave it and where" in step
+    assert "Don't ask again because this session didn't hear it, even when it names a session of this command from today" in step
+    assert "Ask again only when that evidence is missing, the two files disagree, the issue comment it names isn't there or isn't from the maintainer's own account, or the question has changed since" in step
+    assert "An answer that says only that the maintainer has the outcome still follows the security rule below" in step
+    assert "The answer stays valid in every later session, as `/speckit.tasks` says" in decision
 
 
 def test_an_attended_reassessment_waits_for_the_users_answer_before_editing_the_plan() -> None:
@@ -1491,10 +1509,24 @@ def test_the_reassessment_carries_the_line_wfctl_prints() -> None:
     the same reassessment again. The sample is the form the parser reads."""
     step = _defect()
 
-    assert "copy the `- Round:` line the command prints under its heading, as printed" in step
+    assert "copy the `- Round:` line the command prints under its heading, exactly as printed, and add nothing to it" in step
     assert "Once the answer is recorded, write the reassessment with the `- Round:` line the command prints, and never before" in step
-    sample = re.search(r"such as `(- Round: [^`]+)`", step)
-    assert sample and _plan_corrections._ROUND.fullmatch(sample.group(1)), step
+    samples = [_plan_corrections._ROUND.fullmatch(s) for s in re.findall(r"`(- Round: \d[^`]+)`", step)]
+    assert all(samples), step
+    assert {bool(s and s.group(2)) for s in samples} == {True, False}, "shows the line with and without `after`"
+
+
+def test_a_miscopied_round_line_goes_back_to_the_one_first_printed() -> None:
+    """C44. In the live run of C48 the agent added "after PR-002" to a line
+    printed without it, since our only example had that part. The count then
+    printed a new line for after the maintainer's answer, the agent took it as
+    the correction, and a fix dropped out of every later count (#1190)."""
+    step = _defect()
+
+    assert "If a later count says that line names a finding with no correction in its round, it was copied wrong" in step
+    assert "Put back the line the command printed before the reassessment, and count again" in step
+    assert "Don't use the line it prints now, since that one leaves out the fixes made since" in step
+    assert "If you can't tell what it first printed, ask the maintainer" in step
 
 
 def test_a_lost_round_leaves_its_trace_in_the_plan() -> None:
