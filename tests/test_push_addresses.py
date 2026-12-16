@@ -422,6 +422,10 @@ AWKWARD_ADDRESSES = [
     "https://someone:qzkv%40wjx2@127.0.0.1:1/state.git",
     "someone:qzkv/wjx2@127.0.0.1:state.git",
     "someone@127.0.0.1:state.git",
+    # The `@` before the host is encoded too, so nothing marks the password's end.
+    "someone:qzkv%40127.0.0.1:state.git",
+    "qzkv%40127.0.0.1/state.git",
+    "https://someone:qzkv%40127.0.0.1/state.git",
 ]
 
 

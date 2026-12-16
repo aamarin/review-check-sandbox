@@ -44,8 +44,8 @@ when this drawing stops matching it. See **Staleness** below.
    │ ┌ session/ ────────────────────────────────────────────────┐ │
    │ │ _session 247   _session_report 431   _archive 539        │ │
    │ │ _restart 751   _issue_check 295   _spec_copy 173         │ │
-   │ │ _auto_continue 271   _state_store 1208   _reports 327    │ │
-   │ │ _release 91   _edits 111   _protected 24                 │ │
+   │ │ _auto_continue 271   _state_store 1166   _reports 327    │ │
+   │ │ _release 149   _edits 111   _protected 24                │ │
    │ │ (_restart_send in surface, _copy_out in mechanism)       │ │
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ evidence/ ───────────────────────────────────────────────┐ │

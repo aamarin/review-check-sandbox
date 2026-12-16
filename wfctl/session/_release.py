@@ -15,6 +15,64 @@ from wfctl import _review
 from wfctl._spec_store import NETWORK_TIMEOUT
 
 
+# The addresses wfctl can read with certainty. Nothing after the username can
+# hold an `@`, since the part before it could then be a password. `login` can
+# hold anything that can't end it, because it's never printed.
+_WEB = re.compile(
+    r"(?P<scheme>(?:https?|ssh|git|file)://)(?:(?P<login>[^@/?#]*)@)?"
+    r"(?P<rest>(?:[\w.-]+|\[[0-9a-f:.]+\])?(?::[0-9]+)?(?:/[^@?#\s]*)?)(?P<query>[?#][^@]*)?",
+    re.IGNORECASE | re.ASCII,
+)
+_SSH = re.compile(r"(?:(?P<login>[^@/:?#]*)@)?(?P<rest>[\w.-]+:[^@%?#\s]*)", re.ASCII)
+# A remote's name, or a folder. Only a full path can hold an `@`, since a token
+# typed without its `https://` starts with the token.
+_LOCAL = re.compile(r"/.*|[^@%:?#\s]+", re.DOTALL)
+# Why a call failed, by what git, curl, or ssh says. The first match counts.
+_WHY = (
+    (("[rejected]", "[remote rejected]"), "the remote rejected the push"),
+    (("Could not resolve",), "the host wasn't found"),
+    (("Failed to connect", "Couldn't connect", "Connection refused", "timed out"),
+     "the connection failed"),
+    (("Authentication failed", "could not read Username", "could not read Password",
+      "Permission denied", "returned error: 403"), "the login was refused"),
+    (("not found", "does not appear to be a git repository"), "there's no repository there"),
+)
+
+
+def _parts(address: str) -> tuple[str, str] | None:
+    """What of `address` can be printed, and the username, password, and query
+    that can't. None when wfctl can't tell them apart."""
+    if _LOCAL.fullmatch(address):
+        return address, ""
+    web = _WEB.fullmatch(address)
+    if web:
+        return web["scheme"] + web["rest"], (web["login"] or "") + (web["query"] or "")
+    ssh = _SSH.fullmatch(address)
+    return (ssh["rest"], ssh["login"] or "") if ssh else None
+
+
+def shown_address(address: str) -> str:
+    """`address` as the store prints it. One wfctl can't read isn't printed at
+    all, since taking out what looks like the password left part of some."""
+    parts = _parts(address)
+    return parts[0] if parts else "an address wfctl can't show"
+
+
+def has_login(address: str) -> bool:
+    """Whether an error about `address` can hold something to hide. `git` is the
+    username every host uses for ssh."""
+    parts = _parts(address)
+    return parts is None or parts[1] not in ("", "git")
+
+
+def hidden_reason(said: str, address: str) -> str:
+    """Why a call to `address` failed, in wfctl's words. Git can decode or split
+    a password before it prints one, so no search of `said` is sure to find it."""
+    why = next((why for marks, why in _WHY if any(m in said for m in marks)), "git failed")
+    return (f"{why} for {shown_address(address)}, and git's error isn't shown because it can "
+            "repeat the username or password")
+
+
 class Visibility(NamedTuple):
     """What GitHub said about the repository at a push address. `reason` says
     why it isn't confirmed private."""
@@ -42,7 +100,7 @@ def refusal(
     answer = lookup(push[0])
     if answer.private:
         return None
-    return f"GitHub didn't confirm that {push[0]} is private: {answer.reason}"
+    return f"GitHub didn't confirm that {shown_address(push[0])} is private: {answer.reason}"
 
 
 # The three forms of a github.com address. Anything else isn't confirmed, such
