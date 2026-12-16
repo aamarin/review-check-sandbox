@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.state_repo import (
-    OLD, PRIVATE, Env, files_at, make_env, tip,
+    OLD, PRIVATE, PUBLIC, Env, files_at, make_env, tip,
 )
 from tests.test_review import git
 from wfctl.session import StateStoreResult, report_line
@@ -404,7 +404,35 @@ AWKWARD_ADDRESSES = [
     "https://127.0.0.1:1/state.git#qzkvwjx2",
     "https://someone:qzkv@127.0.0.1:1/state.git?private_token=wjx2",
     "ssh://qzkv'wjx2@127.0.0.1:1/state.git",
+    # Git takes each of these for a folder, and repeats it whole.
+    "someone:qzkvwjx2@127.0.0.1/state.git",
+    "qzkvwjx2@127.0.0.1/state.git",
+    "https:/someone:qzkvwjx2@127.0.0.1/state.git",
+    "https:/127.0.0.1/state.git?private_token=qzkvwjx2",
+    # The store once looked for the address after joining runs of spaces.
+    "https://someone:qzkv  wjx2@127.0.0.1:1/state.git",
+    "https://someone:qzkv\twjx2@127.0.0.1:1/state.git",
+    "https://127.0.0.1:1/state.git?private_token=qzkv  wjx2",
+    "https://127.0.0.1:1/state.git?private_token=qzkv@wjx2",
+    "https://127.0.0.1:1/state.git#qzkv@wjx2",
+    # Git decodes these before it calls ssh, which prints what it was given.
+    "ssh://someone:qzkv%40wjx2@127.0.0.1:1/state.git",
+    "ssh://someone:qzkv%20wjx2@127.0.0.1:1/state.git",
+    "ssh://someone%40qzkv@127.0.0.1:1/state.git",
+    "https://someone:qzkv%40wjx2@127.0.0.1:1/state.git",
+    "someone:qzkv/wjx2@127.0.0.1:state.git",
+    "someone@127.0.0.1:state.git",
 ]
+
+
+@pytest.fixture
+def ssh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ssh that refuses every login and prints what git gave it, as ssh does
+    with the user and host."""
+    stub = tmp_path / "ssh"
+    stub.write_text('#!/bin/sh\necho "$*: Permission denied (publickey)." >&2\nexit 255\n')
+    stub.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(stub))
 
 
 def fetch_from(env: Env, address: str) -> None:
@@ -432,11 +460,11 @@ def one_of_two(env: Env, address: str) -> None:
                          ids=lambda f: f.__name__)
 @pytest.mark.parametrize("sync", [False, True])
 def test_no_part_of_an_awkward_password_is_printed(
-    env: Env, address: str, place: Callable[[Env, str], None], sync: bool,
+    env: Env, ssh: None, address: str, place: Callable[[Env, str], None], sync: bool,
 ) -> None:
-    """The store once looked for a password by its shape alone, and some
-    passwords don't have it (C88). `Visibility` is private, so the reports get
-    as far as the push."""
+    """The store once looked for the password in what it was about to print, and
+    git, ssh, and the store itself can each change the text first (C88). The
+    lookup answers private, so the reports get as far as the push."""
     if sync:
         env.sync()
         env.review()
@@ -461,3 +489,46 @@ def test_an_address_with_no_password_is_printed_whole(env: Env) -> None:
 
     assert "https://127.0.0.1:1/a'b/state.git" in stored.text
     assert "Failed to connect" in stored.text or "refused" in stored.text
+
+
+@pytest.mark.real_remote
+def test_the_usual_ssh_address_keeps_gits_error(env: Env, ssh: None) -> None:
+    """The control for the hidden errors. `git` is the username every host uses,
+    so there's nothing in it to hide (C88)."""
+    push_to(env, "git@127.0.0.1:o/state.git")
+    env.handoff()
+
+    stored = env.store()
+
+    assert "Permission denied (publickey)" in stored.text
+
+
+@pytest.mark.real_remote
+@pytest.mark.parametrize(("address", "shown"), [
+    ("https://someone:hunter2@127.0.0.1:1/o/state.git", "https://127.0.0.1:1/o/state.git"),
+    ("ssh://someone@127.0.0.1:1/o/state.git", "ssh://127.0.0.1:1/o/state.git"),
+])
+def test_a_hidden_error_still_says_which_address_and_why(
+    env: Env, ssh: None, address: str, shown: str,
+) -> None:
+    """The user has to find out what to fix without git's own words (C88)."""
+    push_to(env, address)
+    env.handoff()
+
+    stored = env.store()
+
+    assert shown in stored.text
+    assert "the connection failed" in stored.text or "the login was refused" in stored.text
+
+
+@pytest.mark.real_remote
+def test_an_address_wfctl_cant_read_isnt_shown_as_another_one(env: Env) -> None:
+    """With an `@` in the path, the store once named `scope` as the host (C88)."""
+    env.sync()
+    env.review()
+    push_to(env, "https://127.0.0.1:1/@scope/state.git")
+
+    stored = env.store(PUBLIC)
+
+    assert "https://scope" not in stored.text
+    assert "an address wfctl can't show" in stored.text
