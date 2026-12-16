@@ -613,8 +613,7 @@ def test_the_command_the_store_names_commits_no_report(
 def test_a_trunk_git_cant_read_doesnt_print_gits_error(env: Env, sync: bool) -> None:
     """In a partial clone, reading the trunk's `wfctl.json` can fetch it, and
     git's error then holds the project's own address (C93)."""
-    if sync:
-        env.sync()
+    env.sync(sync)
     env.review()
     env.handoff()
     said = "fatal: unable to access 'https://127.0.0.1:1/o/p.git?private_token=qzkvwjx2/': no"

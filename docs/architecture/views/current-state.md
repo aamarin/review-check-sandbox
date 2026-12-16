@@ -26,7 +26,7 @@ when this drawing stops matching it. See **Staleness** below.
    │ _verify 245     _shape 260                                   │
    │ _change 199     _stall 137       _declared 302               │
    │ _plan_review 114   _completion 150   _spec_store 1036        │
-   │ _sections 206  _review_config 510  _review 2603              │
+   │ _sections 206  _review_config 510  _review 2622              │
    │ _review_gate 723  _review_notes 312  _design_exceptions 333  │
    │ _record_gate 110   _contract 490                             │
    │ ┌ install/ ────────────────────────────────────────────────┐ │
@@ -44,7 +44,7 @@ when this drawing stops matching it. See **Staleness** below.
    │ ┌ session/ ────────────────────────────────────────────────┐ │
    │ │ _session 247   _session_report 431   _archive 539        │ │
    │ │ _restart 751   _issue_check 295   _spec_copy 173         │ │
-   │ │ _auto_continue 271   _state_store 1231   _reports 327    │ │
+   │ │ _auto_continue 271   _state_store 1239   _reports 327    │ │
    │ │ _release 92   _git_errors 94   _edits 111                │ │
    │ │ _protected 24                                            │ │
    │ │ (_restart_send in surface, _copy_out in mechanism)       │ │

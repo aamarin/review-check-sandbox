@@ -65,6 +65,7 @@ class StateStoreResult(NamedTuple):
     upstream: str | None = None
     file: str | None = None
     reason: str | None = None
+    step: str = ""  # the git command that failed before the commit
     unpushed: int = 0
     abort_failed: bool = False
     lock_file: str | None = None
@@ -130,9 +131,14 @@ def report_line(result: StateStoreResult) -> list[str]:
 
 def _see_for_yourself(r: StateStoreResult) -> str:
     """How to find a cause wfctl couldn't. The command sends nothing, since a
-    plain `git push` would send the reports the store holds back."""
-    command = {"commit_failed": "git commit", "rebase_stopped": "git rebase"}.get(
-        r.outcome, "git push --dry-run")
+    plain `git push` would send the reports the store holds back. It's
+    `git commit` only when that's what failed, since the reports can still be
+    staged before then."""
+    if r.outcome == "commit_failed":
+        command = {"add": "git add -A --dry-run", "commit": "git commit"}.get(
+            r.step, "git status")
+    else:
+        command = "git rebase" if r.outcome == "rebase_stopped" else "git push --dry-run"
     return (f"  wfctl doesn't show git's error, since it can hold a password. To look for the "
             f"cause, run `{command}` in {r.top or r.path} from your own terminal")
 
@@ -467,7 +473,7 @@ class Run:
             return self.result("busy", lock_file=lock)
         if self.sending:
             return self.result("push_failed", reason=_reason(proc))
-        return self.result("commit_failed", reason=_reason(proc))
+        return self.result("commit_failed", reason=_reason(proc), step=_step(proc.args))
 
     def unreached(self, called: str, proc: subprocess.CompletedProcess[str]) -> StateStoreResult:
         """A failed call to the address a line names as `called`."""
@@ -686,8 +692,10 @@ def _orig_head(run: Run) -> str:
 
 def _addresses(run: Run, remote: str) -> _Addresses | StateStoreResult:
     """The remote's addresses as git would use them now, rewrite rules applied."""
-    fetch = run("remote", "get-url", remote)
-    push = run("remote", "get-url", "--push", "--all", remote)
+    # `plumbing` keeps a carriage return, which `run` would turn into a line feed.
+    # A rewrite rule can add one, and only this output shows it.
+    fetch = run.plumbing("remote", "get-url", remote)
+    push = run.plumbing("remote", "get-url", "--push", "--all", remote)
     for proc in (fetch, push):
         if proc.returncode or not proc.stdout.strip():
             return run.failure(proc)
@@ -702,7 +710,7 @@ def _addresses(run: Run, remote: str) -> _Addresses | StateStoreResult:
         return run.result(
             "push_failed",
             reason="the remote's address holds a line break or another control character, so set "
-                   "it again with `git remote set-url`",
+                   "it again with `git remote set-url`, or fix the rewrite rule that adds it",
         )
     return _Addresses(
         remote if run.named(remote) else "the remote",

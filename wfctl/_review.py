@@ -99,6 +99,16 @@ class ReviewError(Exception):
     """A question git or a record couldn't answer. The message names which."""
 
 
+class GitFailed(ReviewError):
+    """A git command that failed. The message holds git's own error, which can
+    hold a remote's address with its password, so a caller whose output reaches
+    agent logs prints `step`, the name of the command, instead."""
+
+    def __init__(self, step: str, detail: str) -> None:
+        super().__init__(f"git {step} failed: {detail}")
+        self.step = step
+
+
 class NoTrunk(ReviewError):
     def __init__(self, message: str = TRUNK_MESSAGE) -> None:
         super().__init__(message)
@@ -211,7 +221,7 @@ def _git(
     )
     if r.returncode not in answers:
         detail = r.stderr.strip() or f"exit {r.returncode}"
-        raise ReviewError(f"git {args[0]} failed: {detail}")
+        raise GitFailed(args[0], detail)
     return r
 
 
@@ -693,6 +703,15 @@ def trunk_allows(
                 timeout,
             )
         short, _, data, reason = _trunk_config(repo_root, timeout, branch)
+    except GitFailed as e:
+        # In a partial clone, `git show` can fetch the file, and its error then
+        # holds the address of `origin`.
+        return TrunkAnswer(
+            "unreadable",
+            f"git couldn't read the trunk's {_review_config.CONFIG_PATH} (`git {e.step}` failed). "
+            f"To look for the cause, run `git show origin/HEAD:{_review_config.CONFIG_PATH}` "
+            "in the project from your own terminal",
+        )
     except (ReviewError, subprocess.SubprocessError, OSError) as e:
         return TrunkAnswer("unreadable", str(e) or type(e).__name__)
     key = setting.key
