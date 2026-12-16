@@ -748,7 +748,7 @@ it and only the implementation ships.
 | `arch-root` | Show the directory this repo's architecture records live under |
 | `arch context` | Print the in-force architectural contract — accepted records only (`--index` for the shorter form a session start loads) |
 | `arch none` | Declare that a change draws no new architectural boundary |
-| `arch accept` | Promote a `proposed` record to `accepted`, citing where a human agreed |
+| `arch accept` | Promote one or more `proposed` records to `accepted`, once you agree to them |
 | `arch check` | Check that a written record is committed and will reach a reviewer |
 | `arch approve-imports` | Approve what a branch adds to the import check, as a person at a terminal; the guard refuses it from an agent |
 | `review start` | Start the next run of a review group, listing its reviewers and where their reports go. `--reason` says why the run started (`first`, `correction`, `changed-input`, `asked`, or `other`), and `--from-fixes N` says how many of the previous run's findings earlier fixes caused. Both are saved with the run |
@@ -1751,7 +1751,7 @@ drive it alongside `arch context`.
 
 ```bash
 wfctl arch none --reason "..."                          # this change draws no new boundary
-wfctl arch accept <slug> --agreed "where a human agreed"  # promote proposed → accepted
+wfctl arch accept <slug>... --yes                        # promote proposed → accepted
 wfctl arch check <path-to-record>                        # will a reviewer actually see it?
 ```
 
@@ -1766,19 +1766,57 @@ counts. wfctl checks only that the reason isn't empty and isn't a placeholder.
 Whether a change draws no boundary has no objective test, so this is a claim a
 reviewer can disagree with, not a proof.
 
-**`wfctl arch accept <slug> --agreed "<citation>"`** is the only thing that
-moves a record from `proposed` into `arch context`'s output. `--agreed` is
-required: it says where a human actually agreed to the decision, because
-nothing wfctl can compute — a merge, a passing check, a shipped command — is
-evidence that a human agreed to anything; each of those only shows the record's
-own claims were implemented. wfctl checks the citation is present, one line, and
-not a placeholder — never that it's true. The worktree guard refuses to open or
+**`wfctl arch accept <slug>... --yes`** is how a person moves `proposed` records
+into `arch context`'s output. It takes any number of records, so one approval
+covers all of them. Nothing wfctl can compute is evidence that a person agreed
+to a decision. A merge, a passing check, or a shipped command only shows that
+the decision was implemented.
+
+How you confirm depends on where the command runs, and the `Log` line says
+which one it was:
+
+| Where it runs | `--yes` | Text in the `Log` |
+| --- | --- | --- |
+| Your own terminal | required | `confirmed with --yes at a terminal` |
+| Claude Code, which asks you first | optional | `approved at the permission prompt` |
+| Anywhere else | refused either way | none |
+
+Earlier versions took `--agreed "<citation>"` instead. That option is gone, and
+`Log` lines that carry a citation stay as they are.
+
+wfctl checks every record you name before it writes any. If one fails, it
+prints every problem, accepts none of them, and exits 1. If they all pass, the
+last line counts them, such as `2 of 2 accepted`. If that line is missing, the
+run didn't finish.
+
+wfctl accepts only the version of a record that it checked. If a file can't be
+written, or a record or its drawing changes during the run, wfctl stops there.
+The records before it stay accepted, and the output says how to finish:
+
+```
+✗ record-b changed after wfctl checked it, so it wasn't accepted.
+1 of 3 accepted
+  Accepted:    record-a
+  Outstanding: record-b, record-c
+  To accept the rest: wfctl arch accept record-b record-c --yes
+```
+
+If you name a record and the one that supersedes it, the result is the same as
+accepting them one at a time in that order. An amended record has to come
+before the one that supersedes it, since it can't be accepted once it's
+superseded.
+
+`--dry-run` and `wfctl arch check-accept` take several names too. They print
+what the accept would do to each one and write nothing.
+
+The worktree guard refuses to open or
 merge a PR from a branch that changes a level-2 record, one directly under the
 arch root rather than under `design/`, while that record's status is anything
 other than `accepted`, `rejected`, `superseded`, or `retired`. The guard reads
 only the status, not who set it, so it relies on the agent leaving
-`wfctl arch accept` to a person. Run
-with no slug to list what's currently promotable:
+`wfctl arch accept` to a person.
+
+Run it with no names to list what could be accepted:
 
 ```
 $ wfctl arch accept
@@ -1788,7 +1826,7 @@ $ wfctl arch accept
     layer-model
     session-identity-comes-from-the-caller
 
-  wfctl arch accept <slug> --agreed "<where the human agreed>"
+  wfctl arch accept <slug>... --yes
 ```
 
 If the record names an older record in its `supersedes` field, the accept also
@@ -1877,7 +1915,7 @@ When it accepts a record with an SVG, the `accepted` Log line ends with the
 drawing's fingerprint, the first 12 hex digits of its SHA-256, once per SVG:
 
 ```
-- 2026-11-15  accepted    — <citation> · drawing drawings/example-data-flow.svg sha256:3f2a9c01b7de
+- 2026-11-15  accepted    — confirmed with --yes at a terminal · drawing drawings/example-data-flow.svg sha256:3f2a9c01b7de
 ```
 
 If the SVG changes after that, `wfctl doctor` warns that the drawing changed
@@ -1905,7 +1943,9 @@ assignment or `xargs` comes before wfctl, or when a redirection could take
 `--dry-run`, where the shell removes it and wfctl reads the flag as the
 citation. It's also refused when a word before `--dry-run` holds a `#`, quoted
 or not, as in `--agreed 'fix #12'`, since a shell that reads the words again,
-such as `eval`, starts a comment there and drops the flag. A redirection
+such as `eval`, starts a comment there and drops the flag. The accept no longer
+takes `--agreed`, and the guard still reads it, so an older command is refused
+the same way. A redirection
 holding `&`, such as `2>&1` or `&>`, gets the dry run refused wherever it
 sits, since the guard reads that `&` as ending the command. Run the dry run
 without it.
