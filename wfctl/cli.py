@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, NoReturn
+from typing import TYPE_CHECKING, Literal, NamedTuple, NoReturn
 
 import typer
 from rich.console import Console
@@ -51,7 +51,7 @@ from wfctl.core import (
 
 if TYPE_CHECKING:
     from wfctl import session as _session
-    from wfctl.arch import Record
+    from wfctl.arch import Predecessor, Record
     from wfctl._pipeline import PipelineReport, StepWarning
     from wfctl._review_config import Group as _ReviewGroup
     from wfctl._review_notes import Rerun as _ReviewRerun
@@ -3381,23 +3381,40 @@ def arch_accept_cmd(
     _accept_record(slug, agreed, dry_run, agent=False)
 
 
+@dataclass(frozen=True)
+class _CheckedAccept:
+    """A record that passed every check the accept makes, and what its write needs.
+
+    `redraw` and `reaccept` say which of the accept's three cases applies: a
+    changed drawing, an amendment, or, with both false, a proposed record.
+    `drawings` holds the fingerprints the checks ran against, so the write can
+    tell whether a drawing changed since.
+    """
+
+    record: Record
+    redraw: bool
+    reaccept: bool
+    predecessor: Predecessor | None
+    note: str | None
+    drawings: str
+
+
+# What one record's write came to. A record whose older record couldn't be
+# marked superseded is accepted all the same, since its own write came first.
+_AcceptResult = Literal["done", "not written", "predecessor unmarked"]
+
+
 def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool) -> None:
     """The accept, shared by the person's accept, its dry run, and the agent's.
 
     One body for the three, so every refusal the person's accept makes, the
     rehearsal and the agent's accept make too. A refusal added later reaches
-    all three without anyone remembering to copy it. `arch_accept_cmd`'s
+    all three without anyone remembering to copy it, as long as it goes in
+    `_check_accept` and not in `_write_accept`. `arch_accept_cmd`'s
     docstring explains each check, and `arch_agent_accept_cmd`'s says what the
     agent's path adds and skips.
     """
-    import difflib
-    import textwrap
-    from datetime import datetime, timezone
-
-    from rich.markup import escape
-
     from wfctl import arch as _arch
-    from wfctl import core
     from wfctl.evidence import prompted_host
 
     command = "wfctl arch agent-accept" if agent else "wfctl arch accept"
@@ -3408,8 +3425,69 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
     if not dry_run:
         _refuse_unprotected(command)
     agent_dir, repo_root, branch, _ = _resolve_context()
-    root = arch_root(repo_root)
-    records = _arch.load_records(root)
+    records = _arch.load_records(arch_root(repo_root))
+
+    slug = slug.strip()
+    if not slug:
+        console.print("[red]✗[/red] Name the record to accept.")
+        _list_promotable(records, repo_root, agent=agent)
+        raise typer.Exit(1)
+    record = next((r for r in records if r.slug == slug), None)
+    if record is None:
+        if not _suggest_record(slug, records):
+            _list_promotable(records, repo_root, agent=agent)
+        raise typer.Exit(1)
+
+    if agent:
+        _refuse_without_grant(agent_dir, record.slug)
+    checked = _check_accept(
+        record, records, repo_root, branch, agreed=agreed, dry_run=dry_run, agent=agent
+    )
+    if checked is None:
+        raise typer.Exit(1)
+    if dry_run:
+        _say_would_accept(checked)
+        return
+
+    # After every refusal above, because a dry run has to make each refusal the
+    # real run makes, and a dry run never reaches this line. The guard lets the
+    # agent's plain accept reach Claude Code's prompt, and this check refuses
+    # a host that shows none, such as one wfctl doesn't support (FR-024). It
+    # reads the variable Claude Code sets, which an agent could set by hand,
+    # so it stops a mistake rather than a deliberate bypass. A pseudo-terminal,
+    # such as one `script` provides, passes it too (research R-013).
+    if not agent and not _at_terminal() and not prompted_host():
+        console.print(
+            "[red]✗[/red] wfctl arch accept needs a person at an interactive terminal.\n"
+            "  An agent can check a record with wfctl arch check-accept.",
+            soft_wrap=True,
+        )
+        raise typer.Exit(1)
+    # The Log line claims only what wfctl saw: the command ran after a prompt.
+    citation = _arch.AGENT_ACCEPT if agent else (
+        (agreed or "").strip() or "approved at the permission prompt"
+    )
+    if _write_accept(checked, citation, repo_root, agent=agent) != "done":
+        raise typer.Exit(1)
+
+
+def _list_promotable(records: list[Record], repo_root: Path, *, agent: bool) -> None:
+    """Print what could be accepted, below the caller's own `✗` line.
+
+    Two callers reach it, no name at all and a name close to nothing, and each
+    owns its own first line. A shared headline was the first shape and it
+    printed two `✗` markers for one refusal, which reads as two failures.
+
+    Every caller exits 1, the empty backlog included. A caller that asked to
+    accept and accepted nothing has failed whatever the reason, and reporting
+    an empty backlog as success is green over a no-op, the reading `doctor`,
+    `verify` and `arch none` each refuse in their own way.
+    """
+    from rich.markup import escape
+
+    from wfctl import arch as _arch
+    from wfctl import core
+
     promotable = [r for r in records if _arch.acceptable(r, records)]
     if agent:
         # Only what the agent's accept could take, so the listing doesn't
@@ -3423,104 +3501,73 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
             and not _arch.person_accepted(r)
             and r.slug not in successors
         ]
-
-    def refuse_with_listing(headline: str) -> None:
-        """Print `headline`, then what could be accepted, and exit 1.
-
-        Two callers reach it — no slug at all, and a slug close to nothing — and
-        each owns its own first line. A shared headline was the first shape and it
-        printed two `✗` markers for one refusal, which reads as two failures.
-
-        Exit 1 in every branch, the empty backlog included. A caller that asked to
-        accept and accepted nothing has failed whatever the reason, and reporting
-        an empty backlog as success is green over a no-op — the reading `doctor`,
-        `verify` and `arch none` each refuse in their own way.
-        """
-        console.print(headline)
-        shown = promotable
-        unread = False
-        if agent:
-            base = _agent_trunk_base(repo_root)
-            names = core.names_in_tree(repo_root, base) if base else None
-            unread = names is None
-            # A record outside the repository is one the trunk check can't
-            # place, so the command refuses it and the listing leaves it out.
-            inside = [r for r in promotable if r.path.resolve().is_relative_to(repo_root.resolve())]
-            shown = [r for r in inside if names is None or r.path.name not in names]
-        if not shown and agent and any(_arch.acceptable(r, records) for r in records):
-            # Proposed records are there, and each one waits on the user, so
-            # "nothing is promotable" would tell an unattended run nothing waits.
-            console.print(
-                "  No record this branch adds is waiting for the agent's accept. The "
-                "proposed records here were on the trunk, or are ones the agent's accept "
-                "refuses, so the user accepts them.",
-                soft_wrap=True,
-            )
-            raise typer.Exit(1)
-        if not shown:
-            console.print(
-                "  Every record is already accepted or ended — nothing is promotable."
-            )
-            raise typer.Exit(1)
-        console.print("\n  [dim]Proposed, and promotable:[/dim]")
-        if unread:
-            console.print(
-                "  [dim]wfctl couldn't read the trunk, so this lists records it had too.[/dim]"
-            )
-        for r in shown:
-            console.print(f"    {escape(r.slug)}")
-        console.print(
-            "\n  wfctl arch agent-accept <slug>" if agent
-            else '\n  wfctl arch accept <slug> --agreed "<where the human agreed>"'
-        )
-        raise typer.Exit(1)
-
-    if not slug.strip():
-        refuse_with_listing("[red]✗[/red] Name the record to accept.")
-
-    slug = slug.strip()
-    record = next((r for r in records if r.slug == slug), None)
-    if record is None:
-        # A slug is a sentence with hyphens, so difflib's default ratio separates
-        # these well: a genuine typo scores high against one record and an
-        # unrelated slug scores low against all of them. The cutoff is written out
-        # rather than left implicit because it is the number this behaviour turns
-        # on, and with no match above it the promotable listing is a better answer
-        # than "no such record" alone.
-        near = difflib.get_close_matches(slug, [r.slug for r in records], n=3, cutoff=0.6)
-        if not near:
-            refuse_with_listing(f"[red]✗[/red] No record '{escape(slug)}'.")
-        console.print(
-            f"[red]✗[/red] No record '{escape(slug)}' — did you mean one of these?"
-        )
-        for candidate in near:
-            console.print(f"    {escape(candidate)}")
-        raise typer.Exit(1)
-
-    # An accepted record whose SVG changed takes the redraw path, which reruns
-    # every check below and signs off the new drawing with a `redrawn` Log line
-    # (FR-022). Every other record that isn't proposed is refused as before.
-    # An accepted record amended since its last agreement is accepted again
-    # (#838). That `accepted` line carries the drawing fingerprints too, so it
-    # signs off a changed drawing as well, and the redraw path isn't needed.
+    shown = promotable
+    unread = False
     if agent:
-        _refuse_without_grant(agent_dir, record.slug)
-        # Taken before any check, and compared again just before the write.
-        checked_drawings = _arch.drawing_fingerprints(record)
-    reaccept = _arch.needs_reaccept(record)
-    redraw = not reaccept and _arch.needs_redraw(record)
-    if record.status != "proposed" and not (redraw or reaccept):
-        console.print(_not_promotable(record))
-        raise typer.Exit(1)
-    if agent:
-        # The testing-policy check reads only the slug, so it comes before the
-        # trunk check that reads git, as it always has. The rest follow it.
-        blocker = _arch.agent_accept_blocker(record, records)
-        if blocker == "testing-policy":
-            _refuse_agent_blocker(record.slug, blocker)
-        _refuse_trunk_record(repo_root, branch, record.slug, record.path)
-        if blocker:
-            _refuse_agent_blocker(record.slug, blocker)
+        base = _agent_trunk_base(repo_root)
+        names = core.names_in_tree(repo_root, base) if base else None
+        unread = names is None
+        # A record outside the repository is one the trunk check can't
+        # place, so the command refuses it and the listing leaves it out.
+        inside = [r for r in promotable if r.path.resolve().is_relative_to(repo_root.resolve())]
+        shown = [r for r in inside if names is None or r.path.name not in names]
+    if not shown and agent and any(_arch.acceptable(r, records) for r in records):
+        # Proposed records are there, and each one waits on the user, so
+        # "nothing is promotable" would tell an unattended run nothing waits.
+        console.print(
+            "  No record this branch adds is waiting for the agent's accept. The "
+            "proposed records here were on the trunk, or are ones the agent's accept "
+            "refuses, so the user accepts them.",
+            soft_wrap=True,
+        )
+        return
+    if not shown:
+        console.print("  Every record is already accepted or ended — nothing is promotable.")
+        return
+    console.print("\n  [dim]Proposed, and promotable:[/dim]")
+    if unread:
+        console.print(
+            "  [dim]wfctl couldn't read the trunk, so this lists records it had too.[/dim]"
+        )
+    for r in shown:
+        console.print(f"    {escape(r.slug)}")
+    console.print(
+        "\n  wfctl arch agent-accept <slug>" if agent
+        else '\n  wfctl arch accept <slug> --agreed "<where the human agreed>"'
+    )
+
+
+def _suggest_record(slug: str, records: list[Record]) -> bool:
+    """Say no record is named `slug`, and suggest the closest ones.
+
+    False when no record is close, so the caller lists what could be accepted.
+    """
+    import difflib
+
+    from rich.markup import escape
+
+    # A slug is a sentence with hyphens, so difflib's default ratio separates
+    # these well: a genuine typo scores high against one record and an
+    # unrelated slug scores low against all of them. The cutoff is written out
+    # rather than left implicit because it is the number this behaviour turns
+    # on, and with no match above it the promotable listing is a better answer
+    # than "no such record" alone.
+    near = difflib.get_close_matches(slug, [r.slug for r in records], n=3, cutoff=0.6)
+    if not near:
+        console.print(f"[red]✗[/red] No record '{escape(slug)}'.")
+        return False
+    console.print(f"[red]✗[/red] No record '{escape(slug)}' — did you mean one of these?")
+    for candidate in near:
+        console.print(f"    {escape(candidate)}")
+    return True
+
+
+def _refuse_bad_citation(agreed: str | None, dry_run: bool) -> None:
+    """Exit 1 when `--agreed` is missing where it's required, or says nothing."""
+    from rich.markup import escape
+
+    from wfctl import arch as _arch
+    from wfctl.evidence import prompted_host
 
     # With no terminal under a host that asks first, the user's yes at the
     # prompt is the agreement, so the citation is optional there
@@ -3534,7 +3581,7 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
     given = agreed is not None
     agreed = agreed or ""
     prompted = not _at_terminal() and prompted_host()
-    if not agent and not agreed.strip() and not prompted and (given or not dry_run):
+    if not agreed.strip() and not prompted and (given or not dry_run):
         console.print(
             "[red]✗[/red] --agreed is required: say where the human agreed to this."
         )
@@ -3590,6 +3637,55 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
         )
         raise typer.Exit(1)
 
+
+def _check_accept(
+    record: Record,
+    records: list[Record],
+    repo_root: Path,
+    branch: str,
+    *,
+    agreed: str | None,
+    dry_run: bool,
+    agent: bool,
+) -> _CheckedAccept | None:
+    """Run every check the accept makes on `record`, printing what's wrong.
+
+    Writes nothing. Returns what `_write_accept` needs, or None when the record
+    can't be accepted. The agent's own checks exit instead, since the agent
+    names one record and has no other to go on to.
+    """
+    import textwrap
+
+    from rich.markup import escape
+
+    from wfctl import arch as _arch
+
+    # Taken before any check, and compared again just before the write.
+    drawings = _arch.drawing_fingerprints(record) if agent else ""
+    # An accepted record whose SVG changed takes the redraw path, which reruns
+    # every check below and signs off the new drawing with a `redrawn` Log line
+    # (FR-022). Every other record that isn't proposed is refused as before.
+    # An accepted record amended since its last agreement is accepted again
+    # (#838). That `accepted` line carries the drawing fingerprints too, so it
+    # signs off a changed drawing as well, and the redraw path isn't needed.
+    reaccept = _arch.needs_reaccept(record)
+    redraw = not reaccept and _arch.needs_redraw(record)
+    if record.status != "proposed" and not (redraw or reaccept):
+        console.print(_not_promotable(record))
+        return None
+    if agent:
+        # The testing-policy check reads only the slug, so it comes before the
+        # trunk check that reads git, as it always has. The rest follow it.
+        blocker = _arch.agent_accept_blocker(record, records)
+        if blocker == "testing-policy":
+            _refuse_agent_blocker(record.slug, blocker)
+        _refuse_trunk_record(repo_root, branch, record.slug, record.path)
+        if blocker:
+            _refuse_agent_blocker(record.slug, blocker)
+
+    if not agent:
+        _refuse_bad_citation(agreed, dry_run)
+
     # Checked here, before the write, so the reader never gets a traceback out
     # of `_set_status` for a gap this command can see in advance — and so the
     # wording is chosen by the console, per R-002, since three kinds of gap
@@ -3638,53 +3734,58 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
             console.print(escape(line), soft_wrap=True)
     if blockers or refusals:
         console.print(f"\n  {_arch_location(record.path, repo_root)}", soft_wrap=True)
-        raise typer.Exit(1)
+        return None
 
     # Printed after the record's refusals, so a refused record shows its
     # refusal alone: before the dry run returns, so `check-accept` puts the
     # note in front of the user before they're asked, and after the terminal
     # check on a real accept (#947).
     note = _arch.placement_note(record, repo_root)
+    return _CheckedAccept(record, redraw, reaccept, pred, note, drawings)
 
-    if dry_run:
-        if note:
-            console.print(f"ℹ {escape(note)}", soft_wrap=True)
-        outcome = (
-            "drawing would be signed off" if redraw
-            else "amendment would be accepted" if reaccept
-            else "would be accepted"
-        )
-        sep = ":" if redraw or reaccept else ""
-        console.print(
-            f"[green]✓[/green] {escape(record.slug)}{sep} {outcome} — dry run, nothing written."
-        )
-        if pred is not None and pred.kind == "mark":
-            console.print(f"  {escape(pred.message)}", soft_wrap=True)
-        elif pred is not None:
-            console.print(f"ℹ {escape(pred.message)}", soft_wrap=True)
-        return
 
-    # After every refusal above, because a dry run has to make each refusal the
-    # real run makes, and a dry run never reaches this line. The guard lets the
-    # agent's plain accept reach Claude Code's prompt, and this check refuses
-    # a host that shows none, such as one wfctl doesn't support (FR-024). It
-    # reads the variable Claude Code sets, which an agent could set by hand,
-    # so it stops a mistake rather than a deliberate bypass. A pseudo-terminal,
-    # such as one `script` provides, passes it too (research R-013).
-    if not agent and not _at_terminal() and not prompted:
-        console.print(
-            "[red]✗[/red] wfctl arch accept needs a person at an interactive terminal.\n"
-            "  An agent can check a record with wfctl arch check-accept.",
-            soft_wrap=True,
-        )
-        raise typer.Exit(1)
-    if note:
-        console.print(f"ℹ {escape(note)}", soft_wrap=True)
+def _say_would_accept(checked: _CheckedAccept) -> None:
+    """Print a dry run's lines for a record that passed every check."""
+    from rich.markup import escape
 
-    # The Log line claims only what wfctl saw: the command ran after a prompt.
-    citation = _arch.AGENT_ACCEPT if agent else (
-        agreed.strip() or "approved at the permission prompt"
+    record, pred = checked.record, checked.predecessor
+    redraw, reaccept = checked.redraw, checked.reaccept
+    if checked.note:
+        console.print(f"ℹ {escape(checked.note)}", soft_wrap=True)
+    outcome = (
+        "drawing would be signed off" if redraw
+        else "amendment would be accepted" if reaccept
+        else "would be accepted"
     )
+    sep = ":" if redraw or reaccept else ""
+    console.print(
+        f"[green]✓[/green] {escape(record.slug)}{sep} {outcome} — dry run, nothing written."
+    )
+    if pred is not None and pred.kind == "mark":
+        console.print(f"  {escape(pred.message)}", soft_wrap=True)
+    elif pred is not None:
+        console.print(f"ℹ {escape(pred.message)}", soft_wrap=True)
+
+
+def _write_accept(
+    checked: _CheckedAccept, citation: str, repo_root: Path, *, agent: bool
+) -> _AcceptResult:
+    """Accept a record `_check_accept` passed, and mark the one it supersedes.
+
+    Prints what it wrote, or why it wrote nothing. A new refusal belongs in
+    `_check_accept`, since the dry run never gets this far.
+    """
+    from datetime import datetime, timezone
+
+    from rich.markup import escape
+
+    from wfctl import arch as _arch
+
+    command = "wfctl arch agent-accept" if agent else "wfctl arch accept"
+    record, pred = checked.record, checked.predecessor
+    redraw, reaccept = checked.redraw, checked.reaccept
+    if checked.note:
+        console.print(f"ℹ {escape(checked.note)}", soft_wrap=True)
     # UTC, like every other timestamp wfctl writes (`session/_session.py`,
     # `_verify.py`, `_io.py`, `session/_archive.py`). The cost is named rather than hidden: a maintainer
     # west of UTC accepting late in the evening records tomorrow's date. A column
@@ -3707,13 +3808,13 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
                 "it, then run wfctl arch agent-accept again.",
                 soft_wrap=True,
             )
-            raise typer.Exit(1)
+            return "not written"
     # One read for both comparisons: `checked_text` is what the write is told
     # to expect, so the text compared here is the text that goes in force.
     # `record.body` was read with universal newlines, so CRLF is folded first.
     if agent and (
         checked_text.replace("\r\n", "\n").replace("\r", "\n") != record.body
-        or _arch.drawing_fingerprints(record) != checked_drawings
+        or _arch.drawing_fingerprints(record) != checked.drawings
     ):
         console.print(
             f"[red]✗[/red] {escape(record.slug)} changed while wfctl was checking it, so "
@@ -3721,7 +3822,7 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
             "record as it is now.",
             soft_wrap=True,
         )
-        raise typer.Exit(1)
+        return "not written"
     try:
         # The agent's write refuses unless the file still reads as checked,
         # in the same read the write uses (`_refuse_if_changed`).
@@ -3741,7 +3842,7 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
         # the sentence that says what to do.
         detail = str(e).replace(str(record.path), _arch_location(record.path, repo_root))
         console.print(f"[red]✗[/red] {escape(detail)}", soft_wrap=True)
-        raise typer.Exit(1) from None
+        return "not written"
     except (OSError, UnicodeDecodeError):
         # The write reads the record once more, and the file can move or stop
         # decoding in between. The write is atomic, so a failure leaves the
@@ -3752,7 +3853,7 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
             f"{command} again.",
             soft_wrap=True,
         )
-        raise typer.Exit(1) from None
+        return "not written"
 
     done = (
         "drawing signed off" if redraw
@@ -3769,10 +3870,10 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
     console.print(f"  [dim]Logged:[/dim] {escape(entry)}", soft_wrap=True)
 
     if pred is None:
-        return
+        return "done"
     if pred.kind == "leave" or pred.record is None:
         console.print(f"ℹ {escape(pred.message)}", soft_wrap=True)
-        return
+        return "done"
     old = pred.record
     note = f"by {record.slug}"
     try:
@@ -3795,12 +3896,13 @@ def _accept_record(slug: str, agreed: str | None, dry_run: bool, *, agent: bool)
         console.print(
             f"  {escape(_arch.format_log_line(date, 'superseded', note))}", soft_wrap=True
         )
-        raise typer.Exit(1) from None
+        return "predecessor unmarked"
     console.print(
         f"[green]✓[/green] {escape(old.slug)} is superseded by {escape(record.slug)}",
         soft_wrap=True,
     )
     console.print(f"  [dim]Logged:[/dim] {escape(old_entry)}", soft_wrap=True)
+    return "done"
 
 
 @arch_app.command("check-accept")
