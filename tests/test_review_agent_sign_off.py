@@ -35,6 +35,11 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
 
 _N = itertools.count()
+# The first line the cap refusal prints when the user has to decide.
+ASK = (
+    "  Before you mention this stop to the user, even beside another question, read each "
+    "commit listed below (using `git show`). Then tell them:"
+)
 NOTES = "refs/notes/wfctl-review"
 
 
@@ -772,9 +777,7 @@ def test_review_start_at_the_cap_asks_the_user_when_the_agent_cannot_sign(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_review_start_at_the_cap_names_an_unreadable_agent_sign_off_file(
@@ -793,8 +796,9 @@ def test_review_start_at_the_cap_names_an_unreadable_agent_sign_off_file(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1:3] == [
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to.",
+    lines = result.output.splitlines()
+    assert lines[1] == ASK
+    assert lines[-1:] == [
         f"  wfctl can't read {path}, and a person's sign-off doesn't rewrite it, so "
         "the agent can't sign off at the cap until the user deletes it.",
     ]
@@ -815,9 +819,7 @@ def test_review_start_at_the_cap_asks_the_user_after_a_last_round_blocker(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_review_start_at_the_cap_asks_the_user_while_a_last_round_is_open(
@@ -836,9 +838,7 @@ def test_review_start_at_the_cap_asks_the_user_while_a_last_round_is_open(
     result = run("review", "start", "code")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_review_start_at_the_cap_ignores_an_open_run_in_a_group_that_owes_nothing(
@@ -917,9 +917,7 @@ def test_review_start_at_the_cap_with_no_grant_asks_the_user_though_a_group_has_
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_review_start_at_the_cap_after_an_agent_sign_off_asks_the_user_though_a_group_has_rounds_left(
@@ -944,9 +942,7 @@ def test_review_start_at_the_cap_after_an_agent_sign_off_asks_the_user_though_a_
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_review_start_at_the_cap_runs_a_group_with_rounds_left_after_its_blocker(
@@ -1189,9 +1185,7 @@ def test_the_cap_line_asks_the_user_when_the_notes_wouldnt_count_the_sign_off(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_ci_names_no_agent_only_coverage_once_a_person_signs_the_same_commit(
@@ -1463,9 +1457,7 @@ def test_review_start_at_the_cap_asks_the_user_after_a_capped_groups_blocker(
     result = run("review", "start", "code")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK
 
 
 def test_status_wont_name_the_agents_sign_off_the_notes_wouldnt_count(
@@ -1573,6 +1565,4 @@ def test_the_cap_line_names_only_the_head_its_coverage_check_read(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[1] == (
-        "  Ask the user to sign off, and run `wfctl review sign-off` once they say to."
-    )
+    assert result.output.splitlines()[1] == ASK

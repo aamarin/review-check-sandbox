@@ -469,6 +469,72 @@ def unlisted(
     ))
 
 
+class Unlistable(_review.ReviewError):
+    """The commits CI would count can't be listed. `cause` is why."""
+
+    def __init__(self, cause: _review.ReviewError) -> None:
+        self.cause = cause
+        super().__init__(str(cause))
+
+
+def sign_off_scope(
+    repo_root: Path, agent_dir: Path, groups: Sequence[Group], head: str,
+    timeout: float | None = None, *, branch: str,
+) -> dict[str, tuple[str, ...]]:
+    """Every commit a person's ordinary sign-off at `head` would accept, for each
+    group in run order, oldest first.
+
+    `wfctl review sign-off` prints this list and the round cap message shows it
+    beforehand, so the user never approves fewer commits than the command
+    accepts (#1181).
+    """
+    last, local_sign_off, first_signed = _review.coverage_from_state(agent_dir, groups, agent=False)
+    pending = _review.unreviewed(
+        repo_root, groups, head, last, local_sign_off, first_signed, timeout, branch=branch,
+    )
+    # The commits CI would count as reviewed that no run listed, such as
+    # one only the local `main` has, are listed too. `review check` writes
+    # no note over them and points here, and a sign-off that never showed
+    # them would cover them in CI anyway. A commit the last sign-off here
+    # covers was listed when it was made, and is left out so a sign-off
+    # whose note write failed can still be repaired below.
+    signed_here = _review.present_tips(repo_root, local_sign_off, timeout)
+    # The first group's own sign-off covers its commits too, as it does in
+    # the `--group` form, so a commit that sign-off already showed isn't
+    # listed under the first group again.
+    first_here = _review.present_tips(repo_root, [*local_sign_off, *first_signed], timeout)
+    # Whether the first group reviewed is read from the notes CI reads, as
+    # the `--group` form does, since `review check` can complete a run and
+    # still refuse its note. A first-group sign-off saved here counts too,
+    # since a person approved it and only its note can be missing.
+    noted = (
+        coverage_from_notes(repo_root, head, groups, timeout, branch=branch, agent=False)
+        if any(g.first for g in groups) else None
+    )
+    for g in groups:
+        # A first group that has reviewed on the branch owes nothing after
+        # that review, and CI doesn't ask for those commits either
+        # (research R-007). The rule is asked directly rather than read
+        # from the group's absence in `pending`, since a branch with no
+        # commits of its own owes nothing locally while CI still counts
+        # every commit only the local `main` has.
+        if g.first and noted and _review.reviewed_on_branch(
+            repo_root, head, g.name, noted[0], noted[1], (*noted[2], *first_signed),
+            timeout, branch=branch, trunk=None,
+        ):
+            continue
+        try:
+            found = unlisted(repo_root, agent_dir, g.name, head, timeout, branch=branch).commits
+        except _review.ReviewError as e:
+            raise Unlistable(e) from e
+        shown = first_here if g.first else signed_here
+        extra = [c for c in found if not _review.is_under(repo_root, c, shown, timeout)]
+        if extra:
+            pending[g.name] = tuple(dict.fromkeys((*extra, *pending.get(g.name, ()))))
+    # In run order, since a group with only those commits was added last.
+    return {g.name: pending[g.name] for g in groups if g.name in pending}
+
+
 # --- writing and sending ---------------------------------------------------------
 
 
