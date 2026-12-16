@@ -12,7 +12,7 @@ import re
 import shlex
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import dropwhile, takewhile
 from pathlib import Path
 from typing import Literal
@@ -1909,6 +1909,23 @@ def supersede(record: Record, date: str, reason: str) -> str:
     statuses may be superseded is a question nothing has yet had to answer.
     """
     return _set_status(record, "superseded", date, reason)
+
+
+def as_superseded(record: Record, date: str, reason: str) -> Record:
+    """`record` as `supersede` would leave it, with nothing written.
+
+    For an accept of several records, which checks them all before it writes
+    any. A later check has to see what an earlier record's accept would do to
+    this one. It carries the `Log` line too, since `predecessor_outcome` takes
+    the successor's name from it. The body's own `status` line isn't changed,
+    because every reader takes the status from the field.
+
+    Raises where `_append_log` does. `predecessor_outcome` refuses both of those
+    cases first, so a record it says to mark never raises here.
+    """
+    lines = record.body.splitlines(keepends=True)
+    _append_log(lines, date, "superseded", reason)
+    return replace(record, status="superseded", body="".join(lines))
 
 
 def acceptable(record: Record, records: list[Record] | None = None) -> bool:

@@ -3314,20 +3314,27 @@ _DIAGRAM_KIND_BLURBS: dict[str, str] = {
 
 @arch_app.command("accept")
 def arch_accept_cmd(
-    slug: str = typer.Argument(
-        "", help="The record to accept. Omit to list what could be accepted."
+    slugs: list[str] = typer.Argument(
+        None, metavar="[RECORD]...",
+        help="The records to accept. Omit them to list what could be accepted.",
     ),
     yes: bool = typer.Option(
         False, "--yes",
-        help="Confirm that you agree to the record. Optional when Claude Code "
-        "asked you before the command ran.",
+        help="Confirm that you agree to every record named. Optional when Claude "
+        "Code asked you before the command ran.",
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run",
         help="Say what accepting would refuse, and write nothing. --yes is optional.",
     ),
 ) -> None:
-    """Accept a record: mark it in force, and record how you agreed.
+    """Accept records: mark each one in force, and record how you agreed.
+
+    Any number of records go in one command, so one approval covers them. Every
+    record is checked before any is written. If one fails its check, none is
+    accepted, since the user approved the set they named. The last line counts
+    the accepted records, so a run that stopped partway is easy to tell from
+    one that finished (#756).
 
     The transition `a-human-accepts-a-decision` gives a human. This command
     writes it down; it never decides that an agreement happened. Nothing wfctl
@@ -3372,7 +3379,7 @@ def arch_accept_cmd(
     person at a terminal or a host that asks first, and the dry run needs
     neither (FR-024).
     """
-    _accept_record(slug, yes, dry_run, agent=False)
+    _accept_records(slugs or [], yes, dry_run)
 
 
 @dataclass(frozen=True)
@@ -3398,55 +3405,48 @@ class _CheckedAccept:
 _AcceptResult = Literal["done", "not written", "predecessor unmarked"]
 
 
-def _accept_record(slug: str, yes: bool, dry_run: bool, *, agent: bool) -> None:
-    """The accept, shared by the person's accept, its dry run, and the agent's.
+def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
+    """The user's accept and its dry run, for every record `names` gives.
 
-    One body for the three, so every refusal the person's accept makes, the
-    rehearsal and the agent's accept make too. A refusal added later reaches
-    all three without anyone remembering to copy it, as long as it goes in
-    `_check_accept` and not in `_write_accept`. `arch_accept_cmd`'s
-    docstring explains each check, and `arch_agent_accept_cmd`'s says what the
-    agent's path adds and skips.
+    One body for the two, so the rehearsal makes every refusal the accept
+    makes. A refusal added later reaches both, and the agent's accept, as long
+    as it goes in `_check_accept` and not in `_write_accept`.
+    `arch_accept_cmd`'s docstring explains each check.
     """
+
     from wfctl import arch as _arch
     from wfctl.evidence import prompted_host
 
-    command = "wfctl arch agent-accept" if agent else "wfctl arch accept"
     # Before anything is read, so no other refusal hides that nothing would
-    # have asked the user. The agent's accept asks nobody and still runs this
-    # check, since a repo missing the `ask` rule for `wfctl auto-approve on`
-    # would let the agent grant itself the mode that accept trusts.
+    # have asked the user.
     if not dry_run:
-        _refuse_unprotected(command)
-    agent_dir, repo_root, branch, _ = _resolve_context()
-    records = _arch.load_records(arch_root(repo_root))
+        _refuse_unprotected("wfctl arch accept")
+    _, repo_root, branch, _ = _resolve_context()
+    root = arch_root(repo_root)
+    records = _arch.load_records(root)
 
-    slug = slug.strip()
-    if not slug:
+    # A name typed twice counts once, where it was first typed. Left in, the
+    # second one would fail its check, since the first accepted the record.
+    slugs = list(dict.fromkeys(name.strip() for name in names))
+    if not any(slugs):
         console.print("[red]✗[/red] Name the record to accept.")
-        _list_promotable(records, repo_root, agent=agent)
+        _list_promotable(records, repo_root, agent=False)
         raise typer.Exit(1)
     # Before any check, so a run that was never going to write doesn't print a
     # full set of results first. With no terminal, the flag isn't what's
     # missing, so that run goes on to the refusal below that says what is.
     at_terminal = _at_terminal()
-    if not agent and not dry_run and at_terminal and not yes:
+    if not dry_run and at_terminal and not yes:
         console.print("[red]✗[/red] Add --yes to accept:")
-        _say(f"  {_accept_command([slug])}")
-        raise typer.Exit(1)
-    record = next((r for r in records if r.slug == slug), None)
-    if record is None:
-        if not _suggest_record(slug, records):
-            _list_promotable(records, repo_root, agent=agent)
+        _say(f"  {_accept_command(slugs)}")
         raise typer.Exit(1)
 
-    if agent:
-        _refuse_without_grant(agent_dir, record.slug)
-    checked = _check_accept(record, records, repo_root, branch, agent=agent)
-    if checked is None:
+    passed = _check_every_accept(slugs, records, repo_root, branch, dry_run=dry_run)
+    if len(passed) < len(slugs):
+        if not dry_run:
+            console.print("Nothing was accepted.")
         raise typer.Exit(1)
     if dry_run:
-        _say_would_accept(checked)
         return
 
     # After every refusal above, because a dry run has to make each refusal the
@@ -3456,7 +3456,7 @@ def _accept_record(slug: str, yes: bool, dry_run: bool, *, agent: bool) -> None:
     # reads the variable Claude Code sets, which an agent could set by hand,
     # so it stops a mistake rather than a deliberate bypass. A pseudo-terminal,
     # such as one `script` provides, passes it too (research R-013).
-    if not agent and not at_terminal and not prompted_host():
+    if not at_terminal and not prompted_host():
         console.print(
             "[red]✗[/red] wfctl arch accept needs a person at an interactive terminal.\n"
             "  An agent can check a record with wfctl arch check-accept.",
@@ -3467,11 +3467,112 @@ def _accept_record(slug: str, yes: bool, dry_run: bool, *, agent: bool) -> None:
     # the user's own terminal can carry Claude Code's variable and no prompt
     # appeared there.
     citation = (
-        _arch.AGENT_ACCEPT if agent
-        else "confirmed with --yes at a terminal" if at_terminal
+        "confirmed with --yes at a terminal" if at_terminal
         else "approved at the permission prompt"
     )
-    if _write_accept(checked, citation, repo_root, agent=agent) != "done":
+    for checked in passed:
+        # Read again, since a write earlier in this run can have changed the
+        # older record, and its status decides whether it gets marked.
+        if checked.predecessor is not None:
+            checked = replace(
+                checked,
+                predecessor=_arch.predecessor_outcome(
+                    checked.record, _arch.load_records(root)
+                ),
+            )
+        if _write_accept(checked, citation, repo_root, agent=False) != "done":
+            raise typer.Exit(1)
+    console.print(f"{len(passed)} of {len(slugs)} accepted")
+
+
+def _check_every_accept(
+    slugs: list[str],
+    records: list[Record],
+    repo_root: Path,
+    branch: str,
+    *,
+    dry_run: bool,
+) -> list[_CheckedAccept]:
+    """Check each named record in order, and return the ones that passed.
+
+    Goes on after a failure, so one run shows the user every problem. Each
+    check reads the records as the names before it would leave them, so a
+    record and its successor get the answer two separate accepts would give.
+    A dry run prints each record that would be accepted as it goes.
+    """
+    from datetime import datetime, timezone
+
+    from rich.markup import escape
+
+    from wfctl import arch as _arch
+
+    named = {r.slug: r for r in records}
+    after = list(records)
+    successors: dict[str, str] = {}
+    passed = []
+    unlisted = False
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for slug in slugs:
+        record = named.get(slug)
+        if record is None:
+            unlisted |= not _suggest_record(slug, records)
+            continue
+        # Only a record that could be accepted on its own. One that's already
+        # accepted with nothing new to accept gets that answer from its check.
+        if slug in successors and (_arch.needs_reaccept(record) or _arch.needs_redraw(record)):
+            console.print(
+                f"[red]✗[/red] {escape(slug)} would already be superseded by "
+                f"{escape(successors[slug])}, which you named first.\n"
+                f"  Name {escape(slug)} before it, or leave it out.",
+                soft_wrap=True,
+            )
+            continue
+        checked = _check_accept(record, after, repo_root, branch, agent=False)
+        if checked is None:
+            continue
+        passed.append(checked)
+        if dry_run:
+            _say_would_accept(checked)
+        left = {slug: replace(record, status=_arch.IN_FORCE)}
+        pred = checked.predecessor
+        if pred is not None and pred.kind == "mark" and pred.record is not None:
+            left[pred.slug] = _arch.as_superseded(pred.record, today, f"by {slug}")
+            successors[pred.slug] = slug
+        after = [left.get(r.slug, r) for r in after]
+    if unlisted:
+        _list_promotable(records, repo_root, agent=False)
+    return passed
+
+
+def _agent_accept_record(slug: str) -> None:
+    """The agent's accept of one record, with the checks the user's accept makes.
+
+    `arch_agent_accept_cmd`'s docstring says what this path adds and skips.
+    """
+    from wfctl import arch as _arch
+
+    # The agent's accept asks nobody and still runs this check, since a repo
+    # missing the `ask` rule for `wfctl auto-approve on` would let the agent
+    # grant itself the mode this accept trusts.
+    _refuse_unprotected("wfctl arch agent-accept")
+    agent_dir, repo_root, branch, _ = _resolve_context()
+    records = _arch.load_records(arch_root(repo_root))
+
+    slug = slug.strip()
+    if not slug:
+        console.print("[red]✗[/red] Name the record to accept.")
+        _list_promotable(records, repo_root, agent=True)
+        raise typer.Exit(1)
+    record = next((r for r in records if r.slug == slug), None)
+    if record is None:
+        if not _suggest_record(slug, records):
+            _list_promotable(records, repo_root, agent=True)
+        raise typer.Exit(1)
+    _refuse_without_grant(agent_dir, record.slug)
+    checked = _check_accept(record, records, repo_root, branch, agent=True)
+    if checked is None or (
+        _write_accept(checked, _arch.AGENT_ACCEPT, repo_root, agent=True) != "done"
+    ):
         raise typer.Exit(1)
 
 
@@ -3844,16 +3945,18 @@ def _write_accept(
 
 @arch_app.command("check-accept")
 def arch_check_accept_cmd(
-    slug: str = typer.Argument("", help="The record to check."),
+    slugs: list[str] = typer.Argument(
+        None, metavar="[RECORD]...", help="The records to check."
+    ),
 ) -> None:
-    """Say what accepting a record would refuse, and write nothing.
+    """Say what accepting these records would refuse, and write nothing.
 
     Runs exactly what `wfctl arch accept --dry-run` runs. It's a command of its
     own because Claude Code's `ask` rule for the accept matches the dry run too,
     so an unattended run that checks a drawing would wait on a prompt nobody
     answers. This spelling sits outside every rule, so it never asks.
     """
-    _accept_record(slug, False, True, agent=False)
+    _accept_records(slugs or [], False, True)
 
 
 @arch_app.command("agent-accept")
@@ -3889,7 +3992,7 @@ def arch_agent_accept_cmd(
     refusal writes nothing and names `wfctl arch accept` as the user's way to
     accept the record.
     """
-    _accept_record(slug, False, False, agent=True)
+    _agent_accept_record(slug)
 
 
 def _refuse_without_grant(agent_dir: Path, slug: str) -> None:
