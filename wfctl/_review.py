@@ -206,12 +206,16 @@ class RoundCapReached(ReviewError):
     `old` is the rounds among them that an older wfctl recorded without a
     branch. The caller prints where they are, since the branch may have run no
     review and the count alone would look wrong.
+
+    `here` is how many of the rounds this branch has a record of, or None when it
+    has every one. The line then doesn't say they ran on this branch, since the
+    user may sign off on it without knowing another branch has findings.
     """
 
     def __init__(
         self, group: str, rounds: int, cap: int, since: str | None = None,
         earlier: Mapping[str, int] | None = None, place: CapPlace | None = None,
-        old: OldRounds | None = None,
+        old: OldRounds | None = None, here: int | None = None,
     ) -> None:
         self.place = place
         # The rounds among them that ran under each earlier name of the branch.
@@ -224,20 +228,23 @@ class RoundCapReached(ReviewError):
         # `rounds` is the count since the sign-off when `since` names one, so
         # the line says so. Otherwise a count that dropped from 3 to 0 at a
         # sign-off would read as a reset nobody explained.
-        where = f"since the sign-off at {since[:7]}" if since else "on this branch"
+        where = " on this branch" if here is None else ""
+        if since:
+            where = f" since the sign-off at {since[:7]}"
+        ran = "" if here is None else f", and this branch has a record of {here} of them"
         if cap == 0:
             message = f"review.rounds is 0, so {group} doesn't run on this branch"
         elif place is not None:
             message = place.line(group)
         elif rounds > cap:
             message = (
-                f"{group} has run {rounds} rounds {where}, "
-                f"more than the {cap} review.rounds allows"
+                f"{group} has run {rounds} rounds{where}, "
+                f"more than the {cap} review.rounds allows{ran}"
             )
         else:
             message = (
-                f"{group} has run {rounds} of {cap} rounds {where}, "
-                "the most review.rounds allows"
+                f"{group} has run {rounds} of {cap} rounds{where}, "
+                f"the most review.rounds allows{ran}"
             )
         super().__init__(message)
 
@@ -1613,9 +1620,12 @@ def start(
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
                 place = ledger.place(repo_root, issue, group.name, stands, head)
                 recorded = ledger.signed.rounds if ledger.signed else None
+                here = None
+                if ledger.ran_elsewhere(group.name, stands):
+                    here = ledger.runs_here(group.name, stands)
                 raise RoundCapReached(
                     group.name, rounds, limit, since, stands.earlier, place,
-                    _old_rounds_in_window(recorded, group.name),
+                    _old_rounds_in_window(recorded, group.name), here,
                 )
             alone = next(
                 (
