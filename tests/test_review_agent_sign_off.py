@@ -15,6 +15,7 @@ import pytest
 from tests.test_review import commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST, run
 from wfctl import _review, _review_notes, evidence
+from wfctl.core import _paths
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -420,6 +421,59 @@ def test_a_second_agent_sign_off_waits_for_the_user(tmp_path: Path, repo: Path) 
         f"✗ auto-approve already signed off at {first[:7]} since the user's last sign-off.",
         STOP.format(tip[:7]),
     ]
+
+
+def test_a_new_delivery_keeps_an_earlier_blocker_in_the_agents_way(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch, terminal: None,
+) -> None:
+    """C53 of #1207. Opening a delivery accepts nothing, so a blocker the first
+    group reported in delivery 1 still needs the user after delivery 2's rounds
+    are used. The user's sign-off decides about it."""
+    monkeypatch.delenv("WFCTL_STATE_DIR")
+    push_to_main(tmp_path, repo, "wfctl.json", RABBIT_FIRST)
+    git(repo, "merge", "-q", "--ff-only", "origin/main")
+    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True)
+    commit(repo, f"round-{next(_N)}")
+    round_of(repo, "rabbit", {"r1": "BLOCKER: the count is wrong"})
+    rounds(repo, 4)
+    evidence.open_delivery(repo, "637-x", 2)
+    rounds(repo, 4)
+    tip = fix(repo)
+
+    result = sign(tip)
+
+    assert result.exit_code == 1
+    assert "✗ rabbit run 001: r1 reports a blocker:" in result.output
+
+    assert run("review", "sign-off", input=f"{tip[:7]}\n").exit_code == 0
+    rounds(repo, 4)
+    assert sign(fix(repo)).exit_code == 0
+
+
+def test_rounds_added_while_the_agent_signs_off_stop_it(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C60 of #1207. The user just gave the delivery more rounds, so the review
+    isn't over and the agent can't end it."""
+    monkeypatch.delenv("WFCTL_STATE_DIR")
+    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True)
+    rounds(repo, 4)
+    tip = fix(repo)
+    real = _review_notes.agent_sign_off_counts
+
+    def add_after_the_checks(*args: object, **kwargs: object) -> object:
+        found = real(*args, **kwargs)  # type: ignore[arg-type]
+        evidence.add_rounds(repo, "637-x", 1, 2)
+        return found
+
+    monkeypatch.setattr(_review_notes, "agent_sign_off_counts", add_after_the_checks)
+
+    result = sign(tip)
+
+    assert result.exit_code == 1, result.output
+    assert "✗ security has run 4 of 6 rounds" in result.output
+    assert "Nothing written." in result.output
+    assert _review.agent_signed_off(_paths.resolve_agent_dir(repo, "637-x")) is None
 
 
 def test_review_start_still_refuses_after_an_agent_sign_off(

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
-from tests.test_review import commit, git, push_to_main, report, review_repo
+from tests.test_review import agent_signs, commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
 
 
@@ -200,13 +200,11 @@ def test_start_past_a_lowered_cap_with_a_sign_off_says_so_in_the_same_words(
 
 
 def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_together(
-    tmp_path: Path, repo: Path,
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The person's sign-off and the agent's sit on two lines a clean merge
     joins, so neither covers every commit alone. The line names both rather
     than saying one of them covers it all (code review c2, run 018)."""
-    from wfctl import _review
-
     base = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "branch", "--show-current")
     person = commit(repo, "a")
@@ -214,7 +212,7 @@ def test_start_at_the_cap_names_both_sign_offs_when_they_cover_the_range_togethe
     start_rounds(4)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
-    _review.agent_sign_off(tmp_path / "state", agent, person)
+    agent_signs(monkeypatch, tmp_path / "state", agent, person)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
 
@@ -1239,7 +1237,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     assert _review.rounds_in_window(tmp_path / "state", "security") == 1
 
 
-def test_sign_off_with_anything_else_typed_writes_nothing(
+def test_sign_off_with_anything_else_typed_records_no_sign_off(
     tmp_path: Path, repo: Path, terminal: None,
 ) -> None:
     """An `y` or a stray Enter isn't a decision about these commits."""
@@ -1248,7 +1246,7 @@ def test_sign_off_with_anything_else_typed_writes_nothing(
     result = run("review", "sign-off", input="y\n")
 
     assert result.exit_code == 1
-    assert result.output.splitlines()[-1].endswith("✗ not signed off; nothing written")
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
     assert not (tmp_path / "state" / "reviews" / "sign-off.json").exists()
 
 
@@ -2177,7 +2175,7 @@ def test_sign_off_at_a_terminal_still_asks_with_claudecode_set(
     result = run("review", "sign-off", input="y\n")
 
     assert result.exit_code == 1
-    assert "✗ not signed off; nothing written" in result.output
+    assert result.output.splitlines()[-1].endswith("✗ not signed off")
 
 
 def test_sign_off_under_claude_code_without_head_refuses_and_names_the_sha(

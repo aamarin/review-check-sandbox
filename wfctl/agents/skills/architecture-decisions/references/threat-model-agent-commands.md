@@ -3,8 +3,8 @@
 Read this guide when the control reads a command an agent runs or text an agent
 writes, and decides from that text whether to let the action through. In wfctl,
 that covers the worktree guard's refusals and the text checks in front of the
-person-only commands, `wfctl arch accept`, `wfctl review sign-off`, and `wfctl
-arch approve-imports`. It adds the
+person-only commands, `wfctl arch accept`, `wfctl review sign-off`, `wfctl
+review authorize`, and `wfctl arch approve-imports`. It adds the
 prompts for step 2 and the principles for step 3 of
 [`threat-model.md`](threat-model.md), which you've already read.
 

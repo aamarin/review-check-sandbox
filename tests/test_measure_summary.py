@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from wfctl.evidence._measure import _records as rec
-from wfctl.evidence._measure import _sources, _summary
+from wfctl.evidence._measure import _render, _sources, _summary
 
 T = "2026-12-10T01:{:02d}:00Z"
 
@@ -169,6 +169,52 @@ def test_the_outcome_lists_what_wfctl_recorded() -> None:
     assert [v["verdict"] for v in outcome["verdicts"]] == ["changes"]
     assert [s["by"] for s in outcome["sign_offs"]] == ["person", "person", "agent"]
     assert outcome["pr"] == {"value": 12, "availability": "measured"}
+
+
+def test_the_outcome_lists_each_authorization_with_its_reason(tmp_path: Path) -> None:
+    """C33 for #1207. The reasons show why one delivery wasn't enough, so this is
+    the one typed reason the records keep. Both were approved in the same second,
+    and each still appears once when the events are read again."""
+    typed = [
+        event(3, "review-authorize", authorization=1, delivery=2, added=0, reason="next | story",
+              approved="prompt", counts={"code": 4}, earlier={"1-old": {"code": 4}}, branch="7-measured"),
+        event(3, "review-authorize", authorization=2, delivery=2, added=3, reason="two\nlines",
+              approved="terminal", counts={"code": 8}, branch="7-measured"),
+        event(4, "sign-off", reason="the secret plan")]
+    path = tmp_path / "measurement-records.jsonl"
+    rec.write_records(path, make(enrollment(), *_sources.event_records(typed)))
+    records = rec.merge(rec.read_records(path), _sources.event_records(typed))
+
+    summary = _summary.summarize(records)
+
+    assert summary["outcome"].get("authorizations") == [
+        {"ts": T.format(3), "delivery": 2, "added": 0, "reason": "next | story", "approved": "prompt"},
+        {"ts": T.format(3), "delivery": 2, "added": 3, "reason": "two\nlines", "approved": "terminal"}]
+    report = _render.render(summary)
+    assert f"| {T.format(3)} | 2 | opened | next \\| story | prompt |" in report
+    assert f"| {T.format(3)} | 2 | 3 | two lines | terminal |" in report
+    assert "secret plan" not in str(records.by_id) + report
+
+
+def test_an_authorization_run_again_after_a_failed_save_is_listed_once() -> None:
+    """The log is written before the record, so a failed save leaves an event whose
+    number the next run uses again. Two issues can each have a number 1."""
+    events = _sources.event_records([
+        event(3, "review-authorize", issue="7", authorization=1, delivery=1, added=2, reason="failed"),
+        event(4, "review-authorize", issue="7", authorization=1, delivery=2, added=0, reason="saved"),
+        event(5, "review-authorize", issue="8", authorization=1, delivery=1, added=1, reason="other")])
+
+    outcome = _summary.summarize(make(enrollment(), *events))["outcome"]
+
+    assert [a["reason"] for a in outcome["authorizations"]] == ["saved", "other"]
+
+
+def test_a_branch_with_no_authorization_reports_none() -> None:
+    """C33. Most branches have none, and the report doesn't add an empty table."""
+    summary = _summary.summarize(make(enrollment(), extraction()))
+
+    assert summary["outcome"].get("authorizations") == []
+    assert "More review" not in _render.render(summary)
 
 
 def test_no_record_holds_a_command_or_a_reason_someone_typed() -> None:

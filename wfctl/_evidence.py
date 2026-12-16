@@ -24,7 +24,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from wfctl import (
@@ -2782,6 +2782,16 @@ REVIEW_CAPPED_REMEDY = (
 )
 
 
+def ask_at_cap(
+    place: _review.CapPlace | None, pending: Mapping[str, tuple[str, ...]],
+) -> str:
+    """The question for the user at the cap, and the commits no review covers."""
+    commits = _review.commits_to_accept(pending)
+    if place is None:
+        return f"{REVIEW_CAPPED_REMEDY}\n{commits}"
+    return f"{place.choices}\n  Commits no review covers:\n{commits}"
+
+
 def full_verify(ev: Evidence) -> Assessment:
     """One full run at HEAD before the PR, or an open PR and a light pass
     (`light-verify-between-review-rounds`, `open-pr-ends-local-full-verify`).
@@ -2901,7 +2911,8 @@ def _capped_remedy(coverage: _review.HeadCoverage) -> str:
     """
     if first := _first_capped_alone(coverage):
         return f"  {_review.first_sign_off_hint(first)}"
-    return f"{REVIEW_CAPPED_REMEDY}\n{_review.commits_to_accept(coverage.pending)}"
+    # Every place offers the same choices, since the delivery is the issue's.
+    return ask_at_cap(next(iter(coverage.places.values()), None), coverage.pending)
 
 
 def _first_capped_alone(coverage: _review.HeadCoverage) -> str | None:
@@ -2929,7 +2940,7 @@ def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
     capped = (
-        f"{groups} {used} {coverage.cap} review rounds; auto-approve ends the review "
+        f"{groups} {used} {coverage.limit or coverage.cap} review rounds; auto-approve ends the review "
         "with wfctl review agent-sign-off"
     )
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
@@ -2942,7 +2953,10 @@ def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
     if coverage.cap == 0:
         return "review.rounds is 0, so a person has to sign off"
     groups = ", ".join(coverage.capped)
-    if len(coverage.capped) == 1:
+    if coverage.places:
+        said = "; ".join(place.line(group) for group, place in coverage.places.items())
+        reason = f"{said}, so a person has to decide what happens next"
+    elif len(coverage.capped) == 1:
         reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
     else:
         reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
