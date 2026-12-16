@@ -261,8 +261,9 @@ question the next id, since an `answered:` line closes a question by id.
 A person's answer that changes nothing the plan shows, such as deferring the
 question to an issue, is recorded here too, one line per question: `- <id>
 answered: <person> deferred to #<n> (<where they said it>)`. The id is the
-`Escalations` entry, the `Implementation` row, the item in this section, or the
-testing review finding (`TR`) that the answer closes. An exemption outside the
+`Escalations` entry, the `Implementation` row, the item in this section, the
+plan review finding (`PR`) that an item in `plan.md` names, or the testing
+review finding (`TR`) that the answer closes. An exemption outside the
 policy closes only once the plan cites the maintainer's accepted record, as the
 testing policy requires. A record doesn't close it while the last `accepted`
 line in its `Log` is the agent's, which reads `by the agent under auto-approve,

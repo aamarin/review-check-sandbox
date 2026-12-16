@@ -48,7 +48,16 @@ the maintainer can answer it.
 When the maintainer answers during this step, record the answer in both files:
 under the item in `plan.md`, and as an `answered:` line under `Open
 clarifications` in `test-plan.md`. In each one, quote the maintainer's words, and
-say who gave the answer and where. If an
+say who gave the answer and where. The
+`answered:` line has this form:
+
+`- <id> answered: <person>: "<their words>" (<where, with the date>)`
+
+The ID is the `Escalations` entry the item points to, or the finding's ID when
+it points to none. Never write it under `Escalations`, since the testing review
+reads that section and would be out of date. For the place, name something a
+later reader can find, such as an issue comment or "the conversation on
+2026-12-16", and never "this session". If an
 escalation has no item in `plan.md`, write only its `answered:` line. Once the
 answer is recorded under the item, run `/plan-review`, which reads the answer,
 and then `/speckit.tasks` again.

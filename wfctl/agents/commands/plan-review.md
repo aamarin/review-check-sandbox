@@ -54,8 +54,9 @@ from this table:
 | --- | --- |
 | `in_progress` or `done`, annotation `no scan file`, `scan file has no verdict`, or `scan file has no coverage rows` | scan |
 | `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER either waits on a person or has a `rejected` entry at the current `plan.md` identity, and no undecided MAJOR is open | none: name the rejected BLOCKERs and who each waiting one waits on, as section 3 says, write nothing, and stop without handing back |
-| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, waits on a person, or has a counting `rejected` entry, and either (a) an open BLOCKER neither waits on a person nor has a `rejected` entry at the current `plan.md` identity, or (b) an undecided MAJOR is open | revise |
+| `in_progress`, annotation `N BLOCKER findings open`, every checked input row matches its file now, every open BLOCKER that cites `test-plan.md` also cites `plan.md`, waits on a person, or has a counting `rejected` entry, no open BLOCKER's `Waits on` line has its recorded answer, and either (a) an open BLOCKER neither waits on a person nor has a `rejected` entry at the current `plan.md` identity, or (b) an undecided MAJOR is open | revise |
 | `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER that neither waits on a person nor has a counting `rejected` entry cites `test-plan.md` and not `plan.md` | review |
+| `in_progress`, annotation `N BLOCKER findings open`, and an open BLOCKER whose `Waits on` line has its recorded answer has no counting `rejected` entry | review |
 | `in_progress`, annotation `N BLOCKER findings open`, and a checked input row does not match its file now | review |
 | `in_progress` with no annotation, or with `no review recorded`, `the review records no plan.md identity`, `stale; plan.md changed since the review`, or `the review records no BLOCKER count` | review |
 | `done` with no annotation, every checked input row matches its file now, no testing review is owed, and no undecided MAJOR is open | none: say nothing changed since the last review, write nothing, and hand back |
@@ -338,10 +339,11 @@ section 8 after a review run.
    and run `/test-planning` with that finding's ID for the test plan's half. An undecided MAJOR that cites
    `test-plan.md` and not `plan.md` goes to `/test-planning` with that
    finding's ID, and this run edits `plan.md` for none of it, except its
-   "Open for the maintainer" item when the finding needs a decision only the
-   maintainer makes, such as one whose `Decides` names the maintainer. Add the
-   item before running `/test-planning`, so the test plan records the edited
-   `plan.md`.
+   reassessment and its "Open for the maintainer" item. It needs a
+   reassessment when the count calls for one, and an item when the finding
+   needs a decision only the maintainer makes, such as one whose `Decides`
+   names the maintainer. Add both before running `/test-planning`, so the test
+   plan records the edited `plan.md`.
 4. Do not run `setup-plan.sh`, and do not run `/speckit.plan`. `setup-plan.sh`
    copies the plan template over `plan.md`, which deletes the plan this run is
    revising.
@@ -349,7 +351,7 @@ section 8 after a review run.
    `spec.md` that contradicts a design record, is one this run cannot fix. Leave
    it, and say which finding it is, where its fix belongs, and that a person
    fixes it there and runs `/plan-review` again, which then reviews because an
-   input changed. An open BLOCKER with a `Waits on` line is another
+   input changed. An open BLOCKER that waits on a person is another
    finding this run can't fix. Leave it, and say who it waits on.
 6. Do not review the edit. A fix makes the pass read stale, and the next run
    reviews it with the method, in a fresh context where the host allows one
@@ -374,8 +376,9 @@ prints decides what to do next:
 3. **Exit 1:** the count is unknown, and the command names what's missing. Make
    no fix, and write no reassessment yet. If it says the report has no saved
    round, record the report and count again. Otherwise, recover what's missing,
-   such as a round file `wfctl store specs` pushed, or follow "When the count
-   is unknown" below.
+   such as by putting back a round file that was moved, or follow "When the
+   count is unknown" below. If `wfctl store specs` pushed the file, the
+   maintainer can restore it from the spec store.
 
 Record each fix as soon as it's made, as *Record each round's findings* says,
 before counting the next finding. Never fix two findings of one rule in one
@@ -419,8 +422,8 @@ it, since `wfctl review findings` saves no other round while it's there. If it's
 moved out of the folder, do both of these in the same step, since wfctl can give
 its number to the next round:
 
-1. First, add `- Lost round: <n>` directly under `## Reassessment` in `plan.md`.
-   It stays there unless the file is restored.
+1. First, add `- Lost round: <n>` directly under `## Reassessment` in `plan.md`,
+   adding that section at the end of the file if it has none. The line stays there unless the file is restored.
 2. In the same file, delete every `- Round:` line that names that round.
 
 wfctl keeps the decisions already in a round while its file exists. If the
@@ -504,18 +507,18 @@ only the maintainer can make into one, whatever the approval mode:
    grades it a BLOCKER, and the pipeline holds on wfctl's BLOCKER count.
 3. Never answer an item, edit `plan.md` to make one moot, or run `wfctl step
    sign-off` to clear its BLOCKER, with auto-approve on or off. A revise run
-   leaves such a BLOCKER, as step 5 says. Once these items and rejected
-   BLOCKERs are the only open BLOCKERs and no undecided MAJOR is open, section
-   1's stop row matches, and the run names the items that wait on the
-   maintainer.
+   leaves such a BLOCKER, as step 5 says. Once every open
+   BLOCKER waits on a person or is rejected and no undecided MAJOR is open,
+   section 1's stop row matches, and the run names who each one waits on.
 4. When the maintainer answers, whichever session hears it records the answer
    under the item, with who gave it and where, such as the conversation or an
    issue comment. An issue comment counts only when the maintainer's own
    account posted it, since anyone can comment on a public tracker. The answer
-   stays valid in every later session, as `/speckit.tasks` says. If the
-   item points to an `Escalations` entry, add its `answered:` line under the
-   test plan's `Open clarifications` too, since the testing review and
-   `opening-a-change` read only that. `/speckit.tasks` accepts an answered item
+   stays valid in every later session, as `/speckit.tasks` says. Add its
+   `answered:` line under the test plan's `Open clarifications` too, in the
+   form `/speckit.tasks` shows, since the testing review and
+   `opening-a-change` read only that. If the item points to an `Escalations`
+   entry, the line carries that entry's ID, and otherwise the finding's. `/speckit.tasks` accepts an answered item
    too. The next review reads the answer, and a revise run applies it, since the MAJOR the
    item names is undecided again.
 
@@ -570,7 +573,8 @@ fixed:
 3. The reassessment holds only the finding IDs, the `- Round:` line, the choice,
    and a line saying the maintainer has the five answers.
 4. The maintainer's answer, whether under the item or on the test plan's
-   `answered:` line, says only that it was answered, by whom, and where.
+   `answered:` line, says only that it was answered, by whom, and where, and that the
+   maintainer has the outcome.
 
 Give the maintainer everything left out in the conversation. A session that
 finds such an answer and wasn't in that conversation asks the maintainer for it
@@ -669,7 +673,7 @@ The method names no pipeline, so the review run supplies these to it:
    makes no plan copy. Write the scan file section with the verdict
    `inconclusive`, naming the missing input, and stop. This exit, section 6's
    stop when this session wrote the test plan and no reviewer could start, and
-   the stop on BLOCKERs that wait on the maintainer (sections 1 and 3) are the
+   the stop on BLOCKERs that wait on a person (sections 1 and 3) are the
    three that don't hand back.
 6. The testing reviewer writes the test plan's `Assessment` section, as
    `.agents/skills/testing-review/SKILL.md` says, and this review doesn't. A
@@ -718,12 +722,13 @@ answers the approval table. A finding is settled when one of these is true:
 
 1. This report's round record gives it `applied` or `accepted`.
 2. The handoff has a counting `deferred` or `rejected` line for it.
-3. It waits on a person: it has a `Waits on` line, an unanswered "Open for the
+3. It waits on a person: it has a `Waits on` line with no recorded answer, an unanswered "Open for the
    maintainer" item names it, or section 3's step 5 leaves it to a person. Say who
    it waits on.
 
 A BLOCKER with a `stands` entry isn't settled until a fix made after that ruling
-is recorded.
+is recorded. A BLOCKER whose answer is recorded no longer waits, so apply the
+answer and record the fix.
 
 Check each finding before fixing it, since a changed input or an earlier run may
 have fixed it already. If one did, record that and don't fix it again. A finding
