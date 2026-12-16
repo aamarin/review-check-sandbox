@@ -10,6 +10,7 @@ that order, so code that goes by the loaded order fails.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -590,15 +591,21 @@ def test_an_older_record_that_cant_be_marked_stops_the_run(
     assert _files(root)["another.md"] == before["another.md"]
 
 
+@pytest.mark.parametrize("raised", ["refusal", "system-error"])
 def test_the_older_records_path_prints_as_it_is(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch, raised: str,
 ) -> None:
     """The user opens this file to add the line by hand. Escaped twice, the
-    path would print as `docs/\\[wip]`, a folder that doesn't exist."""
+    path would print as `docs/\\[wip]`, a folder that doesn't exist. A system
+    error names the temporary file too, which is gone by the time they read it."""
     root = _arch_root(agent_dir, monkeypatch, name="[wip]")
     old = _record(root, "old", "accepted", log=_ACCEPTED)
     _record(root, "new", supersedes="old")
-    _on_replace(monkeypatch, "old", error=ValueError(f"{old}: held open"))
+    error = (
+        ValueError(f"{old}: held open") if raised == "refusal"
+        else OSError(errno.EPERM, "held open", str(root / "tmpx.tmp"), None, str(old))
+    )
+    _on_replace(monkeypatch, "old", error=error)
 
     result = _accept("new", "--yes")
 
