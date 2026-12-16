@@ -279,13 +279,16 @@ def test_an_approval_that_isnt_json_grants_nothing_and_crashes_nothing(
 # --- the same branch keeps its approvals ------------------------------------------
 
 
-@pytest.mark.parametrize("change", ["rebase", "restart", "add the worktree again"])
+@pytest.mark.parametrize("change", [
+    "rebase", "restart", "add the worktree again", "commit", "amend the approved commit",
+    "collect garbage",
+])
 def test_a_branch_keeps_its_own_approvals(
-    shared_worktrees: types.SimpleNamespace, terminal: None, tmp_path: Path, change: str,
+    worktrees: types.SimpleNamespace, terminal: None, tmp_path: Path, change: str,
 ) -> None:
     """C37. A check that asked again after any of these would stop an unattended
     run halfway."""
-    found, path = shared_worktrees, shared_worktrees.paths[BRANCH]
+    found, path = worktrees, worktrees.paths[BRANCH]
     ok(found, BRANCH, "auto-approve", "on")
     use_the_rounds(found)
     sign_off(found)
@@ -294,6 +297,12 @@ def test_a_branch_keeps_its_own_approvals(
         git(path, "rebase", "-q", "origin/main")
     elif change == "restart":
         ok(found, BRANCH, "start")
+    elif change == "commit":
+        commit(path, "one more")
+    elif change == "amend the approved commit":
+        git(path, "commit", "-q", "--amend", "-m", "reworded")
+    elif change == "collect garbage":
+        git(found.repo, "gc", "-q")
     else:
         git(found.repo, "worktree", "remove", "--force", str(path))
         git(found.repo, "worktree", "add", "-q", str(path), BRANCH)
@@ -301,6 +310,196 @@ def test_a_branch_keeps_its_own_approvals(
 
     assert auto_approve(found) is True
     assert "round 1 of 4" in ok(found, BRANCH, "review", "start", "code")
+
+
+# --- a branch put in another's place (`approvals-need-branch-history`) ------------
+
+
+def drop_worktree(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    """Git refuses to replace a branch that's checked out."""
+    git(found.repo, "worktree", "remove", "--force", str(found.paths[branch]))
+
+
+def put_in_place(found: types.SimpleNamespace, how: str) -> None:
+    """Put `22-bbb` in the place of `11-aaa`, in the worktree of `22-bbb`, with a
+    commit nobody reviewed."""
+    drop_worktree(found)
+    there = found.paths["22-bbb"]
+    git(there, "branch", how, "22-bbb", BRANCH)
+    git(there, "switch", "-q", BRANCH)
+    commit(there, "later")
+
+
+def approve_everything(found: types.SimpleNamespace) -> None:
+    """Auto-approve, every round used, and a sign-off that opens four more."""
+    ok(found, BRANCH, "auto-approve", "on")
+    use_the_rounds(found)
+    sign_off(found)
+
+
+def no_approval_counts(found: types.SimpleNamespace, where: str = BRANCH) -> None:
+    """Auto-approve is off, the rounds already used are still used, and the agent
+    can't sign off."""
+    assert auto_approve(found, where) is False
+    refused_at_the_cap(found, where)
+    head = git(found.paths[where], "rev-parse", "HEAD")
+    assert found.run(where, "review", "agent-sign-off", "--head", head).exit_code == 1
+
+
+@pytest.mark.parametrize("first", [None, "22-bbb", BRANCH])
+@pytest.mark.parametrize("how", ["-M", "-C"])
+def test_a_branch_forced_over_another_gets_none_of_its_approvals(
+    worktrees: types.SimpleNamespace, terminal: None, how: str, first: str | None,
+) -> None:
+    """E9 and E10. Git keeps the replaced branch's settings, and so its ID. When
+    both branches have one, git keeps both and reads the later line, so the test
+    saves them in each order."""
+    if first == "22-bbb":
+        ok(worktrees, "22-bbb", "auto-approve", "on")
+    approve_everything(worktrees)
+    if first == BRANCH:
+        ok(worktrees, "22-bbb", "auto-approve", "on")
+
+    put_in_place(worktrees, how)
+
+    no_approval_counts(worktrees, "22-bbb")
+
+
+@pytest.mark.parametrize("how", ["-M", "-C"])
+def test_a_branch_forced_over_another_brings_the_rounds_it_used(
+    worktrees: types.SimpleNamespace, how: str,
+) -> None:
+    """The replaced branch never ran a review. Its approval not counting can't be
+    a way for `22-bbb` to start again at round 1."""
+    ok(worktrees, BRANCH, "auto-approve", "on")
+    use_the_rounds(worktrees, "22-bbb")
+
+    put_in_place(worktrees, how)
+
+    no_approval_counts(worktrees, "22-bbb")
+
+
+def test_approving_a_replaced_branch_brings_back_no_earlier_approval(
+    worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """The user turns auto-approve on for the branch there now. With the old ID
+    saved again, the old sign-off would open its rounds too."""
+    approve_everything(worktrees)
+    put_in_place(worktrees, "-M")
+
+    ok(worktrees, "22-bbb", "auto-approve", "on")
+
+    assert auto_approve(worktrees, "22-bbb") is True
+    refused_at_the_cap(worktrees, "22-bbb")
+
+
+@pytest.mark.parametrize("how", ["deleted by reference", "copied away and back"])
+def test_a_branch_made_again_with_the_old_settings_gets_no_approval(
+    worktrees: types.SimpleNamespace, terminal: None, how: str,
+) -> None:
+    """E7 and E8. Both leave the old ID in git's settings for the new branch."""
+    approve_everything(worktrees)
+    path = worktrees.paths[BRANCH]
+    drop_worktree(worktrees)
+    if how == "deleted by reference":
+        git(worktrees.repo, "update-ref", "-d", f"refs/heads/{BRANCH}")
+        git(worktrees.repo, "branch", BRANCH, worktrees.head)
+    else:
+        git(worktrees.repo, "branch", "-c", BRANCH, "11-tmp")
+        git(worktrees.repo, "branch", "-M", "11-tmp", BRANCH)
+    git(worktrees.repo, "worktree", "add", "-q", str(path), BRANCH)
+    commit(path, "later")
+
+    no_approval_counts(worktrees)
+
+
+def forget_history(found: types.SimpleNamespace, branch: str = BRANCH) -> None:
+    git(found.repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now",
+        f"refs/heads/{branch}")
+
+
+def test_an_approval_stops_counting_when_gits_history_is_missing(
+    worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """E11. Nothing then shows that this is the branch the user approved. The
+    sign-off still covers the commit it names."""
+    approve_everything(worktrees)
+    forget_history(worktrees)
+
+    assert worktrees.head not in owed(worktrees)
+    assert auto_approve(worktrees) is False
+    commit(worktrees.paths[BRANCH], "later")
+    no_approval_counts(worktrees)
+
+
+def test_a_branch_with_no_history_gets_no_approval_until_it_has_some(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """An approval saved here could never be checked. The user has to hear why, and
+    the next commit writes an entry."""
+    found = shared_worktrees
+    use_the_rounds(found)
+    forget_history(found)
+
+    result = found.run(BRANCH, "auto-approve", "on")
+    said = sign_off(found)
+
+    assert result.exit_code == 1, result.output
+    assert "git has no history for 11-aaa" in result.output
+    assert "⚠ This sign-off covers its commits but opens no more review rounds: " in said
+    assert "git has no history for 11-aaa" in said
+    assert found.head not in owed(found)
+    commit(found.paths[BRANCH], "later")
+    refused_at_the_cap(found)
+    ok(found, BRANCH, "auto-approve", "on")
+    assert auto_approve(found) is True
+
+
+def test_an_id_copied_to_the_new_branch_grants_nothing(
+    shared_worktrees: types.SimpleNamespace, terminal: None,
+) -> None:
+    """The whole setting is copied, so only the branch's history tells the two
+    branches apart."""
+    found = shared_worktrees
+    approve_everything(found)
+    key = f"branch.{BRANCH}.wfctl-id"
+    old = git(found.repo, "config", "--local", key)
+    recreate(found)
+    git(found.repo, "config", "--local", key, old)
+    commit(found.paths[BRANCH], "later")
+
+    no_approval_counts(found)
+
+
+def test_a_new_approval_outlives_the_entry_an_older_one_saved(
+    shared_worktrees: types.SimpleNamespace,
+) -> None:
+    """Git deletes old entries. Turning auto-approve on again has to save the
+    newest one, or it would stop counting when the first one goes."""
+    found = shared_worktrees
+    ok(found, BRANCH, "auto-approve", "on")
+    commit(found.paths[BRANCH], "later")
+    ok(found, BRANCH, "auto-approve", "on")
+    while len(git(found.repo, "reflog", "show", "--format=%H", BRANCH).splitlines()) > 1:
+        git(found.repo, "reflog", "delete", f"{BRANCH}@{{1}}")
+
+    assert auto_approve(found) is True
+
+
+def test_a_branch_reset_to_anothers_commits_keeps_its_approval_and_its_used_rounds(
+    worktrees: types.SimpleNamespace,
+) -> None:
+    """E12, an accepted limit. Git records a reset the way it records ordinary work,
+    so the approval stays. The test pins what still holds: no used round comes
+    back, and the new commit still needs a review."""
+    other = commit(worktrees.paths["22-bbb"], "other")
+    ok(worktrees, BRANCH, "auto-approve", "on")
+    use_the_rounds(worktrees)
+    git(worktrees.paths[BRANCH], "reset", "-q", "--hard", other)
+
+    assert auto_approve(worktrees) is True
+    refused_at_the_cap(worktrees)
+    assert other in owed(worktrees)
 
 
 def test_auto_approve_from_the_creation_hook_counts_for_the_new_branch(

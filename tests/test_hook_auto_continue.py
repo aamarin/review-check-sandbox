@@ -521,9 +521,10 @@ def test_a_cwd_outside_any_repository_lets_the_stop_through(tmp_path: Path) -> N
     assert _run(tmp_path, _no_status) is None
 
 
+@pytest.mark.parametrize("lookup", ["wfctl-id", "reflog show"])
 def test_an_id_lookup_that_hangs_lets_the_stop_through_and_says_so(
     repo: types.SimpleNamespace, tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, lookup: str,
 ) -> None:
     """C48 of #1212 [O37]. The hook reads the branch's ID at every reply end. Git
     stuck there would hold the session, and reading that as "off" in silence would
@@ -531,7 +532,7 @@ def test_an_id_lookup_that_hangs_lets_the_stop_through_and_says_so(
     can't pass on another git call's failure."""
     tools = tmp_path_factory.mktemp("tools")
     (tools / "git").write_text(
-        '#!/bin/sh\ncase "$*" in *wfctl-id*) exec sleep 30;; esac\n'
+        f'#!/bin/sh\ncase "$*" in *"{lookup}"*) exec sleep 30;; esac\n'
         f'exec "{shutil.which("git")}" "$@"\n'
     )
     (tools / "git").chmod(0o755)
@@ -541,7 +542,7 @@ def test_an_id_lookup_that_hangs_lets_the_stop_through_and_says_so(
     out = _run(repo.repo_root, _status(_payload()))
 
     assert out == {"systemMessage": (
-        "Stopped: the auto-continue hook couldn't read this branch's git settings "
+        "Stopped: the auto-continue hook couldn't read this branch's ID from git "
         "within 2 seconds."
     )}
     assert time.monotonic() - before < 10

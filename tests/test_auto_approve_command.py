@@ -495,7 +495,7 @@ def _save_approvals(storyctl_dir: types.SimpleNamespace, reason: str) -> None:
 
 
 @pytest.mark.parametrize("reason, why", [
-    ("earlier-branch", "it was turned on for an earlier branch with this name"),
+    ("earlier-branch", "git doesn't show that this is the branch it was turned on for"),
     ("no-branch-id", "it was turned on before wfctl recorded which branch it was for"),
 ])
 def test_the_bare_command_says_why_a_saved_grant_doesnt_count(
@@ -511,8 +511,8 @@ def test_the_bare_command_says_why_a_saved_grant_doesnt_count(
 
 
 @pytest.mark.parametrize("reason, grant, sign_off", [
-    ("earlier-branch", "it was turned on for an earlier branch with this name",
-     "it was for an earlier branch with this name"),
+    ("earlier-branch", "git doesn't show that this is the branch it was turned on for",
+     "git doesn't show that this is the branch it was for"),
     ("no-branch-id", "it was turned on before wfctl recorded which branch it was for",
      "it doesn't record which branch it was for"),
 ])
