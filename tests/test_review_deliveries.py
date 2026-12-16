@@ -750,7 +750,7 @@ def test_an_older_wfctl_still_finds_the_names_and_fields_it_reads(repo: Path) ->
     assert signed["rounds"] == {"security": 1}
     assert set(ran) == {
         "group", "skill", "run", "base", "head", "commits", "reviewers", "started_at",
-        "completed_at", "method",
+        "completed_at", "method", "round",
     }
 
 

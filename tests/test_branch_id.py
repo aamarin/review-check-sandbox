@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import git_repo
+from tests.conftest import BRANCH_ID, git_repo
 from tests.test_review import commit, git, push_to_main
 from wfctl import _review, _review_notes
 from wfctl.cli import app
@@ -622,3 +622,24 @@ def test_two_first_approvals_on_one_branch_save_one_id(
     assert saved_id(found.repo) is not None
     assert set(grants) == {saved_id(found.repo)}
     assert auto_approve(found) is True
+
+
+@pytest.mark.parametrize("named", [None, "another"], ids=["no ID", "another branch's ID"])
+def test_a_sign_off_for_another_branch_still_ends_the_rounds_the_user_added(
+    tmp_path: Path, named: str | None,
+) -> None:
+    """Rounds the user added to a delivery end at the next sign-off. Ignoring that
+    here brought ended rounds back. The sign-off doesn't show that this branch's
+    count is complete, though, so a doubt about older rounds stays."""
+    signed = tmp_path / "reviews" / "sign-off.json"
+    signed.parent.mkdir(parents=True)
+    signed.write_text(json.dumps({
+        "sha": "abc", "at": "x", "rounds": {"code": 2}, "authorization": 2,
+        "earlier": {"637-old": {"code": 2}}, **({"branch_id": named} if named else {}),
+    }))
+
+    found = _review.read_sign_off(tmp_path, BRANCH_ID)
+
+    assert found is not None
+    assert (found.sha, found.rounds, found.authorization) == ("abc", None, 2)
+    assert not found.earlier and not found.in_tally
