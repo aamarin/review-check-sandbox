@@ -31,7 +31,7 @@ import shlex
 import shutil
 import subprocess
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
@@ -196,26 +196,64 @@ class CapPlace:
         ))
 
 
+@dataclass(frozen=True)
+class CountPlace:
+    """Where a group at the cap stands on a branch with no delivery, as `CapPlace`
+    says it for one with a delivery.
+
+    `review start`, status, and the agent's sign-off all print `line` for a shared
+    `WFCTL_STATE_DIR`, so none of them can leave out what another says. `used` can
+    be more than `limit`, since the trunk can lower the cap after the rounds ran.
+    `here` is how many of the rounds this branch has a record of. When that isn't
+    every one, the line doesn't say they ran on this branch, since the user may
+    sign off on it without knowing that another branch has findings.
+    """
+
+    used: int
+    limit: int
+    here: int
+    since: str | None = None
+
+    @property
+    def agent_can_read(self) -> bool:
+        """Whether this branch ran every round, for the reason `CapPlace` gives."""
+        return self.here >= self.used
+
+    def line(self, group: str) -> str:
+        # The count starts again at a sign-off, so the line names it. Otherwise a
+        # count that dropped from 3 to 0 would read as a reset nobody explained.
+        where = " on this branch" if self.agent_can_read else ""
+        if self.since:
+            where = f" since the sign-off at {self.since[:7]}"
+        ran = "" if self.agent_can_read else f", and this branch has a record of {self.here} of them"
+        if self.used > self.limit:
+            return (
+                f"{group} has run {self.used} rounds{where}, "
+                f"more than the {self.limit} review.rounds allows{ran}"
+            )
+        return (
+            f"{group} has run {self.used} of {self.limit} rounds{where}, "
+            f"the most review.rounds allows{ran}"
+        )
+
+
 class RoundCapReached(ReviewError):
     """A group has used the rounds `review.rounds` allows, and a commit is left
     that no sign-off covers.
 
     The first line follows the count and the cap, so a lowered cap and a cap of
-    0 don't read as "run 4 of 3". A branch with a delivery gets `place`'s line.
+    0 don't read as "run 4 of 3". A branch with a delivery gets `place`'s line, and
+    a branch in a shared folder gets `shared`'s.
 
     `old` is the rounds among them that an older wfctl recorded without a
     branch. The caller prints where they are, since the branch may have run no
     review and the count alone would look wrong.
-
-    `here` is how many of the rounds this branch has a record of, or None when it
-    has every one. The line then doesn't say they ran on this branch, since the
-    user may sign off on it without knowing another branch has findings.
     """
 
     def __init__(
         self, group: str, rounds: int, cap: int, since: str | None = None,
         earlier: Mapping[str, int] | None = None, place: CapPlace | None = None,
-        old: OldRounds | None = None, here: int | None = None,
+        old: OldRounds | None = None, shared: CountPlace | None = None,
     ) -> None:
         self.place = place
         # The rounds among them that ran under each earlier name of the branch.
@@ -225,27 +263,12 @@ class RoundCapReached(ReviewError):
         self.cap = cap
         self.since = since
         self.old = old
-        # `rounds` is the count since the sign-off when `since` names one, so
-        # the line says so. Otherwise a count that dropped from 3 to 0 at a
-        # sign-off would read as a reset nobody explained.
-        where = " on this branch" if here is None else ""
-        if since:
-            where = f" since the sign-off at {since[:7]}"
-        ran = "" if here is None else f", and this branch has a record of {here} of them"
         if cap == 0:
             message = f"review.rounds is 0, so {group} doesn't run on this branch"
         elif place is not None:
             message = place.line(group)
-        elif rounds > cap:
-            message = (
-                f"{group} has run {rounds} rounds{where}, "
-                f"more than the {cap} review.rounds allows{ran}"
-            )
         else:
-            message = (
-                f"{group} has run {rounds} of {cap} rounds{where}, "
-                f"the most review.rounds allows{ran}"
-            )
+            message = (shared or CountPlace(rounds, cap, rounds, since)).line(group)
         super().__init__(message)
 
 
@@ -1509,6 +1532,22 @@ def _start_lock(agent_dir: Path, group: str) -> Iterator[None]:
         os.close(fd)
 
 
+def round_lock(
+    agent_dir: Path, rounds_dir: Path, issue: _deliveries.Issue | None,
+) -> AbstractContextManager[None]:
+    """Hold the lock on the folder that counts the issue's rounds, so two branches
+    on one issue take turns.
+
+    A shared `WFCTL_STATE_DIR` keeps no delivery record, so `issue` is None there,
+    while its branches still share one count. A lock taken only with an issue let
+    two of them both start the last round. A branch that names no issue counts in
+    its own folder, where `_start_lock` is enough.
+    """
+    if issue is not None:
+        return _deliveries.issue_lock(issue)
+    return nullcontext() if rounds_dir == agent_dir else _deliveries.folder_lock(rounds_dir)
+
+
 def _naming(branch: str | None) -> dict[str, str]:
     """The `branch` field of an event, left out when the caller gave none.
 
@@ -1594,9 +1633,7 @@ def start(
         group.reviewers, which or shutil.which, commands_ref,
     )
     issue = _deliveries.issue_of(repo_root, branch, timeout=timeout) if rounds_dir else None
-    with _start_lock(agent_dir, group.name), (
-        _deliveries.issue_lock(issue) if issue else nullcontext()
-    ):
+    with _start_lock(agent_dir, group.name), round_lock(agent_dir, tally_dir, issue):
         ledger = round_ledger(repo_root, branch, agent_dir, tally_dir, issue, timeout)
         stands = ledger.standing(group.name, cap)
         rounds, limit, delivery = stands.used, stands.limit, ledger.delivery
@@ -1623,7 +1660,7 @@ def start(
                 raise RoundCapReached(
                     group.name, rounds, limit, since, stands.earlier, place,
                     _old_rounds_in_window(recorded, group.name),
-                    ledger.recorded_here(group.name, stands),
+                    ledger.shared_place(group.name, stands),
                 )
             alone = next(
                 (
@@ -2032,14 +2069,14 @@ class RoundLedger:
                 continue
         return sum(1 for n in numbers if _is_count(n) and stands.start < n <= stands.count)
 
-    def recorded_here(self, group: str, stands: _deliveries.Standing) -> int | None:
-        """How many of the rounds `stands` counts this branch has a record of in a
-        shared `WFCTL_STATE_DIR`, or None when it has every one or the folder isn't
-        shared. `review start` and status both give this number at the cap."""
+    def shared_place(self, group: str, stands: _deliveries.Standing) -> CountPlace | None:
+        """What to tell the user about `group` at the cap in a shared
+        `WFCTL_STATE_DIR`, or None when the folder isn't shared."""
         if core.unattributed_state_dir() is None:
             return None
-        here = self.runs_here(group, stands)
-        return None if here >= stands.used else here
+        return CountPlace(
+            stands.used, stands.limit, self.runs_here(group, stands), self.since(group),
+        )
 
     def ran_elsewhere(self, group: str, stands: _deliveries.Standing) -> str:
         """Why the agent can't sign off on `group` in a shared `WFCTL_STATE_DIR`,
@@ -2051,13 +2088,8 @@ class RoundLedger:
         a round from an older wfctl names no branch, so either may hold a blocker
         the agent can't see.
         """
-        here = self.recorded_here(group, stands)
-        if here is None:
-            return ""
-        return (
-            f"{group} has used {stands.used} of {stands.limit} rounds, "
-            f"and {here} of them ran on this branch"
-        )
+        place = self.shared_place(group, stands)
+        return "" if place is None or place.agent_can_read else place.line(group)
 
     def _why_rounds_may_be_missing(self, repo_root: Path, group: str) -> str:
         """Why the count may leave out rounds another branch ran, or "".
@@ -2703,8 +2735,8 @@ class HeadCoverage:
     line and the choices `review start` gives. It's empty for a branch with no
     delivery. `accepts` is every commit a person's sign-off would accept, read
     only once a group is capped, and `accepts_error` is why it couldn't be read.
-    `here` holds each capped group whose rounds another branch may have run in a
-    shared folder, with how many of them this branch has a record of.
+    `shared` holds each capped group's place in a shared folder, where `places` is
+    empty, and is empty when the folder isn't shared.
     """
 
     pending: dict[str, tuple[str, ...]]
@@ -2722,7 +2754,7 @@ class HeadCoverage:
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     accepts: Mapping[str, tuple[str, ...]] | None = None
     accepts_error: str | None = None
-    here: Mapping[str, int] = field(default_factory=dict)
+    shared: Mapping[str, CountPlace] = field(default_factory=dict)
 
 
 def pending_at_head(
@@ -2776,8 +2808,9 @@ def pending_at_head(
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
         # The same goes for a capped group with rounds this branch may not have run.
-        elsewhere = bool(stands.here) or not all(
-            place.agent_can_read for place in stands.places.values()
+        elsewhere = not (
+            all(place.agent_can_read for place in stands.places.values())
+            and all(place.agent_can_read for place in stands.shared.values())
         )
         may_sign = (
             bool(capped) and cap is not None and not past_a_rename and not elsewhere
@@ -2830,7 +2863,7 @@ def pending_at_head(
         limit=stands.limit, places=stands.places,
         agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
         agent_sign_off_unreadable=unreadable, accepts=accepts, accepts_error=accepts_error,
-        here=stands.here,
+        shared=stands.shared,
     )
 
 
@@ -2922,9 +2955,8 @@ class _AtCap:
     `groups` have started as many rounds as they may, and `places` holds each
     one's place in the delivery. `limit` is the cap with the rounds the user added.
     `past_a_rename` says the branch has runs under an earlier name that the person
-    hasn't accepted. `here` holds each capped group whose rounds another branch may
-    have run in a shared folder, where `places` is empty, with how many of them this
-    branch has a record of. `lines` is what the agent's sign-off would write on the
+    hasn't accepted. `shared` holds each one's place in a shared folder, where
+    `places` is empty. `lines` is what the agent's sign-off would write on the
     tip before its own line.
     """
 
@@ -2933,7 +2965,7 @@ class _AtCap:
     groups: tuple[str, ...] = ()
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     past_a_rename: bool = False
-    here: Mapping[str, int] = field(default_factory=dict)
+    shared: Mapping[str, CountPlace] = field(default_factory=dict)
     lines: tuple[str, ...] = ()
 
 
@@ -2972,12 +3004,13 @@ def _at_cap(
         if (place := ledger.place(repo_root, issue, g, standings[g], head)) is not None
     }
     limit = max(stands.limit for stands in standings.values())
-    here = {
-        g: n for g in capped if (n := ledger.recorded_here(g, standings[g])) is not None
+    shared = {
+        g: counted for g in capped
+        if (counted := ledger.shared_place(g, standings[g])) is not None
     }
     return _AtCap(
         cap, limit, capped, places, bool(ledger.unaccepted_names()),
-        here, ledger.agent_lines(issue),
+        shared, ledger.agent_lines(issue),
     )
 
 

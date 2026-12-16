@@ -17,7 +17,7 @@ import json
 import os
 import re
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -254,10 +254,15 @@ def runs_still_counted(
 # --- the record -----------------------------------------------------------------------
 
 
-@contextmanager
-def issue_lock(issue: Issue) -> Iterator[None]:
+def issue_lock(issue: Issue) -> AbstractContextManager[None]:
     """Hold `deliveries.lock` in the issue's folder while a round starts or a
-    delivery changes, so each round belongs to exactly one delivery.
+    delivery changes, so each round belongs to exactly one delivery."""
+    return folder_lock(issue.folder)
+
+
+@contextmanager
+def folder_lock(folder: Path) -> Iterator[None]:
+    """Hold `deliveries.lock` in `folder`, which counts an issue's rounds.
 
     A start takes its group's lock first and then this one. Nothing takes them
     in the other order, so two commands can't wait on each other. `fcntl.flock`
@@ -266,8 +271,8 @@ def issue_lock(issue: Issue) -> Iterator[None]:
     # Imported here because `fcntl` is POSIX only.
     import fcntl
 
-    issue.folder.mkdir(parents=True, exist_ok=True)
-    fd = os.open(issue.folder / "deliveries.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / "deliveries.lock", os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield

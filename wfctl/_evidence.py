@@ -2985,14 +2985,20 @@ def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
     """
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
-    capped = (
-        f"{groups} {used} {coverage.limit or coverage.cap} review rounds; auto-approve ends the review "
-        "with wfctl review agent-sign-off"
+    said = _shared_lines(coverage) or (
+        f"{groups} {used} {coverage.limit or coverage.cap} review rounds"
     )
+    capped = f"{said}; auto-approve ends the review with wfctl review agent-sign-off"
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
     if not left:
         return capped
     return f"{_review_display(replace(coverage, pending=left))}; then {capped}"
+
+
+def _shared_lines(coverage: _review.HeadCoverage) -> str:
+    """Each capped group's line in a shared `WFCTL_STATE_DIR`, or "" when the
+    folder isn't shared. `review start` prints the same line."""
+    return "; ".join(place.line(group) for group, place in coverage.shared.items())
 
 
 def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
@@ -3002,21 +3008,12 @@ def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
     if coverage.places:
         said = "; ".join(place.line(group) for group, place in coverage.places.items())
         reason = f"{said}, so a person has to decide what happens next"
+    elif coverage.shared:
+        reason = f"{_shared_lines(coverage)}, so a person has to sign off"
     elif len(coverage.capped) == 1:
-        here = "".join(
-            f", and this branch has a record of {n} of them" for n in coverage.here.values()
-        )
-        reason = (
-            f"{groups} has used its {coverage.cap} review rounds{here}, so a person has to sign off"
-        )
+        reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
     else:
-        # Each group has its own rounds, so the line names the group each number is for.
-        here = " and ".join(f"{n} of them for {group}" for group, n in coverage.here.items())
-        here = here and f", and this branch has a record of {here}"
-        reason = (
-            f"{groups} have used their {coverage.cap} review rounds{here}, "
-            "so a person has to sign off"
-        )
+        reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
     # A person's sign-off doesn't rewrite the file, so without this the user
     # signs off at every cap and never hears why the agent couldn't. It holds
     # only where `review start`'s cap line names it: with auto-approve off or

@@ -7,7 +7,6 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -9785,8 +9784,10 @@ def review_sign_off_cmd(
                 # The user can move an older wfctl's rounds out of the folder after
                 # this. The tally has to hold them too, or the count drops below the
                 # saved one, and the group gets a second window when it catches up.
-                for group, count in rounds.items():
-                    _review.bring_tally_up(resolve_round_dir(repo_root, branch), group, count)
+                rounds_dir = resolve_round_dir(repo_root, branch)
+                with _review.round_lock(agent_dir, rounds_dir, None):
+                    for group, count in rounds.items():
+                        _review.bring_tally_up(rounds_dir, group, count)
             try:
                 own_id = ensure_branch_id(repo_root, branch)
             except BranchIdError as e:
@@ -10064,7 +10065,6 @@ def review_agent_sign_off_cmd(
     from wfctl.evidence import (
         auto_approve,
         holding_mode,
-        issue_lock,
         issue_of,
         newest_is_grant,
         revoked,
@@ -10251,9 +10251,9 @@ def review_agent_sign_off_cmd(
     # takes no lock, so the tip read only narrows that window: a commit made
     # after it isn't covered, since the sign-off names `head`.
     #
-    # The issue's lock is inside it, since `review authorize` takes that one to
+    # The round lock is inside it, since `review authorize` takes that one to
     # add rounds. Every command that takes both takes them in this order.
-    with holding_mode(agent_dir), issue_lock(issue) if issue else nullcontext():
+    with holding_mode(agent_dir), _review.round_lock(agent_dir, rounds_dir, issue):
         own_id = _branch_id(repo_root, branch)
         if not (auto_approve(agent_dir, own_id) and newest_is_grant(agent_dir, own_id)):
             refuse(
