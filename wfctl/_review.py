@@ -1620,12 +1620,10 @@ def start(
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
                 place = ledger.place(repo_root, issue, group.name, stands, head)
                 recorded = ledger.signed.rounds if ledger.signed else None
-                here = None
-                if ledger.ran_elsewhere(group.name, stands):
-                    here = ledger.runs_here(group.name, stands)
                 raise RoundCapReached(
                     group.name, rounds, limit, since, stands.earlier, place,
-                    _old_rounds_in_window(recorded, group.name), here,
+                    _old_rounds_in_window(recorded, group.name),
+                    ledger.recorded_here(group.name, stands),
                 )
             alone = next(
                 (
@@ -2034,6 +2032,15 @@ class RoundLedger:
                 continue
         return sum(1 for n in numbers if _is_count(n) and stands.start < n <= stands.count)
 
+    def recorded_here(self, group: str, stands: _deliveries.Standing) -> int | None:
+        """How many of the rounds `stands` counts this branch has a record of in a
+        shared `WFCTL_STATE_DIR`, or None when it has every one or the folder isn't
+        shared. `review start` and status both give this number at the cap."""
+        if core.unattributed_state_dir() is None:
+            return None
+        here = self.runs_here(group, stands)
+        return None if here >= stands.used else here
+
     def ran_elsewhere(self, group: str, stands: _deliveries.Standing) -> str:
         """Why the agent can't sign off on `group` in a shared `WFCTL_STATE_DIR`,
         or "" when this branch ran every round `stands` counts.
@@ -2044,10 +2051,8 @@ class RoundLedger:
         a round from an older wfctl names no branch, so either may hold a blocker
         the agent can't see.
         """
-        if core.unattributed_state_dir() is None:
-            return ""
-        here = self.runs_here(group, stands)
-        if here >= stands.used:
+        here = self.recorded_here(group, stands)
+        if here is None:
             return ""
         return (
             f"{group} has used {stands.used} of {stands.limit} rounds, "
@@ -2698,6 +2703,8 @@ class HeadCoverage:
     line and the choices `review start` gives. It's empty for a branch with no
     delivery. `accepts` is every commit a person's sign-off would accept, read
     only once a group is capped, and `accepts_error` is why it couldn't be read.
+    `here` holds each capped group whose rounds another branch may have run in a
+    shared folder, with how many of them this branch has a record of.
     """
 
     pending: dict[str, tuple[str, ...]]
@@ -2715,6 +2722,7 @@ class HeadCoverage:
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     accepts: Mapping[str, tuple[str, ...]] | None = None
     accepts_error: str | None = None
+    here: Mapping[str, int] = field(default_factory=dict)
 
 
 def pending_at_head(
@@ -2768,7 +2776,7 @@ def pending_at_head(
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
         # The same goes for a capped group with rounds this branch may not have run.
-        elsewhere = stands.ran_elsewhere or not all(
+        elsewhere = bool(stands.here) or not all(
             place.agent_can_read for place in stands.places.values()
         )
         may_sign = (
@@ -2822,6 +2830,7 @@ def pending_at_head(
         limit=stands.limit, places=stands.places,
         agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
         agent_sign_off_unreadable=unreadable, accepts=accepts, accepts_error=accepts_error,
+        here=stands.here,
     )
 
 
@@ -2913,9 +2922,10 @@ class _AtCap:
     `groups` have started as many rounds as they may, and `places` holds each
     one's place in the delivery. `limit` is the cap with the rounds the user added.
     `past_a_rename` says the branch has runs under an earlier name that the person
-    hasn't accepted. `ran_elsewhere` says another branch may have run some of a capped
-    group's rounds in a shared folder, where `places` is empty. `lines` is what the
-    agent's sign-off would write on the tip before its own line.
+    hasn't accepted. `here` holds each capped group whose rounds another branch may
+    have run in a shared folder, where `places` is empty, with how many of them this
+    branch has a record of. `lines` is what the agent's sign-off would write on the
+    tip before its own line.
     """
 
     cap: int | None = None
@@ -2923,7 +2933,7 @@ class _AtCap:
     groups: tuple[str, ...] = ()
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     past_a_rename: bool = False
-    ran_elsewhere: bool = False
+    here: Mapping[str, int] = field(default_factory=dict)
     lines: tuple[str, ...] = ()
 
 
@@ -2962,9 +2972,12 @@ def _at_cap(
         if (place := ledger.place(repo_root, issue, g, standings[g], head)) is not None
     }
     limit = max(stands.limit for stands in standings.values())
+    here = {
+        g: n for g in capped if (n := ledger.recorded_here(g, standings[g])) is not None
+    }
     return _AtCap(
         cap, limit, capped, places, bool(ledger.unaccepted_names()),
-        any(ledger.ran_elsewhere(g, standings[g]) for g in capped), ledger.agent_lines(issue),
+        here, ledger.agent_lines(issue),
     )
 
 

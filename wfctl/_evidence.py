@@ -3003,9 +3003,20 @@ def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
         said = "; ".join(place.line(group) for group, place in coverage.places.items())
         reason = f"{said}, so a person has to decide what happens next"
     elif len(coverage.capped) == 1:
-        reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
+        here = "".join(
+            f", and this branch has a record of {n} of them" for n in coverage.here.values()
+        )
+        reason = (
+            f"{groups} has used its {coverage.cap} review rounds{here}, so a person has to sign off"
+        )
     else:
-        reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
+        # Each group has its own rounds, so the line names the group each number is for.
+        here = " and ".join(f"{n} of them for {group}" for group, n in coverage.here.items())
+        here = here and f", and this branch has a record of {here}"
+        reason = (
+            f"{groups} have used their {coverage.cap} review rounds{here}, "
+            "so a person has to sign off"
+        )
     # A person's sign-off doesn't rewrite the file, so without this the user
     # signs off at every cap and never hears why the agent couldn't. It holds
     # only where `review start`'s cap line names it: with auto-approve off or
