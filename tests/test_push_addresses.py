@@ -565,6 +565,67 @@ def test_an_address_with_a_line_break_is_never_contacted(env: Env, broken: str) 
                 if {"ls-remote", "fetch", "push"} & set(line.split())]
 
 
+@pytest.mark.parametrize("rule", ["insteadOf", "pushInsteadOf"])
+@pytest.mark.parametrize("broken", ["\r", "\v"])
+def test_a_rewrite_rule_with_a_line_break_is_never_contacted(
+    env: Env, rule: str, broken: str,
+) -> None:
+    """A rule can add a token from a file saved on Windows, which ends in a
+    carriage return. Python read that as a line feed, so the address still
+    split and git was sent to the half with the token (C90)."""
+    git(env.state, "config", f"url.https://someone:qzkvwjx2{broken}@127.0.0.1:1/.{rule}",
+        str(env.remote))
+    env.handoff()
+    log = env.tmp / "calls"
+
+    stored = env.store(wrapper=f'echo "$*" >> {log}')
+
+    assert stored.code == 1
+    assert "holds a line break or another control character" in stored.lines[0], stored.text
+    assert "rewrite rule" in stored.lines[0]
+    assert not [line for line in log.read_text().splitlines()
+                if {"ls-remote", "fetch", "push"} & set(line.split())]
+
+
+@pytest.mark.parametrize(("step", "command"), [
+    ("add", "git add -A --dry-run"), ("diff", "git status"), ("reset", "git status"),
+    ("commit", "git commit"),
+])
+def test_the_command_the_store_names_commits_no_report(
+    env: Env, step: str, command: str,
+) -> None:
+    """Before the store has unstaged the reports, `git commit` would commit one,
+    and every later store would refuse to push (C92)."""
+    env.write(OLD)
+    git(env.state, "add", "-f", OLD)
+    env.handoff()
+
+    stored = env.store(
+        wrapper=f'case " $* " in *" {step} "*) echo broken >&2; exit 128;; esac')
+
+    assert f"`git {step}` failed, and wfctl can't tell why" in stored.lines[0], stored.text
+    assert f"run `{command}` in {env.state}" in stored.text
+    subprocess.run(command.split(), cwd=env.state, capture_output=True, check=False)
+    assert OLD not in git(env.state, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_a_trunk_git_cant_read_doesnt_print_gits_error(env: Env, sync: bool) -> None:
+    """In a partial clone, reading the trunk's `wfctl.json` can fetch it, and
+    git's error then holds the project's own address (C93)."""
+    if sync:
+        env.sync()
+    env.review()
+    env.handoff()
+    said = "fatal: unable to access 'https://127.0.0.1:1/o/p.git?private_token=qzkvwjx2/': no"
+
+    stored = env.store(
+        PRIVATE, wrapper=f'case " $* " in *" show "*) echo "{said}" >&2; exit 128;; esac')
+
+    assert "git couldn't read the trunk's wfctl.json (`git show` failed)" in stored.text
+    assert "qzkvwjx2" not in stored.text and "127.0.0.1" not in stored.text
+
+
 @pytest.mark.parametrize("name", ["qzkvwjx2@host", "qzkv/wjx2"])
 def test_a_remote_name_that_could_be_an_address_isnt_printed(env: Env, name: str) -> None:
     """`git remote rename` accepts a name that reads like the start of an
