@@ -388,6 +388,19 @@ def _sections(path: Path) -> tuple[tuple[Section, ...] | None, str]:
     return tuple(found), ""
 
 
+def _under_reassessment(text: str) -> list[str]:
+    """The lines of the plan's `## Reassessment` section, with its heading. It's
+    cut out before any line is read, so nothing else in the plan can change a
+    count."""
+    found, inside = [], False
+    for line in _lines(text, indented=True):
+        if re.match(r"##?\s", line):
+            inside = line.rstrip() == "## Reassessment"
+        if inside:
+            found.append(line)
+    return found
+
+
 def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[str, ...], tuple[str, ...]]:
     """The `Round` and `Lost round` lines under the plan's `## Reassessment`,
     and what's wrong with the file."""
@@ -399,15 +412,12 @@ def _reassessments(path: Path) -> tuple[tuple[Baseline, ...], tuple[str, ...], t
         return (), (), ("plan.md can't be read",)
     baselines: list[Baseline] = []
     lost: list[str] = []
-    inside, finding = False, None
-    for line in _lines(text, indented=True):
-        if re.match(r"##?\s", line):
-            inside, finding = line.rstrip() == "## Reassessment", None
-        elif not inside:
-            continue
-        if _LOST_ROUND.match(line) and not _LOST_TITLE.fullmatch(line):
+    finding = None
+    for line in _under_reassessment(text):
+        is_lost = bool(_LOST_ROUND.match(line)) and not _LOST_TITLE.fullmatch(line)
+        if is_lost:
             lost.append(line.strip())
-        if line.startswith("### "):
+        if line.startswith(("## ", "### ")) or (is_lost and line.startswith("#")):
             heading = _HEADING.match(line)
             finding = heading.group(1) if heading else None
         elif finding and line.startswith("- Round:"):

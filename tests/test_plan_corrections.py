@@ -558,6 +558,15 @@ def test_only_lines_under_the_reassessment_count(line: str, spec: Path) -> None:
         assert known(pc.read_history(spec), ONE) == (1, 1), text
 
 
+def test_a_second_reassessment_section_starts_with_no_family(spec: Path) -> None:
+    """C61. A `Round` line with no heading above it belongs to no finding."""
+    review(spec, 10, {ONE: "applied"})
+    (spec / "plan.md").write_text(
+        "# Plan\n\n## Reassessment\n\n### PR-001\n\n## Design\n\n## Reassessment\n\n- Round: 001, after PR-001\n")
+
+    assert pc.read_history(spec).baselines == ()
+
+
 @pytest.mark.parametrize("level", ["###", "####", "#####"])
 def test_a_lost_round_heading_ends_the_family_above_it(level: str, spec: Path) -> None:
     """C61. A `Round` line below the heading went to PR-001 and took its fixes
