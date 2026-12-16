@@ -8,6 +8,7 @@ doesn't give back rounds already used (`state-folder-per-branch`).
 from __future__ import annotations
 
 import json
+import shutil
 import types
 from pathlib import Path
 
@@ -278,3 +279,24 @@ def test_a_sign_off_past_old_rounds_opens_a_full_window(
 
     assert result.exit_code == 0, result.output
     assert "round 1 of 4" in result.output
+
+
+def test_moving_the_old_rounds_after_a_sign_off_gives_one_window_and_not_two(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The security review's finding. The sign-off counts 4 old rounds, and moving
+    them dropped the real count to 0. The saved count was ignored until 4 new
+    rounds reached it, and then it opened 4 more."""
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    shared = shared_worktrees
+    old_rounds(shared.folder, 4, "both")
+    signed = shared.run("11-aaa", "review", "sign-off", input=f"{shared.head[:7]}\n")
+    assert signed.exit_code == 0, signed.output
+    for name in ("rounds", "reviews"):
+        shutil.move(shared.folder / name, shared.folder.parent / f"moved-{name}")
+    commit(shared.paths["11-aaa"], "later")
+
+    started = [shared.run("11-aaa", "review", "start", "code") for _ in range(5)]
+
+    assert [r.exit_code for r in started] == [0, 0, 0, 0, 1], started[-1].output
+    assert "round 4 of 4" in started[3].output
