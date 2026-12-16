@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: session-continuity, design-method
 ---
 
@@ -78,3 +78,5 @@ asks without opening the file, and nothing reports it.
 ## Log
 
 - 2026-12-15  proposed  — #1181: the shared asking rules need a file that any workflow can link to
+- 2026-12-16  approved  — Andre, in the #1181 session: "Accept", asked of this
+  record
