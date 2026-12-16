@@ -179,6 +179,11 @@ def damaged(draw: Any) -> Case:
     case.hit = draw(st.sampled_from(sorted(case.reviews)))
     number = case.reviews[case.hit]
     assert case.sections is not None
+    if case.kind in ("deleted", "unreadable"):
+        gone = case.rounds[number]
+        assert gone is not None
+        later = {f for n, r in case.rounds.items() if r and n > number for f in r.entries}
+        case.link_gone |= any(e.same_as not in (None, f) and f in later for f, e in gone.entries.items())
     if case.kind == "deleted":
         del case.rounds[number]
     elif case.kind == "unreadable":
@@ -198,6 +203,37 @@ def _count(case: Case, finding: str) -> pc.PlanCount | None:
     if case.kind in ("deleted", "unrecorded") and case.hit == case.last:
         return None
     return pc.count_plan(case.history, finding)
+
+
+def _kinds(case: Case) -> set[str]:
+    """Which of the histories that matter `case` is."""
+    found = {"left-out"} if case.left_out else set()
+    found |= {"fixed-twice"} if len(case.fixes) > len({f for _, f in case.fixes}) else set()
+    found |= {"rule-fixed-3-times"} if max(case.total.values()) >= 3 else set()
+    found |= {"reassessed"} if case.baselines else set()
+    if case.kind:
+        found |= {"lost-link"} if case.link_gone and not case.left_out else set()
+        for start in (s for s in case.start.values() if s is not None):
+            side = "any" if case.hit is None else "before" if case.hit < start else "after"
+            if case.hit != start:
+                found.add(f"{case.kind} {side}")
+    return found
+
+
+def test_the_generated_histories_include_the_ones_that_matter() -> None:
+    """C58. A property passes on histories that never hold the hard case."""
+    seen: set[str] = set()
+
+    @FIXED
+    @given(histories(), damaged())
+    def collect(whole: Case, hurt: Case) -> None:
+        seen.update(_kinds(whole), _kinds(hurt))
+
+    collect()
+
+    sides = {f"{kind} {side}" for kind in ("deleted", "unreadable", "bad-time", "no-section", "unrecorded")
+             for side in ("before", "after")}
+    assert seen >= sides | {"no-scan any", "left-out", "fixed-twice", "rule-fixed-3-times", "reassessed", "lost-link"}
 
 
 @FIXED
