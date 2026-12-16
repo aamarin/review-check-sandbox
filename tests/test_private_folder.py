@@ -326,6 +326,42 @@ def test_the_private_folder_can_be_a_link_and_is_closed_to_others(
 
 
 @pytest.mark.parametrize("name", COMMANDS)
+def test_a_gitignore_the_user_wrote_isnt_overwritten(
+    name: str, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A user can move the private folder to one they already use, and wfctl
+    replaced the `.gitignore` there with its own (C110)."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
+    call = command(name, repo, tmp_path)
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    disk.chmod(0o755)
+    (disk / ".gitignore").write_text("*.log\n")
+    private_root().parent.mkdir(parents=True, exist_ok=True)
+    private_root().symlink_to(disk)
+
+    result = call()
+
+    assert (disk / ".gitignore").read_text() == "*.log\n"
+    assert result.exit_code == 1, result.output
+    assert "has a .gitignore wfctl didn't write" in result.output.replace("\n", " ")
+    assert tree(disk) == {str(disk / ".gitignore")} and mode(disk) == 0o755
+
+
+@pytest.mark.parametrize("before", ["", "*\n"])
+def test_an_empty_gitignore_or_wfctls_own_is_used(
+    before: str, home: Path, tmp_path: Path,
+) -> None:
+    """The control for C110. An interrupted write leaves an empty file."""
+    private_root().mkdir(parents=True)
+    (private_root() / ".gitignore").write_text(before)
+
+    open_private_folder(private_root() / "work", tmp_path / "state", timeout=10)
+
+    assert (private_root() / ".gitignore").read_text() == "*\n"
+
+
+@pytest.mark.parametrize("name", COMMANDS)
 @pytest.mark.parametrize("setup", ["project is a repository", "file is tracked", "repository is broken"])
 def test_a_repository_that_wouldnt_ignore_the_report_is_refused(
     name: str, setup: str, repo: Path, home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

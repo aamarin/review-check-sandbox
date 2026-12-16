@@ -6,6 +6,8 @@ changed file. So the store sets the edit aside for the rebase and puts it back.
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -158,6 +160,53 @@ def test_an_edit_isnt_put_back_through_a_linked_folder(env: Env) -> None:
     copy = the_saved_copy()
     assert copy.read_text() == EDIT
     assert saved_line(copy) in stored.lines
+
+
+def edits_folder(env: Env) -> Path:
+    """Where the store saves this state repository's edits."""
+    top = git(env.state, "rev-parse", "--show-toplevel").strip()
+    return private_root() / ".edits" / hashlib.sha256(os.fsencode(top)).hexdigest()[:16]
+
+
+@pytest.mark.parametrize("level", ["all edits", "one repository", "one save", "one file"])
+def test_files_behind_a_link_arent_taken_for_saved_edits(
+    level: str, env: Env, tmp_path: Path,
+) -> None:
+    """The store deletes each saved copy it puts back. Through a link, it moved
+    files it never saved into the state repository, pushed them, and deleted
+    the originals (C109)."""
+    own = edits_folder(env)
+    save = own / "0001-a"
+    diary = save / "diary.txt"
+    link = {"all edits": own.parent, "one repository": own, "one save": save, "one file": diary}[level]
+    outside = tmp_path / "outside"
+    original = outside / diary.relative_to(link)
+    original.parent.mkdir(parents=True)
+    original.write_text("not an edit\n")
+    link.parent.mkdir(parents=True)
+    link.symlink_to(original if level == "one file" else outside)
+
+    env.handoff()
+    env.store()
+
+    assert original.read_text() == "not an edit\n"
+    assert not (env.state / "diary.txt").exists()
+    assert "diary.txt" not in files_at(env.remote)
+
+
+def test_an_edit_isnt_set_aside_behind_a_link(env: Env) -> None:
+    """The store doesn't read saved edits through a link, so one saved there
+    would never come back (C109)."""
+    moved(env)
+    env.handoff()
+    (private_root() / "other").mkdir(parents=True)
+    (private_root() / ".edits").symlink_to(private_root() / "other")
+
+    stored = env.store()
+
+    assert stored.code == 1 and "a link is in the way" in stored.text
+    assert (env.state / OLD).read_text() == EDIT
+    assert edited(env) and list((private_root() / "other").iterdir()) == []
 
 
 def stuck(env: Env, how: str) -> Stored | None:
