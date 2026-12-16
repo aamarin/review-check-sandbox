@@ -127,3 +127,4 @@ wfctl can't catch A2, since deciding whether a code finding is a security concer
 - 2026-12-15  amended     — #1175: `findings.json` moves to the private folder with the reports, the withholding rule stays the same, and `wfctl review hold` saves a refused finding's details
 - 2026-12-15  accepted    — approved at the permission prompt
 - 2026-12-16  amended     — #1175: finding records and reports never leave the machine through `wfctl store state`, as `review-reports-stay-local.md` decides. The withholding rule and the threat model don't change
+- 2026-12-16  accepted    — approved at the permission prompt

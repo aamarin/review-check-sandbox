@@ -104,3 +104,4 @@ files that aren't wfctl's, and push them to a remote chosen for something else.
 - 2026-12-15  amended     — #1175: review reports sync to one push address, and a push that would send old reports is refused, as `review-report-single-destination.md` decides
 - 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
 - 2026-12-16  amended     — #1175: review reports and held security findings are never committed or pushed, as `review-reports-stay-local.md` decides. The rest of the decision doesn't change
+- 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
