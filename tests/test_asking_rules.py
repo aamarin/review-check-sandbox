@@ -100,6 +100,17 @@ def test_a_question_that_can_wait_goes_to_its_issue() -> None:
         assert kept in never
 
 
+def test_a_question_put_off_is_checked_for_a_security_finding() -> None:
+    """The security review of #1181 found that the rules sent a question
+    straight to the tracker. One that describes a weakness would then be
+    published, since wfctl can't notice a missing `--security`."""
+    rules = " ".join(_RULES.read_text().split())
+    record = next(s for s in re.split(r"(?<=\.) ", rules) if "record the question there" in s)
+    assert ".agents/skills/writing-an-issue/SKILL.md" in record
+    assert "security finding" in record
+    assert (_SKILLS / "writing-an-issue" / "SKILL.md").is_file()
+
+
 def test_unattended_clarify_records_open_questions_before_it_stops() -> None:
     """In the #1181 evaluation, three unattended runs asked with `wfctl ask` and
     stopped before they recorded the question the repository couldn't settle.
