@@ -9870,16 +9870,22 @@ def review_agent_sign_off_cmd(
 
 def _ask_for_sign_off(repo_root: Path, branch: str) -> str:
     """The lines that ask the user to accept the unreviewed commits, the same
-    ones `wfctl status` prints. When git can't list the commits, the question
-    stands without them, since the refusal above it holds either way."""
+    ones `wfctl status` prints. When wfctl can't list the commits, it says why
+    and still asks, since the refusal above it holds either way."""
     from wfctl import _evidence, _review
 
     coverage = _review.pending_at_head(repo_root, branch)
     if not coverage.pending:
-        return (
+        lines = []
+        if coverage.error is not None:
+            lines.append(f"  wfctl can't list the unreviewed commits: {coverage.error}")
+        if coverage.remedy is not None:
+            lines.append(coverage.remedy)
+        lines.append(
             "  Ask the user whether to accept the unreviewed commits, and run "
             "`wfctl review sign-off` only once they authorize it."
         )
+        return "\n".join(lines)
     return f"{_evidence.REVIEW_CAPPED_REMEDY}\n{_review.commits_to_accept(coverage.pending)}"
 
 
