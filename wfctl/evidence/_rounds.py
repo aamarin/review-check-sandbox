@@ -408,24 +408,21 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     if missing:
         raise FindingsRefused([f"{name} has no entry" for name in missing])
     path.parent.mkdir(parents=True, exist_ok=True)
-    # A listed round gives up its checksum before wfctl rewrites it and gets the
-    # new one last. A save that stops in between leaves it with none, where the old
-    # one would make wfctl's own write read as a change. Its number stays listed,
-    # so a file lost after that still shows.
     rewritten = {number} | {n for n, _, other in rounds if any(e["id"] in elsewhere for e in other["entries"])}
-    vouched = {n for n in rewritten if listed.get(n)}
-    if vouched:
-        _write_list(spec_dir, listed | dict.fromkeys(vouched, _NO_CHECKSUM))
+    vouched = {n for n in rewritten if listed.get(n)} | ({number} if current is None else set())
+    if review == PLAN:
+        # Every number goes on the list before any round is written, and a round
+        # this save writes has no checksum until the save ends. A save that stops
+        # anywhere after this leaves a number that shows a later loss.
+        listed = ({n: _NO_CHECKSUM for n, _ in round_files(spec_dir, PLAN)} | listed
+                  | dict.fromkeys(rewritten, _NO_CHECKSUM))
+        _write_list(spec_dir, listed)
     # Before this round's record, so a failure between the two leaves less stored.
     withhold_elsewhere(rounds, elsewhere)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
     if review == PLAN:
-        # Last, so a save that stops before this leaves a round with no checksum
-        # and never a checksum for a round that isn't there. A round that was
-        # already here without one never gets one, since nothing vouches for it.
-        # The other rounds keep the checksum they had, since this save didn't write them.
-        if current is None:
-            vouched.add(number)
+        # Only the rounds this save wrote get a checksum. One that had none before
+        # never gets one, since nothing vouches for it.
         _write_list(spec_dir, listed | {n: _checksum(p) for n, p in round_files(spec_dir, PLAN) if n in vouched})
     return RecordedRound(review, number, len(entries), len(_undecided(entries)), path)
 
