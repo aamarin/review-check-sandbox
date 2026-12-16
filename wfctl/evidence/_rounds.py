@@ -286,6 +286,19 @@ def missing_entries(reported: list[Reported], record: dict) -> list[str]:
     return [finding.id for finding in reported if finding.id not in held]
 
 
+def round_damage(reported: dict[str, str], held: dict[str, str]) -> list[str]:
+    """How a round differs from the report it was recorded from, given each
+    finding's status in both. wfctl writes them the same, so any difference is
+    damage."""
+    said = []
+    for finding, status in reported.items():
+        if finding not in held:
+            said.append(f"it leaves out {finding}, which its report lists")
+        elif held[finding] != status:
+            said.append(f"it says {finding} is {held[finding]}, and its report says {status}")
+    return said
+
+
 def _undecided(entries: list[dict]) -> list[dict]:
     return [e for e in entries if e["status"] == "open" and "disposition" not in e]
 
@@ -324,6 +337,12 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     current = None
     if rounds and rounds[-1][2]["reports"].get(f"{review}.md") == digest:
         current = rounds.pop()
+        # Recording would write a lost entry again as undecided, which hides
+        # the loss and whatever was decided.
+        damage = round_damage({f.id: f.status for f in reported},
+                              {e["finding"]: e["status"] for e in current[2]["entries"]})
+        if damage:
+            raise FindingsRefused([f"{current[1]} is damaged: {problem}" for problem in damage], _ROUND_HINT)
     number = current[0] if current else (rounds[-1][0] + 1 if rounds else 1)
     path = current[1] if current else spec_dir / "findings" / review / f"{number:03d}.json"
     before = {e["finding"]: e for e in current[2]["entries"]} if current else {}

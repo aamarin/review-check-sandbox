@@ -417,7 +417,7 @@ link keeps the count unknown even then. The answer covers it, so go by the
 number the command prints: "at least 2" still means a reassessment before the
 next fix.
 
-If a round file can't be read or restored, ask the maintainer what to do with
+If a round file is damaged and can't be restored, ask the maintainer what to do with
 it, since `wfctl review findings` saves no other round while it's there. If it's
 moved out of the folder, do both of these in the same step, since wfctl can give
 its number to the next round:
@@ -924,8 +924,11 @@ Record at three points:
    its findings. That covers a revise run or continuation, whether it edited
    the plan or only deferred or rejected findings. It also covers a
    `/test-planning` run that fixed `TR` findings, which you record before the
-   testing reviewer starts. Skip a report that doesn't exist yet, and one with
-   no decision its round doesn't already hold.
+   testing reviewer starts. Skip a report that doesn't exist yet. Run it
+   even when its round already holds every decision, with `[]` as the table,
+   since wfctl then checks the round against the report, and the next review
+   replaces the report. If wfctl says the round is damaged, start no reviewer
+   until the round is restored or the maintainer answers.
 3. **As soon as each fix is made,** before counting the next finding. The table
    holds only that fix, with the file's identity after the edit, since wfctl
    keeps the decisions already in the round. Unrelated findings that one edit
