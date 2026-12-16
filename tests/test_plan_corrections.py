@@ -558,6 +558,23 @@ def test_only_lines_under_the_reassessment_count(line: str, spec: Path) -> None:
         assert known(pc.read_history(spec), ONE) == (1, 1), text
 
 
+def test_a_code_block_that_never_closes_makes_the_count_unknown(spec: Path) -> None:
+    """C43 and C67. It hides everything after it, such as a `Lost round` line or
+    a review with no round, so the count read as known."""
+    review(spec, 10, {ONE: "applied"})
+    review(spec, 20, {ONE: "open"})
+    plan, scan = spec / "plan.md", spec / "scans" / "plan-review.md"
+
+    plan.write_text("# Plan\n\n```\ncode\n\n## Reassessment\n\n- Lost round: 001\n")
+    assert gaps(pc.read_history(spec), ONE) == ["plan.md has a code block that never closes"]
+
+    plan.write_text("# Plan\n\n```\ncode\n```\n")
+    assert known(pc.read_history(spec), ONE) == (1, 1)
+
+    scan.write_text(scan.read_text() + "\n```\ncode\n")
+    assert gaps(pc.read_history(spec), ONE) == ["scans/plan-review.md has a code block that never closes"]
+
+
 def test_a_second_reassessment_section_starts_with_no_family(spec: Path) -> None:
     """C61. A `Round` line with no heading above it belongs to no finding."""
     review(spec, 10, {ONE: "applied"})
