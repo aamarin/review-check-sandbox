@@ -956,6 +956,7 @@ def test_start_writes_the_run_record(repo: Path, state: Path) -> None:
         ],
         "started_at": record["started_at"],
         "completed_at": None,
+        "round": 1,
     }
     assert record["started_at"].endswith("Z")
 

@@ -1673,6 +1673,9 @@ def start(
             "reviewers": reviewers,
             "started_at": utc_now(),
             "completed_at": None,
+            # The round's number on the issue, so the agent's sign-off can tell
+            # which of the issue's rounds this branch ran (`runs_here`).
+            "round": int(tallied.name),
             # Why the run was started and the method it ran with, for
             # `wfctl measure`. A value nobody gave is left out, never 0.
             **{name: v for name, v in (notes or {}).items() if v is not None},
@@ -2005,6 +2008,38 @@ class RoundLedger:
         return CapPlace(
             issue.name, self.delivery.number, stands.used, stands.limit, here, matched, unnamed, head,
             missing=self._why_rounds_may_be_missing(repo_root, group),
+        )
+
+    def runs_here(self, group: str, stands: _deliveries.Standing) -> int:
+        """How many of the rounds `stands` counts this branch ran, from the round
+        number in each of its runs. A run that names no round isn't counted."""
+        runs = group_dir(self.agent_dir, group) / "runs"
+        numbers = []
+        for run in run_numbers(self.agent_dir, group):
+            try:
+                numbers.append(_read_json(runs / f"{run:03d}" / "run.json").get("round"))
+            except ReviewError:
+                continue
+        return sum(1 for n in numbers if _is_count(n) and stands.start < n <= stands.count)
+
+    def ran_elsewhere(self, group: str, stands: _deliveries.Standing) -> str:
+        """Why the agent can't sign off on `group` in a shared `WFCTL_STATE_DIR`,
+        or "" when this branch ran every round `stands` counts.
+
+        A delivery answers this with `CapPlace.agent_can_read`. A shared folder
+        keeps no delivery record, so `place` is None there, and the branch's own
+        runs have to show it. Another branch's reports stay in its own folder, and
+        a round from an older wfctl names no branch, so either may hold a blocker
+        the agent can't see.
+        """
+        if core.unattributed_state_dir() is None:
+            return ""
+        here = self.runs_here(group, stands)
+        if here >= stands.used:
+            return ""
+        return (
+            f"{group} has used {stands.used} of {stands.limit} rounds, "
+            f"and {here} of them ran on this branch"
         )
 
     def _why_rounds_may_be_missing(self, repo_root: Path, group: str) -> str:
@@ -2700,7 +2735,9 @@ def pending_at_head(
         # Only the person's sign-off accepts runs under an earlier name, so no
         # round leads to the agent's sign-off on such a branch either.
         # The same goes for a capped group with rounds this branch may not have run.
-        elsewhere = not all(place.agent_can_read for place in stands.places.values())
+        elsewhere = stands.ran_elsewhere or not all(
+            place.agent_can_read for place in stands.places.values()
+        )
         may_sign = (
             bool(capped) and cap is not None and not past_a_rename and not elsewhere
             and agent_may_sign(agent_dir, groups, pending, own_id, cap, rounds_dir)
@@ -2833,8 +2870,9 @@ class _AtCap:
     `groups` have started as many rounds as they may, and `places` holds each
     one's place in the delivery. `limit` is the cap with the rounds the user added.
     `past_a_rename` says the branch has runs under an earlier name that the person
-    hasn't accepted. `lines` is what the agent's sign-off would write on the tip
-    before its own line.
+    hasn't accepted. `ran_elsewhere` says another branch may have run some of a capped
+    group's rounds in a shared folder, where `places` is empty. `lines` is what the
+    agent's sign-off would write on the tip before its own line.
     """
 
     cap: int | None = None
@@ -2842,6 +2880,7 @@ class _AtCap:
     groups: tuple[str, ...] = ()
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     past_a_rename: bool = False
+    ran_elsewhere: bool = False
     lines: tuple[str, ...] = ()
 
 
@@ -2881,7 +2920,8 @@ def _at_cap(
     }
     limit = max(stands.limit for stands in standings.values())
     return _AtCap(
-        cap, limit, capped, places, bool(ledger.unaccepted_names()), ledger.agent_lines(issue),
+        cap, limit, capped, places, bool(ledger.unaccepted_names()),
+        any(ledger.ran_elsewhere(g, standings[g]) for g in capped), ledger.agent_lines(issue),
     )
 
 

@@ -10226,7 +10226,10 @@ def review_agent_sign_off_cmd(
         for g in groups:
             if g.name not in owing:
                 continue
-            place = ledger.place(repo_root, issue, g.name, ledger.standing(g.name, cap), head)
+            stands = ledger.standing(g.name, cap)
+            if said := ledger.ran_elsewhere(g.name, stands):
+                refuse(f"✗ {said}, so a person has to sign off", stop)
+            place = ledger.place(repo_root, issue, g.name, stands, head)
             if place is not None and not place.agent_can_read:
                 refuse(f"✗ {place.line(g.name)}, so a person has to sign off", stop)
         for g in groups:

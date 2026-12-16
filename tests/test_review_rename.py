@@ -902,6 +902,33 @@ def test_another_branchs_reviews_from_before_the_tally_stop_the_agent(
     assert sign(fix(repo)).exit_code == 0
 
 
+def test_the_agent_stops_when_both_branches_have_older_reviews(repo: Path) -> None:
+    """The user upgraded partway through the issue, so each branch has 2 reviews no
+    count holds, and the first one's found a blocker. The message at the cap doesn't
+    name the first branch (#1242), so this checks the refusal and the count alone."""
+    git(repo, "checkout", "-q", "-b", SECOND)
+    rounds(repo, 2)
+    git(repo, "checkout", "-q", OLD)
+    rounds(repo, 2, code={"c1": "BLOCKER: the count is wrong"})
+    shutil.rmtree(_paths.resolve_round_dir(repo, OLD) / "rounds")
+    for p in _paths.project_state_dir(repo).rglob("*.json"):
+        if p.name in ("delivery.json", "deliveries.json"):
+            p.unlink()
+    git(repo, "checkout", "-q", SECOND)
+    git(repo, "merge", "-q", "--no-edit", OLD)
+    grant(repo, SECOND)
+    rounds(repo, 2)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert "security has used 4 of 4 rounds" in result.output
+    assert "so a person has to sign off" in " ".join(result.output.split())
+    found = _review.pending_at_head(repo, SECOND, for_status=True)
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+    assert "agent-sign-off" not in run("review", "start", "code").output
+
+
 def test_a_new_delivery_ends_the_doubt_about_another_branchs_older_reviews(repo: Path) -> None:
     """The usual second PR for an issue. Its first PR merged before the upgrade."""
     older_reviews_found_a_blocker(repo, OLD)
