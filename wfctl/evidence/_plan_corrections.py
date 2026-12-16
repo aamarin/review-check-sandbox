@@ -293,7 +293,8 @@ _REPEATS = re.compile(r"\s*- Repeats:([^(]*)")
 _ROUND = re.compile(r"- Round:\s*(\d+)(?:,\s*after\s+(PR-\d+(?:\s*,\s*PR-\d+)*))?\s*", re.ASCII)
 # Matched loosely, unlike `_ROUND`. A bad `Round` line is reported, but a missed
 # one of these leaves the count known and too low.
-_LOST_ROUND = re.compile(r"\s*[-*+]\s+\W*lost round\b\W*(\d+)?", re.ASCII | re.IGNORECASE)
+# The number or the colon is what tells it from a sentence about lost rounds.
+_LOST_ROUND = re.compile(r"[\W_]*(?:\d+[.)])?[\W_]*lost\s+rounds?(?:[\W_]*(\d+)|[\s_*]*:)", re.ASCII | re.IGNORECASE)
 
 
 def count_plan_corrections(spec_dir: Path, finding: str) -> PlanCount:
