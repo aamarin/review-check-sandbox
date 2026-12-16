@@ -47,10 +47,19 @@ the maintainer can answer it.
 
 When the maintainer answers during this step, record the answer in both files:
 under the item in `plan.md`, and as an `answered:` line under `Open
-clarifications` in `test-plan.md`. Say who gave it and where in each one. If an
+clarifications` in `test-plan.md`. In each one, quote the maintainer's words, and
+say who gave the answer and where. If an
 escalation has no item in `plan.md`, write only its `answered:` line. Once the
 answer is recorded under the item, run `/plan-review`, which reads the answer,
 and then `/speckit.tasks` again.
+
+A recorded answer stays valid in every later session. Its evidence is the answer
+itself, with who gave it and where. Don't ask again because this session didn't
+hear it, even when it names a session of this command from today. Ask again only
+when that evidence is missing, the two files disagree, the issue comment it names
+isn't there or isn't from the maintainer's own account, or the question has
+changed since. An answer that says only that the maintainer has the outcome still
+follows the security rule below.
 
 An answer about a security finding follows "What a security finding puts in the
 plan files" in the `/plan-review` command, since `plan.md` is pushed. To see whether that rule is

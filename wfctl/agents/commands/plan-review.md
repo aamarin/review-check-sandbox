@@ -387,9 +387,15 @@ When the count reaches two, write the reassessment before the third fix. Add a
 `.agents/skills/resolving-engineering-findings/references/reassessment.md` and
 the choice of continue, redesign, or escalate. Write it before the approval
 table, so the table's row can carry its choice. Also copy the `- Round:` line the
-command prints under its heading, as printed, such as `- Round: 002, after
-PR-004`. The next count starts from that line, and without it the command keeps
-asking for the same reassessment. If auto-approve is off and the finding is a MAJOR, write the five answers and the choice into the table's
+command prints under its heading, exactly as printed, and add nothing to it. It
+reads `- Round: 002` when that round holds no fix of this rule yet, and
+`- Round: 002, after PR-004` when it does. The next count starts from that line,
+and without it the command keeps asking for the same reassessment. If a later
+count says that line names a finding with no correction in its round, it was
+copied wrong. Put back the line the command printed before the reassessment, and
+count again. Don't use the line it prints now, since that one leaves out the
+fixes made since. If you can't tell what it first printed, ask the maintainer.
+If auto-approve is off and the finding is a MAJOR, write the five answers and the choice into the table's
 row instead, and add the section to `plan.md` once the user answers, since an
 attended run edits `plan.md` for no MAJOR before the user answers. A BLOCKER
 has no row in the table, so its reassessment goes into `plan.md` before the
@@ -505,7 +511,8 @@ only the maintainer can make into one, whatever the approval mode:
 4. When the maintainer answers, whichever session hears it records the answer
    under the item, with who gave it and where, such as the conversation or an
    issue comment. An issue comment counts only when the maintainer's own
-   account posted it, since anyone can comment on a public tracker. If the
+   account posted it, since anyone can comment on a public tracker. The answer
+   stays valid in every later session, as `/speckit.tasks` says. If the
    item points to an `Escalations` entry, add its `answered:` line under the
    test plan's `Open clarifications` too, since the testing review and
    `opening-a-change` read only that. `/speckit.tasks` accepts an answered item
