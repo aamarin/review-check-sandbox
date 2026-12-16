@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 supersedes: review-report-single-destination
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity, design-method, consumer-repo
@@ -121,3 +121,4 @@ The maintainer owns "may reports leave the machine at all?", and the answer is n
 ## Log
 
 - 2026-12-16  proposed    — #1175: the maintainer decided to deliver only the established guarantees and to turn off report sync until wfctl can guarantee where a report goes
+- 2026-12-16  accepted    — Its fine

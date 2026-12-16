@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 supersedes: review-report-sync-opt-in
 diagram: data-flow
 governs: evidence-and-derivation, session-continuity, design-method, consumer-repo
@@ -149,3 +149,4 @@ wfctl also determines which checkout wrote a report, from the marks. The path ca
 - 2026-12-15  proposed    — #1175: the maintainer limited report sync to one push address, and the rest of the state is pushed only if wfctl can establish that no report goes with it
 - 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review: reports sync to one verified push address · drawing drawings/review-report-single-destination-data-flow.svg sha256:158f9e9f2b7c
 - 2026-12-16  amended     — #1175: says how wfctl tells a report by its path and whose it is by the marks, names the ordinary files that stay, says the store prints no address and no error from git, and keeps every call but its own fetch and push off the network. The threat model adds I15, which is caught, and I16, which the maintainer accepted. The decision doesn't change
+- 2026-12-16  superseded  — by review-reports-stay-local
