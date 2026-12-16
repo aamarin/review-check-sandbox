@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -357,6 +358,69 @@ def test_another_branchs_event_log_shows_the_lost_record(repo: Path) -> None:
     git(repo, "checkout", "-q", "-b", "1079-second")
 
     assert "the user authorized" in " ".join(run("review", "start", "security").output.split())
+
+
+def _damage_the_log(repo: Path, change: Callable[[bytes], bytes]) -> Path:
+    """Lose the record, then rewrite the authorization's line in the event log."""
+    _authorize_then_lose_the_record(repo)
+    log = agent_dir(repo) / "events.jsonl"
+    log.write_bytes(b"".join(
+        change(line) if b'"review-authorize"' in line else line
+        for line in log.read_bytes().splitlines(keepends=True)
+    ))
+    return log
+
+
+@pytest.mark.parametrize("damage", [b"\xff\n", b'["review-authorize"]\n', b'"review-authorize"\n'],
+                         ids=["not utf-8", "a list", "text"])
+def test_a_damaged_line_never_hides_the_authorization_beside_it(repo: Path, damage: bytes) -> None:
+    """One bad byte skipped the whole log, so the record was written again as
+    delivery 1 without the user's authorization. A line that isn't an object
+    stopped the command with a traceback."""
+    _damage_the_log(repo, lambda line: damage + line)
+
+    for command, said in _refusals(repo).items():
+        assert "the user authorized rounds" in " ".join(said.split()), command
+    assert not record_path(repo).exists()
+
+
+@pytest.mark.parametrize("change", [
+    lambda line: line[:-3] + b"\n",
+    lambda line: line.replace(b'"issue": "1079"', b'"issue": "10\xff9"'),
+], ids=["cut short", "a bad byte in the issue"])
+def test_an_authorization_that_cannot_be_read_refuses_the_first_round(
+    repo: Path, change: Callable[[bytes], bytes],
+) -> None:
+    """The damaged line may be this issue's authorization, and only the user can
+    tell, so the refusal names the log and doesn't say the user authorized it."""
+    log = _damage_the_log(repo, change)
+
+    for command, said in _refusals(repo).items():
+        flat = " ".join(said.split())
+        assert f"{log} has an authorization wfctl can't read" in flat, command
+        assert "the user authorized" not in flat, command
+    assert not record_path(repo).exists()
+
+
+def test_a_log_the_system_cannot_read_refuses_the_first_round(repo: Path) -> None:
+    """A folder in the file's place stands in for a permission or disk error."""
+    other = agent_dir(repo).parent / "1080-other" / "events.jsonl"
+    other.mkdir(parents=True)
+
+    result = run("review", "start", "security")
+
+    assert result.exit_code == 1, result.output
+    assert f"can't read {other}" in " ".join(result.output.split())
+    assert not record_path(repo).exists()
+
+
+def test_another_issues_damaged_authorization_stops_no_other_issue(repo: Path) -> None:
+    """Every issue's first round reads these logs, so one damaged line whose issue
+    is still legible must not stop the rest of the project."""
+    _damage_the_log(repo, lambda line: line[:-3] + b"\n")
+    git(repo, "checkout", "-q", "-b", "1080-other")
+
+    start_rounds(1)
 
 
 def test_another_issues_authorization_shows_no_lost_record(repo: Path) -> None:
