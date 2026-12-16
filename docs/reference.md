@@ -2072,8 +2072,9 @@ commits, amends, rebases, and adding the worktree again keep the approval. It en
 in these cases:
 
 1. The branch is deleted and made again.
-2. Another branch is renamed or copied over it, such as with `git branch -M`.
-3. Git no longer has the history from when you approved. By default, git deletes
+2. The branch is renamed, even if you rename it back afterwards.
+3. Another branch is renamed or copied over it, such as with `git branch -M`.
+4. Git no longer has the history from when you approved. By default, git deletes
    that after 90 days, or after 30 days if the approved commit was amended or
    rebased away.
 
