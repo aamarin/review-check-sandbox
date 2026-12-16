@@ -300,3 +300,47 @@ def test_moving_the_old_rounds_after_a_sign_off_gives_one_window_and_not_two(
 
     assert [r.exit_code for r in started] == [0, 0, 0, 0, 1], started[-1].output
     assert "round 4 of 4" in started[3].output
+
+
+def test_canceling_a_sign_off_leaves_the_old_rounds_movable(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user can sign off or move the old files. A sign-off they canceled had
+    already added the old rounds to the issue's count, so moving the files
+    afterwards changed nothing."""
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    shared = shared_worktrees
+    old_rounds(shared.folder, 4, "both")
+    canceled = shared.run("11-aaa", "review", "sign-off", input="no\n")
+    assert canceled.exit_code == 1, canceled.output
+    for name in ("rounds", "reviews"):
+        shutil.move(shared.folder / name, shared.folder.parent / f"moved-{name}")
+
+    result = shared.run("11-aaa", "review", "start", "code")
+
+    assert result.exit_code == 0, result.output
+    assert "round 1 of 4" in result.output
+
+
+def test_a_round_started_during_the_sign_off_prompt_counts_after_it(
+    shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The count is saved only once the user confirms, and a round an agent starts
+    while they read the prompt still has to use one of the new ones."""
+    shared = shared_worktrees
+    old_rounds(shared.folder, 3, "both")
+
+    def start_then_confirm(head: str) -> None:
+        started = shared.run("11-aaa", "review", "start", "code")
+        assert "round 4 of 4" in started.output
+
+    monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
+    monkeypatch.setattr("wfctl.cli._typed_head_or_exit", start_then_confirm)
+    signed = shared.run("11-aaa", "review", "sign-off")
+    assert signed.exit_code == 0, signed.output
+    commit(shared.paths["11-aaa"], "later")
+
+    result = shared.run("11-aaa", "review", "start", "code")
+
+    assert result.exit_code == 0, result.output
+    assert "round 2 of 4" in result.output
