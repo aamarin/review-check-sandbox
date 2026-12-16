@@ -105,11 +105,11 @@ class ReportSync:
             f"({self._run.short(commit)})"
         )
 
-    def refusal(self, push: tuple[str, ...]) -> str | None:
+    def refusal(self, push: tuple[str, ...], called: str) -> str | None:
         """Why the reports can't go to these addresses, asked again on every
         call, since the setting and GitHub's answer can change in between."""
         assert self._repo_root is not None
-        return refusal(self._repo_root, push, self._lookup, _LOCAL_TIMEOUT)
+        return refusal(self._repo_root, push, called, self._lookup, _LOCAL_TIMEOUT)
 
     def find(self, commit: str) -> None:
         """List the reports to send on top of `commit`, "" for a branch with no

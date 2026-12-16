@@ -328,7 +328,7 @@ def test_a_repository_git_refuses_to_open_is_not_read_as_no_repository(
     result = _run()
 
     assert result.outcome == "commit_failed"
-    assert "dubious ownership" in _lines(result)
+    assert "another user owns the state dir's repository" in _lines(result)
 
 
 # Committing and pushing -------------------------------------------------------
@@ -1222,7 +1222,7 @@ def test_a_failed_fetch_of_a_commit_already_here_is_a_failed_push(
     result = _run()
 
     assert result.outcome == "push_failed", _lines(result)
-    assert "the remote hung up unexpectedly" in _lines(result)
+    assert "(origin: wfctl can't tell why)" in _lines(result)
 
 
 def test_a_failed_fetch_of_a_commit_not_here_is_a_failed_push(
@@ -1240,7 +1240,7 @@ def test_a_failed_fetch_of_a_commit_not_here_is_a_failed_push(
     result = _run()
 
     assert result.outcome == "push_failed", _lines(result)
-    assert "the remote hung up unexpectedly" in _lines(result)
+    assert "(origin: wfctl can't tell why)" in _lines(result)
 
 
 def test_a_reset_after_the_branch_check_is_caught_before_the_push(
@@ -1534,7 +1534,7 @@ def test_a_push_that_times_out_is_a_failed_push(
     result = _run()
 
     assert result.outcome == "push_failed"
-    assert "(timed out after 60s)" in _lines(result)
+    assert "(origin: timed out after 60s)" in _lines(result)
 
 
 def test_a_translated_git_still_reads_as_no_repository(
@@ -1572,7 +1572,7 @@ def test_a_failure_after_the_commit_is_a_failed_push(
     result = _run()
 
     assert result.outcome == "push_failed"
-    assert "No such remote" in _lines(result)
+    assert "the remote in the branch's upstream isn't set up" in _lines(result)
 
 
 def test_a_remote_change_to_another_file_is_rebased_and_pushed(env: types.SimpleNamespace) -> None:
@@ -1807,7 +1807,7 @@ def test_a_push_beaten_by_another_machine_says_why_and_names_the_rebased_commit(
     result = _run()
 
     assert result.outcome == "push_failed", _lines(result)
-    assert "[rejected]" in _lines(result)
+    assert "the remote has commits this machine doesn't have" in _lines(result)
     assert "(To " not in _lines(result)
     assert f"({_short(env.state)})" in _lines(result)
 
@@ -1909,9 +1909,10 @@ def test_a_detached_head_is_left_as_found(env: types.SimpleNamespace) -> None:
     assert _status(env.state) == before
 
 
-def test_a_rejected_commit_prints_gits_message(env: types.SimpleNamespace) -> None:
+def test_a_rejected_commit_names_the_step_and_how_to_see_why(env: types.SimpleNamespace) -> None:
     """FR-004. A `pre-commit` hook in the state repository can refuse the
-    commit, and its message is the only useful thing to show."""
+    commit. Its message can hold anything, a remote's password included, so the
+    line names the command that shows it instead (#1175)."""
     hook = env.state / ".git" / "hooks" / "pre-commit"
     hook.write_text("#!/bin/sh\necho 'state is frozen' >&2\nexit 1\n")
     hook.chmod(0o755)
@@ -1920,7 +1921,9 @@ def test_a_rejected_commit_prints_gits_message(env: types.SimpleNamespace) -> No
     result = _run()
 
     assert result.outcome == "commit_failed"
-    assert "state is frozen" in _lines(result)
+    assert "`git commit` failed, and wfctl can't tell why" in _lines(result)
+    assert f"run `git commit` in {env.state}" in _lines(result)
+    assert "state is frozen" not in _lines(result)
 
 
 def test_a_held_index_lock_prints_the_busy_line(

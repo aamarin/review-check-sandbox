@@ -638,7 +638,7 @@ def test_a_state_repository_with_no_commits_leaves_a_report_out(env: Env) -> Non
 
 
 @pytest.mark.parametrize(("body", "said"), [
-    ('echo "fatal: bad object" >&2; exit 128', "bad object"),
+    ('echo "fatal: bad object" >&2; exit 128', "`git log` failed"),
     (r"""printf '/%040d\0\nZ\0notes.md\0' 1; exit 0""", "Z"),
 ], ids=["log fails", "unknown status"])
 def test_a_list_of_unpushed_files_wfctl_cant_read_stops_the_push(

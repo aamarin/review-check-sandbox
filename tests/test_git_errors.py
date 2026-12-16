@@ -50,6 +50,7 @@ LOCAL = [
     ("error: cannot rebase: You have unstaged changes.\nerror: Please commit or stash them.",
      "a file changed"),
     ("fatal: write error: No space left on device", "disk is full"),
+    ("fatal: detected dubious ownership in repository at '/s'", "another user owns"),
     ("error: No such remote 'x'", "isn't set up"),
 ]
 

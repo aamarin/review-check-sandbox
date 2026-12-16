@@ -26,7 +26,7 @@ when this drawing stops matching it. See **Staleness** below.
    │ _verify 245     _shape 260                                   │
    │ _change 199     _stall 137       _declared 302               │
    │ _plan_review 114   _completion 150   _spec_store 1036        │
-   │ _sections 206  _review_config 272  _review 720               │
+   │ _sections 206  _review_config 510  _review 2603              │
    │ _review_gate 723  _review_notes 312  _design_exceptions 333  │
    │ _record_gate 110   _contract 490                             │
    │ ┌ install/ ────────────────────────────────────────────────┐ │
@@ -44,8 +44,9 @@ when this drawing stops matching it. See **Staleness** below.
    │ ┌ session/ ────────────────────────────────────────────────┐ │
    │ │ _session 247   _session_report 431   _archive 539        │ │
    │ │ _restart 751   _issue_check 295   _spec_copy 173         │ │
-   │ │ _auto_continue 271   _state_store 1166   _reports 327    │ │
-   │ │ _release 149   _edits 111   _protected 24                │ │
+   │ │ _auto_continue 271   _state_store 1231   _reports 327    │ │
+   │ │ _release 92   _git_errors 94   _edits 111                │ │
+   │ │ _protected 24                                            │ │
    │ │ (_restart_send in surface, _copy_out in mechanism)       │ │
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ evidence/ ───────────────────────────────────────────────┐ │
@@ -358,7 +359,7 @@ red rather than stale.
 
 ```layers
 surface     cli _entry guard guard._hook session session._restart_send
-domain      _pipeline _evidence arch arch._records arch._drawing arch._threat_codes arch._frontmatter arch._contexts arch._views session._archive _spec_store session._state_store session._reports session._release session._edits session._protected session._spec_copy guard._guard _verify tracker tracker._tracker tracker._attach session._issue_check _shape session._session session._session_report _change _sections _stall session._restart session._auto_continue _declared _contract _plan_review _completion _review_config _review _review_gate _review_notes _design_exceptions _record_gate evidence evidence._events evidence._mode evidence._import_check evidence._pre_open evidence._prompted evidence._timings evidence._faults evidence._fault_copy evidence._fault_outcome evidence._junit evidence._overrides evidence._corrections evidence._findings evidence._rounds evidence._folders evidence._brief evidence._measure evidence._measure._activity evidence._measure._claude evidence._measure._collect evidence._measure._enrollment evidence._measure._records evidence._measure._render evidence._measure._sources evidence._measure._summary install install._bundle install._settings install._workmux install._bob_settings install._pr_template
+domain      _pipeline _evidence arch arch._records arch._drawing arch._threat_codes arch._frontmatter arch._contexts arch._views session._archive _spec_store session._state_store session._reports session._release session._git_errors session._edits session._protected session._spec_copy guard._guard _verify tracker tracker._tracker tracker._attach session._issue_check _shape session._session session._session_report _change _sections _stall session._restart session._auto_continue _declared _contract _plan_review _completion _review_config _review _review_gate _review_notes _design_exceptions _record_gate evidence evidence._events evidence._mode evidence._import_check evidence._pre_open evidence._prompted evidence._timings evidence._faults evidence._fault_copy evidence._fault_outcome evidence._junit evidence._overrides evidence._corrections evidence._findings evidence._rounds evidence._folders evidence._brief evidence._measure evidence._measure._activity evidence._measure._claude evidence._measure._collect evidence._measure._enrollment evidence._measure._records evidence._measure._render evidence._measure._sources evidence._measure._summary install install._bundle install._settings install._workmux install._bob_settings install._pr_template
 resolution  core core._paths core._private core._manifest install._provenance
 mechanism   core._io core._md session._copy_out
 ```

@@ -216,7 +216,7 @@ def test_a_remote_that_refuses_the_reports_still_gets_the_rest(edited: Env) -> N
 
     assert stored.code == 1
     assert handoff in files_at(env.remote) and not sent() & files_at(env.remote)
-    assert any(x.startswith(STAYED + "the push failed (") and "pre-receive hook declined" in x
+    assert any(x.startswith(STAYED + "the push failed (") and "the remote refused the push" in x
                for x in stored.lines), stored.text
     assert_untouched(env)
 

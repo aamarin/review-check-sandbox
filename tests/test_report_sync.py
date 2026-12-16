@@ -974,7 +974,9 @@ def test_a_git_failure_while_finding_or_committing_reports_keeps_them(env: Env, 
     stored = env.store(PRIVATE, wrapper=f'case " $* " in {match}) echo broken >&2; exit 128;; esac')
 
     assert stored.code == 1
-    assert any(x.startswith(f"⚠ {STAYED}") and "broken" in x for x in stored.lines), stored.text
+    assert any(x.startswith(f"⚠ {STAYED}") and f"`git {step}` failed" in x
+               for x in stored.lines), stored.text
+    assert "broken" not in stored.text
     assert handoff in files_at(env.remote) and not sent() & files_at(env.remote)
 
 
@@ -989,7 +991,7 @@ def test_a_report_git_wont_unstage_stops_the_commit(env: Env, step: str) -> None
 
     stored = env.store(PRIVATE, wrapper=f'case " $* " in {match}) echo broken >&2; exit 128;; esac')
 
-    assert stored.code == 1 and "broken" in stored.lines[0]
+    assert stored.code == 1 and f"`git {step.split()[0]}` failed" in stored.lines[0]
     assert env.head == before == tip(env.remote)
 
 

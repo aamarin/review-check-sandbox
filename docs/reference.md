@@ -498,6 +498,15 @@ ahead. The store exits 0 in two cases:
    folder of its own, such as a copy of the source a reviewer left there. The
    store can't tell whose those files are, so they stay.
 
+The store never prints a remote's address or git's own error, since either can
+hold a password. It names the remote, such as `origin`. If `origin` pushes to
+several addresses, it gives the address's position instead, such as `push
+address 2 of 3 for origin`, in the order `git remote get-url --push --all
+origin` prints them. It also says what failed and what to check next. If it
+can't tell the cause, it says so and names a git command that shows the error
+and sends nothing. Run it in your own terminal, so a password in the error
+doesn't end up in an agent's log.
+
 If you move a checkout to another disk, its ID changes. The reports it wrote
 before the move then stay on the machine.
 

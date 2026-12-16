@@ -545,7 +545,7 @@ def test_a_commit_hook_that_prints_an_address_isnt_repeated(env: Env) -> None:
 
     stored = env.store()
 
-    assert "couldn't commit in the state dir: wfctl can't tell why" in stored.lines[0]
+    assert "`git commit` failed, and wfctl can't tell why" in stored.lines[0]
     assert "127.0.0.1" not in stored.text and SECRET not in stored.text
 
 
