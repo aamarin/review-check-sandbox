@@ -83,6 +83,45 @@ def test_a_store_with_no_reports_never_asks_github(env: Env) -> None:
     assert not env.asked_github
 
 
+# --- with sync on --------------------------------------------------------------------
+
+NOT_SENT = (
+    "⚠ review reports stayed on this machine: sync_security_findings is on, but this version of "
+    "wfctl doesn't send review reports"
+)
+
+
+def test_a_project_that_allows_sync_still_sends_no_report(env: Env) -> None:
+    """The push runs under the user's own git and ssh settings, so wfctl can't
+    guarantee that it reaches only the address GitHub confirmed. The maintainer
+    turned report sync off until it can (C102)."""
+    env.sync()
+    env.review()
+    handoff = env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 1, stored.text
+    assert NOT_SENT in stored.lines and f"  3 files, such as {OLD}" in stored.lines
+    assert handoff in files_at(env.remote)
+    assert review_files(files_at(env.remote)) == set()
+    assert not sent() & set(git(env.state, "log", "--all", "--name-only", "--format=").splitlines())
+    assert env.asked == [] and not env.asked_github
+
+
+def test_a_removal_goes_ahead_when_the_reports_stay(env: Env) -> None:
+    """A report that stays is no reason to keep a worktree (C103)."""
+    env.sync()
+    env.review()
+    git(env.repo, "push", "-q", "origin", BRANCH)
+
+    removed = run("hook", "worktree-remove", str(env.repo), BRANCH)
+
+    assert removed.exit_code == 0, removed.output
+    assert NOT_SENT in removed.output
+    assert review_files(files_at(env.remote)) == set()
+
+
 # --- what turns sync on ------------------------------------------------------------
 
 STAYED = "review reports stayed on this machine: "
