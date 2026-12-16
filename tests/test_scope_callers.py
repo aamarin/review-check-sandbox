@@ -31,6 +31,8 @@ _CORE = "skills/resolving-engineering-findings/SKILL.md"
 _ORCHESTRATE = "skills/speckit-orchestrate/SKILL.md"
 _TEST_PLANNING = "skills/test-planning/SKILL.md"
 _CONTRACT = "skills/test-planning/references/plan-contract.md"
+_CLARIFY = "commands/speckit.clarify.md"
+_ASKING_PATH = ".agents/skills/start-session/references/asking-the-user.md"
 
 _CALLERS = [
     _CORE,
@@ -72,6 +74,27 @@ def test_orchestrate_settles_a_scope_line_before_the_next_step() -> None:
     assert "Don't run `wfctl resume` again" in step_3
 
 
+def test_clarify_records_an_answer_that_changes_a_requirement() -> None:
+    """A clarify answer can add a requirement the issue doesn't have. Written
+    only in the spec, it would never reach the scope the branch agreed to, and
+    `amended` refuses while the issue still matches that scope."""
+    text = _prose(_text(_CLARIFY))
+    assert (
+        "If the maintainer's answer adds or changes a requirement in the issue, record it "
+        "as a scope amendment (using `wfctl scope record amended`)."
+    ) in text
+    assert "The issue has to hold the change first" in text
+    assert _SETTLING_PATH in text
+
+
+def test_asking_about_a_scope_change_uses_the_shared_rules() -> None:
+    """The page says when a scope change goes to the maintainer, and #1181's
+    rules say how to ask. Without the link, an agent asks without them."""
+    page = _text(f"skills/resolving-engineering-findings/{_SETTLING}")
+    section = page.split("## Ask about anything else")[1].split("\n## ")[0]
+    assert _ASKING_PATH in section
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -79,6 +102,7 @@ def test_orchestrate_settles_a_scope_line_before_the_next_step() -> None:
         _ORCHESTRATE,
         "commands/speckit.orchestrate.md",
         "commands/test-planning.md",
+        _CLARIFY,
     ],
 )
 def test_each_caller_may_run_what_settling_a_change_needs(path: str) -> None:
