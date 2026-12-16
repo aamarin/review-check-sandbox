@@ -213,6 +213,41 @@ def test_the_listing_names_the_agents_command(repo: Repo) -> None:
     assert "--agreed" not in result.output
 
 
+def test_a_successful_agent_accept_prints_these_two_lines_and_no_more(repo: Repo) -> None:
+    """#756 gives the user's accept a closing count and several names. The
+    agent's accept shares its code and takes one record, so this pins its whole
+    output: a count there would change what an unattended run reads."""
+    path = _new(repo)
+
+    result = repo.agent_accept("branch-decision")
+
+    entry = path.read_text().splitlines()[-1]
+    assert result.exit_code == 0
+    assert result.output == (
+        f"✓ branch-decision is accepted — {AGENT_ACCEPT}\n  Logged: {entry}\n"
+    )
+
+
+def test_a_refused_agent_accept_prints_the_problem_and_no_more(repo: Repo) -> None:
+    """The other half of the same promise. `Nothing was accepted.` closes the
+    user's refused run, and the agent's still ends after the record's path (#756)."""
+    path = _new(repo)
+    path.write_text(path.read_text().replace("```mermaid\nflowchart LR\n  A --> B\n```\n\n", ""))
+    blockers = _arch.accept_blockers(_arch.parse_record(path))
+    assert len(blockers) == 1, "guards the premise: one problem to print"
+    before = path.read_bytes()
+
+    result = repo.agent_accept("branch-decision")
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "✗ branch-decision cannot be accepted yet.\n"
+        f"    {blockers[0]}\n\n"
+        "  docs/architecture/branch-decision.md\n"
+    )
+    assert path.read_bytes() == before
+
+
 # --- Must keep catching ----------------------------------------------------------
 
 def test_auto_approve_off_refuses(repo: Repo) -> None:
