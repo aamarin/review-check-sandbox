@@ -1010,17 +1010,6 @@ def test_the_implementing_agent_asks_for_a_private_outcome() -> None:
     assert "Don't push the failing test before the fix" in page
 
 
-def test_a_damaged_round_is_caught_before_its_report_is_replaced() -> None:
-    """C71. The report is what shows that its round lost an entry, and the next
-    review overwrites it. Recording again refuses a damaged round, so the step
-    runs even with nothing new to record."""
-    command = " ".join(_wrapper().split())
-
-    assert "Run it even when its round already holds every decision, with `[]` as the table, since wfctl then checks the round against the report" in command
-    assert "Skip a report that doesn't exist yet." in command
-    assert "If a round file is damaged and can't be restored, ask the maintainer what to do with it" in command
-
-
 def test_an_answered_outcome_gets_an_obligation_before_tasks() -> None:
     """C73. An answer to an escalation with no item in `plan.md` changes no
     input, so nothing sent it to `/test-planning`, and its outcome never got a
@@ -1626,15 +1615,15 @@ def test_a_miscopied_round_line_goes_back_to_the_one_first_printed() -> None:
     assert "If you can't tell what it first printed, ask the maintainer" in step
 
 
-def test_a_lost_round_leaves_its_trace_in_the_plan() -> None:
-    """C56. The recorder gives a moved file's number to the next round, so only
-    a line in the plan shows that a round is gone."""
+def test_a_lost_round_needs_no_line_in_the_plan() -> None:
+    """C56. The agent had to write a line for each lost round, and one written
+    slightly wrong left the count too low. The checksum list keeps that now."""
     step = _defect()
 
     assert "If a round file is damaged and can't be restored, ask the maintainer what to do with it" in step
-    assert "add `- Lost round: <n>` directly under `## Reassessment` in `plan.md`" in step
-    assert "adding that section at the end of the file if it has none" in step
-    assert "delete every `- Round:` line that names that round" in step
+    assert "Lost round" not in _wrapper()
+    assert "Never edit, delete, or rebuild `plan-review.rounds.json`" in step
+    assert "wfctl keeps the round's number and the count stays unknown" in step
     assert "put every decision already made on it in the table" in step
     assert "If you can't establish those, treat it as missing history and ask the maintainer" in step
     assert "a reassessment that comes due after the user answered the table gets its own row and answer before that fix" in step

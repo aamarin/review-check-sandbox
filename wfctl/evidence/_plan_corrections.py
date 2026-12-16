@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -54,6 +54,7 @@ class Section:
     heading: str = ""
     complete: bool = True
     names: frozenset[str] = frozenset()
+    ran: bool = True
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,7 @@ class History:
     scan_problem: str = "scans/plan-review.md is missing"
     problems: tuple[str, ...] = ()
     reported: dict[str, str] | None = None
+    damaged: dict[int, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

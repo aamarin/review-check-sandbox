@@ -2,6 +2,7 @@
 entry, decided or not (#1182)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -427,32 +428,117 @@ def test_a_damaged_round_file_is_refused_and_left_alone(text: str, repo: Path, s
     assert path.read_text() == text and files(spec) == ["001.json"]
 
 
-@pytest.mark.parametrize("review", ["plan-review", "testing-review"])
-def test_recording_over_a_damaged_round_is_refused(review: str, repo: Path, spec: Path) -> None:
-    """Recording wrote the lost entry again as undecided, which took its fix out
-    of the history and the loss with it. The next report would hide it too."""
-    plan = review == "plan-review"
-    one, two = ("PR-001", "PR-002") if plan else ("TR-001", "TR-002")
-    found = ((one, "MAJOR", "open"), (two, "MAJOR", "open"))
-    reviewed(spec, plan_report(*found) if plan else tr_report(*found), review)
-    record(repo, spec, [decided(one)], review)
-    path = spec / "findings" / review / "001.json"
-    whole = path.read_text()
-    stored = json.loads(whole)
+# --- the checksum list (#1190) -----------------------------------------------------
 
-    for entries_left, said in (
-        ([e for e in stored["entries"] if e["finding"] != one], f"it leaves out {one}, which its report lists"),
-        ([e | {"status": "fixed"} if e["finding"] == two else e for e in stored["entries"]],
-         f"it says {two} is fixed, and its report says open"),
-    ):
-        path.write_text(json.dumps(stored | {"entries": entries_left}))
-        before = path.read_text()
-        out = refused(repo, spec, [], review)
-        assert said in out
-        assert path.read_text() == before
+
+def checksums(spec: Path) -> dict[str, str]:
+    return json.loads((spec / "plan-review.rounds.json").read_text())["rounds"]
+
+
+def saved(spec: Path) -> dict[str, str]:
+    """What the list should hold when every round is whole."""
+    return {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in spec.glob("findings/plan-review/*.json")}
+
+
+def test_each_save_lists_the_rounds_checksum(repo: Path, spec: Path) -> None:
+    """C74. Saving a decision rewrites the file, so its checksum has to follow."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    first = checksums(spec)
+    record(repo, spec, [decided("PR-001")])
+    assert checksums(spec) == saved(spec) != first
+
+    reviewed(spec, plan_report(*THREE, ("PR-004", "MINOR", "open")))
+    record(repo, spec, [])
+    assert checksums(spec) == saved(spec) and sorted(checksums(spec)) == ["001", "002"]
+    assert json.loads((spec / "plan-review.rounds.json").read_text())["format"] == "rounds 1"
+
+
+@pytest.mark.parametrize("next_report", [THREE, THREE[:2]], ids=["the same report", "the next report"])
+def test_a_lost_rounds_number_is_never_reused(next_report: tuple, repo: Path, spec: Path) -> None:
+    """C75. The next save took the deleted round's number, so nothing showed the
+    loss, and a fix recorded there was never counted."""
+    reviewed(spec, plan_report(("PR-001", "BLOCKER", "open")))
+    record(repo, spec, [])
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001")])
+    (spec / "findings" / "plan-review" / "002.json").unlink()
+
+    reviewed(spec, plan_report(*next_report))
+
+    assert record(repo, spec, []).round == 3
+    assert files(spec) == ["001.json", "003.json"] and sorted(checksums(spec)) == ["001", "002", "003"]
+
+
+def test_nothing_is_saved_while_a_round_is_changed(repo: Path, spec: Path) -> None:
+    """C71. Recording wrote a lost entry again as undecided, which hid the loss.
+    Saving goes on once the file is restored, or moved out."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    path = spec / "findings" / "plan-review" / "001.json"
+    older = path.read_text()
+    record(repo, spec, [decided("PR-001")])
+    whole, listed = path.read_text(), checksums(spec)
+    reviewed(spec, plan_report(*THREE[:2]))
+
+    for damage in (older, json.dumps(json.loads(whole) | {"entries": []})):
+        path.write_text(damage)
+        assert "001.json changed after wfctl saved it" in refused(repo, spec, [])
+        assert (path.read_text(), files(spec), checksums(spec)) == (damage, ["001.json"], listed)
+
+    path.unlink()
+    assert record(repo, spec, []).round == 2
 
     path.write_text(whole)
-    assert record(repo, spec, [], review).round == 1
+    assert record(repo, spec, []).round == 2
+
+
+def test_a_round_from_before_the_list_is_never_added(repo: Path, spec: Path) -> None:
+    """C76. Adding a decision to it rewrites the file, and listing that would
+    vouch for entries nobody checked."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    (spec / "plan-review.rounds.json").unlink()
+
+    record(repo, spec, [decided("PR-001")])
+    assert checksums(spec) == {}
+
+    reviewed(spec, plan_report(*THREE[:2]))
+    record(repo, spec, [])
+    assert sorted(checksums(spec)) == ["002"]
+
+
+def test_a_list_that_cant_be_read_stops_the_save(repo: Path, spec: Path) -> None:
+    """C77. Writing a new one over it would drop the only sign of a lost round."""
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [])
+    path = spec / "plan-review.rounds.json"
+    path.write_text("{")
+
+    assert "plan-review.rounds.json" in refused(repo, spec, [decided("PR-001")])
+    assert path.read_text() == "{"
+
+
+def test_withholding_an_earlier_rounds_details_keeps_it_listed(tmp_path: Path, repo: Path, spec: Path) -> None:
+    """C80. wfctl's own edit of an earlier round isn't damage."""
+    withheld_off(tmp_path, repo)
+    reviewed(spec, plan_report(*THREE))
+    record(repo, spec, [decided("PR-001")])
+    before = checksums(spec)["001"]
+    reviewed(spec, plan_report(*THREE, ("PR-004", "MINOR", "open")))
+
+    record(repo, spec, [decided("PR-001", security=True)])
+
+    assert entries(spec, 1)["PR-001"]["withheld"]
+    assert checksums(spec) == saved(spec) and checksums(spec)["001"] != before
+
+
+def test_a_testing_review_keeps_no_list(repo: Path, spec: Path) -> None:
+    """Nothing counts its rounds."""
+    reviewed(spec, tr_report(("TR-001", "MAJOR", "open")), "testing-review")
+    record(repo, spec, [], "testing-review")
+
+    assert [p.name for p in spec.glob("*rounds*")] == []
 
 
 @pytest.mark.parametrize("change", [

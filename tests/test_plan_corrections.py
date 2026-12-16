@@ -11,11 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import tempfile
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from typer.testing import CliRunner
 
 from tests.test_findings import repo
@@ -165,9 +168,7 @@ def test_an_unrecorded_review_from_before_the_rule_is_ignored() -> None:
 
     assert known(before, ONE) == (1, 1)
     assert gaps(after, ONE) == ["the review at 2026-12-01T00:20Z has no saved round"]
-    assert gaps(dropped, THREE) == [
-        "the review at 2026-12-01T00:20Z has no saved round",
-        "round 002 is damaged: it leaves out PR-001, which rounds 001 and 003 list"]
+    assert gaps(dropped, THREE) == ["the review at 2026-12-01T00:20Z has no saved round"]
 
 
 def test_a_section_that_isnt_another_review_changes_nothing() -> None:
@@ -200,6 +201,19 @@ def test_a_second_review_of_the_same_inputs_needs_its_own_round() -> None:
                    sections=(first, replace(second, at=at(20), complete=False), replace(second, at=at(30)),
                              pc.Section(at(40), "last")))
     assert gaps(late, ONE) == ["the review at 2026-12-01T00:30Z has no saved round"]
+
+
+def test_a_whole_section_of_a_review_that_didnt_run_ends_the_copies() -> None:
+    """C69. Code review c1, run 005. The scan mode counts that section as the
+    file's complete one, so a later section with the same inputs is a review."""
+    first, second = sections(10, 20)
+    skipped = replace(first, at=at(5), reviewed=None, ran=False)
+    h = history({1: {ONE: "applied"}}, {1: 10}, sections=(
+        skipped, replace(first, complete=False), replace(first, at=at(12)), second))
+    h = replace(h, rounds={**h.rounds, 2: pc.SavedRound(at(20), {ONE: entry("open")})})
+
+    assert gaps(h, ONE) == ["the review at 2026-12-01T00:12Z has no saved round"]
+    assert known(replace(h, sections=h.sections[1:]), ONE) == (1, 1)  # type: ignore[index]
 
 
 def test_a_round_with_no_section_is_named() -> None:
@@ -356,20 +370,6 @@ def test_a_lost_round_can_hold_one_of_two_links() -> None:
     assert known(whole, ONE) == known(whole, TWO) == (2, 2)
 
 
-def test_a_moved_round_whose_number_was_reused_is_still_lost() -> None:
-    """TR-038, kept as a fixed case. The recorder gives the moved file's number
-    to the next round, so only the line in plan.md shows the loss."""
-    rounds: dict = {
-        1: {ONE: "open"}, 2: {ONE: "open", FOUR: "open"}, 3: {ONE: "applied", FOUR: "open"},
-        4: {ONE: "open", FOUR: "applied"}, 5: {ONE: "open", FOUR: "open"},
-    }
-    h = history(rounds, {2: 30, 3: 40, 4: 50, 5: 60}, sections=sections(10, 20, 30, 40, 50, 60),
-                baselines=(base(ONE, 2), base(FOUR, 2)), lost=("- Lost round: 002",))
-
-    for finding in (ONE, FOUR):
-        assert gaps(h, finding) == ["a round is lost: plan.md says `- Lost round: 002`"]
-
-
 def test_a_lost_round_can_hold_the_only_link() -> None:
     """TR-033."""
     rounds: dict = {
@@ -420,9 +420,10 @@ def test_a_finding_the_report_leaves_out_takes_its_link_along() -> None:
 
 
 def review(spec: Path, minute: int, found: dict[str, str], repeats: dict[str, str] | None = None,
-           *, recorded: bool = True, section: bool = True, seconds: int = 0) -> None:
+           *, recorded: bool = True, section: bool = True, seconds: int = 0, listed: bool = True) -> None:
     """One plan review: a report, its section in the scan file, and its saved
-    round, in the form wfctl writes each one."""
+    round with its checksum, in the form wfctl writes each one. A round from
+    before wfctl kept the list isn't `listed`."""
     status = {f: "fixed" if v == "fixed" else "open" for f, v in found.items()}
     text = plan_report(*((f, "MAJOR", s) for f, s in status.items()), inputs={"spec.md": f"{minute:040x}"})
     for finding, link in (repeats or {}).items():
@@ -446,10 +447,18 @@ def review(spec: Path, minute: int, found: dict[str, str], repeats: dict[str, st
             "format": "findings 1", "group": "plan-review.md", "run": number,
             "recorded_at": f"{at(minute) + timedelta(seconds=seconds):%Y-%m-%dT%H:%M:%SZ}",
             "reports": {"plan-review.md": hashlib.sha256(text.encode()).hexdigest()}, "entries": entries}))
+        if listed:
+            held = json.loads(round_list(spec).read_text())["rounds"] if round_list(spec).exists() else {}
+            held[f"{number:03d}"] = hashlib.sha256(round_file(spec, number).read_bytes()).hexdigest()
+            round_list(spec).write_text(json.dumps({"format": "rounds 1", "rounds": held}))
 
 
 def round_file(spec: Path, number: int) -> Path:
     return spec / "findings" / "plan-review" / f"{number:03d}.json"
+
+
+def round_list(spec: Path) -> Path:
+    return spec / "plan-review.rounds.json"
 
 
 def reassess(spec: Path, finding: str, *lines: str) -> None:
@@ -538,56 +547,24 @@ def test_a_round_number_too_long_to_read_is_reported(spec: Path) -> None:
     assert "the `Round` line under PR-001 can't be read" in gaps(pc.read_history(spec), ONE)[0]
 
 
-LOST_LINES = [
-    "- Lost round: 001", "- Lost round: the first", "- Lost round 002", "* Lost round: 2", "- Lost Round: 2",
-    "  - Lost round: 2", "    - Lost round: 2", "- **Lost round:** 2", "- _Lost round_: 2", "- __Lost round:__ the first",
-    "- Lost rounds: 2, 3", "Lost round: 2", "1. Lost round: 2", "-Lost round: 2", "- Lost  round: 2",
-    "- Lost-round: 2", "- [x] Lost round: 2", "- Lost round", "- Lost round number 2", "- Lost rounds are rare",
-    "### Lost round: 2", "### Lost rounds: the first", f"- Lost round: {'9' * 5000}",
-]
-
-
-@pytest.mark.parametrize("line", LOST_LINES)
-def test_a_lost_round_line_is_read_from_the_plan(line: str, spec: Path) -> None:
-    """C61. Once a moved file's number is reused, this line is the only sign of
-    the loss, so one written slightly wrong left the count known and too low.
-    The reason quotes it, so a sentence read as a loss can be reworded."""
+def test_only_lines_under_the_reassessment_count(spec: Path) -> None:
+    """C61. A `Round` line is tried before the section, after it, and with none."""
     review(spec, 10, {ONE: "applied"})
-    (spec / "plan.md").write_text(f"# Plan\n\n## Reassessment\n\n{line}\n\n### PR-001\n\n- Round: 001\n")
-
-    assert gaps(pc.read_history(spec), ONE)[0] == f"a round is lost: plan.md says `{line.strip()}`"
-
-
-@pytest.mark.parametrize("line", [
-    "- Lost rounding: 2", "The lost round: 2", "```\n- Lost round: 2\n```", "### Lost round", "### Lost rounds",
-])
-def test_other_lines_arent_lost_rounds(line: str, spec: Path) -> None:
-    """C61. A heading of the bare words is a family's title, as in #1190's own plan."""
-    review(spec, 10, {ONE: "applied"})
-    (spec / "plan.md").write_text(f"# Plan\n\n## Reassessment\n\n{line}\n\n### PR-001\n\n- Round: 001\n")
-
-    assert pc.read_history(spec).lost == ()
-
-
-@pytest.mark.parametrize("line", [*LOST_LINES, "# Lost round 2", "## Lost round handling", "- Round: two"])
-def test_only_lines_under_the_reassessment_count(line: str, spec: Path) -> None:
-    """C61. A design heading about lost rounds made every count in the plan
-    unknown. Each line is tried before the section, after it, and with none."""
-    review(spec, 10, {ONE: "applied"})
-    for text in (f"{line}\n\n## Reassessment\n", f"## Reassessment\n\n## Design\n\n### PR-001\n\n{line}\n", line):
+    line = "### PR-001\n\n- Round: two"
+    for text in (f"{line}\n\n## Reassessment\n", f"## Reassessment\n\n## Design\n\n{line}\n", line):
         (spec / "plan.md").write_text(f"# Plan\n\n{text}\n")
 
         assert known(pc.read_history(spec), ONE) == (1, 1), text
 
 
 def test_a_code_block_that_never_closes_makes_the_count_unknown(spec: Path) -> None:
-    """C43 and C67. It hides everything after it, such as a `Lost round` line or
-    a review with no round, so the count read as known."""
+    """C43 and C67. It hides everything after it, such as a `Round` line or a
+    review with no round, so the count read as known."""
     review(spec, 10, {ONE: "applied"})
     review(spec, 20, {ONE: "open"})
     plan, scan = spec / "plan.md", spec / "scans" / "plan-review.md"
 
-    plan.write_text("# Plan\n\n```\ncode\n\n## Reassessment\n\n- Lost round: 001\n")
+    plan.write_text("# Plan\n\n```\ncode\n\n## Reassessment\n\n### PR-001\n\n- Round: two\n")
     assert gaps(pc.read_history(spec), ONE) == ["plan.md has a code block that never closes"]
 
     plan.write_text("# Plan\n\n```\ncode\n```\n")
@@ -604,19 +581,6 @@ def test_a_second_reassessment_section_starts_with_no_family(spec: Path) -> None
         "# Plan\n\n## Reassessment\n\n### PR-001\n\n## Design\n\n## Reassessment\n\n- Round: 001, after PR-001\n")
 
     assert pc.read_history(spec).baselines == ()
-
-
-@pytest.mark.parametrize("level", ["###", "####", "#####"])
-def test_a_lost_round_heading_ends_the_family_above_it(level: str, spec: Path) -> None:
-    """C61. A `Round` line below the heading went to PR-001 and took its fixes
-    out of the count, which skipped a reassessment it owed."""
-    for minute in (10, 20, 30):
-        review(spec, minute, {ONE: "applied"})
-    reassess(spec, ONE, "1. **Outcome.** It works.", "", f"{level} Lost round 2", "", "- Round: 003, after PR-001")
-
-    got = pc.count_plan(pc.read_history(spec), ONE)
-
-    assert (got.count, got.baseline) == (3, None)
 
 
 def test_a_review_that_didnt_run_and_a_sign_off_need_no_round(spec: Path) -> None:
@@ -649,8 +613,8 @@ def test_the_scan_file_says_what_is_wrong_with_it(spec: Path) -> None:
 
 
 def test_a_plan_that_cant_be_read_makes_the_count_unknown(spec: Path) -> None:
-    """C67. The plan can hold a `Lost round` line, so a known count here could
-    leave out a fix. A missing plan has no reassessment, so every fix counts."""
+    """C67. The plan can hold a `Round` line nobody can check, so the
+    count isn't settled. A missing plan has no reassessment, so every fix counts."""
     review(spec, 10, {ONE: "applied"})
     plan = spec / "plan.md"
     plan.unlink(missing_ok=True)
@@ -661,95 +625,141 @@ def test_a_plan_that_cant_be_read_makes_the_count_unknown(spec: Path) -> None:
     assert gaps(pc.read_history(spec), ONE) == ["plan.md can't be read"]
 
 
-def drop(spec: Path, number: int, finding: str) -> None:
-    """Take one entry out of a round file, which stays a round wfctl can read."""
-    path = round_file(spec, number)
+# --- the checksum list --------------------------------------------------------------
+
+
+def change(path: Path, finding: str, **fields: object) -> None:
+    """Edit one stored entry and leave a round wfctl can still read. A field set
+    to None is removed, and `entry=None` removes the whole entry."""
     stored = json.loads(path.read_text())
-    stored["entries"] = [e for e in stored["entries"] if e["finding"] != finding]
+    if "entry" in fields:
+        stored["entries"] = [e for e in stored["entries"] if e["finding"] != finding]
+    for e in (e for e in stored["entries"] if e["finding"] == finding):
+        e.update(fields)
+        for name in [name for name, value in fields.items() if value is None]:
+            e.pop(name, None)
     path.write_text(json.dumps(stored))
 
 
-def link(spec: Path, number: int, finding: str, names: str) -> None:
-    path = round_file(spec, number)
-    stored = json.loads(path.read_text())
-    for e in stored["entries"]:
-        if e["finding"] == finding:
-            e["same_as"] = names
-    path.write_text(json.dumps(stored))
+CHANGED = "round {:03d} changed after wfctl saved it"
+UNLISTED = "round {:03d} has no checksum, so nothing shows it's whole"
 
 
-def test_an_entry_dropped_from_the_latest_round_makes_the_count_unknown(spec: Path) -> None:
-    """C70. The file still names the report it was recorded from, so the count
-    read as known with one of its two fixes gone."""
-    review(spec, 10, {ONE: "applied"})
-    review(spec, 20, {ONE: "fixed", TWO: "applied"}, {TWO: ONE})
-    assert known(pc.read_history(spec), ONE) == (2, 2)
-
-    drop(spec, 2, TWO)
-
-    for finding in (ONE, TWO):
-        assert "round 002 is damaged: it leaves out PR-002, which its report lists" in gaps(pc.read_history(spec), finding)
-    reassess(spec, ONE, "- Round: 002")
-    assert all(gap.lost for gap in pc.count_plan(pc.read_history(spec), ONE).missing)
-
-
-def test_a_status_the_report_contradicts_makes_the_count_unknown(spec: Path) -> None:
-    """C70. A fix that shows only as a `fixed` status is gone once it says `open`."""
-    review(spec, 10, {ONE: "open"})
-    review(spec, 20, {ONE: "fixed"})
-    assert known(pc.read_history(spec), ONE) == (1, 1)
-
-    path = round_file(spec, 2)
-    path.write_text(path.read_text().replace('"fixed"', '"open"'))
-
-    assert gaps(pc.read_history(spec), ONE) == ["round 002 is damaged: it says PR-001 is open, and its report says fixed"]
-
-
-def test_an_entry_dropped_from_an_earlier_round_makes_the_count_unknown(spec: Path) -> None:
-    """C71. No report is left to compare an earlier round with. wfctl links each
-    entry to the finding's last one, so a link to nothing shows the loss."""
+@pytest.mark.parametrize("number", [1, 2, 3])
+@pytest.mark.parametrize("damage", [
+    {"entry": None}, {"status": "fixed", "disposition": None, "evidence": None}, {"disposition": None, "evidence": None},
+    {"disposition": "rejected"}, {"same_as": "plan-review.md/001/PR-002"}, {"severity": "minor"},
+], ids=["entry", "status", "no decision", "decision", "link", "severity"])
+def test_a_round_that_changed_makes_every_count_unknown(damage: dict, number: int, spec: Path) -> None:
+    """C70 and C71. Each of these is still a round wfctl can read. Comparing it
+    with the files that name its findings missed a removed decision in every
+    round, and a third fix went ahead."""
     for minute in (10, 20, 30):
         review(spec, minute, {ONE: "applied", TWO: "open"})
-    for n in (2, 3):
-        link(spec, n, ONE, f"plan-review.md/{n - 1:03d}/PR-001")
     assert known(pc.read_history(spec), ONE) == (3, 3)
 
-    drop(spec, 2, ONE)
+    change(round_file(spec, number), ONE, **damage)
+    reassess(spec, ONE, "- Round: 003")
 
     for finding in (ONE, TWO):
-        assert gaps(pc.read_history(spec), finding) == [
-            "round 002 is damaged: it leaves out PR-001, which round 003 links to"]
+        got = pc.count_plan(pc.read_history(spec), finding)
+        assert CHANGED.format(number) in [gap.text for gap in got.missing if gap.lost]
 
 
-def test_recording_the_next_round_doesnt_hide_a_dropped_entry(spec: Path) -> None:
-    """C71. Security review s1, run 005. A round recorded after the loss links
-    past the damaged round to an older one, so the count was a known 1 and the
-    third fix went ahead."""
-    review(spec, 10, {ONE: "applied"})
-    review(spec, 20, {ONE: "applied", TWO: "applied"})
-    drop(spec, 2, ONE)
-    review(spec, 30, {ONE: "open", TWO: "open"})
-    link(spec, 3, ONE, "plan-review.md/001/PR-001")
-
-    for finding in (ONE, TWO):
-        assert "round 002 is damaged: it leaves out PR-001, which rounds 001 and 003 list" in gaps(
-            pc.read_history(spec), finding)
-
-
-def test_a_finding_the_scan_names_and_its_round_doesnt_makes_the_count_unknown(spec: Path) -> None:
-    """C71. A new finding dropped from its first round leaves no earlier entry to
-    miss. The review's own scan section still names it."""
+def test_recording_the_next_round_doesnt_hide_a_changed_one(spec: Path) -> None:
+    """C71. Security review s1, run 005. The next round links past the loss, and
+    the next report replaces the one that would have shown it."""
     review(spec, 10, {ONE: "applied"})
     review(spec, 20, {ONE: "open", TWO: "applied"})
-    scan = spec / "scans" / "plan-review.md"
-    scan.write_text(scan.read_text() + "\n### Findings\n\n- **PR-002, MAJOR, open.** No test.\n")
+    change(round_file(spec, 2), TWO, entry=None)
     review(spec, 30, {ONE: "open", TWO: "open"})
-    assert known(pc.read_history(spec), TWO) == (1, 1)
 
-    drop(spec, 2, TWO)
+    for finding in (ONE, TWO):
+        assert CHANGED.format(2) in gaps(pc.read_history(spec), finding)
 
-    assert gaps(pc.read_history(spec), TWO) == [
-        "round 002 is damaged: it leaves out PR-002, which its section in scans/plan-review.md names"]
+
+def test_an_older_copy_of_a_round_makes_the_count_unknown(spec: Path) -> None:
+    """C74. A checksum kept inside the file matches its own older copy, which
+    was saved before the fix was recorded."""
+    review(spec, 10, {ONE: "applied"})
+    path = round_file(spec, 1)
+    later = path.read_text()
+    change(path, ONE, disposition=None, evidence=None)
+    older = path.read_text()
+    path.write_text(later)
+    assert known(pc.read_history(spec), ONE) == (1, 1)
+
+    path.write_text(older)
+    assert gaps(pc.read_history(spec), ONE) == [CHANGED.format(1)]
+
+    path.write_text(later)
+    assert known(pc.read_history(spec), ONE) == (1, 1), "restoring the file restores the count"
+
+
+def test_a_listed_round_with_no_file_is_lost(spec: Path) -> None:
+    """C75. With the report put back too, nothing but the list shows that a
+    second round was ever saved."""
+    review(spec, 10, {ONE: "applied"})
+    report = (spec / "plan-review.md").read_text()
+    review(spec, 20, {ONE: "applied"})
+    round_file(spec, 2).unlink()
+    (spec / "plan-review.md").write_text(report)
+
+    got = pc.count_plan(pc.read_history(spec), ONE)
+
+    assert [gap.text for gap in got.missing if gap.lost] == ["round 002 is lost: its file is missing"]
+
+
+def test_a_round_saved_before_the_list_stays_unknown(spec: Path) -> None:
+    """C76. Nothing shows whether an older round was already damaged, so a
+    reassessment doesn't clear it and neither does a later round."""
+    review(spec, 10, {ONE: "applied"}, listed=False)
+    assert gaps(pc.read_history(spec), ONE) == [UNLISTED.format(1)]
+
+    review(spec, 20, {ONE: "open", TWO: "open"})
+    reassess(spec, ONE, "- Round: 002")
+
+    for finding in (ONE, TWO):
+        got = pc.count_plan(pc.read_history(spec), finding)
+        assert [(gap.text, gap.lost) for gap in got.missing] == [(UNLISTED.format(1), True)]
+
+
+@pytest.mark.parametrize("damage", [
+    lambda p: p.unlink(), lambda p: p.write_bytes(b""), lambda p: p.write_bytes(p.read_bytes()[:-20]),
+    lambda p: p.write_text("[]"), lambda p: p.write_text('{"format": "rounds 1", "rounds": []}'),
+    lambda p: p.write_text('{"format": "rounds 2", "rounds": {}}'), lambda p: p.write_bytes(b"\xff"),
+    lambda p: p.write_text('{"format": "rounds 1", "rounds": {"one": "abc"}}'),
+    lambda p: p.write_text('{"format": "rounds 1", "rounds": {"001": 5}}'),
+    lambda p: (p.unlink(), p.mkdir()),
+], ids=["deleted", "empty", "cut short", "a list", "rounds a list", "another format", "not text", "a word for a number",
+        "a number for a checksum", "a folder"])
+def test_a_lost_list_makes_the_count_unknown(damage: object, spec: Path) -> None:
+    """C77. A list nobody can read vouches for nothing, and it's never a traceback."""
+    review(spec, 10, {ONE: "applied"})
+    review(spec, 20, {ONE: "open"})
+
+    damage(round_list(spec))  # type: ignore[operator]
+
+    assert gaps(pc.read_history(spec), ONE) == [UNLISTED.format(1), UNLISTED.format(2)]
+
+
+@settings(max_examples=300, deadline=None, database=None, derandomize=True,
+          suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(data=st.data())
+def test_no_changed_byte_leaves_the_count_known(data: st.DataObject, tmp_path: Path) -> None:
+    """C78. Every fix to this check so far covered one kind of damage and missed
+    another, so this one tries bytes nobody picked."""
+    spec = Path(tempfile.mkdtemp(dir=tmp_path))
+    for minute in (10, 20, 30):
+        review(spec, minute, {ONE: "applied", TWO: "open"})
+    path = round_file(spec, data.draw(st.integers(1, 3)))
+    whole = path.read_bytes()
+    i = data.draw(st.integers(0, len(whole) - 1))
+    path.write_bytes(whole[:i] if data.draw(st.booleans()) else
+                     whole[:i] + bytes([whole[i] ^ data.draw(st.integers(1, 255))]) + whole[i + 1:])
+
+    for finding in (ONE, TWO):
+        assert any(gap.lost for gap in pc.count_plan(pc.read_history(spec), finding).missing)
 
 
 def test_a_second_section_is_a_copy_only_when_the_first_is_incomplete(spec: Path) -> None:
@@ -908,6 +918,28 @@ def test_a_lost_round_asks_for_the_answer_already_given(
     assert code == 1
     assert "PR-001: the count is unknown, at least 0 since the round 003 reassessment." in out
     assert "  round 002 is lost: its file is missing\n  reuse the maintainer's answer if it covers this" in out
+
+
+def test_a_damaged_count_never_allows_the_next_fix(
+    repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C79. The agent goes by the exit code and the ✗, so neither can read as a
+    count that allows a fix."""
+    review(spec, 10, {ONE: "applied"})
+    review(spec, 20, {ONE: "open"})
+    whole, checksums = round_file(spec, 1).read_text(), round_list(spec).read_text()
+
+    for damage, said in ((lambda: change(round_file(spec, 1), ONE, disposition=None, evidence=None), CHANGED.format(1)),
+                         (lambda: round_file(spec, 1).unlink(), "round 001 is lost: its file is missing"),
+                         (lambda: round_list(spec).unlink(), UNLISTED.format(1))):
+        damage()
+        code, out = command(repo, monkeypatch, "--plan", ONE)
+        assert (code, f"  {said}\n" in out, "✗ PR-001: the count is unknown" in out, "✓" in out, "⚠" in out) == (
+            1, True, True, False, False), out
+        round_file(spec, 1).write_text(whole)
+        round_list(spec).write_text(checksums)
+
+    assert command(repo, monkeypatch, "--plan", ONE)[0] == 0
 
 
 def test_each_recorded_fix_raises_the_count(repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch) -> None:
