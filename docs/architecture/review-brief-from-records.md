@@ -98,3 +98,4 @@ Whether the brief reduces a later round's cost is unmeasured. `wfctl measure` re
 - 2026-12-14  proposed    — #696 asks for later review rounds to cost in proportion to what changed, without breaking reviewer independence
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-16  amended     — #1175: the brief and the reports are in the private folder, and `run.json` stays in the state dir. What the brief holds and who writes it don't change
+- 2026-12-16  accepted    — approved at the permission prompt
