@@ -122,7 +122,11 @@ none. Neither adds a divider.
 - A person's sign-off and the agent's can both stand on one branch, and the
   guard counts both.
 - If the user authorizes more review of a commit the agent signed off on, the
-  guard, status, and GitHub all ask for that review.
+  guard and status ask for that review. `wfctl check reviews` fails for it too,
+  on GitHub as well, once the authorization's note is on `origin`.
+- GitHub keeps a `review` check that already passed on the commit, since wfctl
+  reruns that check only when it failed. The guard still stops the agent from
+  merging, but a person can merge on GitHub until the check runs again.
 - If wfctl saves the agent's sign-off but can't write its note, the commit stays
   unreviewed locally too. Running the command again writes the note.
 - CI's recount is still the check that matters, as the level-2 record says,
@@ -144,3 +148,4 @@ none. Neither adds a divider.
 - 2026-12-04  proposed  — #905 level 3, where the agent's sign-off is stored so
   it covers commits without opening a round window.
 - 2026-12-16  amended   — #1207 PR review: the guard, status, and `review start` count the agent's sign-off only while the review notes do
+- 2026-12-16  amended   — #1207 security review: GitHub asks for the review only once the note is on `origin` and the check runs again

@@ -460,7 +460,8 @@ the delivery's number so that a command meant for one delivery can't change
 another.
 
 wfctl saves each authorization in the branch's event log and in a review note, so
-the `review` check on GitHub counts the same rounds. `wfctl measure` lists each
+the `review` check on GitHub counts the same rounds. If wfctl can't save one of
+them, it authorizes nothing, and you can run the command again. `wfctl measure` lists each
 one with its reason. Both commands refuse on a branch that names no issue, and
 while `WFCTL_STATE_DIR` is set.
 
