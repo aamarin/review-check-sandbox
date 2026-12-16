@@ -1547,7 +1547,7 @@ def test_the_methods_own_test_plan_finding_still_reaches_test_planning() -> None
     which has no `TR` ID, chose review and never reached `/test-planning`,
     and every round found it again (code run 017, c1, c2)."""
     item_6 = _flat(_section(_PLAN_REVIEW.read_text(), "## 4. What this pipeline names that the method does not"))
-    assert "a BLOCKER carried from a `TR` finding counts only while that finding is still open in `testing-review.md`" in item_6
+    assert "one carried from a `TR` finding counts only while that finding is still open in `testing-review.md`" in item_6
 
 
 def test_only_a_plan_with_an_open_blocker_owes_the_restart_refinement() -> None:
@@ -1654,7 +1654,8 @@ def test_a_refinement_for_a_changed_input_carries_the_open_blockers() -> None:
     them, so the reassessment sent them to a person (code run 019, c1, c2)."""
     assert "that refinement gets the ID of each open BLOCKER in `testing-review.md`" in _step_4()
     plan_review = _flat(_PLAN_REVIEW.read_text())
-    assert "For a changed input or an open BLOCKER, pass `/test-planning` the IDs of the open BLOCKERs" in plan_review
+    assert "Pass `/test-planning` the ID of each finding section 6's first step decided to fix" in plan_review
+    assert "Pass no IDs when only an input changed and no finding is left to fix" in plan_review
     assert "stop for a plan author with no reviewer" not in plan_review
 
 

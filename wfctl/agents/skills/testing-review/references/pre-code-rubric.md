@@ -73,8 +73,15 @@ Each obligation's expected outcome comes from a source the row names. An
 `Decides` of the question it closes names, or the maintainer, is a source, as
 the test plan contract says, and a line from anyone else isn't. An outcome no
 source states is a BLOCKER, and the finding names who decides it. The reviewer
-doesn't supply the outcome, since that would be inventing a requirement. The
-plan's `Escalations` section is where such a gap belongs, so an escalation
+doesn't supply the outcome, since that would be inventing a requirement.
+
+An `answered:` line about a security finding follows "What a security finding
+puts in the plan files" in the `/plan-review` command, since the test plan is
+pushed. Where that rule is on, an `answered:` line that says who answered,
+where, and that the maintainer has the outcome is a source too. Where it's off,
+the line gives the outcome like any other.
+
+The plan's `Escalations` section is where such a gap belongs, so an escalation
 that names who decides and what the plan does until then is already the right
 answer.
 

@@ -763,14 +763,14 @@ def test_the_command_may_file_an_issue_and_every_skill_it_names_ships() -> None:
     nowhere is an instruction nobody can follow. `writing-an-issue` records a
     refused create with `report-block issue-create`, so without that grant an
     unattended run could neither file nor record the refusal, and retried
-    until it stalled (#1194). Only that form is granted, since round 3 took
-    `report-block` out as a way to hold a decision."""
+    until it stalled (#1194). Only the three tracker writes are granted, since
+    round 3 took `report-block` out as a way to hold a decision."""
     text = _wrapper()
     allowed = _arch._frontmatter(text).get("allowed-tools", "")
 
     assert "Bash(wfctl issue create*)" in allowed
     assert "Bash(wfctl report-block issue-create*)" in allowed
-    assert allowed.count("report-block") == 1
+    assert set(re.findall(r"report-block ([\w-]+)", allowed)) == {"issue-create", "issue-comment", "issue-edit"}
     names = set(re.findall(r"\.agents/skills/([a-z0-9-]+)/", text))
     assert {"writing-an-issue", "resolving-engineering-findings"} <= names
     missing = [n for n in sorted(names) if not (_AGENTS / "skills" / n / "SKILL.md").exists()]
