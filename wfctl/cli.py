@@ -10739,7 +10739,21 @@ def check_config_cmd() -> None:
 
 @check_app.command("security-findings")
 def check_security_findings_cmd() -> None:
-    """Say whether the trunk allows security details in the plan files."""
+    """Say whether the trunk allows security details in the plan files.
+
+    The plan files are pushed, so an agent runs this before it writes a
+    security finding in one. The answer comes from the trunk's
+    `file_security_findings`, through the check `wfctl issue --security` makes,
+    so the two commands agree in the same clone. Exits 1 with the reason when
+    the details have to stay out.
+    """
+    from wfctl import _review
+
+    found = _review.trunk_security_findings(_get_repo_root_or_exit(), _SECURITY_TIMEOUT)
+    if not found.allowed:
+        _say(f"✗ keep security details out of the plan files: {found.reason}")
+        raise typer.Exit(1)
+    _say("✓ the trunk allows security details in the plan files")
 
 
 @check_app.command("reviews")
