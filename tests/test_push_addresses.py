@@ -81,7 +81,9 @@ def test_an_old_report_doesnt_reach_an_address_that_lacks_it(either: Env, both: 
 
     assert_nothing_sent(
         env, env.remote, new, names=OLD,
-        says=f"because unpushed commits hold review reports that {new} doesn't have",
+        says="because unpushed commits hold review reports that "
+             + ("push address 2 of 2 for origin" if both else "origin's push address")
+             + " doesn't have",
     )
 
 
@@ -135,7 +137,7 @@ def test_an_address_wfctl_cant_judge_stops_the_push(env: Env, why: str) -> None:
     assert_nothing_sent(
         env, *remotes,
         says="because the history holds review reports and wfctl couldn't tell what "
-             f"{other} already has: ",
+             "push address 2 of 2 for origin already has: ",
     )
 
 
@@ -147,7 +149,7 @@ def test_an_unreadable_address_alone_stops_the_push(env: Env) -> None:
     missing = env.tmp / "missing.git"
     push_to(env, str(missing))
 
-    assert_nothing_sent(env, env.remote, says=f"wfctl couldn't tell what {missing} already has: ")
+    assert_nothing_sent(env, env.remote, says="wfctl couldn't tell what origin's push address already has: ")
 
 
 def test_an_address_git_would_rewrite_twice_is_reached_as_it_was_checked(env: Env) -> None:
@@ -183,7 +185,8 @@ def test_a_report_the_fetch_brings_in_doesnt_reach_an_address_that_lacks_it(
     new = env.bare("mirror.git")
     push_to(env, *[str(env.remote)] * both, str(new))
 
-    assert_nothing_sent(env, env.remote, new, says=f"that {new} doesn't have", names=OLD)
+    address = "push address 2 of 2 for origin" if both else "origin's push address"
+    assert_nothing_sent(env, env.remote, new, says=f"that {address} doesn't have", names=OLD)
 
 
 def test_a_report_the_fetch_brings_in_is_already_at_the_fetch_address(env: Env) -> None:
@@ -292,7 +295,9 @@ def test_one_address_that_refuses_doesnt_stop_the_other(env: Env, refuses: int) 
     stored = env.store()
 
     assert stored.code == 1
-    assert "the push failed" in stored.lines[0] and str(remotes[refuses]) in stored.lines[0]
+    assert (f"the push failed (push address {refuses + 1} of 2 for origin: the remote refused the "
+            "push") in stored.lines[0]
+    assert str(remotes[refuses]) not in stored.text
     assert "nothing was pushed" not in stored.text
     assert handoff in files_at(remotes[1 - refuses])
     assert handoff not in files_at(remotes[refuses])
@@ -386,7 +391,7 @@ def test_a_store_that_cant_reach_an_address_prints_no_credential(env: Env) -> No
     stored = env.store()
 
     assert stored.code == 1
-    assert "127.0.0.1" in stored.text
+    assert "origin's push address" in stored.text and "127.0.0.1" not in stored.text
     assert SECRET not in stored.text and "someone" not in stored.text
     assert tip(env.remote) == before
 
@@ -426,6 +431,18 @@ AWKWARD_ADDRESSES = [
     "someone:qzkv%40127.0.0.1:state.git",
     "qzkv%40127.0.0.1/state.git",
     "https://someone:qzkv%40127.0.0.1/state.git",
+    # Git takes these for a folder too, and nothing marks the password in them.
+    "//someone:qzkvwjx2@127.0.0.1/state.git",
+    "//qzkvwjx2@127.0.0.1/state.git",
+    "/someone:qzkvwjx2@127.0.0.1/state.git",
+    "/https://someone:qzkv wjx2@127.0.0.1/state.git",
+    # A `/` typed for the `@`, and an address cut off before it.
+    "https://someone:qzkvwjx2/127.0.0.1/state.git",
+    "https://someone:qzkvwjx2",
+    "https://127.0.0.1:1/state.git%3Fprivate_token=qzkvwjx2",
+    "https://127.0.0.1:1/state.git;private_token=qzkvwjx2",
+    # A line break splits the list of addresses git prints.
+    *(f"https://someone:qzkvwjx2{c}@127.0.0.1:1/state.git" for c in "\r\n\v"),
 ]
 
 
@@ -478,55 +495,94 @@ def test_no_part_of_an_awkward_password_is_printed(
     stored = env.store(PRIVATE)
 
     assert stored.code == 1, stored.text
-    for part in ("qzkv", "wjx2", "someone"):
+    for part in ("qzkv", "wjx2", "someone", "127.0.0.1"):
         assert part not in stored.text, stored.text
 
 
 @pytest.mark.real_remote
-def test_an_address_with_no_password_is_printed_whole(env: Env) -> None:
-    """The control: hiding every address would pass the cases above, and the user
-    couldn't tell which one failed (C88)."""
-    push_to(env, "https://127.0.0.1:1/a'b/state.git")
-    env.handoff()
-
-    stored = env.store()
-
-    assert "https://127.0.0.1:1/a'b/state.git" in stored.text
-    assert "Failed to connect" in stored.text or "refused" in stored.text
-
-
-@pytest.mark.real_remote
-def test_the_usual_ssh_address_keeps_gits_error(env: Env, ssh: None) -> None:
-    """The control for the hidden errors. `git` is the username every host uses,
-    so there's nothing in it to hide (C88)."""
-    push_to(env, "git@127.0.0.1:o/state.git")
-    env.handoff()
-
-    stored = env.store()
-
-    assert "Permission denied (publickey)" in stored.text
-
-
-@pytest.mark.real_remote
-@pytest.mark.parametrize(("address", "shown"), [
-    ("https://someone:hunter2@127.0.0.1:1/o/state.git", "https://127.0.0.1:1/o/state.git"),
-    ("ssh://someone@127.0.0.1:1/o/state.git", "ssh://127.0.0.1:1/o/state.git"),
+@pytest.mark.parametrize(("address", "cause"), [
+    ("https://127.0.0.1:1/o/state.git", "the connection to the remote failed"),
+    ("git@127.0.0.1:o/state.git", "the remote refused the login"),
+    ("ssh://someone@127.0.0.1:1/o/state.git", "the remote refused the login"),
+    ("/nowhere/state.git", "git found no repository there"),
 ])
-def test_a_hidden_error_still_says_which_address_and_why(
-    env: Env, ssh: None, address: str, shown: str,
+def test_a_failed_push_names_the_remote_and_the_cause(
+    env: Env, ssh: None, address: str, cause: str,
 ) -> None:
-    """The user has to find out what to fix without git's own words (C88)."""
+    """The control: a line that said only "failed" would pass the cases above,
+    and the user couldn't tell what to fix (C88)."""
     push_to(env, address)
     env.handoff()
 
     stored = env.store()
 
-    assert shown in stored.text
-    assert "the connection failed" in stored.text or "the login was refused" in stored.text
+    assert f"the push failed (origin's push address: {cause}, so " in stored.lines[0]
+    assert address not in stored.text
+    assert "doesn't show git's error" not in stored.text
+
+
+def test_a_failure_wfctl_cant_explain_says_so(env: Env) -> None:
+    """A guess would send the user to fix the wrong thing. They can see git's
+    error in their own terminal, where it doesn't end up in an agent's log
+    (C89)."""
+    env.handoff()
+
+    stored = env.store(
+        wrapper='case " $* " in *" push "*) echo "fatal: qzkvwjx2 went wrong" >&2; exit 1;; esac')
+
+    assert "the push failed (origin: wfctl can't tell why)" in stored.lines[0], stored.text
+    assert "qzkvwjx2" not in stored.text
+    assert "git push --dry-run" in stored.text and "doesn't show git's error" in stored.text
+
+
+def test_a_commit_hook_that_prints_an_address_isnt_repeated(env: Env) -> None:
+    """A hook can print anything, the remote's address included (C89)."""
+    hook = env.state / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\necho 'no access to {WITH_TOKEN}' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    env.handoff()
+
+    stored = env.store()
+
+    assert "couldn't commit in the state dir: wfctl can't tell why" in stored.lines[0]
+    assert "127.0.0.1" not in stored.text and SECRET not in stored.text
+
+
+@pytest.mark.parametrize("broken", ["\r", "\n", "\v", "\x7f"])
+def test_an_address_with_a_line_break_is_never_contacted(env: Env, broken: str) -> None:
+    """The store split the address at the break, so git looked up the half that
+    held the token as a host name (C90)."""
+    push_to(env, f"https://someone:qzkvwjx2{broken}@127.0.0.1:1/state.git")
+    env.handoff()
+    log = env.tmp / "calls"
+
+    stored = env.store(wrapper=f'echo "$*" >> {log}')
+
+    assert stored.code == 1
+    assert "holds a line break or another control character" in stored.lines[0], stored.text
+    assert not [line for line in log.read_text().splitlines()
+                if {"ls-remote", "fetch", "push"} & set(line.split())]
+
+
+@pytest.mark.parametrize("name", ["qzkvwjx2@host", "qzkv/wjx2"])
+def test_a_remote_name_that_could_be_an_address_isnt_printed(env: Env, name: str) -> None:
+    """`git remote rename` accepts a name that reads like the start of an
+    address (C91)."""
+    git(env.state, "config", f"remote.{name}.url", str(env.remote))
+    git(env.state, "config", f"remote.{name}.fetch", f"+refs/heads/*:refs/remotes/{name}/*")
+    git(env.state, "config", "branch.main.remote", name)
+    env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0, stored.text
+    assert "pushed it to the upstream branch" in stored.text
+    assert "qzkv" not in stored.text
 
 
 @pytest.mark.real_remote
-def test_an_address_wfctl_cant_read_isnt_shown_as_another_one(env: Env) -> None:
+def test_the_line_about_github_names_no_address(env: Env) -> None:
     """With an `@` in the path, the store once named `scope` as the host (C88)."""
     env.sync()
     env.review()
@@ -534,5 +590,5 @@ def test_an_address_wfctl_cant_read_isnt_shown_as_another_one(env: Env) -> None:
 
     stored = env.store(PUBLIC)
 
-    assert "https://scope" not in stored.text
-    assert "an address wfctl can't show" in stored.text
+    assert "GitHub didn't confirm that the repository at origin's push address is private" in stored.text
+    assert "scope" not in stored.text

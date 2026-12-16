@@ -1780,7 +1780,7 @@ def test_a_rebase_another_process_starts_just_before_the_stores_is_left_alone(
     assert result.outcome == "unfinished", _lines(result)
 
 
-def test_a_push_beaten_by_another_machine_names_gits_reason_and_the_rebased_commit(
+def test_a_push_beaten_by_another_machine_says_why_and_names_the_rebased_commit(
     env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """FR-007. When another machine pushes between the store's fetch and its
