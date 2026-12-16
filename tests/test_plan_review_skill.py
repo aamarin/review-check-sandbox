@@ -870,6 +870,19 @@ def test_tasks_records_a_security_answer_by_the_same_rule() -> None:
     assert "An answer about a security finding follows \"What a security finding puts in the plan files\" in the `/plan-review` command" in gate
 
 
+def test_tasks_records_an_answer_where_later_steps_look() -> None:
+    """C29. `/speckit.tasks` told the agent to record the maintainer's answer
+    but had no `Edit` grant, and named only `plan.md`. The later steps read the
+    test plan, so they would ask the maintainer again (#1190, gap 5)."""
+    allowed = _arch._frontmatter(_TASKS_COMMAND.read_text()).get("allowed-tools", "")
+    tasks = " ".join(_TASKS_COMMAND.read_text().split())
+    gate = tasks[tasks.index("## Resolve undecided MAJORs before generating tasks") : tasks.index("## Carry the test plan's obligations")]
+
+    assert "Edit" in re.sub(r"\([^)]*\)", "", allowed).split()
+    assert "record the answer in both files: under the item in `plan.md`, and as an `answered:` line under `Open clarifications` in `test-plan.md`" in gate
+    assert "If an escalation has no item in `plan.md`, write only its `answered:` line" in gate
+
+
 def test_an_answer_closes_the_item_and_its_escalation() -> None:
     """Code review c1, run 005. An answer recorded only under the item left
     the escalation it points to open, and `opening-a-change` and the post-code
