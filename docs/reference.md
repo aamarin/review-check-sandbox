@@ -969,7 +969,8 @@ you set `WFCTL_STATE_DIR` with an older wfctl, every branch wrote to one log at
 the top of that folder. Measure still reads that log, but counts only the events
 that name the branch. An older wfctl may have already measured events or review
 runs that belong to another branch. If the measurement holds one, `wfctl
-measure` ends with this line, and `uncertain` is `true` in `measurement.json`:
+measure` ends with this line. `measurement.md` starts with the same line, and
+`uncertain` is `true` in `measurement.json`:
 
 ```
 Uncertain: it holds events or review runs that may belong to another branch.
