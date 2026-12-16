@@ -163,7 +163,9 @@ def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
     commit(repo, "a")
     start_rounds(4)
     (runs(tmp_path) / "005").mkdir()
-    (runs(tmp_path) / "005" / "run.json").write_text(json.dumps({"head": "x", "reviewers": []}))
+    (runs(tmp_path) / "005" / "run.json").write_text(
+        json.dumps({"head": "x", "reviewers": [], "round": 5})
+    )
 
     result = run("review", "start", "security")
 

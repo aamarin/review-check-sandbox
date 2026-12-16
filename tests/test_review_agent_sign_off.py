@@ -182,7 +182,7 @@ def test_old_rounds_alone_give_the_agent_no_sign_off(
     refused = run("review", "start", "code")
     assert "agent signs off" not in refused.output
     assert "agent-sign-off" not in refused.output
-    assert "Ask the user to sign off" in refused.output
+    assert ASK in refused.output.splitlines()
 
 
 def test_rounds_run_after_a_sign_off_past_old_ones_let_the_agent_sign(
@@ -243,7 +243,7 @@ def assert_a_person_has_to_sign(repo: Path, branch: str, here: int) -> None:
     refused = run("review", "start", "code")
     assert refused.exit_code == 1
     assert "agent-sign-off" not in refused.output
-    assert "Ask the user to sign off" in refused.output
+    assert ASK in refused.output.splitlines()
 
 
 def test_a_second_branch_cannot_sign_off_past_the_firsts_blocker(
