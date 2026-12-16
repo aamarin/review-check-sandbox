@@ -2079,6 +2079,19 @@ in these cases:
 Give the approval again if you still want it. The review rounds already used stay
 used, and a sign-off still covers the commits it names.
 
+If git has no history for a branch, `wfctl auto-approve on` refuses, and a
+sign-off opens no extra rounds. This happens in a bare-repository layout when you
+run `git worktree add -b` from the bare repository's folder, since git keeps no
+history for a branch made there. You can do either of these:
+
+1. Make a commit on the branch, then run `wfctl auto-approve on`.
+2. Run `git config core.logAllRefUpdates true` in the repository before you create
+   the worktree. It doesn't help a branch that already exists, which still needs a
+   commit.
+
+A worktree made with `workmux add`, or from inside another worktree, doesn't need
+this.
+
 wfctl can't detect a command that moves a branch to another branch's commits
 without renaming it, such as `git reset --hard`, `git branch -f`, or `git
 update-ref`, or an edit to the files in `.git`. Git records these as ordinary work

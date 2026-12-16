@@ -460,6 +460,38 @@ def test_a_branch_with_no_history_gets_no_approval_until_it_has_some(
     assert auto_approve(found) is True
 
 
+@pytest.mark.parametrize("setting", [True, False])
+def test_a_worktree_added_from_a_bare_folder_needs_the_setting_or_a_commit(
+    tmp_path: Path, setting: bool,
+) -> None:
+    """Git keeps no history there unless it's told to, so there is nothing to tie an
+    approval to. `docs/reference.md` names both ways out, and this fails if either
+    stops working."""
+    source = git_repo(tmp_path / "source")
+    project, tree = tmp_path / "project", tmp_path / "project" / "11-aaa"
+    git(tmp_path, "clone", "-q", "--bare", str(source), str(project / ".bare"))
+    (project / ".git").write_text("gitdir: ./.bare\n")
+    if setting:
+        git(project, "config", "core.logAllRefUpdates", "true")
+    git(project, "worktree", "add", "-q", "-b", BRANCH, str(tree))
+
+    if not setting:
+        with pytest.raises(BranchIdError, match="git has no history for 11-aaa"):
+            ensure_branch_id(tree, BRANCH)
+        # The setting doesn't write the entry that's missing. Only a commit does.
+        git(project, "config", "core.logAllRefUpdates", "true")
+        with pytest.raises(BranchIdError, match="Make a commit on it and try again"):
+            ensure_branch_id(tree, BRANCH)
+        git(project, "config", "--unset", "core.logAllRefUpdates")
+        git(
+            tree, "-c", "user.name=t", "-c", "user.email=t@example.com",
+            "commit", "-q", "--allow-empty", "-m", "one",
+        )
+
+    assert branch_id(tree, BRANCH) is None
+    assert ensure_branch_id(tree, BRANCH) == branch_id(tree, BRANCH)
+
+
 def test_an_id_copied_to_the_new_branch_grants_nothing(
     shared_worktrees: types.SimpleNamespace, terminal: None,
 ) -> None:
