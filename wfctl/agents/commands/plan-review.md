@@ -511,13 +511,12 @@ only the maintainer can make into one, whatever the approval mode:
    BLOCKER waits on a person or is rejected and no undecided MAJOR is open,
    section 1's stop row matches, and the run names who each one waits on.
 4. When the maintainer answers, whichever session hears it records the answer
-   under the item, with who gave it and where, such as the conversation or an
-   issue comment. An issue comment counts only when the maintainer's own
+   under the item, with who gave it and where. An issue comment counts only when the maintainer's own
    account posted it, since anyone can comment on a public tracker. The answer
    stays valid in every later session, as `/speckit.tasks` says. Add its
-   `answered:` line under the test plan's `Open clarifications` too, in the
-   form `/speckit.tasks` shows, since the testing review and
-   `opening-a-change` read only that. If the item points to an `Escalations`
+   `answered:` line under the test plan's `Open clarifications` too, since
+   the testing review and `opening-a-change` read only that.
+   `/speckit.tasks` gives the line's form and says which place to name. If the item points to an `Escalations`
    entry, the line carries that entry's ID, and otherwise the finding's. `/speckit.tasks` accepts an answered item
    too. The next review reads the answer, and a revise run applies it, since the MAJOR the
    item names is undecided again.
