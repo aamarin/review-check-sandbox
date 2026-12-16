@@ -56,7 +56,6 @@ if TYPE_CHECKING:
     from wfctl._pipeline import PipelineReport, StepWarning
     from wfctl._review import RoundLedger as _RoundLedger
     from wfctl._review_config import Group as _ReviewGroup
-    from wfctl.evidence import Delivery as _Delivery
     from wfctl.evidence import Issue as _Issue
     from wfctl._review_notes import Rerun as _ReviewRerun
     from wfctl.evidence import Request as _Request
@@ -9779,7 +9778,7 @@ def review_authorize_delivery_cmd(
     _say(f"✓ opened delivery {number} of {asked.issue.name}; each group has {_rounds_of(asked.cap)}")
     _say(f"  delivery {closing} used: {said or 'no rounds'}")
     _say("  No commit is marked as reviewed.")
-    _note_authorization(asked, opened)
+    _send_review_notes(asked.repo_root, asked.agent_dir, asked.branch)
 
 
 @authorize_app.command("rounds", context_settings={"ignore_unknown_options": True})
@@ -9818,26 +9817,6 @@ def review_authorize_rounds_cmd(
     stands = {g.name: ledger.standing(g.name, asked.cap) for g in asked.groups}
     _say("  " + ", ".join(f"{g} {s.used} of {s.limit}" for g, s in stands.items()))
     _say("  No commit is marked as reviewed.")
-    _note_authorization(asked, extended)
-
-
-def _note_authorization(asked: _Authorization, delivery: _Delivery) -> None:
-    """Write the authorization just given to `delivery` on HEAD's note, and send
-    it.
-
-    A failed write warns and changes nothing else, since the rounds already
-    apply here. It doesn't suggest running the command again, because that would
-    authorize a second time.
-    """
-    from wfctl import _review, _review_notes
-
-    line = _review_notes.authorization_lines(asked.issue.key, delivery, None)[-1]
-    try:
-        _review_notes.record(asked.repo_root, _review.head_commit(asked.repo_root), line)
-    except _review.ReviewError as e:
-        _say(f"⚠ couldn't write the review note: {_one_line(e)}")
-        _say("  The next completed round, or auto-approve's sign-off, writes it.")
-        return
     _send_review_notes(asked.repo_root, asked.agent_dir, asked.branch)
 
 

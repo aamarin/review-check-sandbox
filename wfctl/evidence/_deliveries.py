@@ -486,6 +486,26 @@ def _next_authorization(deliveries: Sequence[Delivery]) -> int:
     return max(d.last_authorization for d in deliveries) + 1
 
 
+def _note(repo_root: Path, issue: Issue, delivery: Delivery) -> None:
+    """Write the authorization just given to `delivery` on HEAD's note.
+
+    It runs before the rounds are saved. GitHub reads the notes alone, so rounds
+    added without one would leave it counting an agent's sign-off the user just
+    reopened.
+    """
+    from wfctl import _review, _review_notes
+
+    line = _review_notes.authorization_lines(issue.key, delivery, None)[-1]
+    try:
+        _review_notes.record(repo_root, _review.head_commit(repo_root), line)
+    except _review.ReviewError as e:
+        cause = " ".join(str(e).split())
+        raise DeliveryError(
+            f"couldn't write the review note: {cause}. Nothing was authorized",
+            "Run the command again once that's fixed",
+        ) from e
+
+
 def add_rounds(
     repo_root: Path, branch: str, number: int, rounds: int, reason: str = "", approved: str = "",
 ) -> tuple[Delivery, dict[str, int]]:
@@ -506,11 +526,13 @@ def add_rounds(
         # The log goes first, since a record with no event is rounds nobody can
         # explain, while a repeated event only repeats its number. The record
         # has to exist before it, or a failed write would read as a lost record.
+        # The rounds go last, for the reason `_note` gives.
         open_first(issue)
         core.append_event(
             agent_dir, "review-authorize", issue=issue.key, authorization=added.authorization,
             delivery=number, added=rounds, counts=counts, reason=reason, approved=approved, branch=branch,
         )
+        _note(repo_root, issue, extended)
         _write(issue, (*deliveries[:-1], extended))
         return extended, counts
 
@@ -547,6 +569,7 @@ def open_delivery(
             delivery=number, added=0, counts=dict(opened.started), earlier=dict(opened.earlier),
             reason=reason, approved=approved, branch=branch,
         )
+        _note(repo_root, issue, opened)
         _write(issue, (*deliveries, opened))
     return opened
 
