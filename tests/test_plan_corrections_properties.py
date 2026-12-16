@@ -193,9 +193,9 @@ def damaged(draw: Any) -> Case:
 
 
 def _count(case: Case, finding: str) -> pc.PlanCount | None:
-    """The count, or None when the latest file is gone. The command refuses that
-    one, since the report then has no saved round."""
-    if case.kind == "deleted" and case.hit == case.last:
+    """The count, or None when the latest review has no file. The command refuses
+    that one, since the report then has no saved round."""
+    if case.kind in ("deleted", "unrecorded") and case.hit == case.last:
         return None
     return pc.count_plan(case.history, finding)
 
@@ -204,11 +204,12 @@ def _count(case: Case, finding: str) -> pc.PlanCount | None:
 @given(histories())
 def test_a_complete_history_gives_the_number_of_fixes_made(case: Case) -> None:
     """C52. A report that leaves a finding out may have dropped its link too, so
-    that one history is never known."""
+    that one history is never known. An older `Round` line can then name a
+    finding that no longer looks related, which adds a reason of its own."""
     for finding in case.since:
         got = pc.count_plan(case.history, finding)
         if case.left_out:
-            assert got.missing and all(gap.lost for gap in got.missing), got
+            assert any(gap.lost for gap in got.missing), got
         else:
             assert got.missing == (), got
             assert (got.count, got.total) == (case.since[finding], case.total[finding]), got

@@ -2533,9 +2533,54 @@ def feature_paths_cmd() -> None:
         print(f"{name}='{val}'")
 
 
+def _plan_corrections_or_exit(finding: str) -> None:
+    """Print the count for a plan review finding. Exits 1 when it's unknown."""
+    from wfctl import core, evidence
+
+    repo_root = _get_repo_root_or_exit()
+    try:
+        found = evidence.count_plan_corrections(core.feature_dir(resolve_branch(repo_root), repo_root), finding)
+    except evidence.PlanNotRecorded:
+        _say(f"✗ {finding}: the current plan-review.md has no saved round")
+        _say("  record it first, with every decision already made on it: "
+             "wfctl review findings --report plan-review --file <table>")
+        raise typer.Exit(1)
+    except evidence.FindingsRefused as e:
+        for problem in e.problems:
+            _say(f"✗ {_one_line(problem)}")
+        raise typer.Exit(1)
+
+    since = f" since the round {found.baseline.round:03d} reassessment" if (
+        found.baseline and found.baseline.round is not None) else ""
+    if found.missing:
+        _say(f"✗ {finding}: the count is unknown, at least {found.count}{since}. Don't read it as zero.")
+    else:
+        noun = "correction" if found.count == 1 else "corrections"
+        total = f", {'' if found.total_known else 'at least '}{found.total} in all" if since else ""
+        _say(f"{'⚠' if found.due else '✓'} {finding}: {found.count} earlier {noun} of this rule{since}{total}")
+    for made in found.corrections:
+        _say(f"  round {made.round:03d}  {made.finding}  {made.disposition or 'fixed'}")
+    if found.missing:
+        for gap in found.missing:
+            _say(f"  {_one_line(gap.text)}")
+        # A lost round stays lost, so the same answer keeps applying to it.
+        _say("  reuse the maintainer's answer if it covers this, or ask before another fix"
+             if all(gap.lost for gap in found.missing)
+             else "  recover the round, or ask the maintainer before another fix")
+        if found.round_line:
+            _say(f"  once they answer, the reassessment carries: {found.round_line}")
+        raise typer.Exit(1)
+    if found.due:
+        _say("  reassess before the next fix: references/reassessment.md in resolving-engineering-findings")
+        _say(f"  the reassessment carries: {found.round_line}")
+
+
 @app.command("corrections")
 def corrections_cmd(
-    rule: str = typer.Argument(..., help="The rule the next fix changes, as `<component>/<rule>`."),
+    rule: str = typer.Argument(None, help="The rule the next fix changes, as `<component>/<rule>`."),
+    plan: str = typer.Option(
+        None, "--plan", help="Count a plan review finding's rule instead, such as `PR-003`.",
+    ),
     name: list[str] = typer.Option(
         [], "--name", help="An earlier name of the same rule. Repeat for each.",
     ),
@@ -2560,8 +2605,28 @@ def corrections_cmd(
     the branch adopted the trailers, or one that left its trailer off, is
     read once. Then run the command again with `--counted`. Exit 2 is a
     mistyped option, as for every command.
+
+    With `--plan`, it counts the earlier fixes of a plan review finding's rule
+    from the rounds `wfctl review findings` saved. It exits 0 with the count,
+    or 1 when some of that history is missing, with each missing item by name.
     """
     from wfctl import evidence
+
+    problem = None
+    if plan is None and rule is None:
+        problem = "name a rule, or give --plan and a plan review finding such as PR-003"
+    elif plan is not None and rule is not None:
+        problem = "give a rule or --plan, not both"
+    elif plan is not None and (name or counted):
+        problem = f"{'--name' if name else '--counted'} is for a rule counted from commits, not for --plan"
+    elif plan is not None and not evidence.PLAN_FINDING.fullmatch(plan):
+        problem = f"--plan takes a plan review finding such as PR-003, not {_one_line(plan)}"
+    if problem:
+        _say(f"✗ {problem}")
+        raise typer.Exit(2)
+    if plan is not None:
+        _plan_corrections_or_exit(plan)
+        return
 
     _, repo_root, _, _ = _resolve_context()
     # A `Counted` line is read back as two words, the name and the commit, so

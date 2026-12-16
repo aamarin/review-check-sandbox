@@ -298,7 +298,7 @@ def test_an_unreadable_baseline_round_makes_the_count_unknown() -> None:
     """C60."""
     h = history({1: None, 2: {ONE: "applied"}}, baselines=(base(ONE, 1),))
 
-    assert gaps(h, ONE) == ["round 001 is lost: its file can't be read"]
+    assert "round 001 is lost: its file can't be read" in gaps(h, ONE)
 
 
 # --- a lost round or link (C61) -----------------------------------------------------
@@ -468,12 +468,13 @@ def _edit(path: Path, **fields: object) -> None:
     (lambda p: _edit(p, entries={}), "its file can't be read"),
 ], ids=["deleted", "empty", "not JSON", "a list", "a number for the time", "no time", "entries an object"])
 def test_a_damaged_round_file_is_a_lost_round(damage: object, said: str, spec: Path) -> None:
-    """C7. It's a reason and never a traceback."""
+    """C7. It's a reason and never a traceback. The review it was saved from has
+    no round either, which is a second reason."""
     for minute in (10, 20, 30):
         review(spec, minute, {ONE: "applied"})
     damage(round_file(spec, 2))  # type: ignore[operator]
 
-    assert gaps(pc.read_history(spec), ONE) == [f"round 002 is lost: {said}"]
+    assert f"round 002 is lost: {said}" in gaps(pc.read_history(spec), ONE)
 
 
 def test_the_latest_round_unreadable_gives_no_line_to_copy(spec: Path) -> None:

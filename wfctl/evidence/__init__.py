@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
+    from ._plan_corrections import PLAN_FINDING, PlanCount, PlanNotRecorded, count_plan_corrections
 
 _LAZY = {
     "WAITING": "._events",
@@ -155,6 +156,10 @@ _LAZY = {
     "BadJudgment": "._corrections",
     "CountNotRun": "._corrections",
     "count_corrections": "._corrections",
+    "PLAN_FINDING": "._plan_corrections",
+    "PlanCount": "._plan_corrections",
+    "PlanNotRecorded": "._plan_corrections",
+    "count_plan_corrections": "._plan_corrections",
 }
 
 __all__ = [
@@ -233,6 +238,10 @@ __all__ = [
     "BadJudgment",
     "CountNotRun",
     "count_corrections",
+    "PLAN_FINDING",
+    "PlanCount",
+    "PlanNotRecorded",
+    "count_plan_corrections",
 ]
 
 
