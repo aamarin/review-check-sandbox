@@ -2358,9 +2358,9 @@ def accept(
     """Mark `record` accepted: change `status`, append one `Log` line.
 
     The transition `a-human-accepts-a-decision` gives a human. wfctl performs it
-    and records where the agreement happened; it never decides that one did.
-    `citation` is written into the log and never read back — whether it is true
-    has no objective test, and the record says so rather than implying a check.
+    and records how the agreement was given. It never decides that one was.
+    `citation` is the caller's wording for that, such as `approved at the
+    permission prompt`, and it's written into the log as it is.
 
     Only `proposed` promotes. Refusing an already-accepted record is the guard
     `supersede` does not carry, and it is not symmetry for its own sake: a second

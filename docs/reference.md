@@ -1791,7 +1791,8 @@ run didn't finish.
 
 wfctl accepts only the version of a record that it checked. If a file can't be
 written, or a record or its drawing changes during the run, wfctl stops there.
-The records before it stay accepted, and the output says how to finish:
+The records before it stay accepted, and the output says why it stopped and
+how to finish:
 
 ```
 ✗ record-b changed after wfctl checked it, so it wasn't accepted.
@@ -1802,9 +1803,9 @@ The records before it stay accepted, and the output says how to finish:
 ```
 
 If you name a record and the one that supersedes it, the result is the same as
-accepting them one at a time in that order. An amended record has to come
-before the one that supersedes it, since it can't be accepted once it's
-superseded.
+accepting them one at a time in that order. An accepted record that was
+amended, or whose drawing changed, has to come before the one that supersedes
+it, since it can't be accepted once it's superseded.
 
 `--dry-run` and `wfctl arch check-accept` take several names too. They print
 what the accept would do to each one and write nothing.
@@ -1927,9 +1928,10 @@ to an accepted record is that line doesn't count as changing the record. A
 change to what the drawing shows needs a new record that supersedes it.
 
 The worktree guard refuses a command from an agent that holds the three words
-of `wfctl arch accept` anywhere, and the command
-refuses to write without an interactive terminal, since accepting a record is
-the user's sign-off on its drawing. A commit message, a `grep` search, or a
+of `wfctl arch accept` anywhere, except for the plain command in a Claude Code
+mode that asks the user first. The command refuses to write without an
+interactive terminal or a host that asks, since accepting a record is the
+user's sign-off on its drawing. A commit message, a `grep` search, or a
 `towncrier create` note can still name the command when it's the only command
 on one line, a commit or a search takes only short options such as `-m` or
 `-rn`, nothing outside quotes is a separator, redirection, or glob, and
