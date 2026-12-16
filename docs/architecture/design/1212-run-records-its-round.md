@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: approved
 governs: evidence-and-derivation
 ---
 
@@ -101,3 +101,4 @@ count of rounds used, and the new value says only which of those rounds a run wa
 ## Log
 
 - 2026-12-16  proposed  — #1212 security review run 001 found that no record names the saved round number
+- 2026-12-16  approved  — the maintainer approved it in the #1212 session
