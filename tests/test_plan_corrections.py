@@ -516,7 +516,9 @@ def test_the_round_lines_are_read_from_the_plan(spec: Path) -> None:
     ("  - Lost round: 2", (2,)), ("- **Lost round:** 2", (2,)),
     ("- Lost rounds: 2, 3", (2,)), ("Lost round: 2", (2,)), ("1. Lost round: 2", (2,)), ("-Lost round: 2", (2,)),
     ("- Lost  round: 2", (2,)), ("- _Lost round_: 2", (2,)), ("- __Lost round:__ the first", (None,)),
-    ("- Lost rounds are rare", ()), ("lost round makes the count unknown", ()), ("The lost round: 2", ()),
+    ("### Lost round: 2", (2,)), ("- Lost-round: 2", (2,)), ("    - Lost round: 2", (2,)),
+    ("- Lost round", (None,)), ("- Lost round number 2", (None,)), ("- Lost rounds are rare", (None,)),
+    ("- Lost rounding: 2", ()), ("The lost round: 2", ()), ("```\n- Lost round: 2\n```", ()),
 ])
 def test_a_lost_round_line_is_read_from_the_plan(line: str, lost: tuple, spec: Path) -> None:
     """C61. Once a moved file's number is reused, this line is the only sign of
