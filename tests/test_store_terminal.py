@@ -1,28 +1,34 @@
-"""What reaches the user's terminal without passing through wfctl, and what the
-store contacts on its own (#1175).
+"""What reaches the user's terminal and the network while the store runs (#1175).
 
-A program git starts can open the terminal itself, so capturing what git prints
-doesn't stop it. Git's password question holds the remote's address, and a
-password program or a login helper is given it too.
+wfctl answers for what it prints, for the addresses it contacts, and for Ctrl-C.
+A login helper, ssh, or a hook is the user's own program, so it keeps the
+terminal. The record accepts that it can write an address there
+(`review-report-single-destination`, I16).
+
+The tests that record every call list no exceptions, so a call added later is
+covered without anyone remembering to add it.
 """
 from __future__ import annotations
 
 import http.server
 import os
 import pty
+import shutil
+import subprocess
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
-from tests.state_repo import OLD, PRIVATE, Env, make_env
-from tests.test_review import git
+from tests.state_repo import OLD, PRIVATE, PUBLIC, Env, files_at, make_env
+from tests.test_review import git, push_to_main
 from wfctl import _review
 from wfctl.cli import app
-from wfctl.session._state_store import Run, _git_in
+from wfctl.session._release import github_visibility
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -111,10 +117,10 @@ def asks(request: pytest.FixtureRequest, env: Env, monkeypatch: pytest.MonkeyPat
     return str(request.param)
 
 
-def lacks(repository: Path, blob: str, address: str) -> None:
-    """Make `repository` a partial clone of `address` that lacks `blob`."""
+def lacks(repository: Path, held_id: str, address: str) -> None:
+    """Make `repository` a partial clone of `address` that lacks one object."""
     held = Path(git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir"),
-                "objects", blob[:2], blob[2:])
+                "objects", held_id[:2], held_id[2:])
     held.unlink()
     for key, value in (
         ("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
@@ -157,80 +163,187 @@ def test_a_trunk_git_hasnt_downloaded_names_the_command_that_does(unread_trunk: 
     assert SECRET not in stored.text
 
 
-@pytest.mark.parametrize("setting", [_review.FILE_FINDINGS, _review.SYNC_FINDINGS])
-def test_every_reader_of_a_trunk_setting_contacts_nothing(
-    unread_trunk: Env, server: Server, asks: str, setting: _review.TrunkSetting,
+@pytest.mark.parametrize("missing", ["", "^{tree}", ":wfctl.json"], ids=["commit", "tree", "file"])
+@pytest.mark.parametrize("detached", [False, True], ids=["on a branch", "detached"])
+def test_no_missing_object_makes_a_trunk_read_contact_anything(
+    env: Env, server: Server, asks: str, missing: str, detached: bool,
 ) -> None:
-    """`wfctl issue --security` and the review commands ask the same function
-    (C94)."""
-    seen = on_a_terminal(lambda: _review.trunk_allows(unread_trunk.repo, setting, 5))
+    """Git downloads whichever part of the trunk the clone lacks. A check that
+    the branch exists did it for the commit, after only the calls that read the
+    file were kept off the network (C94)."""
+    env.sync()
+    lost = git(env.repo, "rev-parse", f"refs/remotes/origin/main{missing}")
+    if detached:
+        git(env.repo, "checkout", "-q", "--detach")
+    lacks(env.repo, lost, server.address)
 
-    assert seen == ""
+    for setting in (_review.FILE_FINDINGS, _review.SYNC_FINDINGS):
+        assert on_a_terminal(lambda: _review.trunk_allows(env.repo, setting, 5)) == ""
+        assert not _review.trunk_allows(env.repo, setting, 5).allowed
     assert server.visits == []
-    assert not _review.trunk_allows(unread_trunk.repo, setting, 5).allowed
+
+
+def test_every_trunk_read_is_offline(env: Env) -> None:
+    """C94, for a call that no missing object above happens to reach."""
+    env.sync()
+    log = env.tmp / "calls"
+
+    with env.wrapped(f'echo "${{GIT_ALLOW_PROTOCOL-any}}|$*" >> {log}'):
+        assert _review.trunk_allows(env.repo, _review.SYNC_FINDINGS, 5).allowed
+
+    calls = log.read_text().splitlines()
+    assert calls and [call for call in calls if not call.startswith("|")] == []
+
+
+def test_every_call_in_a_store_is_offline_or_in_a_checked_repository(env: Env) -> None:
+    """Outside the state repository, nothing needs the network. Inside it, git
+    downloads nothing by itself, since the store has refused a partial clone by
+    then. No call lets git ask for a login (C94 to C96)."""
+    env.sync()
+    env.review()
+    env.handoff()
+    log = env.tmp / "calls"
+
+    stored = env.store(PRIVATE, wrapper=(
+        f'echo "${{GIT_TERMINAL_PROMPT-on}}|${{GIT_ALLOW_PROTOCOL-any}}|$*" >> {log}'))
+
+    assert stored.code == 0, stored.text
+    calls = [line.split("|", 2) for line in log.read_text().splitlines()]
+    assert [call for call in calls if call[0] != "0"] == []
+    online = [args for _, protocols, args in calls if protocols == "any"]
+    assert online and [a for a in online if not a.startswith(f"-C {env.state} ")] == []
 
 
 @pytest.mark.real_remote
-def test_a_network_call_gives_no_program_the_terminal(
-    env: Env, server: Server, asks: str,
-) -> None:
-    """The state repository's own calls have to reach the remote, so what they
-    start can't have a terminal to write to (C95)."""
+def test_git_doesnt_ask_for_a_login_on_the_terminal(env: Env, server: Server) -> None:
+    """Git's question holds the remote's address (C95)."""
     git(env.state, "config", "remote.origin.url", server.address)
     env.handoff()
 
     seen = on_a_terminal(lambda: env.store())
 
     assert server.visits
-    assert SECRET not in seen and "127.0.0.1" not in seen
+    assert seen == ""
+
+
+def test_a_hook_can_still_use_the_terminal(env: Env) -> None:
+    """A signing key or a hook can have to ask the user something. The cost is
+    that it can also write an address there, which the record accepts (C95)."""
+    hook = env.state / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho 'sign this?' > /dev/tty\n")
+    hook.chmod(0o755)
+    env.handoff()
+
+    assert "sign this?" in on_a_terminal(lambda: env.store())
+
+
+# --- an address the store hasn't checked ------------------------------------------------
 
 
 @pytest.mark.real_remote
-def test_ssh_and_a_push_hook_get_no_terminal(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Git gives both the address (C95)."""
-    ssh = env.tmp / "ssh"
-    ssh.write_text('#!/bin/sh\necho "$@" > /dev/tty\nexit 255\n')
-    ssh.chmod(0o755)
-    monkeypatch.setenv("GIT_SSH_COMMAND", str(ssh))
-    hook = env.state / ".git" / "hooks" / "pre-push"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text('#!/bin/sh\necho "$@" > /dev/tty\n')
-    hook.chmod(0o755)
-    env.handoff()
-    pushed = on_a_terminal(lambda: env.store())
-    git(env.state, "config", "remote.origin.url", f"ssh://{SECRET}@127.0.0.1/o/r.git")
-    env.handoff("more\n")
-    refused = on_a_terminal(lambda: env.store())
-
-    assert str(env.remote) not in pushed
-    assert SECRET not in refused and "127.0.0.1" not in refused
-
-
-# --- a download nobody asked for --------------------------------------------------------
-
-
-def test_a_partial_state_repository_contacts_nothing_by_itself(
-    env: Env, server: Server, asks: str,
+@pytest.mark.parametrize(("key", "value"), [
+    ("extensions.partialClone", "origin"), ("remote.origin.promisor", "true"),
+    ("remote.other.partialclonefilter", "blob:none"),
+])
+def test_a_partial_state_repository_is_refused(
+    env: Env, server: Server, key: str, value: str,
 ) -> None:
-    """Git downloads a missing file from the address in the config, which the
-    store hasn't checked yet (C96)."""
-    blob = git(env.state, "rev-parse", "HEAD:README.md")
-    lacks(env.state, blob, server.address)
-    top = str(env.state)
+    """Git downloads a file such a repository lacks, from the address in the
+    config, in the middle of any call (C96)."""
+    git(env.state, "config", "core.repositoryformatversion", "1")
+    git(env.state, "config", key, value)
+    git(env.state, "config", "remote.origin.url", server.address)
+    env.handoff()
+    before = env.head
 
-    def read() -> None:
-        run = Run(_git_in(top), top, top)
-        for done in (run("cat-file", "-p", blob), run.plumbing("cat-file", "-p", blob)):
-            assert done.returncode
-            assert "partial clone" in run.reason(done)
-        assert not isinstance(run.paths("cat-file", "-p", blob), list)
+    stored = env.store()
 
-    assert on_a_terminal(read) == ""
-    assert server.visits == []
+    assert stored.code == 1 and "is a partial clone" in stored.lines[0], stored.text
+    assert server.visits == [] and env.head == before
+
+
+def test_the_steps_the_refusal_names_make_the_repository_usable(env: Env) -> None:
+    """Otherwise the user's state stays unsaved with no way out (C96)."""
+    env.committed("notes.txt", text="one\n")
+    env.committed("notes.txt", text="two\n")
+    env.push()
+    git(env.remote, "config", "uploadpack.allowFilter", "true")
+    shutil.rmtree(env.state)
+    subprocess.run(
+        ["git", "clone", "-q", "--filter=blob:none", f"file://{env.remote}", str(env.state)],
+        check=True)
+    for key, value in (("user.email", "test@test.com"), ("user.name", "Test")):
+        git(env.state, "config", key, value)
+    env.handoff()
+    refused = env.store()
+    for step in ("git fetch --refetch --no-filter", "git config --get-regexp 'promisor|partialclone'"):
+        assert f"`{step}`" in refused.text
+
+    git(env.state, "fetch", "-q", "--refetch", "--no-filter")
+    for line in git(env.state, "config", "--get-regexp", "promisor|partialclone").splitlines():
+        git(env.state, "config", "--unset", line.split()[0])
+
+    assert env.store().code == 0
+    git(env.state, "-c", "protocol.allow=never", "fsck", "--full")
+
+
+@pytest.fixture
+def submodule(env: Env) -> Path:
+    """A submodule of the state repository, and the repository it's pushed to."""
+    source = env.bare("submodule.git")
+    with env.elsewhere(source) as other:
+        (other / "notes.txt").write_text("x\n")
+    git(env.state, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(source), "old")
+    git(env.state, "commit", "-q", "-m", "add a submodule")
+    env.push()
+    for key, value in (("user.email", "test@test.com"), ("user.name", "Test")):
+        git(env.state / "old", "config", key, value)
+    return source
+
+
+@pytest.mark.parametrize("setting", ["submodule.recurse=true", "push.recurseSubmodules=on-demand"])
+def test_a_push_sends_nothing_from_a_submodule(env: Env, submodule: Path, setting: str) -> None:
+    """Git can push a submodule's commits first, to the submodule's own remote.
+    The store's checks don't look inside one, so a report there went out with
+    sync off (C99)."""
+    report = "reviews/security/runs/001/s1.md"
+    inside = env.state / "old"
+    (inside / report).parent.mkdir(parents=True)
+    (inside / report).write_text("a finding\n")
+    git(inside, "add", "-A")
+    git(inside, "commit", "-q", "-m", "a report")
+    git(env.state, "config", *setting.split("="))
+
+    stored = env.store(PUBLIC)
+
+    assert stored.code == 0, stored.text
+    assert report not in files_at(submodule)
+
+
+@pytest.mark.real_remote
+def test_a_fetch_doesnt_contact_a_submodules_remote(
+    env: Env, server: Server, submodule: Path,
+) -> None:
+    """Git does this by default when the fetched commits move the submodule (C99)."""
+    with env.elsewhere(submodule) as other:
+        (other / "notes.txt").write_text("y\n")
+    moved = git(submodule, "rev-parse", "main")
+    other = env.tmp / "another-machine"
+    subprocess.run(["git", "clone", "-q", str(env.remote), str(other)], check=True)
+    git(other, "update-index", "--cacheinfo", f"160000,{moved},old")
+    git(other, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "move it")
+    git(other, "push", "-q", "origin", "main")
+    git(env.state / "old", "config", "remote.origin.url", server.address)
+    env.handoff()
+
+    stored = env.store()
+
+    assert server.visits == [], stored.text
 
 
 def test_a_commit_hook_keeps_the_network_in_an_ordinary_repository(env: Env) -> None:
-    """A user's hook can push or fetch by itself. A control for C96."""
+    """A user's hook can push or fetch by itself. A control for C94 and C96."""
     hook = env.state / ".git" / "hooks" / "post-commit"
     hook.parent.mkdir(exist_ok=True)
     hook.write_text(f'#!/bin/sh\necho "${{GIT_ALLOW_PROTOCOL-unset}}" > "{env.tmp}/allowed"\n')
@@ -241,23 +354,107 @@ def test_a_commit_hook_keeps_the_network_in_an_ordinary_repository(env: Env) -> 
     assert (env.tmp / "allowed").read_text() == "unset\n"
 
 
-def test_every_git_call_in_a_store_is_one_that_cant_ask(env: Env) -> None:
-    """A new call added without the store's environment would bring the question
-    back. The commands listed read only refs and settings, so git downloads
-    nothing for them (C94 to C96)."""
+# --- Ctrl-C -----------------------------------------------------------------------------
+
+
+def test_ctrl_c_reaches_every_program_the_store_starts(env: Env) -> None:
+    """The terminal sends Ctrl-C to wfctl's process group. Git outside it was
+    killed instead, and left its lock behind (C100)."""
     env.sync()
     env.review()
     env.handoff()
-    log = env.tmp / "calls"
+    with env.elsewhere() as other:
+        (other / "theirs.txt").write_text("x\n")
+    log = env.tmp / "groups"
+    note = f'echo "$(ps -o pgid= -p $$) $*" >> {log}'
+    gh = env.tmp / "bin" / "gh"
+    gh.write_text(f"#!/bin/sh\n{note}\nexit 1\n")
 
-    stored = env.store(PRIVATE, wrapper=(
-        f'echo "${{GIT_TERMINAL_PROMPT-on}} ${{GIT_ALLOW_PROTOCOL-any}} $*" >> {log}'))
+    stored = env.store(PRIVATE, wrapper=note)
+    github_visibility("https://github.com/o/r.git")
 
     assert stored.code == 0, stored.text
-    local = {"rev-parse", "symbolic-ref", "show-ref", "config"}
-    asks = [line for line in log.read_text().splitlines()
-            if line.startswith("on any ") and not local & set(line.split())]
-    assert asks == []
+    calls = [line.split(maxsplit=1) for line in log.read_text().splitlines()]
+    assert any(args.startswith("api ") for _, args in calls)
+    assert any(" rebase " in args for _, args in calls)
+    assert [args for group, args in calls if int(group) != os.getpgrp()] == []
+
+
+@pytest.mark.parametrize("during", ["add", "rebase"])
+def test_a_store_stopped_by_ctrl_c_leaves_no_lock(env: Env, during: str) -> None:
+    """A lock left behind stopped every later store, for every project (C100)."""
+    started = env.tmp / "started"
+    (env.state / ".git" / "info").mkdir(exist_ok=True)
+    (env.state / ".git" / "info" / "attributes").write_text("*.slow filter=slow\n")
+    if during == "rebase":
+        with env.elsewhere() as other:
+            (other / "theirs.slow").write_text("x\n")
+        env.handoff()
+    else:
+        env.write("mine.slow")
+    way = "smudge" if during == "rebase" else "clean"
+    git(env.state, "config", f"filter.slow.{way}", f"touch {started}; sleep 2; cat")
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            env.store()
+        except BaseException:
+            pass
+        finally:
+            os._exit(0)
+    until = time.monotonic() + 20
+    while not started.exists() and time.monotonic() < until:
+        time.sleep(0.02)
+    assert started.exists()
+    os.write(fd, b"\x03")
+    os.waitpid(pid, 0)
+    os.close(fd)
+    time.sleep(0.5)
+
+    assert list((env.state / ".git").rglob("*.lock")) == []
+    if during == "add":
+        git(env.state, "config", "--unset", "filter.slow.clean")
+        assert env.store().code == 0
+
+
+# --- what wfctl prints ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sync", [False, True], ids=["sync off", "sync on"])
+def test_no_failed_call_prints_what_git_said(
+    env: Env, capfd: pytest.CaptureFixture[str], sync: bool,
+) -> None:
+    """Fails each git call of a store in turn, and looks for its error in all
+    that's printed (C101)."""
+    env.sync(sync)
+    env.review()
+    env.handoff()
+    with env.elsewhere() as other:
+        (other / "theirs.txt").write_text("x\n")
+    kept = env.tmp / "kept"
+    places = [env.tmp / "xdg", env.remote]
+    for place in places:
+        shutil.copytree(place, kept / place.name, symlinks=True)
+    made, fails = env.tmp / "made", env.tmp / "fails"
+    wrapper = (
+        f'n=$(($(cat {made}) + 1)); echo $n > {made}; if [ $n = "$(cat {fails})" ]; then '
+        f'echo "fatal: unable to access https://u:{SECRET}@{SECRET}.example/r" >&2; exit 128; fi')
+    number = 0
+    while True:
+        number += 1
+        for place in places:
+            shutil.rmtree(place)
+            shutil.copytree(kept / place.name, place, symlinks=True)
+        made.write_text("0\n")
+        fails.write_text(f"{number}\n")
+        stored = env.store(PRIVATE, wrapper=wrapper)
+        assert SECRET not in stored.text, number
+        if int(made.read_text()) < number:
+            break
+
+    assert number > 40
+    assert SECRET not in "".join(capfd.readouterr())
 
 
 def test_a_crash_prints_no_variables() -> None:
@@ -276,7 +473,6 @@ def test_the_trunk_line_names_the_file_wfctl_read(env: Env) -> None:
     env.sync()
     env.review()
     git(env.repo, "update-ref", "refs/remotes/origin/develop", "refs/remotes/origin/main")
-    from tests.test_review import push_to_main
     push_to_main(env.tmp, env.repo, "wfctl.json", '{"trunk": "develop"}')
     env.handoff()
 
@@ -284,6 +480,23 @@ def test_the_trunk_line_names_the_file_wfctl_read(env: Env) -> None:
         'case "$*" in *"show refs/remotes/origin/develop:"*) echo broken >&2; exit 128;; esac'))
 
     assert "run `git show refs/remotes/origin/develop:wfctl.json` in the project" in stored.text
+
+
+def test_a_trunk_name_that_reads_like_a_login_names_no_wrong_branch(env: Env) -> None:
+    """The last check for a login in a line cut `release@2` down to `2`, and the
+    command then named a branch that doesn't exist (C98)."""
+    env.sync()
+    env.review()
+    git(env.repo, "update-ref", "refs/remotes/origin/release@2", "refs/remotes/origin/main")
+    push_to_main(env.tmp, env.repo, "wfctl.json", '{"trunk": "release@2"}')
+    env.handoff()
+
+    stored = env.store(PRIVATE, wrapper=(
+        'case "$*" in *"show refs/remotes/origin/release@2:"*) echo broken >&2; exit 128;; esac'))
+
+    assert "(`git show` failed)" in stored.text
+    assert "origin/2:" not in stored.text
+    assert "a name in it could be read as a login" in stored.text
 
 
 @pytest.mark.parametrize("call", ["branch --show-current", "show-ref --verify --quiet"])
