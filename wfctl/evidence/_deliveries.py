@@ -554,26 +554,26 @@ def branch_with_older_runs(
     wfctl, or None. `own` is the branch's earlier names.
 
     An older run has no `delivery.json`. Before the tally existed, nothing counted
-    these runs for the issue, so the run folders are the only sign of them. The
-    issue comes first in a branch name, and a slash after it nests the folder.
+    these runs for the issue, so the run folders are the only sign of them. A
+    branch's folder path is its full name, slashes included, so the issue is read
+    from that path the way `issue_of` reads it from the name.
     """
     from wfctl import _review, tracker
 
     pattern = tracker.load_key_pattern(repo_root)
     key = core.extract_issue_key(branch, pattern)
     root = core.project_state_dir(repo_root)
-    for top in sorted(root.iterdir()):
-        if core.extract_issue_key(top.name, pattern) != key:
+    for reviews in sorted(root.rglob("reviews")):
+        folder = reviews.parent
+        name = folder.relative_to(root).as_posix()
+        if name in (branch, *own) or core.extract_issue_key(name, pattern) != key:
             continue
-        for reviews in sorted(top.rglob("reviews")):
-            folder = reviews.parent
-            name = folder.relative_to(root).as_posix()
-            runs = _review.group_dir(folder, group) / "runs"
-            if name not in (branch, *own) and any(
-                not (runs / f"{n:03d}" / RUN_FILE).exists()
-                for n in _review.run_numbers(folder, group)
-            ):
-                return name
+        runs = _review.group_dir(folder, group) / "runs"
+        if any(
+            not (runs / f"{n:03d}" / RUN_FILE).exists()
+            for n in _review.run_numbers(folder, group)
+        ):
+            return name
     return None
 
 
