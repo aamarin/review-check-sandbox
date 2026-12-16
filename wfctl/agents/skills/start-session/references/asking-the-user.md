@@ -29,9 +29,10 @@ this order:
 
 1. What happens now, who it affects, why it matters, and what can't go ahead until
    it's answered. If nothing in the current work depends on the answer, don't ask for it
-   now. Say which issue will settle it, and record the question there. Never put off a
-   decision that affects the current work's security requirements, acceptance criteria,
-   or architectural decisions.
+   now. Say which issue will settle it, and record the question there by following
+   `.agents/skills/writing-an-issue/SKILL.md`, which checks whether it's a security
+   finding. Never put off a decision that affects the current work's security
+   requirements, acceptance criteria, or architectural decisions.
 2. The realistic alternatives, and what each one would mean for the people affected.
    Leave out an option nobody would choose.
 3. What you recommend, and why. Recommend the smallest action that is enough. If the
