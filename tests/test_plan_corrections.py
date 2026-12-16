@@ -544,6 +544,19 @@ def test_the_scan_file_says_what_is_wrong_with_it(spec: Path) -> None:
     assert gaps(pc.read_history(spec), ONE) == ["scans/plan-review.md can't be read"]
 
 
+def test_a_plan_that_cant_be_read_makes_the_count_unknown(spec: Path) -> None:
+    """C67. The plan can hold a `Lost round` line, so a known count here could
+    leave out a fix. A missing plan has no reassessment, so every fix counts."""
+    review(spec, 10, {ONE: "applied"})
+    plan = spec / "plan.md"
+    plan.unlink(missing_ok=True)
+    assert known(pc.read_history(spec), ONE) == (1, 1)
+
+    plan.mkdir()
+
+    assert gaps(pc.read_history(spec), ONE) == ["plan.md can't be read"]
+
+
 def test_a_report_with_no_round_is_refused(spec: Path) -> None:
     """C12. Its findings aren't in the history yet, so any count would be old."""
     review(spec, 10, {ONE: "applied"}, recorded=False)
@@ -655,6 +668,17 @@ def test_the_other_unknown_counts_exit_1(repo: Path, spec: Path, monkeypatch: py
     assert "the current plan-review.md has no saved round" in out
     assert "wfctl review findings --report plan-review --file <table>" in out
     assert "earlier correction" not in out
+
+
+def test_a_report_that_cant_be_read_gives_no_count(repo: Path, spec: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C68. An agent that reads a traceback has no reason it can act on."""
+    review(spec, 10, {ONE: "applied"})
+    (spec / "plan-review.md").unlink()
+
+    code, out = command(repo, monkeypatch, "--plan", ONE)
+
+    assert (code, "plan-review.md" in out, "earlier correction" in out) == (1, True, False), out
+    assert out.startswith("✗ ")
 
 
 def test_a_lost_round_asks_for_the_answer_already_given(
