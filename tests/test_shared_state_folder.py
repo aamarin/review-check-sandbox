@@ -286,6 +286,28 @@ def test_a_second_branch_on_the_issue_continues_the_count(
     assert "round 2 of 4" in result.output
 
 
+@pytest.mark.parametrize("here", [0, 1, 4])
+def test_the_limit_message_says_how_many_rounds_this_branch_ran(
+    shared_worktrees: types.SimpleNamespace, here: int,
+) -> None:
+    """The count covers the issue, so "4 of 4 rounds on this branch" could name
+    rounds another branch ran. The user decides on a sign-off from this line, and
+    wouldn't know to look at the other branch's findings."""
+    git(shared_worktrees.paths["22-bbb"], "branch", "-m", "11-bbb")
+    start_rounds(shared_worktrees, "22-bbb", here)
+    start_rounds(shared_worktrees, "11-aaa", 4 - here)
+
+    result = shared_worktrees.run("22-bbb", "review", "start", "code")
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[0] == (
+        "✗ code has run 4 of 4 rounds on this branch, the most review.rounds allows"
+        if here == 4 else
+        "✗ code has run 4 of 4 rounds, the most review.rounds allows, "
+        f"and this branch has a record of {here} of them"
+    )
+
+
 def test_a_renamed_branch_gets_no_approval_from_another(
     shared_worktrees: types.SimpleNamespace, terminal: None,
 ) -> None:
