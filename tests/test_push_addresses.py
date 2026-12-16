@@ -402,6 +402,7 @@ AWKWARD_ADDRESSES = [
     "https://qzkv#wjx2@127.0.0.1:1/state.git",
     "https://127.0.0.1:1/state.git?private_token=qzkvwjx2",
     "https://127.0.0.1:1/state.git#qzkvwjx2",
+    "https://someone:qzkv@127.0.0.1:1/state.git?private_token=wjx2",
     "ssh://qzkv'wjx2@127.0.0.1:1/state.git",
 ]
 

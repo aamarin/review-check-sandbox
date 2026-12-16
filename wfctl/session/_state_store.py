@@ -26,7 +26,7 @@ import socket
 import subprocess
 from collections import Counter
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
@@ -92,9 +92,18 @@ def check_repo(top: str) -> None:
 
 
 # The user's name and token in an address, up to the last `@` before a space or
-# a quote. A token with a `/` in it isn't a valid address, and git still repeats
-# it in its error. The second form is ssh's `user@host:path`.
-_CREDENTIALS = re.compile(r"""(?<=://)[^\s'"]*@|[^\s'"/@(]+@(?=[\w.-]+:)""")
+# the quote that closes the address. The second form is ssh's `user@host:path`.
+# This covers an address wfctl didn't read itself. `_hide` covers the rest.
+_CREDENTIALS = re.compile(
+    r"""(?<=://)(?:[^\s'"]|['"](?![\s:,.;)]|$))*@|[^\s'"/@(]+@(?=[\w.-]+:)"""
+)
+# The characters a username or password can have in an address. With any other,
+# git and curl can split the address in the wrong place.
+_VALID_USER = re.compile(r"[\w.~!$&'()*+,;=:%-]*", re.ASCII)
+_HIDDEN = (
+    "git couldn't use the address. Its error could repeat part of the username or password, "
+    "so it isn't shown"
+)
 
 
 def _clean(text: str) -> str:
@@ -102,6 +111,32 @@ def _clean(text: str) -> str:
     the address in its own errors, and what the store prints ends up in agent
     logs."""
     return _CREDENTIALS.sub("", text)
+
+
+def _user_of(address: str) -> str:
+    """The username and password in `address`, "" when it has none. It reads up
+    to the last `@`, since a password can hold anything."""
+    _, scheme, rest = address.partition("://")
+    if scheme:
+        return rest.rpartition("@")[0]
+    # ssh's `user@host:path`. A slash before the colon makes it a folder.
+    start, colon, _ = address.partition(":")
+    return start.rpartition("@")[0] if colon and "/" not in start else ""
+
+
+def _hide(text: str, addresses: set[str]) -> str:
+    """`text` with the username, password, and query of each of `addresses` taken
+    out. They're matched exactly, since no pattern can tell where a password with
+    a space or a quote in it ends."""
+    for address in sorted(addresses, key=len, reverse=True):
+        user = _user_of(address)
+        shown = address.replace(f"{user}@", "", 1) if user else address
+        # A token can also be in the query, such as `?private_token=…`. Git can
+        # drop the password and still print the query, so each goes on its own.
+        query = re.search(r"[?#].+", shown, re.DOTALL) if "://" in shown else None
+        bare = shown[:query.start()] if query else shown
+        text = text.replace(address, bare).replace(shown, bare)
+    return text
 
 
 def _count(n: int, noun: str) -> str:
@@ -334,6 +369,8 @@ class Run:
         # Whether a path in this repository starts with a project's name. One
         # rooted at a branch's own state dir starts at `reviews/`.
         self.names_projects = False
+        # Every address this run has read, for `_hide`.
+        self.addresses: set[str] = set()
         # The files the commit left out because they can hold a review's findings.
         self.left_out: list[str] = []
 
@@ -394,10 +431,15 @@ class Run:
         env["GIT_CONFIG_COUNT"] = str(at + 2)
         command = ["git", "-C", self.git.root, *(name if a == _ADDRESS else a for a in args)]
         try:
-            return subprocess.run(
+            done = subprocess.run(
                 command, capture_output=True, text=True, errors="replace", env=env,
                 timeout=NETWORK_TIMEOUT,
             )
+            # Git can read the start of such a password as the host, and then
+            # its error names that part alone, where `_hide` can't find it.
+            if done.returncode and not _VALID_USER.fullmatch(_user_of(address)):
+                return subprocess.CompletedProcess(command, done.returncode, "", _HIDDEN)
+            return done
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess(
                 command, _TIMED_OUT, "", f"timed out after {NETWORK_TIMEOUT}s",
@@ -484,7 +526,17 @@ def store_state(
         notes += _left_out_lines(run.left_out)
     if result.outcome != "reports_held":
         notes += _old_reports(run, sync)
-    return result._replace(notes=tuple(notes), warned=sync.warned)
+    result = result._replace(notes=tuple(notes), warned=sync.warned)
+    return StateStoreResult(*(_hidden(value, run.addresses) for value in result))
+
+
+def _hidden(value: object, addresses: set[str]) -> Any:
+    """A field of the result with `_hide` applied to its text."""
+    if isinstance(value, str):
+        return _hide(value, addresses)
+    if isinstance(value, tuple):
+        return tuple(_hidden(item, addresses) for item in value)
+    return value
 
 
 def _left_out_lines(paths: list[str]) -> list[str]:
@@ -520,6 +572,7 @@ def _store(run: Run, repo_root: Path | None, sync: ReportSync) -> StateStoreResu
 
     name = full.removeprefix("refs/heads/")
     remote = run.config(f"branch.{name}.remote")
+    run.addresses.add(remote)
     merge = run.config(f"branch.{name}.merge")
     # The push runs inside wfctl, where the worktree guard can't see it, so an
     # upstream set to a ref outside `refs/heads/`, such as the review notes
@@ -634,10 +687,12 @@ def _addresses(run: Run, remote: str) -> _Addresses | StateStoreResult:
     for proc in (fetch, push):
         if proc.returncode or not proc.stdout.strip():
             return run.failure(proc)
-    return _Addresses(
+    found = _Addresses(
         fetch.stdout.strip(),
         tuple(dict.fromkeys(line.strip() for line in push.stdout.splitlines() if line.strip())),
     )
+    run.addresses.update((found.fetch, *found.push))
+    return found
 
 
 def _branch_at(run: Run, address: str, merge: str) -> str | subprocess.CompletedProcess[str]:
