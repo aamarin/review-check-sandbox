@@ -4002,7 +4002,7 @@ def _write_accept(
         # needs is the one line that brings the older record into agreement,
         # built by the same formatter the write would have used, so pasting it
         # gives the record the line wfctl would have written.
-        detail = str(e).replace(str(old.path), _arch_location(old.path, repo_root))
+        detail = str(e).replace(str(old.path), arch_location(old.path, repo_root))
         console.print(
             f"[red]✗[/red] {escape(old.slug)} could not be marked superseded: "
             f"{escape(detail)}",
