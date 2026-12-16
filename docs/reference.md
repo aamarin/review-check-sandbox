@@ -451,7 +451,9 @@ three things you can do:
    (#1242). Read each group's latest reports on every branch for the issue,
    including merged and deleted ones, and confirm that each finding is resolved
    or that you accept it. By default, the reports are in
-   `~/.local/state/wfctl/<project>/<branch>/reviews/`.
+   `~/.local/state/wfctl-private/<project>/<branch>/reviews/`. Reports written
+   before wfctl moved them there are still in
+   `~/.local/state/wfctl/<project>/<branch>/reviews/`, so check both.
 
 For example, security has used its 4 rounds in delivery 1, and you want its last
 fix reviewed:
@@ -537,6 +539,11 @@ the trunk's `wfctl.json` sets `"sync_security_findings": true`, the store prints
 `⚠ review reports stayed on this machine: <reason>`, how many stayed, and the
 path of one, and exits 1. A worktree removal prints the same lines and goes
 ahead. To stop the warning, remove the setting or set it to `false`.
+
+There's one known gap. If you run the store from the trunk's own checkout, or
+with a detached HEAD, it prints a line that tells you to sync from a branch, and
+it doesn't exit 1 for the reports. Ignore that advice, since no branch can send
+them yet. The reports still stay on your machine.
 
 Each checkout that writes a report leaves a file named by its own ID in a
 `.written-by` folder beside it. Nothing reads those files yet. They record which

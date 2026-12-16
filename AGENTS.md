@@ -649,7 +649,9 @@ when they carry `--security`, unless the trunk's `wfctl.json` sets
 refusal comes from wfctl, not the host, so don't report it with `wfctl
 report-block`. Save the finding with `wfctl review hold`, which keeps it on this
 machine, and tell the user the path it prints. `"sync_security_findings"` is a
-separate setting for whether review reports sync with the state dir.
+separate setting that records that a project wants its review reports to sync.
+It sends nothing yet, so reports always stay on the machine
+(`review-reports-stay-local`).
 
 **The review and record checks are the refusals wfctl makes.** The worktree
 guard is a hook wfctl installs. While a review group has commits it hasn't

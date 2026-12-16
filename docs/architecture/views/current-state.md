@@ -26,7 +26,7 @@ when this drawing stops matching it. See **Staleness** below.
    │ _verify 245     _shape 260                                   │
    │ _change 199     _stall 137       _declared 302               │
    │ _plan_review 114   _completion 150   _spec_store 1072        │
-   │ _sections 206  _review_config 510  _review 2656              │
+   │ _sections 206  _review_config 510  _review 3027              │
    │ _review_gate 723  _review_notes 312  _design_exceptions 333  │
    │ _record_gate 110   _contract 490                             │
    │ ┌ install/ ────────────────────────────────────────────────┐ │
