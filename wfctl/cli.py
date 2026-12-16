@@ -3426,7 +3426,6 @@ def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
     as it goes in `_check_accept` and not in `_write_accept`.
     `arch_accept_cmd`'s docstring explains each check.
     """
-
     from wfctl import arch as _arch
     from wfctl.evidence import prompted_host
 
@@ -3435,8 +3434,7 @@ def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
     if not dry_run:
         _refuse_unprotected("wfctl arch accept")
     _, repo_root, branch, _ = _resolve_context()
-    root = arch_root(repo_root)
-    records = _arch.load_records(root)
+    records = _arch.load_records(arch_root(repo_root))
 
     # A name typed twice counts once, where it was first typed. Left in, the
     # second one would fail its check, since the first accepted the record.
@@ -3483,19 +3481,30 @@ def _accept_records(names: list[str], yes: bool, dry_run: bool) -> None:
         "confirmed with --yes at a terminal" if at_terminal
         else "approved at the permission prompt"
     )
+    _write_every_accept(passed, citation, repo_root)
+
+
+def _write_every_accept(
+    passed: list[_CheckedAccept], citation: str, repo_root: Path
+) -> None:
+    """Write each checked record in order, and end with the count.
+
+    Stops at the first one that doesn't finish, and exits 1. The user may have
+    a line to add by hand by then, and a later record could depend on this one.
+    """
+    slugs = [checked.record.slug for checked in passed]
     for position, checked in enumerate(passed):
         result = _write_accept(checked, citation, repo_root, agent=False)
         if result.kind == "done":
             continue
-        # The user may have a line to add by hand, and a later record could
-        # depend on this one, so the run stops rather than going on.
+        accepted = position
         if result.kind == "unmarked":
-            position += 1
+            accepted += 1
         else:
             _say_not_written(checked.record.slug, result)
-        _say_partly_accepted(slugs, position)
+        _say_partly_accepted(slugs, accepted)
         raise typer.Exit(1)
-    console.print(f"{len(passed)} of {len(slugs)} accepted")
+    console.print(f"{len(slugs)} of {len(slugs)} accepted")
 
 
 def _say_not_written(slug: str, result: _AcceptResult) -> None:
