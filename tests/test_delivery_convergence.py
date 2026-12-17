@@ -143,3 +143,84 @@ def test_each_route_that_writes_code_may_run_a_fault(path: str) -> None:
     its caller doesn't grant (P7)."""
     grants = _arch._frontmatter((_AGENTS / path).read_text()).get("allowed-tools", "")
     assert "Bash(wfctl fault run*)" in grants
+
+
+def _before_the_first_finding() -> str:
+    text = (_SKILL / "SKILL.md").read_text()
+    start = text.index("\n## Before the first finding")
+    return " ".join(text[start : text.index("\n## 1. ")].split())
+
+
+@pytest.mark.parametrize(
+    ("step", "rule"),
+    [
+        # FR-014's added rules, after C26's agent called a broken requirement
+        # nonmaterial because it looked only at the issue's text.
+        (2, "look for the requirement it might break"),
+        (2, "Tracked in an existing or new issue, even when the fix is trivial"),
+        (2, "A defect that was already in the base isn't automatically out of scope"),
+        (8, "Each row names the requirement or consequence the finding affects, the evidence, and who decides"),
+        # FR-040, after #1175's agent recommended keeping an acceptance whose
+        # condition it had just shown to be false.
+        (2, "Low likelihood alone doesn't justify dismissing a demonstrated violation"),
+        (2, "Correct a violation inside the responsibility the system has agreed to"),
+        (2, "Keep optional hardening apart from mandatory corrections"),
+        (3, "A limitation the maintainer accepted holds only while the conditions and assumptions behind it do"),
+        # C66 and C41: each agent acted on the rule and never said so.
+        (2, "When you leave one unfixed, give that cost as part of the reason"),
+        (6, "name the checks you ran and the ones you left alone because their evidence is still valid"),
+    ],
+)
+def test_the_findings_skill_holds_each_agreed_rule_in_its_step(step: int, rule: str) -> None:
+    """The agent takes a finding through the steps in order, so a rule in the
+    wrong step is read too late to change the outcome."""
+    assert rule in _step(step)
+
+
+def test_an_open_scope_question_holds_only_the_findings_that_depend_on_it() -> None:
+    """The skill held every finding until the scope was settled, which stopped
+    work the question couldn't change. The maintainer narrowed it."""
+    section = _before_the_first_finding()
+    assert "hold only the findings whose outcome depends on the answer" in section
+    assert "Otherwise you'd judge the findings against an outcome nobody agreed to" not in section
+
+
+def test_a_fix_that_left_another_path_broken_goes_to_the_reassessment_page() -> None:
+    """The count can be below two there, so without its own trigger the agent
+    fixes the next path the same way (#1258, #1263)."""
+    step = _step(4)
+    assert "another path still breaks the same promise" in step
+    assert "even when the count is below two" in step
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        "The promised behavior is unclear",
+        "The responsibility is split across components",
+        "An implementation path missed the rule",
+        "The test couldn't tell correct behavior from incorrect",
+        "don't work through all four in order",
+        "which behavior is still at risk",
+        "what evidence would settle it",
+        "why a local fix or a broader change fits",
+        "still needs the maintainer's authorization",
+        "#1258",
+        "#1263",
+    ],
+)
+def test_the_reassessment_page_asks_which_assumption_failed(part: str) -> None:
+    text = (_SKILL / "references" / "reassessment.md").read_text()
+    heading = "\n## Which assumption failed\n"
+    assert heading in text
+    start = text.index(heading)
+    assert part in " ".join(text[start : text.index("\n## ", start + 1)].split())
+
+
+def test_the_reassessment_page_opens_for_both_ways_in() -> None:
+    """It opened as if the count had reached two. An agent sent there after one
+    fix would write a full reassessment and restart the count early (TR-061)."""
+    text = (_SKILL / "references" / "reassessment.md").read_text()
+    opening = " ".join(text[: text.index("\n## ")].split())
+    assert "If the count is below two, answer only" in opening
+    assert "Don't write the five answers or add a `Reassessed` trailer" in opening
