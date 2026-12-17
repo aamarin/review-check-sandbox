@@ -16,8 +16,10 @@ steps in order.
 
 Run `wfctl scope check` once for the set, before you judge any finding. If the
 issue changed since the branch agreed to it, or the check can't tell, do what
-`references/agreed-scope.md` says for that state first. Otherwise you'd judge the
-findings against an outcome nobody agreed to.
+`references/agreed-scope.md` says for that state. If that means asking the
+maintainer, ask first. Until they reply, hold only the findings whose outcome
+depends on the answer, and name them. Assess and classify the rest against the
+scope already agreed.
 
 Then say in a sentence what the branch agreed to deliver. Take it from
 `agreed-scope.md` in the folder `wfctl feature-paths` prints, or from the issue
@@ -78,6 +80,11 @@ A finding is material when leaving it unresolved does any of these:
    a reader can't follow, a test that can't fail, or a structure that makes the
    next likely change harder.
 
+Before you call a finding not material, look for the requirement it might break.
+Read the spec and the contracts in the folder `wfctl feature-paths` prints, and
+the docs for the code the finding names, such as the README. `agreed-scope.md`
+holds only the issue's text, so a requirement can be missing from it.
+
 A change doesn't have to be perfect. Google's code review standard approves a
 change once it improves the overall health of the code, even when it could be
 better. So when the change leaves the code healthier than the base, a finding
@@ -91,19 +98,24 @@ if so the row says it's in the base. A material one is still fixed on this
 branch, unless the fix doesn't belong here, and then you ask the maintainer.
 If an earlier correction on this branch caused the defect, say which one.
 
+A defect that was already in the base isn't automatically out of scope. If it
+keeps the branch from meeting an agreed criterion, it's part of the agreed
+outcome, so fix it here. If it's out of scope, track it in an existing or new
+issue, however small the fix is.
+
 Then settle the finding by what it is:
 
 | The finding | What happens to it | Who decides |
 | --- | --- | --- |
 | Is material and in the agreed outcome | Fixed on this branch | You |
 | Is valid but not material | Deferred to an issue, or fixed when it's trivial | You |
-| Was already in the base and isn't material | Filed as its own issue | You |
+| Was already in the base and isn't material | Tracked in an existing or new issue, even when the fix is trivial | You |
 | Was already in the base and is material | Fixed here, or asked about when the fix doesn't belong here | You, then the maintainer |
 | Isn't supported by the code | Rejected with the check that settled it | You |
 | Is a mandatory obligation with no evidence | Stays open until it has evidence | The maintainer, to waive it |
 | Adds a requirement | Asked about, even under auto-approve | The maintainer |
 
-Four limits apply to the table:
+Seven limits apply to the table:
 
 1. Severity alone doesn't decide scope. A BLOCKER can ask for something the
    branch never agreed to deliver, and a nit can be a broken requirement.
@@ -114,13 +126,30 @@ Four limits apply to the table:
    settle it. It's still unfixed here, and only the maintainer makes an
    exception.
 4. A valid finding that isn't material doesn't have to be fixed. Fixing one
-   costs the fix and any review the new commit makes due, so count both.
+   costs the fix and any review the new commit makes due, so count both. When
+   you leave one unfixed, give that cost as part of the reason.
+5. Low likelihood alone doesn't justify dismissing a demonstrated violation of
+   an explicit requirement.
+6. Correct a violation inside the responsibility the system has agreed to: what
+   its own code does, and any external operation it controls or explicitly
+   guarantees. A correction that covers only that part is still worth making.
+   Don't widen the responsibility without the maintainer's authorization, and
+   name each residual external risk separately.
+7. Keep optional hardening apart from mandatory corrections. A correction that
+   an explicit requirement calls for is mandatory. Hardening that no requirement
+   calls for is optional, so limit 4 applies. Staying in scope is a reason to
+   leave out optional hardening, and never a reason to accept a violation.
 
 ## 3. What you can't decide
 
 A material finding, an unverified material finding, and any security finding
 can't be deferred, accepted as a risk, or covered by an agent sign-off. Apply
 it, or ask the maintainer. An unverified finding is open, not rejected.
+
+A limitation the maintainer accepted holds only while the conditions and
+assumptions behind it do. When new evidence invalidates one, reassess the
+limitation. Say which one failed and what showed it, and recommend from the
+evidence you have now, not from the earlier acceptance.
 
 A nonmaterial finding can be deferred with a follow-up issue, filed through
 the `writing-an-issue` skill. During implementation, file it at review.
@@ -182,6 +211,10 @@ commit.
 If the count reaches two, don't make a third correction yet. Read
 `references/reassessment.md` and do what it says first.
 
+When a fix covers the reported example and another path still breaks the same
+promise, read "Which assumption failed" in `references/reassessment.md` before
+the next fix, even when the count is below two.
+
 ## 5. Dispositions
 
 | Disposition | Means | The row also names |
@@ -224,7 +257,9 @@ passes on a rerun with nothing changed is `unverified`.
 fix needs. Take the smallest set the existing rules allow, and include what
 depends on the changed code and both outcomes of a changed accept or refuse
 rule. A check the rules require always runs. Evidence the fix doesn't affect
-stays valid where those rules say it does, so don't collect it again.
+stays valid where those rules say it does, so don't collect it again. In your
+report, name the checks you ran and the ones you left alone because their
+evidence is still valid.
 
 **What's left (M3).** When a fix handles only some of the cases a finding
 named, name each case it didn't handle in its own `Left-open` trailer. The
@@ -293,6 +328,8 @@ one. A test that covers one of four leaves three without evidence.
 
 Report every finding with its disposition, to the person, in the conversation.
 Leave none out, since a missing row looks like a finding nobody raised.
+Each row names the requirement or consequence the finding affects, the evidence,
+and who decides.
 
 If a reassessment escalates and no fix commit follows, tell the person with the
 table, and append it at once under `## In Flight` in

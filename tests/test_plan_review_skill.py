@@ -579,7 +579,7 @@ def test_a_review_settles_the_last_report_before_its_reviewers_start() -> None:
     assert "Only the session that invoked this command runs this step, and never a reviewer" in step
     assert "before opening the method, whichever row of section 1 chose review" in step
     assert "Every open BLOCKER and undecided MAJOR in `plan-review.md` gets a disposition before the testing reviewer starts, whichever file it cites" in step
-    assert "Section 3's checking, approval, count, and disposition rules apply, and so does its list of what a run may write" in step
+    assert "Section 3's reading, checking, approval, count, and disposition rules apply, and so does its list of what a run may write" in step
     assert "With auto-approve off, the reviewers wait until the user answers" in step
     assert "1. This report's round record gives it `applied` or `accepted`" in step
     assert "2. The handoff has a counting `deferred` or `rejected` line for it" in step

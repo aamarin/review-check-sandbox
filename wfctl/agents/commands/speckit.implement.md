@@ -142,10 +142,13 @@ case to the maintainer, written in the row's evidence as
 `Escalations` entry, which would change the planned part:
 
 1. If the replay fails on a missing import, name, file, or fixture instead of
-   an assertion, the row records
-   `no failure about the behavior before <commit>: <error>` instead.
+   an assertion, try `wfctl fault run` before you escalate. If it shows the
+   assertion failing, that failure goes in the row. Only if it can't, the row
+   records `no failure about the behavior before <commit>: <error>` instead, and
+   says why neither way worked.
 2. If the plan's policy asks for a separate failing commit and grants no
-   exemption for a late case, the case can't meet it.
+   exemption for a late case, the case can't meet it, even after `wfctl fault
+   run` shows the failure.
 
 In either situation, name the case in the PR body so the maintainer sees it
 before the merge. A case in both situations gets one escalation that says both.

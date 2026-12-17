@@ -351,11 +351,13 @@ Coverage: branch, `pytest --cov --cov-branch` on the tests below, read against t
    maintainer sees it before the merge. A case in both gets one escalation
    that says both.
    1. If the replay fails on a missing import, name, file, or fixture instead
-      of an assertion, the row records
-      `no failure about the behavior before <commit>: <error>`, since that
-      error isn't evidence.
+      of an assertion, that error isn't evidence. The row records the failure
+      `wfctl fault run` shows. Only if that shows none, it records
+      `no failure about the behavior before <commit>: <error>` and why neither
+      way worked.
    2. If the plan's policy asks for a separate failing commit and grants no
-      exemption for a late case, the case can't meet it.
+      exemption for a late case, the case can't meet it, even after `wfctl fault
+      run` shows the failure.
 4. A reused test is `reused, unchanged` or `changed for <obligation>`, with the
    old and new expectation.
 5. Every test row names the commit the test last passed at (`passes at`). A
