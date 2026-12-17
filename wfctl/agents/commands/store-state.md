@@ -48,8 +48,10 @@ Repeat the output word for word. Then tell the user which of these it is:
 1. The output starts with `✓` and names the remote branch, such as
    `origin/main` or "the upstream branch", the command exits 0, and there's no
    other line, except one that says review reports are "still in the state
-   repository". The state is backed up. If nothing was waiting, say the state is
-   already stored.
+   repository". The state is backed up. Then say whether this store added
+   anything. If the line says the store committed or pushed something, say this
+   store made a new backup. If it says "state is stored", say the state was
+   already stored and this store added nothing new.
 2. The output starts with `✓` and names the remote branch, but the command exits
    1 or prints any other line. Say the remote has what the store sends, and do
    not call the state backed up.
