@@ -251,11 +251,11 @@ def test_a_dropped_commit_restores_in_a_fresh_clone(co: Checkout, tmp_path: Path
     _restores(co.bundle, co.remote, tmp_path / "fresh", head)
 
 
-def test_the_documented_restore_works_with_the_path_the_hook_prints(
-    co: Checkout, tmp_path: Path,
-) -> None:
+def test_the_documented_restore_works_with_the_path_the_hook_prints(tmp_path: Path) -> None:
     """The docs told the reader to add `/heads.bundle` to a path that already
-    ended in it, so pasting the printed path made the fetch fail (FR-023)."""
+    ended in it, so pasting the printed path made the fetch fail. A path with a
+    space in it failed too, since the command had no quotes (FR-023)."""
+    co = _checkout(tmp_path / "my api")
     head = co.dropped("a")
     _, out = co.hook()
     printed = re.search(r"✓ kept 1 discarded review commit in (.+)", out)
@@ -266,8 +266,9 @@ def test_the_documented_restore_works_with_the_path_the_hook_prints(
     fetch, switch = block.strip().splitlines()
     clone = _fresh_clone(co.remote, tmp_path / "fresh")
 
-    # The fetch has one placeholder, for what the `✓ kept` line prints.
-    fetch = re.sub(r"<[^>]+>", lambda _: shlex.quote(printed[1]), fetch)
+    # The fetch has one placeholder, for what the `✓ kept` line prints. It goes
+    # in as printed, since a reader pastes it and adds no quotes.
+    fetch = re.sub(r"<[^>]+>", lambda _: printed[1], fetch)
     for command in (fetch, switch.replace("<sha>", head)):
         done = subprocess.run(shlex.split(command), cwd=clone, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
