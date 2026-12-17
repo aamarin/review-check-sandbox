@@ -54,9 +54,9 @@ on this machine can be the only copy. Review reports still in the state
 repository are the opposite case. An older wfctl committed them, so they can
 already be on the remote.
 
-For the first two, add that the store never sends wfctl's private folder, which
-holds review reports and held security findings. It usually prints nothing about
-that folder.
+For outcomes 1 and 2 above, add that the store never sends wfctl's private
+folder, which holds review reports and held security findings. It usually prints
+nothing about that folder.
 
 Leave any step the output suggests to the user, such as deleting a lock file or
 storing again. Do not run the store again, and do not push another way.
