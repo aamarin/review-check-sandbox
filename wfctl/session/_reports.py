@@ -16,7 +16,6 @@ from typing import NamedTuple
 
 from wfctl import _review, core
 from wfctl.evidence import is_private_report
-from ._protected import is_bundle
 
 STAYED = "review reports stayed on this machine: "
 _NOT_SENT = (
@@ -91,7 +90,7 @@ def _private_reports(project: str = "") -> list[Report]:
         for name in names:
             file = Path(folder, name)
             path = file.relative_to(root).as_posix()
-            if name.endswith(".tmp") or not is_private_report(path) or is_bundle(path):
+            if name.endswith(".tmp") or not is_private_report(path):
                 continue
             try:
                 regular = stat.S_ISREG(file.lstat().st_mode)

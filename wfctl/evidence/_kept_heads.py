@@ -31,9 +31,8 @@ from typing import Literal, NamedTuple
 
 from wfctl import _review, core
 from wfctl._spec_store import acquire_lock
-from ._folders import readable_runs, run_file_path
+from ._folders import KEPT_HEADS_FOLDER as FOLDER, readable_runs, run_file_path
 
-FOLDER = "kept-review-heads"
 BUNDLE_FILE = "heads.bundle"
 LOCK_FILE = "heads.lock"
 LIST_FILE = "kept-review-heads.json"

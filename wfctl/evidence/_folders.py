@@ -32,6 +32,9 @@ FINDINGS_FILE = "findings.json"
 # The branch's security findings the project wouldn't let wfctl file.
 HELD_FOLDER = "held-findings"
 
+# The bundle of commits a worktree removal kept, and its lock (`_kept_heads`).
+KEPT_HEADS_FOLDER = "kept-review-heads"
+
 # How long git may take to say whether a repository ignores the private folder.
 _IGNORE_CHECK_TIMEOUT = 10
 
@@ -226,11 +229,12 @@ def branch_folder_of(path: str) -> str | None:
 
 def is_private_report(path: str) -> bool:
     """Whether a file in the private folder is a report or a held finding. On a
-    branch called `a/reviews/b`, the checkouts' marks are under `reviews` too.
-    The private folder always starts with a project and a branch, so a file with
-    no review folder after those belongs to no review."""
-    return (core.MARKS_FOLDER not in path.split("/") and branch_folder_of(path) is not None
-            and is_sensitive(path))
+    branch called `a/reviews/b`, the checkouts' marks and the kept commits are
+    under `reviews` too. The private folder always starts with a project and a
+    branch, so a file with no review folder after those belongs to no review."""
+    parts = path.split("/")
+    return (core.MARKS_FOLDER not in parts and parts[-2:-1] != [KEPT_HEADS_FOLDER]
+            and branch_folder_of(path) is not None and is_sensitive(path))
 
 
 def review_folders(
