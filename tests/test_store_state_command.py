@@ -11,6 +11,7 @@ Each rule is its own case, so one missing rule can't hide behind another.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from importlib.resources import files
 from pathlib import Path
 from typing import get_args
@@ -18,6 +19,8 @@ from typing import get_args
 import pytest
 from typer.testing import CliRunner
 
+from tests.state_repo import BRANCH, OLD, PROJECT, Env, make_env
+from tests.test_review import git
 from wfctl.arch import _records as _arch
 from wfctl.cli import app
 from wfctl.session import _state_store
@@ -109,6 +112,11 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         r"starts with anything else[^.]*\. The state isn't backed up, even when the command exits 0",
         id="exit 0 is not enough",
     ),
+    pytest.param(
+        r"no later line says something stayed on this machine[^.]*\. The state is backed up\.",
+        id="backed up needs every line",
+    ),
+    pytest.param(r"read every line", id="read past the first line"),
     pytest.param(r"including output you don't recognize", id="unrecognized output"),
     pytest.param(r"say the state is already stored", id="already stored"),
     pytest.param(r"say nothing was stored", id="nothing was stored"),
@@ -151,13 +159,15 @@ def test_the_text_names_no_pipeline_command(name: str) -> None:
 
 @pytest.mark.parametrize("rule", [
     pytest.param(r"every worktree on this machine", id="covers every worktree"),
+    pytest.param(r"review reports stay on this machine", id="leaves review reports out"),
     pytest.param(
         r"only one worktree's state, [^.]*before you run", id="answers a request for one",
     ),
 ])
 def test_the_coverage_comes_before_the_store(rule: str) -> None:
     """C11. The push can't be taken back, so a user who asked for one worktree's
-    state has to hear that it covers all of them while they can still stop it."""
+    state hears that it covers all of them before it runs. The agent doesn't wait
+    for an answer, since the user accepted that a store covers every worktree."""
     before = _COMMAND.read_text().split("```bash", 1)[0]
     assert re.search(rule, _prose(before))
 
@@ -197,3 +207,87 @@ def test_a_check_mark_alone_is_not_a_backup() -> None:
     line = report_line(_result("up_to_date", None))[0]
     assert line.startswith("✓")
     assert "origin/" not in line
+
+
+# --- a store that leaves something on the machine ------------------------------------
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
+    return make_env(tmp_path, monkeypatch)
+
+
+def _reports_with_sync_on(env: Env) -> None:
+    env.sync()
+    env.review()
+
+
+def _a_file_that_could_be_a_report(env: Env) -> None:
+    env.write(f"{PROJECT}/{BRANCH}/reviews/r1.md")
+
+
+def _an_edit_from_an_interrupted_store(env: Env) -> None:
+    env.committed(OLD)
+    env.push()
+    env.write(OLD, "my edit\n")
+    with env.elsewhere() as other:
+        (other / "notes.md").write_text("theirs\n")
+    env.handoff()
+    env.killed_store('*" rebase "*')
+    env.write(OLD, "a newer edit\n")
+
+
+def _partly_backed_up() -> str:
+    """The numbered rule for a store that pushed and left something behind."""
+    found = re.search(r"\d\. ((?:(?! \d\. ).)*partly backed up.*?)(?= \d\. )",
+                      _prose(_COMMAND.read_text()))
+    assert found, "the text has no rule for a state that's only partly backed up"
+    return found[1]
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+@pytest.mark.parametrize("left", [
+    _reports_with_sync_on, _a_file_that_could_be_a_report, _an_edit_from_an_interrupted_store,
+])
+def test_the_text_names_each_line_that_says_something_stayed(
+    env: Env, left: Callable[[Env], None],
+) -> None:
+    """C21. The first line says the remote has everything, and the file that
+    stayed can be the only copy. An agent that stops at the `✓` tells the user
+    it's safe to delete the machine. The words come from the text, so a store
+    that changes its line fails here."""
+    left(env)
+    env.handoff()
+
+    stored = env.store()
+
+    assert stored.lines[0].startswith("✓") and "origin/main" in stored.lines[0], stored.text
+    words = re.findall(r'"([^"]+)"', _partly_backed_up())
+    assert any(w in line for w in words for line in stored.lines[1:]), stored.text
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+def test_an_ordinary_store_says_nothing_stayed(env: Env) -> None:
+    """C21. Otherwise the agent would call every store a partial one."""
+    env.handoff()
+
+    stored = env.store()
+
+    assert stored.lines[0].startswith("✓") and stored.code == 0, stored.text
+    words = re.findall(r'"([^"]+)"', _partly_backed_up())
+    assert words and not any(w in stored.text for w in words), stored.text
+
+
+def test_the_text_knows_the_name_of_a_remote_wfctl_wont_print(env: Env) -> None:
+    """C21. wfctl prints "the upstream branch" when the remote's name could be
+    an address. An agent looking only for a name like `origin/main` would then
+    say nothing about a backup that did happen."""
+    git(env.state, "config", "remote.user@host.url", str(env.remote))
+    git(env.state, "config", "remote.user@host.fetch", "+refs/heads/*:refs/remotes/user@host/*")
+    git(env.state, "config", "branch.main.remote", "user@host")
+    env.handoff()
+
+    stored = env.store()
+
+    assert "the upstream branch" in stored.lines[0], stored.text
+    assert '"the upstream branch"' in _prose(_COMMAND.read_text())
