@@ -129,3 +129,4 @@ The maintainer owns "may reports leave the machine at all?", and the answer is n
 - 2026-12-16  proposed    — #1175: the maintainer decided to deliver only the established guarantees and to turn off report sync until wfctl can guarantee where a report goes
 - 2026-12-16  accepted    — Its fine
 - 2026-12-17  amended     — #1175: wfctl never writes a report through a link at the file's name (I13), and a link at the name of a reviewer's own report is an accepted risk (I14). The rest of the decision doesn't change
+- 2026-12-17  accepted    — approved at the permission prompt
