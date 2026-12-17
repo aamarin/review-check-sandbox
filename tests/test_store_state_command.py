@@ -141,17 +141,28 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         id="explain every later line",
     ),
     pytest.param(
-        r"the store never sends wfctl's private folder, which holds review reports and held "
-        r"security findings",
-        id="the private folder is never in the backup",
+        r"For outcomes 1 and 2 above, add that the store never sends wfctl's private folder, "
+        r"which holds review reports and held security findings",
+        id="which outcomes mention the private folder",
     ),
-    pytest.param(r"including output you don't recognize", id="unrecognized output"),
-    pytest.param(r"say the state is already stored", id="already stored"),
-    pytest.param(r"say nothing was stored", id="nothing was stored"),
+    pytest.param(
+        r"starts with anything else, including output you don't recognize",
+        id="unrecognized output",
+    ),
+    pytest.param(
+        r"The state is backed up\. If nothing was waiting, say the state is already stored",
+        id="already stored",
+    ),
+    pytest.param(
+        r"If the output says there was nothing to store or nothing was committed, say nothing "
+        r"was stored", id="nothing was stored",
+    ),
 ])
 def test_the_text_says_when_the_state_is_backed_up(rule: str) -> None:
     """C3. Three outcomes exit 0 with nothing on a remote, and one `✓` line names
-    no remote. An agent that goes by either alone reports a backup nobody has."""
+    no remote. An agent that goes by either alone reports a backup nobody has. Each
+    pattern includes when its rule applies, since a pattern with only the words to
+    say still passed after a fix made the condition unclear."""
     assert re.search(rule, _prose(_COMMAND.read_text()))
 
 
