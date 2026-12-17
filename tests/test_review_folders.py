@@ -399,3 +399,16 @@ def test_commits_and_counts_arent_reports(folder: str, name: str) -> None:
     """The control: a rule that kept everything would pass the cases above, and
     the next machine would lose its round counts (C76)."""
     assert not is_sensitive(f"{folder}reviews/{name}")
+
+
+@pytest.mark.parametrize("name", ["heads.bundle", "heads.lock"])
+def test_the_kept_commits_files_arent_reports(name: str) -> None:
+    """On branch `a/reviews/b`, the bundle's folder is under a `reviews` folder.
+    The store counted its lock as a report and failed with no report there."""
+    assert not evidence.is_private_report(f"api/a/reviews/b/kept-review-heads/{name}")
+
+
+@pytest.mark.parametrize("branch", ["a/reviews/b", "kept-review-heads"])
+def test_a_report_still_counts_beside_the_kept_commits(branch: str) -> None:
+    """Leaving out too much would hide a report that stayed on the machine."""
+    assert evidence.is_private_report(f"api/{branch}/reviews/code/runs/001/c1.md")

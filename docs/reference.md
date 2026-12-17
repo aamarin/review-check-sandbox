@@ -19,6 +19,7 @@ abstraction, and architecture records.
 - [Outward actions (`report-action`, `report-block`)](#outward-actions-report-action-report-block)
 - [Code changes (`wfctl change`)](#code-changes-wfctl-change)
 - [Where your specs live (`spec-root`)](#where-your-specs-live-spec-root)
+- [Review commits kept at removal](#review-commits-kept-at-removal)
 - [The architectural contract (`arch-root`, `arch context`)](#the-architectural-contract-arch-root-arch-context)
 - [The record lifecycle (`arch none`, `arch accept`, `arch check`)](#the-record-lifecycle-arch-none-arch-accept-arch-check)
 - [`resume` vs `next`](#resume-vs-next)
@@ -987,7 +988,7 @@ it and only the implementation ships.
 | `uninstall-skills` | Remove what `install-skills` installed for `--agent`, restoring anything it overwrote |
 | `install-config` | Seed a standardized repo config wfctl ships into the project (`workmux`, `github`) |
 | `tracker-check` | Validate a tracker config: the built-in `github` one, or a `.agents/trackers/<name>.json` |
-| `hook` | Run a hook from an agent's `settings.json` or workmux's `.workmux.yaml` (`worktree-guard`, `user-prompt`, `session-restart`, `worktree-remove`); not for interactive use. `worktree-remove` is what `pre_remove` calls: it runs the checks, `store specs` and `archive unsaved`, and stops the removal when work would be lost. It runs `store state` last, and a failed push or reports that stayed on the machine there warn without stopping the removal |
+| `hook` | Run a hook from an agent's `settings.json` or workmux's `.workmux.yaml` (`worktree-guard`, `user-prompt`, `session-restart`, `worktree-remove`); not for interactive use. `worktree-remove` is what `pre_remove` calls: it runs the checks, `store specs` and `archive unsaved`, and stops the removal when work would be lost. It then [keeps the review commits](#review-commits-kept-at-removal) the branch dropped. It runs `store state` last, and a failed push or reports that stayed on the machine there warn without stopping the removal |
 | `check-body` | Check a PR description's drawings, the sections `change_sections` lists, and whether the definition of done has passed |
 | `doctor` | Check the installed skills against the ones this wfctl ships |
 
@@ -1895,6 +1896,64 @@ feature's artifacts can never split across two locations. Move them yourself;
 
 A repo in a bare-clone or separate-gitdir layout has no main checkout to inherit
 from, and nothing outside the repository is read in that case.
+
+## Review commits kept at removal
+
+When you remove a worktree, wfctl saves the commits its reviews read, so you can
+still check them out later. Without this, Git deletes a commit about two weeks
+after the last branch drops it, such as when a fix is squashed.
+
+The removal hook writes two files:
+
+1. **The bundle**, `kept-review-heads/heads.bundle`. It's a Git bundle with every
+   commit a review read that `main` on the remote doesn't have. It goes in the
+   branch's private folder, `$XDG_STATE_HOME/wfctl-private/<project>/<branch>/`
+   (`~/.local/state` if `XDG_STATE_HOME` isn't set). `WFCTL_STATE_DIR` doesn't
+   move it.
+2. **The list**, `kept-review-heads.json`. It goes in the branch's state dir. It
+   gives each commit's state: `kept`, `missing` if Git had already deleted it,
+   `not-kept` with a reason, or `on-main`. It syncs with the rest of the state
+   dir.
+
+**Treat a bundle as private.** It can hold discarded code, a credential someone
+removed, or a security fix that isn't released. wfctl never syncs it, and only
+your account can read it. Don't share it or copy it into a repository. wfctl
+doesn't delete old bundles.
+
+If the same branch name is removed again, the new bundle also keeps the earlier
+commits. If wfctl can't keep a commit, it prints the reason and the removal goes
+ahead.
+
+To restore the commits, run this in any clone of the project. Replace `<bundle>`
+with the path from the `✓ kept` line, which already ends in `heads.bundle`. Keep
+the quotes, since the path can contain a space:
+
+```bash
+git fetch '<bundle>' 'refs/kept-review-heads/*:refs/kept-review-heads/*'
+git switch --detach <sha>
+```
+
+The bundle leaves out what `main` already has, so the clone needs the commits
+listed under `needs` in `kept-review-heads.json`. If one is missing, Git exits 1
+and names it:
+
+```
+error: Repository lacks these prerequisite commits:
+error: 406ccb22…
+```
+
+In that case, run `git fetch origin` and try again. wfctl names a project after
+its main checkout's folder, so two unrelated projects in folders with the same
+name share one private folder. If the commit isn't in this project, restore from
+a clone of the other one.
+
+The fetch creates refs under `refs/kept-review-heads/` in your clone. A push that
+names them publishes the commits, and so does `git push --mirror`, which sends
+every ref. Delete them when you're done:
+
+```bash
+git for-each-ref --format='delete %(refname)' refs/kept-review-heads/ | git update-ref --stdin
+```
 
 ## The architectural contract (`arch-root`, `arch context`)
 

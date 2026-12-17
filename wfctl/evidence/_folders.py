@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,9 @@ DELIVERY_FILE = "delivery.json"
 FINDINGS_FILE = "findings.json"
 # The branch's security findings the project wouldn't let wfctl file.
 HELD_FOLDER = "held-findings"
+
+# The bundle of commits a worktree removal kept, and its lock (`_kept_heads`).
+KEPT_HEADS_FOLDER = "kept-review-heads"
 
 # How long git may take to say whether a repository ignores the private folder.
 _IGNORE_CHECK_TIMEOUT = 10
@@ -225,11 +229,12 @@ def branch_folder_of(path: str) -> str | None:
 
 def is_private_report(path: str) -> bool:
     """Whether a file in the private folder is a report or a held finding. On a
-    branch called `a/reviews/b`, the checkouts' marks are under `reviews` too.
-    The private folder always starts with a project and a branch, so a file with
-    no review folder after those belongs to no review."""
-    return (core.MARKS_FOLDER not in path.split("/") and branch_folder_of(path) is not None
-            and is_sensitive(path))
+    branch called `a/reviews/b`, the checkouts' marks and the kept commits are
+    under `reviews` too. The private folder always starts with a project and a
+    branch, so a file with no review folder after those belongs to no review."""
+    parts = path.split("/")
+    return (core.MARKS_FOLDER not in parts and parts[-2:-1] != [KEPT_HEADS_FOLDER]
+            and branch_folder_of(path) is not None and is_sensitive(path))
 
 
 def review_folders(
@@ -276,6 +281,45 @@ def run_numbers(state: Path, group: str) -> list[int]:
         int(p.name) for p in runs.glob("[0-9][0-9][0-9]*")
         if p.name.isdigit() and (p / RUN_FILE).is_file()
     )
+
+
+def readable_runs(state: Path) -> tuple[list[tuple[str, int]], int]:
+    """Every run wfctl can open, sorted, and how many folders it couldn't.
+
+    For a worktree removal, which has to save what it can, since nobody runs it
+    again. `groups_run` and `run_numbers` raise on the first folder another
+    account owns, which is right where a run left out would give a wrong round
+    count. A closed folder counts once, however many runs are in it.
+    """
+    runs: list[tuple[str, int]] = []
+    closed = 0
+
+    def names(folder: Path) -> list[str]:
+        nonlocal closed
+        try:
+            return sorted(p.name for p in folder.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            closed += 1
+            return []
+
+    for group in names(reviews_dir(state)):
+        for number in names(runs_dir(state, group)):
+            # `isdigit` alone also accepts `²²²`, which `int` refuses.
+            if not (number.isascii() and number.isdigit()) or len(number) < 3:
+                continue
+            try:
+                # `is_file` hides a closed folder on Python 3.14.
+                mode = run_file_path(state, group, int(number)).stat().st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError:
+                closed += 1
+                continue
+            if stat.S_ISREG(mode):
+                runs.append((group, int(number)))
+    return runs, closed
 
 
 def run_file_path(state: Path, group: str, number: int) -> Path:
