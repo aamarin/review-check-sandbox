@@ -1354,3 +1354,17 @@ def test_the_contract_says_findings_reach_the_plan_only_when_named() -> None:
     contract = _flat(_CONTRACT)
     assert "The findings they hold reach the plan only when a step that runs this skill names them by ID, and the skill fixes only those" in contract
     assert "reach the plan when `/plan-review` or step 4 or step 5" not in contract
+
+
+@pytest.mark.parametrize("heading", ["### Escalations", "### Open clarifications"])
+def test_the_contract_points_to_the_security_rule(heading: str) -> None:
+    """C21. The test plan is pushed, and the rule for a security finding is in
+    `/plan-review`. An agent that reads only the contract would write the
+    weakness into an entry or an answer. The section has to exist under that
+    name, since a renamed one leaves the pointer naming nothing (#1190)."""
+    rule = "What a security finding puts in the plan files"
+    section = " ".join(_subsection(_CONTRACT.read_text(), heading).split())
+    command = (_AGENTS / "commands" / "plan-review.md").read_text()
+
+    assert f'"{rule}" in the `/plan-review` command' in section
+    assert f"### {rule}\n" in command

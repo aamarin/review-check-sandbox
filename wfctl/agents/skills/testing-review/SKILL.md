@@ -336,8 +336,9 @@ counts any other group's report.
 
 Read these before judging anything:
 
-1. **The run record**, `<reports folder>/run.json`, which names the run's head
-   and the commits it covers. The report's `Reviewed` line names that head.
+1. **The run record**, `run.json`, at the path on the `run:` line that `wfctl
+   review start` printed. It isn't in the reports folder. It names the run's
+   head and the commits it covers. The report's `Reviewed` line names that head.
 2. **The test plan**, `test-plan.md` in the folder `wfctl feature-paths`
    prints. Read all of it: `Inputs`, `Policy`, `Obligations`, `Cases`,
    `Failure families`, `Escalations`, `Assessment`, and `Implementation`.
@@ -463,7 +464,7 @@ recorded there each report carries a `WARNING` that costs a round.
    `Escalations` entry, with no new `/test-planning` run and no fix commit.
    Once the person records an `answered:` line, the reviewer reads the
    obligation by `post-code-report.md`'s mapping table. If the answer gives
-   the outcome, run `/test-planning` with the `answered:` line to add the
+   the outcome, or says the maintainer has it, run `/test-planning` with the `answered:` line to add the
    obligation whose `Source` cites it, as `plan-contract.md` says, then run
    the pre-code mode again as item 2 does, since the new obligation is in
    the planned part. A deferral needs neither run.

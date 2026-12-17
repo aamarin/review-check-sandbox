@@ -115,17 +115,19 @@ since a guessed 0 reads as a measured one.
 
 ```text
 security run 003 · delivery 1 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6
-reports: <state>/reviews/security/runs/003/
+run: <state>/reviews/security/runs/003/run.json
+reports: <private>/reviews/security/runs/003/
 s1 claude
 s2 claude
 s3 codex  codex exec --sandbox read-only
 ```
 
-wfctl writes a run record, `run.json`, into the reports folder. It lists the
-reviewers it expects, the run's head, and the commits the run covers, which
-are every commit since the group last completed a run. Each reviewer reads the
-commits from that file, so every reviewer reviews the same commits and wfctl
-counts the same ones.
+wfctl writes a run record, `run.json`, at the path on the `run:` line. The
+reports go in a different folder, the one on the `reports:` line, which no
+repository can commit. The record lists the reviewers it expects, the run's
+head, and the commits the run covers, which are every commit since the group
+last completed a run. Each reviewer reads the commits from that file, so every
+reviewer reviews the same commits and wfctl counts the same ones.
 
 When the group has nothing new to review, `review start` prints
 `security is up to date at 9f8e7d6` and writes nothing. Go on to the next group.
@@ -187,11 +189,12 @@ since the run record would name a model the reviewer didn't run on. Never
 change the model on your own. Pass each `⚠` override line on to the user too,
 since an override can mean a smaller panel than the repository asked for.
 
-Launch one reviewer per id `review start` printed, and give each one only two
-values: its id and the reports folder. Don't give a reviewer a commit range or a
-trunk branch to build one from. `run.json` already holds the commits, and a
-range built with `git diff` or `git log` includes merge commits and the commits
-a merge brought in from the trunk, which wfctl leaves out.
+Launch one reviewer per id `review start` printed, and give each one only three
+values: its id, the path on the `run:` line, and the reports folder. Don't give
+a reviewer a commit range or a trunk branch to build one from. `run.json`
+already holds the commits, and a range built with `git diff` or `git log`
+includes merge commits and the commits a merge brought in from the trunk, which
+wfctl leaves out.
 
 Each reviewer also gets what the change is supposed to do, such as its spec,
 plan, or issue, and the
@@ -214,8 +217,8 @@ Every dispatch instruction carries these seven:
   receive the bullets below, and on two panels an agent running under it
   edited the shared tree. Give the path rather than pasting the rubric, so that
   each reviewer reads all of it and not your summary of it.
-- **Review the commits listed in `run.json` in the reports folder,** each with
-  `git show <sha>`, and report a finding only if it's still there at the run's
+- **Review the commits listed in `run.json`, at the path on the `run:` line,**
+  each with `git show <sha>`, and report a finding only if it's still there at the run's
   `head`.
 - **Write the report to `<reports folder>/<id>.md`.** The report includes a
   `Reviewed: <sha>` line naming the run's head, and its last line is the

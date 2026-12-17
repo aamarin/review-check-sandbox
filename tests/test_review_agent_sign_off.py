@@ -16,6 +16,7 @@ from tests.test_review import commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST, run
 from wfctl import _review, _review_notes, evidence
 from wfctl.core import _paths
+from wfctl.evidence import review_folders
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -66,9 +67,9 @@ def round_of(repo: Path, group: str, findings: dict[str, str] | None = None) -> 
     started = run("review", "start", group)
     assert started.exit_code == 0, started.output
     lines = started.output.splitlines()
-    reports = Path(lines[1].removeprefix("reports: "))
+    reports = Path(lines[2].removeprefix("reports: "))
     head = git(repo, "rev-parse", "HEAD")
-    for line in lines[2:]:
+    for line in lines[3:]:
         rid = line.split()[0]
         body = (findings or {}).get(rid, "No findings.")
         verdict = "Request changes" if rid in (findings or {}) else "Approve"
@@ -342,7 +343,7 @@ def test_a_missing_report_is_named_as_missing_not_as_a_blocker(
     grant(tmp_path)
     rounds(repo, 4)
     tip = fix(repo)
-    (state(tmp_path) / "reviews" / "code" / "runs" / "004" / "c1.md").unlink()
+    review_folders(repo, "637-x", state(tmp_path)).new_file("code", 4, "c1.md").unlink()
 
     result = sign(tip)
 

@@ -24,6 +24,12 @@ from typing import Any
 
 from wfctl import core
 from wfctl.core import write_atomic
+from wfctl.evidence._folders import (
+    delivery_file_path,
+    folders_with_reviews,
+    run_numbers,
+    runs_naming_no_delivery,
+)
 
 RECORD_FILE = "deliveries.json"
 # What `git branch -m` and `git branch -c` write to the new name's reflog. The
@@ -32,8 +38,6 @@ _RENAME_ENTRY = re.compile(r"Branch: (renamed|copied) refs/heads/(\S+) to refs/h
 
 # In a tally folder, naming the round's delivery and branch.
 ROUND_FILE = "round.json"
-# In a run folder, naming the run's issue and delivery.
-RUN_FILE = "delivery.json"
 
 _RESTORE_RECORD = (
     "Ask the user to restore it from the review-authorize events in this issue's event logs"
@@ -629,7 +633,6 @@ def rounds_on_branch(
     stored under this issue's names can stand in, since `stands.earlier` already
     counts the others.
     """
-    from wfctl import _review
 
     own = {branch, *(n.name for n in names)}
     ran_by = [
@@ -638,11 +641,9 @@ def rounds_on_branch(
     ]
     unnamed = 0
     for name in (branch, *(n.name for n in names if n.same_issue)):
-        runs = _review.group_dir(core.resolve_agent_dir(repo_root, name, create=False), group) / "runs"
-        if runs.is_dir():
-            unnamed += sum(
-                1 for p in runs.iterdir() if p.name.isdigit() and not (p / RUN_FILE).exists()
-            )
+        unnamed += runs_naming_no_delivery(
+            core.resolve_agent_dir(repo_root, name, create=False), group,
+        )
     nameless = ran_by.count(None)
     matched = min(unnamed, nameless)
     here = sum(1 for b in ran_by if b in own) + matched + sum(stands.earlier.values())
@@ -660,20 +661,17 @@ def branch_with_older_runs(
     branch's folder path is its full name, slashes included, so the issue is read
     from that path the way `issue_of` reads it from the name.
     """
-    from wfctl import _review, tracker
+    from wfctl import tracker
 
     pattern = tracker.load_key_pattern(repo_root)
     key = core.extract_issue_key(branch, pattern)
     root = core.project_state_dir(repo_root)
-    for reviews in sorted(root.rglob("reviews")):
-        folder = reviews.parent
+    for folder in folders_with_reviews(root):
         name = folder.relative_to(root).as_posix()
         if name in (branch, *own) or core.extract_issue_key(name, pattern) != key:
             continue
-        runs = _review.group_dir(folder, group) / "runs"
         if any(
-            not (runs / f"{n:03d}" / RUN_FILE).exists()
-            for n in _review.run_numbers(folder, group)
+            not delivery_file_path(folder, group, n).exists() for n in run_numbers(folder, group)
         ):
             return name
     return None
@@ -687,15 +685,14 @@ def name_round(folder: Path, delivery: Delivery, branch: str) -> None:
     write_atomic(folder / ROUND_FILE, json.dumps(record) + "\n")
 
 
-def name_run(folder: Path, issue: Issue, delivery: Delivery) -> None:
+def name_run(path: Path, issue: Issue, delivery: Delivery) -> None:
     record = {"issue": issue.key, "delivery": delivery.number}
-    write_atomic(folder / RUN_FILE, json.dumps(record) + "\n")
+    write_atomic(path, json.dumps(record) + "\n")
 
 
-def read_run(folder: Path) -> tuple[str, int] | None:
+def read_run(path: Path) -> tuple[str, int] | None:
     """The issue and delivery a run belongs to, or None when it names neither, as
     one started by an older wfctl does."""
-    path = folder / RUN_FILE
     if not path.exists():
         return None
     try:

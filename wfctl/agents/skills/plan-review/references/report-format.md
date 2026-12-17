@@ -175,7 +175,8 @@ does not match the earlier report's `plan.md` row.
 
 Each finding carries these fields, in this order: `Priority` (BLOCKER, MAJOR, or
 MINOR), `Category`, `Status` (`open` or `fixed`), `Evidence`, `Finding`, `Why it
-matters`, `Suggested response`, `Corroborated by`, and the optional `Repeats`.
+matters`, `Suggested response`, `Corroborated by`, and the optional `Repeats`
+and `Waits on`.
 A finding keeps its ID across re-reviews, and a fixed finding stays in the
 report with its status changed, so a reader can see what the revision
 addressed.
@@ -193,7 +194,15 @@ counted:
 3. A link to an ID that isn't in the report adds nothing to the count.
 
 Counting the whole family, rather than one chain of links, means a reviewer
-who links each new instance to the first finding still reaches the count.
+who links each new instance to the first finding still reaches the count. This
+count is the reviewer's check after the fixes. It leaves out the fix of a
+finding that has since reopened, so the invoking command may use a fuller count
+before a fix.
+
+A finding carries `Waits on` when only a person can settle it, because it's
+about a decision reserved for a named decision-maker. It's the last field,
+written `- Waits on: <decision-maker>`, such as `- Waits on: the product owner`.
+A finding without the line waits on nobody.
 
 ## A review that could not run
 

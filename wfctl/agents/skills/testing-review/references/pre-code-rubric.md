@@ -55,7 +55,9 @@ reads the same as the rest.
 Every requirement the sources state, and every risk they name, traces to an
 obligation. On the spec route, that means each `FR-` line in `spec.md`, each
 acceptance scenario, and each success criterion. On the no-spec route, the
-issue's scope and the review that found the bug are the sources.
+issue's scope and the review that found the bug are the sources. On both routes,
+each `answered:` line that gives an outcome is a source too, and so is one that
+says the maintainer has the outcome.
 
 A requirement no obligation traces is a BLOCKER when code could ship without
 showing it, and a MAJOR when another obligation shows it in passing.
@@ -73,8 +75,17 @@ Each obligation's expected outcome comes from a source the row names. An
 `Decides` of the question it closes names, or the maintainer, is a source, as
 the test plan contract says, and a line from anyone else isn't. An outcome no
 source states is a BLOCKER, and the finding names who decides it. The reviewer
-doesn't supply the outcome, since that would be inventing a requirement. The
-plan's `Escalations` section is where such a gap belongs, so an escalation
+doesn't supply the outcome, since that would be inventing a requirement.
+
+An `answered:` line about a security finding follows "What a security finding
+puts in the plan files" in the `/plan-review` command, since the test plan is
+pushed. Where that rule is on, an `answered:` line that says who answered,
+where, and that the maintainer has the outcome is a source too. Where it's off,
+the line gives the outcome like any other. Where it's on, an obligation for that
+answer can say only `the maintainer has the outcome`. Don't raise the missing
+outcome, or a case that gives only IDs, as a finding.
+
+The plan's `Escalations` section is where such a gap belongs, so an escalation
 that names who decides and what the plan does until then is already the right
 answer.
 
