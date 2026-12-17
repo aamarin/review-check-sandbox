@@ -119,73 +119,78 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
     assert re.search(rule, _after_a_refusal())
 
 
+def test_the_text_never_has_the_agent_call_the_state_backed_up() -> None:
+    """C3. The store can leave a file out and print nothing about it, so no output
+    shows a complete backup. Each earlier text named an output that did, and each
+    review found a file it missed. Every sentence about being backed up has to
+    deny it or say the agent can't tell."""
+    sentences = re.split(r"(?<=[.:]) ", _prose(_COMMAND.read_text()))
+    about = [x for x in sentences if "backed up" in x]
+    assert about
+    assert [x for x in about if not re.search(r"\b(?:[Nn]ever|not|isn't|can't)\b", x)] == []
+
+
 @pytest.mark.parametrize("rule", [
+    pytest.param(r"Then tell the user only what the output shows", id="only what it shows"),
+    pytest.param(r"Never call the state backed up", id="never backed up"),
     pytest.param(
-        r"starts with `✓` and names the remote branch[^.]*\. The state is backed up\.",
-        id="backed up needs the remote branch",
+        r"never say that every worktree is stored or that nothing was left out",
+        id="no claim about coverage",
+    ),
+    pytest.param(
+        r"doesn't say which folder it covered or list everything it skipped, so its output "
+        r"can't show any of these, even when it says the remote \"has everything\"",
+        id="has everything is no proof",
+    ),
+    pytest.param(
+        r"If the user asks whether everything is backed up, say you can't tell from the store",
+        id="answer a direct question",
+    ),
+    pytest.param(
+        r"starts with `✓` and names the remote branch, [^#]*If the line says the store "
+        r"committed or pushed something, say this store sent that to the remote branch",
+        id="something was sent",
+    ),
+    pytest.param(
+        r"If it says \"state is stored\", say the store found nothing new to send",
+        id="nothing new",
+    ),
+    pytest.param(
+        r"If the command exits 1, say it also reported a problem", id="sent, with a problem",
+    ),
+    pytest.param(
+        r"For outcome 1, add that this doesn't show a complete backup", id="which outcome gets the limit",
+    ),
+    pytest.param(
+        r"never sends wfctl's private folder, which holds review reports and held security "
+        r"findings", id="the private folder",
+    ),
+    pytest.param(
+        r"leaves out files Git ignores and files in a folder that's its own Git repository, and "
+        r"it prints nothing about either one", id="ignored files and a repository inside",
     ),
     pytest.param(
         r"names no remote branch\. [^#]*claim nothing about a backup or a remote",
         id="no claim without a remote branch",
     ),
     pytest.param(
-        r"starts with anything else[^.]*\. The state isn't backed up, even when the command exits 0",
-        id="exit 0 is not enough",
-    ),
-    pytest.param(
-        r"the command exits 0, and there's no other line, except one that says review reports "
-        r"are \"still in the state repository\"\. The state is backed up\.",
-        id="backed up needs no other line but the one about old reports",
-    ),
-    pytest.param(
-        r"names the remote branch, but the command exits 1 or prints any other line\. Say the "
-        r"remote has what the store sends, and do not call the state backed up\.",
-        id="any other line means not backed up",
-    ),
-    pytest.param(
-        r"Whichever it is, tell the user what every later line means",
-        id="explain every later line",
-    ),
-    pytest.param(
-        r"For outcomes 1 and 2 above, add that the store never sends wfctl's private folder, "
-        r"which holds review reports and held security findings",
-        id="which outcomes mention the private folder",
-    ),
-    pytest.param(
-        r"For outcomes 1 and 2 above, [^#]*if any folder in the state dir is its own Git "
-        r"repository, the backup doesn't include that folder's files",
-        id="a repository inside the state dir isn't in the backup",
-    ),
-    pytest.param(
-        r"prints nothing about either one, so its output can't tell you whether there is such a "
-        r"folder", id="the output doesn't show a repository inside the state dir",
-    ),
-    pytest.param(
-        r"whether there is such a folder\. Do not say that nothing was left out\.",
-        id="no claim that nothing was left out",
-    ),
-    pytest.param(
-        r"starts with anything else, including output you don't recognize",
-        id="unrecognized output",
-    ),
-    pytest.param(
-        r"If the line says the store committed or pushed something, say this store made a new "
-        r"backup", id="a new backup",
-    ),
-    pytest.param(
-        r"If it says \"state is stored\", say the state was already stored and this store added "
-        r"nothing new", id="already stored",
+        r"starts with anything else, including output you don't recognize\. The state isn't "
+        r"backed up, even when the command exits 0", id="exit 0 is not enough",
     ),
     pytest.param(
         r"If the output says there was nothing to store or nothing was committed, say nothing "
         r"was stored", id="nothing was stored",
     ),
+    pytest.param(
+        r"Whichever it is, tell the user what every later line means",
+        id="explain every later line",
+    ),
 ])
-def test_the_text_says_when_the_state_is_backed_up(rule: str) -> None:
+def test_the_text_reports_only_what_the_store_shows(rule: str) -> None:
     """C3. Three outcomes exit 0 with nothing on a remote, and one `✓` line names
-    no remote. An agent that goes by either alone reports a backup nobody has. Each
-    pattern includes when its rule applies, since a pattern with only the words to
-    say still passed after a fix made the condition unclear."""
+    no remote, so the agent can go by neither alone. Each pattern includes when its
+    rule applies, since a pattern with only the words to say still passed after a
+    fix made the condition unclear."""
     assert re.search(rule, _prose(_COMMAND.read_text()))
 
 
@@ -226,8 +231,8 @@ def test_the_text_names_no_pipeline_command(name: str) -> None:
         r"covers only that folder", id="covers one folder",
     ),
     pytest.param(
-        r"If you don't know whether either one applies, go by every worktree",
-        id="covers every worktree when unsure",
+        r"If you don't know whether either one applies, say it can push every worktree's state",
+        id="the most it can push when unsure",
     ),
     pytest.param(
         r"asked for a backup and set no limit on it\. Tell them what the store covers, then run "
@@ -245,7 +250,7 @@ def test_the_coverage_comes_before_the_store(rule: str) -> None:
     pytest.param(
         rf"only one worktree's state[^.]*\. {_NEVER} run the store yet", id="no store yet",
     ),
-    pytest.param(r"it would push more than they asked for", id="why it waits"),
+    pytest.param(r"it can push more than they asked for", id="why it waits"),
     pytest.param(r"ask whether to store all of it, and stop", id="ask and stop"),
     pytest.param(r"Run the store only after the user says yes", id="only after a yes"),
     pytest.param(r"wfctl's auto-approve isn't that yes", id="auto-approve is no answer"),
@@ -286,22 +291,22 @@ def test_a_check_mark_and_a_remote_branch_mean_the_state_is_on_a_remote(
     """C21. The text and `report_line` have to agree, and nothing else compares
     them. A new outcome that prints both without reaching a remote fails here."""
     line = report_line(_result(outcome, upstream))[0]
-    reads_as_backed_up = line.startswith("✓") and "origin/main" in line
-    assert reads_as_backed_up == (outcome in _ON_A_REMOTE and upstream is not None)
+    reads_as_sent = line.startswith("✓") and "origin/main" in line
+    assert reads_as_sent == (outcome in _ON_A_REMOTE and upstream is not None)
 
 
 @pytest.mark.parametrize("outcome", sorted(_ON_A_REMOTE))
-def test_the_line_tells_a_new_backup_from_one_already_there(outcome: _state_store.Outcome) -> None:
+def test_the_line_tells_a_store_that_sent_something_from_one_that_didnt(outcome: _state_store.Outcome) -> None:
     """C21. The text tells the two apart by words in the line, so the words it
-    names have to be the ones wfctl prints. A user who reads "backed up" when
-    nothing was sent thinks a change they expected to store is there."""
+    names have to be the ones wfctl prints. A user who hears that something was
+    sent when nothing was thinks a change they expected to store is there."""
     line = report_line(_result(outcome, "origin/main"))[0]
     new = "committed" in line or "pushed" in line
     assert new == (outcome != "up_to_date")
     assert ("state is stored" in line) == (outcome == "up_to_date")
 
 
-def test_a_check_mark_alone_is_not_a_backup() -> None:
+def test_a_check_mark_alone_names_no_remote() -> None:
     """C21. This is the line that makes the remote branch part of the rule. If
     it stops printing `✓`, the rule in the text can be simpler."""
     line = report_line(_result("up_to_date", None))[0]
@@ -337,11 +342,11 @@ def _an_edit_from_an_interrupted_store(env: Env) -> None:
     env.write(OLD, "a newer edit\n")
 
 
-def _the_exception() -> str:
-    """The words the text gives for the one later line that doesn't count."""
-    found = re.search(r'no other line, except one that says review reports are "([^"]+)"',
-                      _prose(_COMMAND.read_text()))
-    assert found, "the text makes no exception for the line about old reports"
+def _old_reports_line() -> str:
+    """The words the text gives for the one later line about files that can be on
+    the remote already."""
+    found = re.search(r'Review reports "([^"]+)" are the opposite case', _prose(_COMMAND.read_text()))
+    assert found, "the text doesn't name the line about old reports"
     return found[1]
 
 
@@ -349,27 +354,27 @@ def _the_exception() -> str:
 @pytest.mark.parametrize("left", [
     _reports_with_sync_on, _a_file_that_could_be_a_report, _an_edit_from_an_interrupted_store,
 ])
-def test_a_store_that_left_something_prints_a_line_the_text_counts(
+def test_a_store_that_left_something_prints_a_line_to_explain(
     env: Env, left: Callable[[Env], None],
 ) -> None:
     """C21. The first line says the remote has everything, and the file that
     stayed can be the only copy. The last case also prints the line about old
-    reports, so it checks that the exception doesn't hide the line beside it."""
+    reports, which doesn't count, since those can be on the remote already."""
     left(env)
     env.handoff()
 
     stored = env.store()
 
     assert stored.lines[0].startswith("✓") and "origin/main" in stored.lines[0], stored.text
-    assert [x for x in stored.lines[1:] if _the_exception() not in x], stored.text
+    assert [x for x in stored.lines[1:] if _old_reports_line() not in x], stored.text
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
 @pytest.mark.parametrize("waiting", [True, False])
-def test_an_old_report_already_pushed_doesnt_stop_a_backup(env: Env, waiting: bool) -> None:
-    """C21. The store prints this line every time, for as long as the state
-    repository holds a report an older wfctl committed. wfctl's own does, so
-    without the exception the agent would never call its state backed up."""
+def test_the_line_about_old_reports_can_mean_the_remote_has_them(env: Env, waiting: bool) -> None:
+    """C21. Every other later line about a file means it stayed on this machine.
+    This one doesn't, so the text has to tell the two apart, or the agent says a
+    pushed report is the only copy."""
     env.committed(OLD)
     env.push()
     if waiting:
@@ -379,20 +384,9 @@ def test_an_old_report_already_pushed_doesnt_stop_a_backup(env: Env, waiting: bo
 
     assert stored.lines[0].startswith("✓") and "origin/main" in stored.lines[0], stored.text
     [old] = stored.lines[1:]
-    assert stored.code == 0 and _the_exception() in old, stored.text
+    assert stored.code == 0 and _old_reports_line() in old, stored.text
     assert git(env.state, "status", "--short") == ""
     assert git(env.state, "rev-list", "--count", "origin/main..main") == "0"
-
-
-@pytest.mark.usefixtures("ask_rules_installed")
-def test_an_ordinary_store_prints_one_line(env: Env) -> None:
-    """C21. With a second line here, the agent would never call the state backed up."""
-    env.handoff()
-
-    stored = env.store()
-
-    assert stored.lines[0].startswith("✓") and stored.code == 0, stored.text
-    assert len(stored.lines) == 1, stored.text
 
 
 def test_the_text_knows_the_name_of_a_remote_wfctl_wont_print(env: Env) -> None:
@@ -430,7 +424,7 @@ def test_something_can_stay_when_the_store_names_no_remote(
     assert stored.code == code, stored.text
     assert any("stayed on this machine" in line for line in stored.lines[1:]), stored.text
     text = _prose(_COMMAND.read_text())
-    assert "Whichever it is, tell the user what every later line means" in text[text.index(" 4. "):]
+    assert "Whichever it is, tell the user what every later line means" in text[text.index(" 3. "):]
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
@@ -454,26 +448,56 @@ def test_the_store_keeps_the_private_folder_without_saying_so_by_default(env: En
         assert kept.relative_to(private_root()).as_posix() not in there
 
 
-@pytest.mark.usefixtures("ask_rules_installed")
-def test_the_store_says_nothing_about_a_repository_inside_the_state_dir(env: Env) -> None:
-    """C21. Git commits only a link to a repository inside another one, and the store
-    still prints its ordinary `✓` line. The agent can't learn about the missing files
-    from that line, so the text has to state the limit every time. If the store starts
-    naming the folder, this fails, and the text can go by the output instead."""
+ONLY_COPY = "only-copy.md"
+
+
+def _own_repository(env: Env, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    init_git(folder)
+    (folder / "README.md").write_text("handoffs\n")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "init")
+
+
+def _in_a_repository_inside(env: Env) -> None:
     other = env.branch_state.parent / "638-y"
-    other.mkdir(parents=True)
-    init_git(other)
-    (other / "session-summary.md").write_text("the only copy\n")
+    _own_repository(env, other)
+    (other / ONLY_COPY).write_text("x\n")
     git(other, "add", "-A")
     git(other, "commit", "-q", "-m", "handoff")
-    handoff = env.handoff()
+
+
+def _ignored_by_git(env: Env) -> None:
+    env.write(".gitignore", f"{ONLY_COPY}\n")
+    env.write(f"{PROJECT}/{BRANCH}/{ONLY_COPY}")
+
+
+def _in_another_worktree(env: Env) -> None:
+    _own_repository(env, env.branch_state)
+    git(env.branch_state, "remote", "add", "origin", str(env.bare("one-branch.git")))
+    git(env.branch_state, "push", "-q", "-u", "origin", "main")
+    env.write(f"{PROJECT}/638-y/{ONLY_COPY}")
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+@pytest.mark.parametrize("left", [_in_a_repository_inside, _ignored_by_git, _in_another_worktree])
+def test_the_store_can_leave_a_file_out_and_print_nothing_about_it(
+    env: Env, left: Callable[[Env], None],
+) -> None:
+    """C21. This is why the text never calls the state backed up. Each store
+    prints its ordinary `✓` line, and a file in the state dir is on no remote.
+    #1288 and its follow-up have the store say so. Once it does, this fails, and
+    the text can go by the output instead."""
+    left(env)
+    env.handoff()
 
     stored, again = env.store(), env.store()
 
     for said in (stored, again):
         assert said.code == 0 and len(said.lines) == 1, said.text
         assert said.lines[0].startswith("✓") and "origin/main" in said.lines[0], said.text
-    there = files_at(env.remote)
-    assert handoff in there
-    link = other.relative_to(env.state).as_posix()
-    assert link in there and f"{link}/session-summary.md" not in there
+    assert "committed" in stored.lines[0] and "has everything" in again.lines[0]
+    assert list(env.state.rglob(ONLY_COPY))
+    for remote in (env.remote, env.tmp / "one-branch.git"):
+        if remote.is_dir():
+            assert not [x for x in files_at(remote) if x.endswith(ONLY_COPY)]
