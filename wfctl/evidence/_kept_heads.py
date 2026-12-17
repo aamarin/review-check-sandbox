@@ -31,6 +31,7 @@ from typing import Literal, NamedTuple
 
 from wfctl import _review, core
 from wfctl._spec_store import acquire_lock
+from ._folders import groups_run, run_file_path, run_numbers
 
 FOLDER = "kept-review-heads"
 BUNDLE_FILE = "heads.bundle"
@@ -54,12 +55,15 @@ State = Literal["on-main", "kept", "missing", "not-kept"]
 Reason = Literal[
     "no-remote-main", "inside-state-repo", "not-ignored", "old-bundle-unreadable", "incomplete",
     "cannot-write", "timed-out", "git-failed", "bundle-elsewhere", "bundle-in-use",
+    "outside-private-folder", "gitignore-in-use",
 ]
 
 # `{them}` is "it" for one commit. The lines print in this order.
 _REASON_TEXT: dict[Reason, str] = {
     "no-remote-main": "can't find main on the remote",
     "inside-state-repo": "the private folder is inside the state repository",
+    "outside-private-folder": "a link leads out of the private folder",
+    "gitignore-in-use": "the private folder has a .gitignore wfctl didn't write",
     "not-ignored": "a Git repository above the private folder doesn't ignore it",
     "old-bundle-unreadable": "can't read the earlier bundle",
     "incomplete": "some of the commit's files are gone",
@@ -170,8 +174,9 @@ def _recorded_heads(agent_dir: Path) -> tuple[set[str], int]:
     """
     heads: set[str] = set()
     unreadable = 0
-    for path in sorted(agent_dir.glob("reviews/*/runs/*/run.json")):
-        record = _read_object(path)
+    runs = [(group, n) for group in groups_run(agent_dir) for n in run_numbers(agent_dir, group)]
+    for group, number in runs:
+        record = _read_object(run_file_path(agent_dir, group, number))
         head = record.get("head") if record is not None else None
         if isinstance(head, str) and _SHA.fullmatch(head):
             heads.add(head)
