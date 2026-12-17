@@ -235,7 +235,10 @@ def test_the_coverage_comes_before_the_store(rule: str) -> None:
     pytest.param(r"ask whether to store all of it, and stop", id="ask and stop"),
     pytest.param(r"Run the store only after the user says yes", id="only after a yes"),
     pytest.param(r"wfctl's auto-approve isn't that yes", id="auto-approve is no answer"),
-    pytest.param(rf"{_NEVER} suggest another way to push only that part", id="no way around it"),
+    pytest.param(
+        rf"{_NEVER} suggest another way to push only that part, such as setting "
+        r"`WFCTL_STATE_DIR` to that worktree's folder", id="no way around it",
+    ),
 ])
 def test_a_request_for_one_worktree_waits_for_a_yes(rule: str) -> None:
     """C11. The store can't pick out one worktree, so running it pushes state the
