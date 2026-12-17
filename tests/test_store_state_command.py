@@ -19,7 +19,7 @@ from typing import get_args
 import pytest
 from typer.testing import CliRunner
 
-from tests.state_repo import BRANCH, OLD, PROJECT, Env, make_env
+from tests.state_repo import BRANCH, OLD, PROJECT, Env, files_at, make_env
 from tests.test_review import git
 from wfctl.arch import _records as _arch
 from wfctl.cli import app
@@ -127,13 +127,14 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         id="exit 0 is not enough",
     ),
     pytest.param(
-        r"the command exits 0, and that's the only line\. The state is backed up\.",
-        id="backed up needs a single line",
+        r"the command exits 0, and there's no other line, except one that says review reports "
+        r"are \"still in the state repository\"\. The state is backed up\.",
+        id="backed up needs no other line but the one about old reports",
     ),
     pytest.param(
-        r"names the remote branch, but the command exits 1 or prints another line\. "
-        r"Say the state was pushed, and do not call it backed up\.",
-        id="another line means pushed, not backed up",
+        r"names the remote branch, but the command exits 1 or prints any other line\. Say the "
+        r"remote has what the store sends, and do not call the state backed up\.",
+        id="any other line means not backed up",
     ),
     pytest.param(
         r"Whichever it is, tell the user what every later line means",
@@ -187,7 +188,8 @@ def test_the_text_names_no_pipeline_command(name: str) -> None:
 @pytest.mark.parametrize("rule", [
     pytest.param(r"every worktree on this machine", id="covers every worktree"),
     pytest.param(
-        r"If `WFCTL_STATE_DIR` is set, it covers only that folder", id="covers a pinned folder",
+        r"If `WFCTL_STATE_DIR` is set, or this branch's state dir is its own repository, it "
+        r"covers only that folder", id="covers one folder",
     ),
     pytest.param(
         r"only one worktree's state, [^.]*before you run", id="answers a request for one",
@@ -266,29 +268,51 @@ def _an_edit_from_an_interrupted_store(env: Env) -> None:
     env.write(OLD, "a newer edit\n")
 
 
-def _an_old_report_already_pushed(env: Env) -> None:
-    env.committed(OLD)
-    env.push()
+def _the_exception() -> str:
+    """The words the text gives for the one later line that doesn't count."""
+    found = re.search(r'no other line, except one that says review reports are "([^"]+)"',
+                      _prose(_COMMAND.read_text()))
+    assert found, "the text makes no exception for the line about old reports"
+    return found[1]
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
 @pytest.mark.parametrize("left", [
     _reports_with_sync_on, _a_file_that_could_be_a_report, _an_edit_from_an_interrupted_store,
-    _an_old_report_already_pushed,
 ])
-def test_a_pushed_store_with_more_to_say_prints_another_line(
+def test_a_store_that_left_something_prints_a_line_the_text_counts(
     env: Env, left: Callable[[Env], None],
 ) -> None:
     """C21. The first line says the remote has everything, and the file that
-    stayed can be the only copy. The text goes by whether there's another line.
-    It looked for the words in one before, and missed the line about old reports."""
+    stayed can be the only copy. The last case also prints the line about old
+    reports, so it checks that the exception doesn't hide the line beside it."""
     left(env)
     env.handoff()
 
     stored = env.store()
 
     assert stored.lines[0].startswith("✓") and "origin/main" in stored.lines[0], stored.text
-    assert len(stored.lines) > 1, stored.text
+    assert [x for x in stored.lines[1:] if _the_exception() not in x], stored.text
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+@pytest.mark.parametrize("waiting", [True, False])
+def test_an_old_report_already_pushed_doesnt_stop_a_backup(env: Env, waiting: bool) -> None:
+    """C21. The store prints this line every time, for as long as the state
+    repository holds a report an older wfctl committed. wfctl's own does, so
+    without the exception the agent would never call its state backed up."""
+    env.committed(OLD)
+    env.push()
+    if waiting:
+        env.handoff()
+
+    stored = env.store()
+
+    assert stored.lines[0].startswith("✓") and "origin/main" in stored.lines[0], stored.text
+    [old] = stored.lines[1:]
+    assert stored.code == 0 and _the_exception() in old, stored.text
+    assert git(env.state, "status", "--short") == ""
+    assert git(env.state, "rev-list", "--count", "origin/main..main") == "0"
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
@@ -346,13 +370,16 @@ def test_the_store_keeps_the_private_folder_without_saying_so_by_default(env: En
     say what the store never sends. It names the folder, so a new kind of file
     kept there needs no new rule."""
     report = env.review() / "s1.md"
-    held = env.private / "held-findings" / "001-3fa9c2.md"
-    held.parent.mkdir(parents=True)
-    held.write_text("a finding\n")
-    env.handoff()
+    saved = CliRunner().invoke(app, ["review", "hold", "--title", "A leak"], input="details\n")
+    assert saved.exit_code == 0, saved.output
+    held = Path(saved.output.strip().split(": ", 1)[1])
+    handoff = env.handoff()
 
     stored = env.store()
 
     assert stored.code == 0 and len(stored.lines) == 1, stored.text
+    there = files_at(env.remote)
+    assert handoff in there
     for kept in (report, held):
-        assert kept.is_relative_to(private_root()) and not kept.is_relative_to(env.state)
+        assert kept.is_relative_to(private_root()) and kept.is_file()
+        assert kept.relative_to(private_root()).as_posix() not in there
