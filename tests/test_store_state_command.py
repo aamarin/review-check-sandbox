@@ -19,6 +19,7 @@ from typing import get_args
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import init_git
 from tests.state_repo import BRANCH, OLD, PROJECT, Env, files_at, make_env
 from tests.test_review import git
 from wfctl.arch import _records as _arch
@@ -149,6 +150,19 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         r"For outcomes 1 and 2 above, add that the store never sends wfctl's private folder, "
         r"which holds review reports and held security findings",
         id="which outcomes mention the private folder",
+    ),
+    pytest.param(
+        r"For outcomes 1 and 2 above, [^#]*if any folder in the state dir is its own Git "
+        r"repository, the backup doesn't include that folder's files",
+        id="a repository inside the state dir isn't in the backup",
+    ),
+    pytest.param(
+        r"prints nothing about either one, so its output can't tell you whether there is such a "
+        r"folder", id="the output doesn't show a repository inside the state dir",
+    ),
+    pytest.param(
+        r"whether there is such a folder\. Do not say that nothing was left out\.",
+        id="no claim that nothing was left out",
     ),
     pytest.param(
         r"starts with anything else, including output you don't recognize",
@@ -438,3 +452,28 @@ def test_the_store_keeps_the_private_folder_without_saying_so_by_default(env: En
     for kept in (report, held):
         assert kept.is_relative_to(private_root()) and kept.is_file()
         assert kept.relative_to(private_root()).as_posix() not in there
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+def test_the_store_says_nothing_about_a_repository_inside_the_state_dir(env: Env) -> None:
+    """C21. Git commits only a link to a repository inside another one, and the store
+    still prints its ordinary `✓` line. The agent can't learn about the missing files
+    from that line, so the text has to state the limit every time. If the store starts
+    naming the folder, this fails, and the text can go by the output instead."""
+    other = env.branch_state.parent / "638-y"
+    other.mkdir(parents=True)
+    init_git(other)
+    (other / "session-summary.md").write_text("the only copy\n")
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "handoff")
+    handoff = env.handoff()
+
+    stored, again = env.store(), env.store()
+
+    for said in (stored, again):
+        assert said.code == 0 and len(said.lines) == 1, said.text
+        assert said.lines[0].startswith("✓") and "origin/main" in said.lines[0], said.text
+    there = files_at(env.remote)
+    assert handoff in there
+    link = other.relative_to(env.state).as_posix()
+    assert link in there and f"{link}/session-summary.md" not in there
