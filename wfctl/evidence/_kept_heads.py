@@ -427,8 +427,14 @@ class _Removal:
                 self._keep(scratch, locked)
             except _Stopped as stopped:
                 self._failure = stopped.reason
-            self._read_again(scratch)
-            return self._record()
+            while True:
+                self._read_again(scratch)
+                result = self._record()
+                # A removal without the lock can write its list after the one
+                # that replaced the bundle wrote its own. Whoever writes last
+                # checks the bundle after writing, so the list on disk matches it.
+                if self._in_place() == self._seen:
+                    return result
 
     def _find_main(self, scratch: _Scratch) -> None:
         """Find `main` as the remote has it.

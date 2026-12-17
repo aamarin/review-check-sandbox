@@ -589,11 +589,18 @@ def test_a_removal_that_never_got_the_lock_keeps_the_other_ones_list(
 
 
 def _ended(pid: int, tries: int = 50) -> bool:
-    """Whether the process is gone, given a moment for the system to reap it."""
+    """Whether the process has stopped running, given a moment to do it.
+
+    One that was killed but not reaped is a zombie, in state `Z`. It can't write
+    anything, and the test can't reap a process it didn't start.
+    """
     for _ in range(tries):
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
+            return True
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+        if state.stdout.strip().startswith("Z"):
             return True
         time.sleep(0.1)
     return False

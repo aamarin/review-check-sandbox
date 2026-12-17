@@ -1916,11 +1916,11 @@ If the same branch name is removed again, the new bundle also keeps the earlier
 commits. If wfctl can't keep a commit, it prints the reason and the removal goes
 ahead.
 
-To restore the commits, run this in any clone of the project, using the folder
-from the `✓ kept` line:
+To restore the commits, run this in any clone of the project. Replace `<bundle>`
+with the path from the `✓ kept` line, which already ends in `heads.bundle`:
 
 ```bash
-git fetch <folder>/heads.bundle 'refs/kept-review-heads/*:refs/kept-review-heads/*'
+git fetch <bundle> 'refs/kept-review-heads/*:refs/kept-review-heads/*'
 git switch --detach <sha>
 ```
 
