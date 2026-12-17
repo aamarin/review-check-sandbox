@@ -1917,10 +1917,11 @@ commits. If wfctl can't keep a commit, it prints the reason and the removal goes
 ahead.
 
 To restore the commits, run this in any clone of the project. Replace `<bundle>`
-with the path from the `✓ kept` line, which already ends in `heads.bundle`:
+with the path from the `✓ kept` line, which already ends in `heads.bundle`. Keep
+the quotes, since the path can contain a space:
 
 ```bash
-git fetch <bundle> 'refs/kept-review-heads/*:refs/kept-review-heads/*'
+git fetch '<bundle>' 'refs/kept-review-heads/*:refs/kept-review-heads/*'
 git switch --detach <sha>
 ```
 
