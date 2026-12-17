@@ -186,7 +186,8 @@ def _recorded_heads(agent_dir: Path) -> tuple[set[str], int]:
 def _read_object(path: Path) -> dict[str, object] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # JSON nested too deep raises `RecursionError`.
         return None
     return data if isinstance(data, dict) else None
 

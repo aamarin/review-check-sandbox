@@ -305,7 +305,8 @@ def readable_runs(state: Path) -> tuple[list[tuple[str, int]], int]:
 
     for group in names(reviews_dir(state)):
         for number in names(_runs(state, group)):
-            if not number.isdigit() or len(number) < 3:
+            # `isdigit` alone also accepts `²²²`, which `int` refuses.
+            if not (number.isascii() and number.isdigit()) or len(number) < 3:
                 continue
             try:
                 # `is_file` hides a closed folder on Python 3.14.
