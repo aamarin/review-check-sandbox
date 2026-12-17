@@ -8,7 +8,7 @@ governs: evidence-and-derivation, design-method
 
 ## Decision
 
-When a review group starts a run after its first, wfctl writes a brief of the group's earlier rounds on the branch into the run's reports folder, beside `run.json`. Every reviewer in the run reads the same brief. wfctl builds it from the durable records only:
+When a review group starts a run after its first, wfctl writes a brief of the group's earlier rounds on the branch into the run's reports folder, beside the reports. That folder is in the private folder, outside the state dir (`review-reports-stay-local.md`), and `run.json` stays in the state dir. Every reviewer in the run reads the same brief. wfctl builds it from the durable records only:
 
 1. The earlier run records: each run's commits, its reviewers, and whether it completed.
 2. The finding records that #1159 adds: each finding raised in an earlier run, its disposition and reason, and the commits that correct it.
@@ -61,7 +61,7 @@ Every later round of a review group costs about as much as the first. On #544, e
 
 The fan-out skill keeps reviewers independent by giving each one only its id, the reports folder, the change's intent, and the project's rules. It never gives a reviewer the coordinator's session history or another reviewer's findings. Any context about earlier rounds has to keep that property.
 
-The earlier rounds already leave records behind. Each run's `run.json` and reports stay in the state dir, and #1159 adds a record of each finding and its disposition. What's missing is a reviewer-facing view of them.
+The earlier rounds already leave records behind. Each run's `run.json` stays in the state dir and its reports stay in the private folder, and #1159 adds a record of each finding and its disposition. What's missing is a reviewer-facing view of them.
 
 ## Direct baseline
 
@@ -97,3 +97,5 @@ Whether the brief reduces a later round's cost is unmeasured. `wfctl measure` re
 
 - 2026-12-14  proposed    — #696 asks for later review rounds to cost in proportion to what changed, without breaking reviewer independence
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-16  amended     — #1175: the brief and the reports are in the private folder, and `run.json` stays in the state dir. What the brief holds and who writes it don't change
+- 2026-12-16  accepted    — approved at the permission prompt

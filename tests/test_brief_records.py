@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_review import commit, push_to_main, report
-from tests.test_review_cli import repo, run, runs  # noqa: F401  (`repo` is a fixture)
+from tests.test_review_cli import private_runs, repo, run, runs  # noqa: F401  (`repo` is a fixture)
 
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -19,6 +19,11 @@ pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
 def folder(tmp_path: Path, group: str, number: int) -> Path:
     return runs(tmp_path, group) / f"{number:03d}"
+
+
+def reports(repo: Path, group: str, number: int) -> Path:  # noqa: F811
+    """Where the run's reports and the files built from them are."""
+    return private_runs(repo, group) / f"{number:03d}"
 
 
 def start(group: str = "code") -> str:
@@ -38,7 +43,7 @@ def complete(
         lines = findings.get(reviewer["id"], [])
         text = report(head, verdict="Verdict: Request changes" if lines else "Verdict: Approve")
         body = "\n\n".join(lines) or "No findings."
-        (path / f"{reviewer['id']}.md").write_text(text.replace("No findings.", body))
+        (reports(tmp_path / "work", group, 1) / f"{reviewer['id']}.md").write_text(text.replace("No findings.", body))
     result = run("review", "check", group)
     assert result.exit_code == 0, result.output
 
@@ -57,7 +62,7 @@ def entry(slot: str, n: int = 1, disposition: str = "rejected", kind: str = "cod
 
 
 def brief(tmp_path: Path, group: str = "code", number: int = 2) -> list[str]:
-    return (folder(tmp_path, group, number) / "brief.md").read_text().splitlines()
+    return (reports(tmp_path / "work", group, number) / "brief.md").read_text().splitlines()
 
 
 def findings_of(lines: list[str]) -> list[str]:
@@ -167,7 +172,7 @@ def test_a_report_changed_after_recording_makes_the_findings_partial(tmp_path: P
     head = commit(repo, "a")
     complete(tmp_path, "code", head, {"c1": ["NIT one"]})
     record(tmp_path, "code", [entry("c1")])
-    changed = folder(tmp_path, "code", 1) / "c1.md"
+    changed = reports(repo, "code", 1) / "c1.md"
     changed.write_text(changed.read_text().replace("NIT one", "BLOCKER one"))
     later = commit(repo, "b")
 
@@ -218,7 +223,7 @@ def test_findings_that_cannot_be_read_are_unrecorded(how: str, tmp_path: Path, r
     complete(tmp_path, "code", head, {"c1": ["NIT one"], "c2": ["NIT two"]})
     record(tmp_path, "code", [entry("c1"), entry("c2")])
     commit(repo, "b")
-    _damage(folder(tmp_path, "code", 1) / "findings.json", how)
+    _damage(reports(repo, "code", 1) / "findings.json", how)
 
     output = start()
 

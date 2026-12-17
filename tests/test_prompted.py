@@ -14,7 +14,7 @@ from wfctl.evidence import PROMPTED, bob_host, prompted_host, prompted_match
 def test_each_entry_matches_its_plain_form_alone_and_with_arguments(entry) -> None:
     """Claude Code's `Bash(<words>:*)` rule matches both, so the guard has to."""
     assert prompted_match(entry.text) == entry
-    assert prompted_match(entry.text + " some-slug --agreed x") == entry
+    assert prompted_match(entry.text + " some-slug --yes") == entry
     assert prompted_match(entry.text + "   \n") == entry
 
 

@@ -61,7 +61,7 @@ def test_a_record_with_no_drawing_is_refused_and_the_file_is_unchanged(
     path = _record(root, "a-decision")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no drawing" in result.output
@@ -80,7 +80,7 @@ def test_a_fence_with_only_whitespace_inside_is_no_drawing(
         boundary="## Boundary\n\n```mermaid\n   \n```\n\n",
     )
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no drawing" in result.output
@@ -101,7 +101,7 @@ def test_an_empty_first_fence_does_not_let_a_later_fence_stand_in_for_it(
         ),
     )
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no drawing" in result.output
@@ -116,7 +116,7 @@ def test_a_record_with_a_drawing_and_a_kind_accepts(
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "a-decision", diagram="state", boundary=_BOUNDARY)
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 0
     assert "a-decision is accepted" in result.output
@@ -142,7 +142,7 @@ def test_a_sequence_record_drawn_as_a_sequence_diagram_accepts(
     )
     _record(root, "a-decision", diagram="sequence", boundary=boundary)
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #495"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 0
     assert "a-decision is accepted" in result.output
@@ -163,7 +163,7 @@ def test_a_sequence_with_no_step_that_fails_is_refused_and_the_file_is_unchanged
     path = _record(root, "a-decision", diagram="sequence", boundary=boundary)
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #495"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no step that fails" in result.output
@@ -183,7 +183,7 @@ def test_the_failure_row_is_not_asked_of_another_kind_at_acceptance(
     )
     _record(root, "a-decision", diagram="data-flow", boundary=boundary)
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #495"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 0
 
@@ -202,7 +202,7 @@ def test_an_accepted_record_with_no_drawing_is_never_touched(
 
     assert _arch.acceptable(_arch.parse_record(path)) is False
 
-    result = runner.invoke(app, ["arch", "accept", "already-in-force", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "already-in-force", "--yes"])
 
     assert result.exit_code == 1
     assert "already accepted" in result.output
@@ -237,7 +237,7 @@ def test_a_drawing_with_no_declared_kind_is_refused_and_names_every_kind(
     path = _record(root, "a-decision", boundary=_BOUNDARY)
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "no declared kind" in result.output
@@ -258,7 +258,7 @@ def test_a_drawing_with_no_declared_kind_names_every_kinds_blurb(
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "a-decision", boundary=_BOUNDARY)
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert set(_DIAGRAM_KIND_BLURBS) == set(_arch.DIAGRAM_KINDS)
     for kind in _arch.DIAGRAM_KINDS:
@@ -272,7 +272,7 @@ def test_a_kind_outside_the_set_is_refused_and_names_every_kind(
     path = _record(root, "a-decision", diagram="dataflow", boundary=_BOUNDARY)
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     assert result.exit_code == 1
     assert "'dataflow' is not a diagram kind" in result.output
@@ -289,7 +289,7 @@ def test_a_record_with_no_drawing_and_no_kind_reports_the_drawing_first(
     root = _arch_root(agent_dir, monkeypatch)
     _record(root, "a-decision")
 
-    result = runner.invoke(app, ["arch", "accept", "a-decision", "--agreed", "on #109"])
+    result = runner.invoke(app, ["arch", "accept", "a-decision", "--yes"])
 
     drawing_at = result.output.index("no drawing")
     kind_at = result.output.index("no declared kind")

@@ -323,8 +323,8 @@ def test_a_round_that_ends_after_the_next_delivery_opens_keeps_its_own(repo: Pat
 
 def _reports(repo: Path, said: str) -> None:
     lines = said.splitlines()
-    folder = Path(lines[1].removeprefix("reports: "))
-    for line in lines[2:]:
+    folder = Path(lines[2].removeprefix("reports: "))
+    for line in lines[3:]:
         (folder / f"{line.split()[0]}.md").write_text(
             f"Reviewed: {head(repo)[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
         )

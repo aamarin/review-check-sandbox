@@ -136,7 +136,9 @@ holding the maintainer's exception, since only that record grants it.
    (maintainer, issue #42 comment)`, so the reviewed part keeps who answered
    even if the line below it is edited later.
 3. **Expected outcome**: what a test observes. A source states it, never the
-   agent.
+   agent. An obligation for a private answer says only `the maintainer has the
+   outcome`, as "What a security finding puts in the plan files" in the
+   `/plan-review` command says.
 4. **Level**: `unit`, `integration`, `end-to-end`, or `walkthrough` for a skill
    a person exercises.
 5. **Disposition**: `planned`, `reused`, `exemption claimed`, `escalated`,
@@ -206,6 +208,9 @@ the section below says, and leave the entry as it is. An answer that gives the
 outcome also gets an obligation, whose `Source` cites the `answered:` line, so
 the answered outcome has a test.
 
+The test plan is pushed, so an entry about a security finding follows "What a
+security finding puts in the plan files" in the `/plan-review` command.
+
 A late case whose replay shows no failure about the behavior, or that the
 testing policy can't take, doesn't get an entry here. Its question comes after
 the code, so its own row under `Implementation` holds it, as
@@ -266,8 +271,9 @@ question the next id, since an `answered:` line closes a question by id.
 A person's answer that changes nothing the plan shows, such as deferring the
 question to an issue, is recorded here too, one line per question: `- <id>
 answered: <person> deferred to #<n> (<where they said it>)`. The id is the
-`Escalations` entry, the `Implementation` row, the item in this section, or the
-testing review finding (`TR`) that the answer closes. An exemption outside the
+`Escalations` entry, the `Implementation` row, the item in this section, the
+plan review finding (`PR`) that an item in `plan.md` names, or the testing
+review finding (`TR`) that the answer closes. An exemption outside the
 policy closes only once the plan cites the maintainer's accepted record, as the
 testing policy requires. A record doesn't close it while the last `accepted`
 line in its `Log` is the agent's, which reads `by the agent under auto-approve,
@@ -281,6 +287,10 @@ An `answered:` line isn't itself an open item. The person who answers is the
 person the `Decides` of that entry, row, item, or finding names, or the
 maintainer, and anyone else's words don't answer it, such as a comment from
 someone else on a public issue.
+
+An `answered:` line about a security finding follows "What a security finding
+puts in the plan files" in the `/plan-review` command, for the same reason as an
+`Escalations` entry.
 
 ### Implementation
 
@@ -402,7 +412,7 @@ Coverage: branch, `pytest --cov --cov-branch` on the tests below, read against t
 | brainstorm | Seeds the plan once `design.md` is written |
 | specify, clarify, plan | Recompute the identities and refine the plan |
 | `/plan-review` | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, compares the planned part with the last testing review, then runs the testing review, whose reviewer fills in `Assessment`, and reads the plan as an input |
-| tasks | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, then puts the obligation IDs each test task carries in its line, as `[O1, O4]` |
+| tasks | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, stops for `/test-planning` and `/plan-review` when an answered outcome has no obligation, then puts the obligation IDs each test task carries in its line, as `[O1, O4]` |
 | analyze | Reports, as HIGH, a `planned` obligation with no task, and an input whose identity doesn't match or that has no row |
 | decompose | Recomputes the identities, refines the plan on a mismatch or a planning file with no row, then assigns each `planned` obligation to one sub-feature, gives a spanning one to the sub-feature that joins them and names it in both issue bodies, and stops on one no sub-feature delivers |
 | implement | Recomputes the identities, stops on a mismatch or a planning file with no row, checks the planned part against `Assessment` and stops naming `/plan-review` when the planned part changed, when `Assessment` is in no named state, and when it reads a pending line or the older `Reviewed: plan.md` line with no plan-review skip recorded, writes each obligation's cases by `implementing-the-plan.md`, and writes `Implementation` |

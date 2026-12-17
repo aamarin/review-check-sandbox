@@ -60,6 +60,16 @@ def test_both_skills_say_to_check_an_amendment_before_asking_for_the_accept() ->
     assert "superseded, retired, or rejected" in opening
 
 
+def test_opening_a_change_accepts_every_agreed_record_with_one_command() -> None:
+    """Issue #756. Claude Code asks the user once for each command, so an agent
+    that runs one command for each record still makes them approve each one.
+    The check takes several names too, and runs first."""
+    text = _read("opening-a-change", "SKILL.md")
+
+    assert "run `wfctl arch check-accept <slug>...` with every record you'll ask about" in text
+    assert "run `wfctl arch accept <slug>...` once, naming every record they agreed to" in text
+
+
 def test_opening_a_change_says_what_to_do_for_each_new_refusal() -> None:
     """FR-018. The agent meets the refusals when it opens the PR, and the
     unaccepted entry used to send it to `agent-accept`, which refuses every

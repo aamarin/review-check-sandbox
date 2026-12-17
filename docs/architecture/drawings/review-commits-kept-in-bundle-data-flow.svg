@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 500" width="920" height="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .head-red { fill: #cf222e; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .failing-step, .wrong-way { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    .threat-caught { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    .threat-accepted { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; stroke-dasharray: 3 2; }
+    .threat-let-through { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    .threat-code { fill: #1f2328; font-weight: 600; font-size: 10px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge, .failing-step, .wrong-way { stroke: #ff7b72; }
+      .refused-label, .head-red { fill: #ff7b72; }
+      .threat-caught { fill: #04260f; stroke: #3fb950; }
+      .threat-accepted { fill: #2e2205; stroke: #d29922; }
+      .threat-let-through { fill: #0c2d6b; stroke: #58a6ff; }
+      .threat-code { fill: #e6edf3; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head-red"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="500" rx="8" class="bg"/>
+  <rect x="20" y="20" width="180" height="430" rx="8" class="group"/>
+  <text x="32" y="42" text-anchor="start" class="name">the clone</text>
+  <rect x="250" y="20" width="210" height="130" rx="8" class="group"/>
+  <text x="262" y="42" text-anchor="start" class="name">the private folder</text>
+  <rect x="250" y="190" width="210" height="260" rx="8" class="group"/>
+  <text x="262" y="212" text-anchor="start" class="name">the state repository</text>
+  <rect x="770" y="20" width="130" height="430" rx="8" class="group"/>
+  <text x="782" y="42" text-anchor="start" class="name">other readers</text>
+  <rect x="35" y="70" width="150" height="54" rx="6" class="box"/>
+  <text x="110" y="93" text-anchor="middle" class="name">review heads</text>
+  <text x="110" y="111" text-anchor="middle" class="label">not on main</text>
+  <rect x="35" y="230" width="150" height="54" rx="6" class="box"/>
+  <text x="110" y="253" text-anchor="middle" class="name">worktree removal</text>
+  <text x="110" y="271" text-anchor="middle" class="label">wfctl hook</text>
+  <rect x="270" y="70" width="170" height="54" rx="6" class="box"/>
+  <text x="355" y="93" text-anchor="middle" class="name">bundle</text>
+  <text x="355" y="111" text-anchor="middle" class="label">only this user reads it</text>
+  <rect x="270" y="230" width="170" height="54" rx="6" class="box"/>
+  <text x="355" y="253" text-anchor="middle" class="name">run records</text>
+  <text x="355" y="271" text-anchor="middle" class="label">name each head</text>
+  <rect x="270" y="370" width="170" height="54" rx="6" class="box"/>
+  <text x="355" y="393" text-anchor="middle" class="name">list of heads</text>
+  <text x="355" y="411" text-anchor="middle" class="label">state of each head</text>
+  <rect x="785" y="70" width="100" height="54" rx="6" class="box"/>
+  <text x="835" y="102" text-anchor="middle" class="name">local reader</text>
+  <rect x="785" y="230" width="100" height="54" rx="6" class="box"/>
+  <text x="835" y="262" text-anchor="middle" class="name">a sync</text>
+  <rect x="785" y="370" width="100" height="54" rx="6" class="box"/>
+  <text x="835" y="402" text-anchor="middle" class="name">a remote</text>
+  <path d="M110,124 V228" class="edge" marker-end="url(#arrow)"/>
+  <text x="118" y="180" text-anchor="start" class="label">commits</text>
+  <path d="M185,238 L268,112" class="edge" marker-end="url(#arrow)"/>
+  <text x="236" y="192" text-anchor="middle" class="label">writes</text>
+  <path d="M270,257 H187" class="edge later" marker-end="url(#arrow)"/>
+  <text x="227" y="275" text-anchor="middle" class="label">reads</text>
+  <path d="M160,284 L268,390" class="edge" marker-end="url(#arrow)"/>
+  <text x="232" y="340" text-anchor="middle" class="label">writes</text>
+  <path d="M785,85 H442" class="edge later" marker-end="url(#arrow)"/>
+  <text x="690" y="74" text-anchor="middle" class="label">reads the bundle</text>
+  <circle cx="520" cy="85" r="11" class="threat-caught"/>
+  <text x="520" y="89" text-anchor="middle" class="threat-code">I4</text>
+  <circle cx="550" cy="85" r="11" class="threat-accepted"/>
+  <text x="550" y="89" text-anchor="middle" class="threat-code">I6</text>
+  <path d="M785,257 H520 V113 H486" class="refused-edge"/>
+  <text x="476" y="118" text-anchor="middle" class="refused-label">✗</text>
+  <text x="650" y="232" text-anchor="middle" class="refused-label">a sync reaches the bundle</text>
+  <circle cx="545" cy="257" r="11" class="threat-caught"/>
+  <text x="545" y="261" text-anchor="middle" class="threat-code">I1</text>
+  <circle cx="573" cy="257" r="11" class="threat-caught"/>
+  <text x="573" y="261" text-anchor="middle" class="threat-code">I2</text>
+  <circle cx="601" cy="257" r="11" class="threat-caught"/>
+  <text x="601" y="261" text-anchor="middle" class="threat-code">I3</text>
+  <circle cx="629" cy="257" r="11" class="threat-caught"/>
+  <text x="629" y="261" text-anchor="middle" class="threat-code">I7</text>
+  <circle cx="657" cy="257" r="11" class="threat-caught"/>
+  <text x="657" y="261" text-anchor="middle" class="threat-code">I9</text>
+  <circle cx="685" cy="257" r="11" class="threat-caught"/>
+  <text x="685" y="261" text-anchor="middle" class="threat-code">I10</text>
+  <circle cx="713" cy="257" r="11" class="threat-caught"/>
+  <text x="713" y="261" text-anchor="middle" class="threat-code">I11</text>
+  <circle cx="520" cy="200" r="11" class="threat-accepted"/>
+  <text x="520" y="204" text-anchor="middle" class="threat-code">I5</text>
+  <circle cx="520" cy="170" r="11" class="threat-accepted"/>
+  <text x="520" y="174" text-anchor="middle" class="threat-code">I8</text>
+  <path d="M440,397 H783" class="edge" marker-end="url(#arrow)"/>
+  <text x="620" y="388" text-anchor="middle" class="label">list syncs</text>
+  <rect x="489" y="386" width="22" height="22" class="threat-let-through"/>
+  <text x="500" y="401" text-anchor="middle" class="threat-code">L1</text>
+  <text x="20" y="480" text-anchor="start" class="caption">wfctl keeps discarded review commits in a private folder, and only the list of heads syncs.</text>
+</svg>

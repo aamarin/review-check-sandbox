@@ -1283,13 +1283,28 @@ def test_the_report_says_which_kind_of_fresh_context_ran() -> None:
     assert "`fresh` or `new session`" in _flat(_FORMAT.read_text())
 
 
-def test_a_refined_plan_with_its_blocker_still_carried_goes_to_review() -> None:
+def test_a_finding_already_fixed_isnt_refined_again() -> None:
     """The open BLOCKER in the last report sent every new session to
     `/test-planning` again, since only a review clears it. On a host with no
     subagent each session then wrote the plan and none could review it (code
-    run 013, c1)."""
-    item_6 = _flat(_section(_PLAN_REVIEW.read_text(), "## 4. What this pipeline names that the method does not"))
-    assert "and the planned part still matches the `test-plan.md (planned part)` row" in item_6
+    run 013, c1). The round record now shows that the finding is settled, so a
+    changed planned part no longer hides the findings that aren't (#1190)."""
+    text = _PLAN_REVIEW.read_text()
+    item_6 = _flat(_section(text, "## 4. What this pipeline names that the method does not"))
+    settling = _flat(_section(text, "## 6. Independence"))
+
+    assert "This report's round record gives it `applied` or `accepted`" in settling
+    assert "each finding section 6's first step decided to fix" in item_6
+    assert "and the planned part still matches the `test-plan.md (planned part)` row" not in item_6
+
+
+def test_a_short_security_answer_is_a_source() -> None:
+    """C23. Where the security rule is on, the line leaves the outcome out, and
+    the reviewer would have filed it as an outcome no source states."""
+    outcomes = _flat(_section(_RUBRIC.read_text(), "### Expected outcomes and their sources"))
+
+    assert "Where that rule is on, an `answered:` line that says who answered, where, and that the maintainer has the outcome is a source too" in outcomes
+    assert "Where it's off, the line gives the outcome" in outcomes
 
 
 def test_a_persons_answer_is_recorded_below_the_reviewed_part() -> None:
@@ -1532,7 +1547,7 @@ def test_the_methods_own_test_plan_finding_still_reaches_test_planning() -> None
     which has no `TR` ID, chose review and never reached `/test-planning`,
     and every round found it again (code run 017, c1, c2)."""
     item_6 = _flat(_section(_PLAN_REVIEW.read_text(), "## 4. What this pipeline names that the method does not"))
-    assert "a BLOCKER carried from a `TR` finding counts only while that finding is still open in `testing-review.md`" in item_6
+    assert "one carried from a `TR` finding counts only while that finding is still open in `testing-review.md`" in item_6
 
 
 def test_only_a_plan_with_an_open_blocker_owes_the_restart_refinement() -> None:
@@ -1629,6 +1644,7 @@ def test_every_question_an_answer_can_close_has_an_id_and_a_decider() -> None:
     and a `Q` item had no `Decides` to say who may answer it (code run 019,
     c1, c2, c3)."""
     contract = _flat(_CONTRACT.read_text())
+    assert "the plan review finding (`PR`) that an item in `plan.md` names" in contract
     assert "or the testing review finding (`TR`) that the answer closes" in contract
     assert "who decides it, as `Decides: <who>`" in contract
 
@@ -1639,7 +1655,8 @@ def test_a_refinement_for_a_changed_input_carries_the_open_blockers() -> None:
     them, so the reassessment sent them to a person (code run 019, c1, c2)."""
     assert "that refinement gets the ID of each open BLOCKER in `testing-review.md`" in _step_4()
     plan_review = _flat(_PLAN_REVIEW.read_text())
-    assert "For a changed input or an open BLOCKER, pass `/test-planning` the IDs of the open BLOCKERs" in plan_review
+    assert "Pass `/test-planning` the ID of each finding section 6's first step decided to fix" in plan_review
+    assert "Pass no IDs when only an input changed and no finding is left to fix" in plan_review
     assert "stop for a plan author with no reviewer" not in plan_review
 
 

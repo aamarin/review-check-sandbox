@@ -637,12 +637,15 @@ response:
   `(amended, not accepted since)`. Under auto-approve, first run `wfctl arch
   agent-accept <slug>` on each record this branch adds, and name each one it
   accepts in the body. `agent-accept` refuses a record that was on the trunk
-  before the branch, so it never accepts an amendment to one. Then stop and ask the
+  before the branch, so it never accepts an amendment to one. Then run `wfctl
+  arch check-accept <slug>...` with every record you'll ask about, and fix what
+  it lists. Stop and ask the
   person to accept each amended record, and to accept or reject each record
   still `proposed`, including every one the command refused. If they say to
-  accept one, run `wfctl arch accept <slug>`, and Claude Code asks them to
-  approve it first. Don't run the person's accept on your own reading, since
-  that ruling is theirs.
+  accept them, run `wfctl arch accept <slug>...` once, naming every record they
+  agreed to and no other. Claude Code asks them to approve each command, so one
+  command means one prompt. Don't run the person's accept on your own reading,
+  since that ruling is theirs.
 - **Any other refusal**, such as a chained command or an environment prefix,
   names the shape it refused. Run the command in the shape this step shows.
 

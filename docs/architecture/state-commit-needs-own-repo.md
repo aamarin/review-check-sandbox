@@ -14,6 +14,11 @@ Git repository whose top folder is the state dir or `$XDG_STATE_HOME/wfctl`.
 In every other case wfctl commits nothing and says why, and a failed push warns
 and lets the removal go ahead.
 
+Review reports and held security findings are the exception. wfctl never commits
+or pushes them, whatever the trunk's settings say, so they stay on the machine
+(`review-reports-stay-local.md`). #1261 covers sending them to a private
+repository.
+
 ## Boundary
 
 ![wfctl commits and pushes the state dir only when the repo's top folder is its own](drawings/state-commit-needs-own-repo-data-flow.svg)
@@ -51,7 +56,8 @@ hook runs.
 The user decides whether the state dir is synced and where it goes. They make
 that choice by creating the repository and setting its upstream, and wfctl has
 no setting for it. wfctl shouldn't pick a remote, because only the user knows
-which remote is private enough to hold session state.
+which remote is private enough to hold session state. That choice doesn't cover
+review reports, because they can describe a security defect before it's fixed.
 
 wfctl checks whether a repository is one it may commit in, every time it runs.
 The user shouldn't have to declare this, because the answer follows from where
@@ -85,8 +91,17 @@ files that aren't wfctl's, and push them to a remote chosen for something else.
 3. The test suite runs the removal hook, so it needs a guard that keeps a test
    from committing in the developer's real state repository, the same way it
    already guards the spec store's remote.
+4. If a push would send review reports already in the history, or wfctl can't
+   tell whether it would, wfctl pushes nothing and says why, since a push sends
+   every commit the address lacks.
 
 ## Log
 
 - 2026-12-05  proposed    — #982, wfctl stores the state dir when a worktree is removed
 - 2026-12-05  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
+- 2026-12-15  amended     — #1175: review reports and held security findings are committed and pushed only as `review-report-sync-opt-in.md` allows
+- 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
+- 2026-12-15  amended     — #1175: review reports sync to one push address, and a push that would send old reports is refused, as `review-report-single-destination.md` decides
+- 2026-12-15  accepted    — Andre, in the #1175 session on 2026-12-15, after the plan review · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124
+- 2026-12-16  amended     — #1175: review reports and held security findings are never committed or pushed, as `review-reports-stay-local.md` decides. The rest of the decision doesn't change
+- 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/state-commit-needs-own-repo-data-flow.svg sha256:517f90272124

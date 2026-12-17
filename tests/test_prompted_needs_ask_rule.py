@@ -97,6 +97,7 @@ COMMANDS = [
     ["start"],
     ["auto-approve", "on"],
     ["arch", "accept", "a-decision"],
+    ["arch", "agent-accept", "a-decision"],
     ["review", "sign-off", "--head", "abc1234"],
     ["arch", "approve-imports", "--head", "abc1234"],
 ]
@@ -112,7 +113,9 @@ def test_each_command_refuses_under_claude_code_without_the_protections(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str],
 ) -> None:
     """Refused whether or not a terminal is attached, since a faked terminal
-    is one of the forms the missing guard would have refused."""
+    is one of the forms the missing guard would have refused. The agent's accept
+    asks nobody and still belongs here: without the rule for `auto-approve on`,
+    the agent could turn on the mode that accept trusts (#756)."""
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setattr("wfctl.cli._get_repo_root_or_exit", lambda: tmp_path)
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)

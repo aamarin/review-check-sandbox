@@ -35,6 +35,13 @@ above the plan's `Assessment`, so each one is a refinement. On the spec route
 implement sends the plan back to `/plan-review`, and on the no-spec route the
 testing reviewer reassesses it, as step 5 of the design passes says.
 
+An obligation's expected outcome can be private. If the outcome reads `the
+maintainer has the outcome`, ask the maintainer for it before writing the test,
+and never infer it. Keep it out of the plan, since `wfctl store specs` pushes
+that file: the case's row gives only its IDs and commits, with no test name and
+no failure line. Don't push the failing test before the fix, since the test
+describes the weakness.
+
 ## Write each failing test before its code
 
 For each case marked `yes` under `Fails before`:

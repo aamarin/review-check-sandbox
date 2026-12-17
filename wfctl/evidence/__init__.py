@@ -90,6 +90,14 @@ if TYPE_CHECKING:
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._findings import FindingsRefused, finding_reader, record_findings
+    from ._folders import (
+        ReviewFolders,
+        branch_folder_of,
+        branch_folders_of,
+        is_private_report,
+        is_sensitive,
+        review_folders,
+    )
     from ._rounds import REVIEWS, record_round, undecided_majors
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
@@ -103,6 +111,8 @@ if TYPE_CHECKING:
         scope_reasons,
         scope_state,
     )
+    from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
+    from ._plan_corrections import PLAN_FINDING, PlanCount, PlanNotRecorded, count_plan_corrections
 
 _LAZY = {
     "WAITING": "._events",
@@ -183,6 +193,12 @@ _LAZY = {
     "FindingsRefused": "._findings",
     "record_findings": "._findings",
     "finding_reader": "._findings",
+    "ReviewFolders": "._folders",
+    "branch_folder_of": "._folders",
+    "branch_folders_of": "._folders",
+    "is_private_report": "._folders",
+    "is_sensitive": "._folders",
+    "review_folders": "._folders",
     "REVIEWS": "._rounds",
     "record_round": "._rounds",
     "undecided_majors": "._rounds",
@@ -201,6 +217,13 @@ _LAZY = {
     "scope_lines": "._scope",
     "scope_reasons": "._scope",
     "scope_state": "._scope",
+    "KeptHeads": "._kept_heads",
+    "keep_review_heads": "._kept_heads",
+    "kept_heads_lines": "._kept_heads",
+    "PLAN_FINDING": "._plan_corrections",
+    "PlanCount": "._plan_corrections",
+    "PlanNotRecorded": "._plan_corrections",
+    "count_plan_corrections": "._plan_corrections",
 }
 
 __all__ = [
@@ -282,6 +305,12 @@ __all__ = [
     "FindingsRefused",
     "record_findings",
     "finding_reader",
+    "ReviewFolders",
+    "is_private_report",
+    "is_sensitive",
+    "review_folders",
+    "branch_folder_of",
+    "branch_folders_of",
     "REVIEWS",
     "record_round",
     "undecided_majors",
@@ -300,6 +329,13 @@ __all__ = [
     "scope_lines",
     "scope_reasons",
     "scope_state",
+    "KeptHeads",
+    "keep_review_heads",
+    "kept_heads_lines",
+    "PLAN_FINDING",
+    "PlanCount",
+    "PlanNotRecorded",
+    "count_plan_corrections",
 ]
 
 

@@ -10,13 +10,19 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from wfctl import _review, _review_config, core
 from wfctl.evidence._brief import Finding, FindingReader, RunFindings
+from wfctl.evidence._folders import (
+    FINDINGS_FILE,
+    ReviewFolders,
+    kept_report_name,
+    report_name,
+)
 
 # The words the review rubrics use: BLOCKER, MAJOR and MINOR for the plan and
 # testing reviews, BLOCKER, WARNING and NIT for code, each written bare in
@@ -84,6 +90,7 @@ class Recorded:
 class _Report:
     slot: str
     digest: str
+    data: bytes
     text: str
     severities: list[str]
 
@@ -91,7 +98,7 @@ class _Report:
 @dataclass(frozen=True)
 class _Context:
     repo_root: Path
-    agent_dir: Path
+    folders: ReviewFolders
     group: str
     run: int
     skill: str
@@ -148,34 +155,35 @@ def locked(folder: Path) -> Iterator[None]:
 
 
 def record_findings(
-    agent_dir: Path, repo_root: Path, group: str, table: Path, number: int | None = None,
+    folders: ReviewFolders, repo_root: Path, group: str, table: Path, number: int | None = None,
 ) -> Recorded:
     """Check the agent's disposition table for one completed run of `group` and
     write `findings.json` beside its reports. Nothing is written on a refusal,
     except the copy of a report refused for its format."""
     if not _review_config.PLAIN_NAME.fullmatch(group):
         raise FindingsRefused([f"not a review group name: {group}"])
-    run = _completed_run(agent_dir, group, number)
+    run = _completed_run(folders, group, number)
     # On every run of the group, since a later table can withhold an earlier run's details.
-    with locked(run.path.parent):
-        return _record(agent_dir, repo_root, group, table, run)
+    with locked(folders.run_dir(group, run.number).parent):
+        return _record(folders, repo_root, group, table, run)
 
 
-def _record(agent_dir: Path, repo_root: Path, group: str, table: Path, run: _review.Run) -> Recorded:
+def _record(folders: ReviewFolders, repo_root: Path, group: str, table: Path, run: _review.Run) -> Recorded:
+    _open_reports(folders, group, run.number)
     reports = _counted_reports(run)
     _check_formats(run, reports)
     marked = _recorded_marks(run, reports)
     context = _Context(
-        repo_root, agent_dir, group, run.number, str(run.record.get("skill", "")), reports)
+        repo_root, folders, group, run.number, str(run.record.get("skill", "")), reports)
     records = _other_records(context)
     entries, elsewhere = _validate(context, read_table(table), records, marked)
     # Before this run's record, so a failure between the two leaves less stored.
-    withhold_elsewhere(records, elsewhere)
+    withhold_elsewhere(records, elsewhere, lambda other: _open_reports(folders, group, other))
     record = {
         "format": FORMAT, "group": group, "run": run.number, "recorded_at": _review.utc_now(),
         "reports": {slot: r.digest for slot, r in reports.items()}, "entries": entries,
     }
-    path = run.path / "findings.json"
+    path = run.new_file(FINDINGS_FILE)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
     return Recorded(len(entries), group, run.number, path)
 
@@ -183,16 +191,16 @@ def _record(agent_dir: Path, repo_root: Path, group: str, table: Path, run: _rev
 # --- the run and its reports ----------------------------------------------------
 
 
-def _completed_run(agent_dir: Path, group: str, number: int | None) -> _review.Run:
+def _completed_run(folders: ReviewFolders, group: str, number: int | None) -> _review.Run:
     check = f"Run `wfctl review check {group}` first."
     try:
         if number is None:
-            for candidate in reversed(_review.run_numbers(agent_dir, group)):
-                run = _review.run_at(agent_dir, group, candidate)
+            for candidate in reversed(_review.run_numbers(folders.state, group)):
+                run = _review.run_at(folders, group, candidate)
                 if run is not None and run.record.get("completed_at") is not None:
                     return run
             raise FindingsRefused([f"no {group} run is complete"], check)
-        run = _review.run_at(agent_dir, group, number)
+        run = _review.run_at(folders, group, number)
     except _review.ReviewError as e:
         raise FindingsRefused([str(e)]) from e
     if run is None:
@@ -213,10 +221,14 @@ def _counted_reports(run: _review.Run) -> dict[str, _Report]:
         if not line.counted:
             problems.append(f"{line.id}.md no longer counts: {line.note}")
             continue
-        data = (run.path / f"{line.id}.md").read_bytes()
+        path = run.find(report_name(line.id))
+        if path is None:  # gone since the roster was judged
+            problems.append(f"{line.id}.md no longer counts: no report")
+            continue
+        data = path.read_bytes()
         text = data.decode("utf-8", errors="replace")
         reports[line.id] = _Report(
-            line.id, hashlib.sha256(data).hexdigest(), text,
+            line.id, hashlib.sha256(data).hexdigest(), data, text,
             finding_lines(text))
     if problems:
         raise FindingsRefused(problems, "Restore the reports the run counted.")
@@ -284,8 +296,8 @@ def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
     original so that a correction can be checked against it."""
     changed = []
     for slot, report in reports.items():
-        kept = run.path / f"{slot}.before-format.md"
-        if kept.is_file():
+        kept = run.find(kept_report_name(slot))
+        if kept is not None:
             differs = _first_change(kept.read_text(encoding="utf-8", errors="replace"), report.text)
             if differs is not None:
                 changed.append(
@@ -310,11 +322,14 @@ def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
     if not problems:
         return
     for slot in refused:
-        kept = run.path / f"{slot}.before-format.md"
         # Once only, or a second refusal would save a partly corrected report
         # as the original.
-        if not kept.exists():
-            kept.write_bytes((run.path / f"{slot}.md").read_bytes())
+        if run.find(kept_report_name(slot)) is None:
+            kept = run.new_file(kept_report_name(slot))
+            # `find` also misses a link to a file that isn't there yet. Writing
+            # through it could put the report where the state store pushes it.
+            kept.unlink(missing_ok=True)
+            kept.write_bytes(reports[slot].data)
     raise FindingsRefused(problems, _FORMAT_HINT)
 
 
@@ -503,8 +518,8 @@ def _recorded_marks(run: _review.Run, reports: dict[str, _Report]) -> set[str]:
     is refused. An earlier record wfctl can't read is refused too, since its
     marks can't be known.
     """
-    path = run.path / "findings.json"
-    if not path.exists():
+    path = run.find(FINDINGS_FILE)
+    if path is None:
         return set()
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -525,19 +540,25 @@ def _recorded_marks(run: _review.Run, reports: dict[str, _Report]) -> set[str]:
 
 
 def _other_records(context: _Context) -> list[tuple[int, Path, dict]]:
-    """The record of every other run of the group, with its number and path."""
+    """The record of every other run of the group, with its number and the path
+    to write it back to.
+
+    That path is in the private folder, where readers look first. A copy in the
+    state dir stays as it was, since a tracked file left edited there stops the
+    store's rebase."""
     found = []
-    for number in _review.run_numbers(context.agent_dir, context.group):
+    for number in _review.run_numbers(context.folders.state, context.group):
         if number == context.run:
             continue
-        folder = _review.group_dir(context.agent_dir, context.group) / "runs" / f"{number:03d}"
-        path = folder / "findings.json"
+        path = context.folders.find(context.group, number, FINDINGS_FILE)
+        if path is None:
+            continue
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             record["entries"] = [e for e in record["entries"] if "id" in e]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        found.append((number, path, record))
+        found.append((number, context.folders.new_file(context.group, number, FINDINGS_FILE), record))
     return found
 
 
@@ -585,10 +606,16 @@ def security_findings(
     return security
 
 
-def withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str]) -> None:
+def withhold_elsewhere(
+    records: list[tuple[int, Path, dict]], security: set[str],
+    open_folder: Callable[[int], None] | None = None,
+) -> None:
     """Strip another run's record of what a security finding can't hold. A later
-    table can make an earlier finding one after its details were stored."""
-    for _, path, record in records:
+    table can make an earlier finding one after its details were stored.
+
+    Each record is written to the path beside it. `open_folder` creates the
+    folder for that number first, or refuses."""
+    for number, path, record in records:
         changed = False
         for entry in record["entries"]:
             if entry["id"] not in security or entry.get("withheld"):
@@ -596,7 +623,18 @@ def withhold_elsewhere(records: list[tuple[int, Path, dict]], security: set[str]
             withhold(entry)
             changed = True
         if changed:
+            if open_folder is not None:
+                open_folder(number)
             core.write_atomic(path, json.dumps(record, indent=2) + "\n")
+
+
+def _open_reports(folders: ReviewFolders, group: str, number: int) -> None:
+    try:
+        folders.open_reports(group, number)
+    except core.PrivateFolderRefused as e:
+        raise FindingsRefused([str(e)], f"  {e.hint}") from e
+    except OSError as e:
+        raise FindingsRefused([f"can't write to the private folder for review reports: {e}"]) from e
 
 
 def withhold(entry: dict) -> None:
@@ -747,43 +785,45 @@ def _validate(
 # --- reading a record for the brief ---------------------------------------------
 
 
-def finding_reader(agent_dir: Path) -> FindingReader:
+def finding_reader(folders: ReviewFolders) -> FindingReader:
     """The reader `review start` builds a later run's brief with."""
-    return lambda group, number: _run_findings(agent_dir, group, number)
+    return lambda group, number: _run_findings(folders, group, number)
 
 
-def _run_findings(agent_dir: Path, group: str, number: int) -> RunFindings | None:
+def _run_findings(folders: ReviewFolders, group: str, number: int) -> RunFindings | None:
     """One run's `findings.json`, or None when it can't be read.
 
     A table with any entry this can't read is unreadable as a whole, since the
     entries left over would read as all the run raised. Reports are read only
     to hash them, so none of their text can reach the brief.
     """
-    folder = _review.group_dir(agent_dir, group) / "runs" / f"{number:03d}"
+    path = folders.find(group, number, FINDINGS_FILE)
+    if path is None:
+        return None
     try:
-        record = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
+        record = json.loads(path.read_text(encoding="utf-8"))
         if (record["format"], record["group"], record["run"]) != (FORMAT, group, number):
             return None
         # An empty object or string iterates as no entries, which is a clean run.
         if not isinstance(record["entries"], list):
             return None
         findings = tuple(_recorded(e, group, number) for e in record["entries"])
-        return RunFindings(findings, _changed(folder, record["reports"]))
+        return RunFindings(findings, _changed(folders, group, number, record["reports"]))
     # `start` treats any reader failure as unrecorded, and the parser raises
     # past its own limits with types a list here would miss.
     except Exception:
         return None
 
 
-def _changed(folder: Path, reports: dict[str, str]) -> bool:
+def _changed(folders: ReviewFolders, group: str, number: int, reports: dict[str, str]) -> bool:
     """Whether a counted report no longer matches the hash it was recorded with."""
     changed = False
     for slot, digest in reports.items():
         # The slot becomes a file name, so a record can't name one elsewhere.
         if not re.fullmatch(r"[a-z]\d+", slot):
             raise ValueError(slot)
-        path = folder / f"{slot}.md"
-        changed |= not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+        path = folders.find(group, number, report_name(slot))
+        changed |= path is None or hashlib.sha256(path.read_bytes()).hexdigest() != digest
     return changed
 
 

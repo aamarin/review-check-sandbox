@@ -774,7 +774,8 @@ def test_a_start_that_stops_after_the_record_costs_no_round(
 def _start(repo: Path, branch: str, said: list[str]) -> None:
     try:
         started = _review.start(
-            repo, agent_dir(repo, branch), SECURITY, branch=branch, cap=4,
+            repo, evidence.review_folders(repo, branch, agent_dir(repo, branch)), SECURITY,
+            branch=branch, cap=4,
             rounds_dir=issue_dir(repo, branch),
         )
         said.append(f"round {started.rounds + 1}")
@@ -860,7 +861,7 @@ def test_an_older_wfctl_still_finds_the_names_and_fields_it_reads(repo: Path) ->
 
     names = [p.name for p in (issue_dir(repo) / "rounds" / "security").iterdir()]
     signed = json.loads((agent_dir(repo) / "reviews" / "sign-off.json").read_text())
-    ran = json.loads((_review.group_dir(agent_dir(repo), "security") / "runs/001/run.json").read_text())
+    ran = json.loads((agent_dir(repo) / "reviews/security/runs/001/run.json").read_text())
     assert names == ["001"]
     assert {"sha", "at", "rounds"} <= signed.keys()
     assert signed["rounds"] == {"security": 1}
