@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import folders_of
 from tests.test_findings import repo, sha_of, state, withheld_off
 from tests.test_findings_measure import a_run, enrolled, found, ts
 from tests.test_measure_collect import BRANCH, Branch, branch
@@ -50,7 +51,7 @@ def a_pass(minute: int, kind: str = "plan") -> dict:
 
 def records(state: Path, folder: Path, *passes: dict, stored: rec.Records | None = None) -> rec.Records:
     return rec.merge(stored or rec.Records(), [
-        enrolled(), *_sources.run_records(state), *_sources.finding_records(state, folder), *passes])
+        enrolled(), *_sources.run_records(folders_of(state)), *_sources.finding_records(folders_of(state), folder), *passes])
 
 
 def measured(state: Path, folder: Path, *passes: dict, stored: rec.Records | None = None) -> dict:
@@ -168,7 +169,7 @@ def test_a_round_wfctl_cant_have_written_is_refused_by_every_reader(
     assert "001.json" in refused(repo, spec, [])
     with pytest.raises(FindingsRefused):
         _rounds.undecided_majors(spec)
-    [kept] = _sources.finding_records(state, spec)
+    [kept] = _sources.finding_records(folders_of(state), spec)
     assert (kept["availability"], kept["reason"]) == ("unavailable", "invalid-entry")
 
 
@@ -196,7 +197,7 @@ def test_every_decision_wfctl_stores_can_be_read_back(
     record(repo, spec, [])
 
     assert _rounds.undecided_majors(spec) == []
-    tables = [r for r in _sources.finding_records(state, spec) if r["kind"] == "finding-table"]
+    tables = [r for r in _sources.finding_records(folders_of(state), spec) if r["kind"] == "finding-table"]
     assert [t["availability"] for t in tables] == ["measured", "measured"]
     first = {e["finding"]: e for e in json.loads(
         (spec / "findings" / "plan-review" / "001.json").read_text())["entries"]}

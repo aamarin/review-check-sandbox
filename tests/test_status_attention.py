@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 
 from wfctl._pipeline import _derive_attention, build_report
 from wfctl.core import append_event
-from wfctl.evidence import grant_auto_approve, read_events, record_blocked
+from wfctl.evidence import grant_auto_approve, read_events, record_blocked, review_folders
 from wfctl.session import _auto_continue
 from wfctl.cli import app
 
@@ -229,13 +229,13 @@ def _review_every_group(storyctl_dir: types.SimpleNamespace) -> None:
 
     repo, state = storyctl_dir.repo_root, storyctl_dir.agent_dir
     for group in _review_config.load(repo)[0]:
-        started = _review.start(repo, state, group, cap=9)
+        started = _review.start(repo, review_folders(repo, "418-storyctl", state), group, cap=9)
         assert started.run is not None
         for reviewer in started.expected:
-            (started.run.path / f"{reviewer}.md").write_text(
+            started.run.new_file(f"{reviewer}.md").write_text(
                 f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
             )
-        assert _review.check(state, group.name).complete
+        assert _review.check(review_folders(repo, "418-storyctl", state), group.name).complete
 
 
 def _step(report, name: str) -> dict:

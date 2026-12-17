@@ -90,13 +90,13 @@ what the reviewer found at the head.
 | `planned`, `reused` | `verified`, as above | `unresolved` |
 | `exemption claimed` | `exempted` | `unresolved` |
 | `accepted risk (<person>, <where>)` | `accepted risk`, when the row names a person and a place, and the place holds the acceptance where the reviewer can read it | `unresolved` |
-| `escalated` | once rule 21 reads its `answered:` line: for a deferral, `accepted risk`, quoting the answer where rule 21 read it, as `read: "<words>"`; for an answer that gives the outcome, the status of the obligation whose `Source` cites that line | `unresolved`, with Evidence naming the `Escalations` entry |
+| `escalated` | once rule 21 reads its `answered:` line, or rule 22 closes it: for a deferral, `accepted risk`, quoting the answer where rule 21 read it, as `read: "<words>"`; for an answer that gives the outcome, the status of the obligation whose `Source` cites that line | `unresolved`, with Evidence naming the `Escalations` entry |
 | `withdrawn (<reason>)` | the `withdrawn` marker, when the reason holds, such as an obligation merged into one still in the plan | `unresolved`, with a finding saying why the withdrawal doesn't hold |
 
 ## Rules
 
-1. The `Reviewed` line names the run's head from `run.json`. A report naming
-   another commit doesn't count.
+1. The `Reviewed` line names the run's head from `run.json`, at the path on the
+   `run:` line. A report naming another commit doesn't count.
 2. The verdict is the last non-blank line, or `### Verdict` with the verdict on
    the next line.
 3. The table has one row per obligation in the plan, in the plan's order.
@@ -187,4 +187,12 @@ what the reviewer found at the head.
     added for it, which names the finding by its dimension and what it
     says. The obligation's status still comes from its disposition and evidence, so
     an answer that changes what the plan expects reaches the report once the
-    plan's disposition changes.
+    plan's disposition changes. Rule 22 is the exception, for a private answer.
+22. An obligation whose outcome is `the maintainer has the outcome` has a
+    private answer. The `answered:` line it cites, naming who answered, where,
+    and that the maintainer has the outcome, closes its question without being
+    read or quoted. Never quote a private answer or describe what its test
+    checks, and name only IDs and commits. Read its status from the commits, and add one `WARNING` asking the
+    maintainer to confirm that the test shows their answer, ending
+    ` · Decides: maintainer`, unless an `answered:` line says they confirmed
+    it. The confirmation isn't private, so rule 21 applies to it.

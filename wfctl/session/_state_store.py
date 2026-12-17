@@ -21,18 +21,26 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import socket
 import subprocess
+from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from wfctl import _spec_store, core
 from wfctl._spec_store import NETWORK_TIMEOUT, Git
+from wfctl.evidence import is_sensitive
+from ._edits import restore_edits, saved_edits, set_edits_aside
+from ._protected import is_protected
+from ._git_errors import DIVERGED, UNKNOWN, local_failure, remote_failure
+from ._reports import ReportSync
 
 Outcome = Literal[
     "not_repo", "foreign_repo", "up_to_date", "pushed", "stored", "no_upstream",
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed",
+    "commit_failed", "reports_held", "addresses_changed",
 ]
 
 # The outcomes that exit 1. Each one leaves something the user has to look at:
@@ -41,7 +49,7 @@ Outcome = Literal[
 # found nothing to store, and a removal treats them as fine.
 FAILED: frozenset[Outcome] = frozenset({
     "push_failed", "conflict", "rebase_stopped", "unfinished", "detached", "busy",
-    "commit_failed",
+    "commit_failed", "reports_held", "addresses_changed",
 })
 
 
@@ -57,13 +65,18 @@ class StateStoreResult(NamedTuple):
     upstream: str | None = None
     file: str | None = None
     reason: str | None = None
+    step: str = ""  # the git command that failed
     unpushed: int = 0
     abort_failed: bool = False
     lock_file: str | None = None
+    address: str = ""
+    held: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+    warned: bool = False  # sync is on, and some reports stayed on the machine
 
     @property
     def exit_code(self) -> int:
-        return 1 if self.outcome in FAILED else 0
+        return 1 if self.outcome in FAILED or self.warned else 0
 
 
 def check_repo(top: str) -> None:
@@ -80,6 +93,33 @@ def check_repo(top: str) -> None:
     """
 
 
+# The user's name and token in an address, up to the last `@` before a space or
+# the quote that closes the address. The second form is ssh's `user@host:path`.
+# No line is built from an address or from git's text, which is what keeps a
+# password out. This only catches an address that reaches one another way.
+_CREDENTIALS = re.compile(
+    r"""(?<=://)(?:[^\s'"]|['"](?![\s:,.;)]|$))*@|[^\s'"/@(]+@(?=[\w.-]+:)"""
+)
+
+
+_COMMAND = re.compile(r"`[^`]*`")
+
+
+def _clean(text: str) -> str:
+    """`text` with the username and token taken out of every address. Git puts
+    the address in its own errors, and what the store prints ends up in agent
+    logs.
+
+    A branch name can read like an address. Taking part of one out of a command
+    would name another branch, so the line says the command was left out."""
+    def command(found: re.Match[str]) -> str:
+        if not _CREDENTIALS.search(found[0]):
+            return found[0]
+        return ("that git command (wfctl leaves it out, since a name in it could be read as a "
+                "login)")
+    return _CREDENTIALS.sub("", _COMMAND.sub(command, text))
+
+
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
@@ -92,7 +132,49 @@ def report_line(result: StateStoreResult) -> list[str]:
     names those commits, since "committed 0 files" would be false. If it
     stopped before it could tell what the upstream holds, the line names the
     branch, since a count would be a guess."""
-    r = result
+    # The whole line is cleaned rather than some of the fields, since a remote
+    # given as an address is also the first part of the upstream's name.
+    lines = [*_outcome_lines(result), *result.notes]
+    if any(UNKNOWN in line for line in lines):
+        lines.append(_see_for_yourself(result, lines))
+    return [_printable(_clean(line)) for line in lines]
+
+
+# The command that shows the error of each call wfctl can't explain. None sends
+# anything, since a plain `git push` would send the reports the store holds back.
+# `git commit` is here only for a failed commit, since the reports can still be
+# staged before then. The store fetches from one address and can push to others,
+# so a fetch and a push each get their own.
+_SHOWS = {
+    "add": "git add -A --dry-run", "commit": "git commit", "rebase": "git rebase",
+    "ls-remote": "git fetch --dry-run", "fetch": "git fetch --dry-run",
+    "push": "git push --dry-run",
+}
+_UNEXPLAINED = re.compile(rf"`git ([\w-]+)` failed, and {re.escape(UNKNOWN)}")
+
+
+def _see_for_yourself(r: StateStoreResult, lines: list[str]) -> str:
+    """How to find a cause wfctl couldn't. The line that names a failed call
+    decides, then the result's own step. A call with no command of its own gets
+    none, since one that succeeds would read as nothing being wrong."""
+    named = next((m.group(1) for line in lines if (m := _UNEXPLAINED.search(line))), "")
+    command = _SHOWS.get(named or r.step or "push")
+    where = r.top or r.path
+    if command is None:
+        return ("  wfctl doesn't show git's error, since it can hold a password, and no single "
+                f"command shows this one. `git status` and `git fsck` in {where} find the "
+                "usual causes")
+    return (f"  wfctl doesn't show git's error, since it can hold a password. To look for the "
+            f"cause, run `{command}` in {where} from your own terminal")
+
+
+def _printable(line: str) -> str:
+    """`line` with each byte of a file name that isn't UTF-8 replaced. Printing
+    one raises an error, and in the removal hook that stopped the removal."""
+    return line.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _outcome_lines(r: StateStoreResult) -> list[str]:
     one = (r.files or r.unpushed or 1) == 1
     if r.files:
         what = f"committed {_count(r.files, 'file')} ({r.sha})"
@@ -153,6 +235,21 @@ def report_line(result: StateStoreResult) -> list[str]:
             if r.lock_file:
                 lines.append(f"  If no Git process is running, delete {r.lock_file}")
             return lines
+        case "reports_held":
+            if not r.held:
+                if not r.address:
+                    return ["⚠ nothing was pushed, because wfctl couldn't list the files in the "
+                            f"unpushed commits: {r.reason}"]
+                return ["⚠ nothing was pushed, because the history holds review reports and wfctl "
+                        f"couldn't tell what {r.address} already has: {r.reason}"]
+            lacks = f" that {r.address} doesn't have" if r.address else ""
+            return [f"⚠ nothing was pushed, because unpushed commits hold review reports{lacks}",
+                    *(f"  {line}" for line in r.held),
+                    "  wfctl doesn't rewrite commits, and pushing them without wfctl would send the "
+                    "reports"]
+        case "addresses_changed":
+            return ["⚠ nothing was pushed: the state repository's push addresses changed while "
+                    "the store was running"]
         case "commit_failed":
             return [f"⚠ couldn't commit in the state dir: {r.reason}"]
 
@@ -223,20 +320,30 @@ def _said(proc: subprocess.CompletedProcess[str]) -> str:
     return (proc.stderr or proc.stdout or "").strip()
 
 
-def _reason(proc: subprocess.CompletedProcess[str]) -> str:
-    """Git's first line about a failure, without its `fatal:` or `error:`
-    label or a closing period, since the line prints it in parentheses.
+class _Explained(subprocess.CompletedProcess[str]):
+    """A failed call whose `stderr` is wfctl's own words for the cause."""
 
-    A rejected push opens with `To <url>`, which names where the push went
-    and not why it failed, so that line is skipped. The `[rejected]` line
-    under it pads its columns with spaces, and they're collapsed to one."""
-    for line in _said(proc).splitlines():
-        line = " ".join(line.split())
-        if line and not line.startswith("To "):
-            for label in ("fatal: ", "error: "):
-                line = line.removeprefix(label)
-            return line.rstrip(".")
-    return f"git exited {proc.returncode}"
+
+def _reason(proc: subprocess.CompletedProcess[str]) -> str:
+    """Why a call failed, from wfctl's own list. A hook or a setting can put an
+    address in the error of a call that reaches no remote, so git's text isn't
+    printed for those either."""
+    if isinstance(proc, _Explained):
+        return proc.stderr
+    why = local_failure(_said(proc))
+    return f"`git {_step(proc.args)}` failed, and {why}" if why == UNKNOWN else why
+
+
+def _step(args: list[str]) -> str:
+    """The git command in a call's arguments. Every one is written in wfctl's
+    own code, so it can be printed."""
+    rest = iter(args[1:])
+    for arg in rest:
+        if arg in ("-C", "-c"):
+            next(rest)
+        elif not arg.startswith("-"):
+            return arg
+    return "command"
 
 
 def _git_in(folder: str) -> Git:
@@ -251,11 +358,42 @@ def _git_in(folder: str) -> Git:
     return git
 
 
-class _Run:
+# Stands for the address in the arguments `Run.reach` takes.
+_ADDRESS = "<address>"
+# What `timeout(1)` exits with, and no code git uses.
+_TIMED_OUT = 124
+
+
+class _Addresses(NamedTuple):
+    """Where the remote is fetched from and pushed to, read once per run. Every
+    network call goes to one of these, whatever the config says by then."""
+
+    remote: str
+    fetch: str
+    push: tuple[str, ...]
+
+    def called(self, address: str) -> str:
+        """What a line prints for `address`. The address itself can hold a
+        password anywhere in it."""
+        if len(self.push) > 1 and address in self.push:
+            at = self.push.index(address) + 1
+            return f"push address {at} of {len(self.push)} for {self.remote}"
+        return self.remote if address == self.fetch else f"{self.remote}'s push address"
+
+
+# A configured remote can have a name that reads like an address, such as
+# `token@host`.
+_PLAIN_NAME = re.compile(r"[\w-][\w.-]*", re.ASCII)
+
+
+class Run:
     """One store, collecting the values its line needs as the steps go."""
 
     def __init__(self, git: Git, path: str, top: str) -> None:
         self.git = git
+        # The user's own `GIT_ALLOW_PROTOCOL`, for the calls that can use the
+        # network. `git` has it set to refuse every transport.
+        self.protocols: str | None = None
         self.path = path
         self.top = top
         self.files = 0
@@ -263,9 +401,81 @@ class _Run:
         self.sha: str | None = None
         self.upstream: str | None = None
         self.sending = False
+        # Whether a path in this repository starts with a project's name. One
+        # rooted at a branch's own state dir starts at `reviews/`.
+        self.names_projects = False
+        # The files the commit left out because they can hold a review's findings.
+        self.left_out: list[str] = []
 
     def __call__(self, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
         return self.git(*args, timeout=timeout)
+
+    def paths(
+        self, *args: str, given: list[str] | None = None,
+    ) -> list[str] | subprocess.CompletedProcess[str]:
+        """The NUL-separated fields git prints, or the call when it failed.
+
+        Read as bytes and decoded the way Python names files, since a file name
+        that isn't UTF-8 would raise in the middle of a store. `given` is
+        written to git's input in the same form."""
+        raw = subprocess.run(
+            ["git", "-C", self.git.root, *args], capture_output=True, env=self.git.env,
+            input=b"".join(os.fsencode(p) + b"\0" for p in given or ()),
+        )
+        if raw.returncode:
+            return subprocess.CompletedProcess(
+                raw.args, raw.returncode, os.fsdecode(raw.stdout), os.fsdecode(raw.stderr),
+            )
+        return [field for field in os.fsdecode(raw.stdout).split("\0") if field]
+
+    def plumbing(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run `args` and decode what git prints as `paths` does, which keeps a
+        carriage return."""
+        done = subprocess.run(
+            ["git", "-C", self.git.root, *args], capture_output=True, env=self.git.env,
+            input=b"",
+        )
+        return subprocess.CompletedProcess(
+            done.args, done.returncode, os.fsdecode(done.stdout), os.fsdecode(done.stderr),
+        )
+
+    def reach(self, address: str, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run `args` against `address`, which `args` names as `_ADDRESS`.
+
+        `git push <remote>` reads the addresses from the config when it runs, and
+        git applies the user's rewrite rules to an address on its command line.
+        So git gets a random name that no rule can match, and one setting that
+        maps it to this address, which it applies once. The setting is in the
+        environment, after any the user put there, so the address isn't in the
+        argument list. A call that times out reads as one that failed.
+
+        A fetch or push can follow a submodule to that submodule's own remote,
+        which the store hasn't checked, so both are told not to."""
+        _spec_store.check_remote(address)
+        if args[0] in ("fetch", "push"):
+            args = (args[0], "--no-recurse-submodules", *args[1:])
+        name = f"wfctl-{secrets.token_hex(8)}:"
+        env = {k: v for k, v in self.git.env.items() if k != "GIT_ALLOW_PROTOCOL"}
+        if self.protocols is not None:
+            env["GIT_ALLOW_PROTOCOL"] = self.protocols
+        at = int(env.get("GIT_CONFIG_COUNT") or 0)
+        for i, key in enumerate(("insteadOf", "pushInsteadOf"), start=at):
+            env[f"GIT_CONFIG_KEY_{i}"] = f"url.{address}.{key}"
+            env[f"GIT_CONFIG_VALUE_{i}"] = name
+        env["GIT_CONFIG_COUNT"] = str(at + 2)
+        command = ["git", "-C", self.git.root, *(name if a == _ADDRESS else a for a in args)]
+        try:
+            done = subprocess.run(
+                command, capture_output=True, text=True, errors="replace", env=env,
+                timeout=NETWORK_TIMEOUT,
+            )
+            if done.returncode:
+                return _Explained(command, done.returncode, "", remote_failure(_said(done)))
+            return done
+        except subprocess.TimeoutExpired:
+            return _Explained(
+                command, _TIMED_OUT, "", f"timed out after {NETWORK_TIMEOUT}s",
+            )
 
     def result(self, outcome: Outcome, **values: object) -> StateStoreResult:
         fields: dict[str, object] = {
@@ -282,11 +492,23 @@ class _Run:
         said = _said(proc)
         if any(mark in said for mark in _LOCK_MARKS):
             found = _LOCK_PATH.search(said)
-            lock = found.group(1) if found else self.git_path("index.lock")
+            # A hook can print this line too, with anything in it.
+            named = found.group(1) if found else ""
+            lock = named if os.path.lexists(named) else self.git_path("index.lock")
             return self.result("busy", lock_file=lock)
         if self.sending:
             return self.result("push_failed", reason=_reason(proc))
-        return self.result("commit_failed", reason=_reason(proc))
+        return self.result("commit_failed", reason=_reason(proc), step=_step(proc.args))
+
+    def unreached(self, called: str, proc: subprocess.CompletedProcess[str]) -> StateStoreResult:
+        """A failed call to the address a line names as `called`."""
+        return self.result(
+            "push_failed", reason=f"{called}: {_reason(proc)}", step=_step(proc.args))
+
+    def named(self, remote: str) -> bool:
+        """Whether `remote` is a name that can be printed. The branch's upstream
+        can give an address in its place."""
+        return bool(_PLAIN_NAME.fullmatch(remote) and self.config(f"remote.{remote}.url"))
 
     def git_path(self, name: str) -> str:
         """Where `name` sits in the git directory. Git prints the path relative
@@ -316,9 +538,33 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     rebase when both sides moved, and push (research R3).
 
     The run stops at the first outcome it reaches, and no outcome leaves a
-    rebase in progress. `repo_root` and `branch` name the checkout the command
+    rebase in progress. Ctrl-C during the rebase does, and the user has to undo
+    it before the next store. `repo_root` and `branch` name the checkout the command
     runs in, and either is None outside one.
+
+    Only `Run.reach` can use the network. Every other call is offline, with no
+    exception for one that runs the user's hooks. `git add`, `commit`, and
+    `rebase` each look inside a submodule, and git downloads what a submodule
+    lacks from a remote the store knows nothing about. The cost is that a hook
+    can't fetch or push with git, unless it's the push hook.
     """
+    with core.offline_git() as outside:
+        return _store_state(repo_root, branch, outside)
+
+
+# The settings that make git treat a repository as a partial clone.
+_PARTIAL = r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"
+_REFUSED_PARTIAL = (
+    "the state repository is a partial clone, and git would download a file it lacks from an "
+    "address wfctl hasn't checked. Run `git fetch --refetch --no-filter` in it, then remove each "
+    "setting that `git config --get-regexp 'promisor|partialclone'` lists"
+)
+
+
+def _store_state(
+    repo_root: Path | None, branch: str | None, outside: Mapping[str, str],
+) -> StateStoreResult:
+    """`store_state`, given the environment from `outside` its offline block."""
     start, allowed = _start_folder(repo_root, branch)
     path = str(start)
     if not start.is_dir():
@@ -333,7 +579,41 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     if not _allowed(top, allowed):
         return StateStoreResult("foreign_repo", path=path, top=top)
 
-    run = _Run(_git_in(top), path, os.path.realpath(top))
+    run = Run(_git_in(top), path, os.path.realpath(top))
+    partial = run("config", "--get-regexp", _PARTIAL)
+    if partial.returncode != 1:
+        return StateStoreResult(
+            "commit_failed", path=path, top=top,
+            reason=_reason(partial) if partial.returncode else _REFUSED_PARTIAL,
+        )
+    run.protocols = outside.get("GIT_ALLOW_PROTOCOL")
+    run.names_projects = not os.environ.get(core.STATE_DIR_OVERRIDE) and _allowed(top, allowed[-1:])
+    sync = ReportSync(repo_root)
+    result = _store(run, repo_root, sync)
+    notes = sync.lines + [
+        f"ℹ an edit to {edit.path} from an interrupted run is saved at {edit.saved}"
+        for edit in saved_edits(run)
+    ]
+    if run.left_out:
+        notes += _left_out_lines(run.left_out)
+    if result.outcome != "reports_held":
+        notes += _old_reports(run, sync)
+    return result._replace(notes=tuple(notes), warned=sync.warned)
+
+
+def _left_out_lines(paths: list[str]) -> list[str]:
+    """The files the commit left out, counted by folder. The usual line says the
+    remote has everything, and these can be the only copy."""
+    them = "it from a review finding" if len(paths) == 1 else "them from review findings"
+    folders = Counter(os.path.dirname(path) for path in paths)
+    return [
+        f"ℹ {_count(len(paths), 'file')} stayed on this machine, because wfctl can't tell {them}:",
+        *(f"  {folder}: {_count(n, 'file')}" for folder, n in sorted(folders.items())),
+    ]
+
+
+def _store(run: Run, repo_root: Path | None, sync: ReportSync) -> StateStoreResult:
+    """Commit, rebase, and push in a repository wfctl may commit in."""
     stopped = _unfinished(run)
     if stopped is not None:
         return stopped
@@ -345,7 +625,8 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     if head.returncode:
         return run.result("detached")
     full = head.stdout.strip()
-    check_repo(top)
+    check_repo(run.top)
+    restore_edits(run)
 
     stopped = _commit(run, repo_root, full)
     if stopped is not None:
@@ -365,7 +646,10 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
         remote = merge = ""
     tracking = ""
     if remote:
-        run.upstream = f"{remote}/{merge.removeprefix('refs/heads/')}"
+        run.upstream = (
+            f"{remote}/{merge.removeprefix('refs/heads/')}" if run.named(remote)
+            else "the upstream branch"
+        )
         # Git maps the upstream through the remote's fetch refspecs, which
         # can put it somewhere other than refs/remotes/<remote>/<branch>.
         tracking = run("for-each-ref", "--format=%(upstream)", full).stdout.strip()
@@ -387,6 +671,7 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
             run.unpushed = ahead
         run.sending = bool(run.files or ahead)
 
+    sync.check()
     if not remote:
         return run.result("no_upstream" if run.sending else "up_to_date")
     if not run.sending:
@@ -394,16 +679,36 @@ def store_state(repo_root: Path | None, branch: str | None) -> StateStoreResult:
     return _send(run, full, remote, merge, tracking)
 
 
-def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
+def _staged(run: Run) -> list[tuple[str, str]] | subprocess.CompletedProcess[str]:
+    """The status and path of every staged file. A rename is listed as a
+    deletion and an addition, so a report moved to a new name is seen as one."""
+    fields = run.paths("diff", "--cached", "--name-status", "--no-renames", "-z")
+    if isinstance(fields, subprocess.CompletedProcess):
+        return fields
+    return list(zip(fields[::2], fields[1::2]))
+
+
+def _commit(run: Run, repo_root: Path | None, branch: str) -> StateStoreResult | None:
     """Stage every change in the repository and commit it, or return the
     outcome that stopped the commit."""
     added = run("add", "-A")
     if added.returncode:
         return run.failure(added)
-    staged = run("diff", "--cached", "--name-only", "-z")
-    if staged.returncode:
+    staged = _staged(run)
+    if isinstance(staged, subprocess.CompletedProcess):
         return run.failure(staged)
-    run.files = len([name for name in staged.stdout.split("\0") if name])
+    # Unstaged rather than left out of the `add`, since the user or an earlier
+    # wfctl can have staged one already. A deletion stays in the commit.
+    held = [p for status, p in staged if status != "D" and is_protected(p)]
+    run.left_out = [p for p in held if is_sensitive(p)]
+    if held:
+        unstaged = run.paths(
+            "--literal-pathspecs", "reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul",
+            given=held,
+        )
+        if isinstance(unstaged, subprocess.CompletedProcess):
+            return run.failure(unstaged)
+    run.files = len(staged) - len(held)
     if not run.files:
         run.sha = run.short(branch)
         return None
@@ -424,65 +729,76 @@ def _commit(run: _Run, repo_root: Path | None, branch: str) -> StateStoreResult 
     return None
 
 
-def _orig_head(run: _Run) -> str:
+def _orig_head(run: Run) -> str:
     return run("rev-parse", "-q", "--verify", "ORIG_HEAD^{commit}").stdout.strip()
 
 
-def _reach(run: _Run, remote: str, *args: str) -> StateStoreResult | None:
-    """Run a fetch or a push, or return the outcome that stopped it."""
-    proc = _call_remote(run, remote, *args)
-    if isinstance(proc, StateStoreResult):
-        return proc
-    return run.failure(proc) if proc.returncode else None
+def _addresses(run: Run, remote: str) -> _Addresses | StateStoreResult:
+    """The remote's addresses as git would use them now, rewrite rules applied."""
+    # `plumbing` keeps a carriage return, which `run` would turn into a line feed.
+    # A rewrite rule can add one, and only this output shows it.
+    fetch = run.plumbing("remote", "get-url", remote)
+    push = run.plumbing("remote", "get-url", "--push", "--all", remote)
+    for proc in (fetch, push):
+        if proc.returncode or not proc.stdout.strip():
+            return run.failure(proc)
+    # Git prints one address on each line, so an address that holds a line break
+    # reads as two, and git would look up the first half as a host. The config
+    # is read too, since only it shows where such an address ends.
+    listed = [*fetch.stdout.removesuffix("\n").split("\n"), *push.stdout.removesuffix("\n").split("\n")]
+    for key in ("url", "pushurl"):
+        values = run.paths("config", "--null", "--get-all", f"remote.{remote}.{key}")
+        listed += [] if isinstance(values, subprocess.CompletedProcess) else values
+    if any(_CONTROL.search(address) for address in listed):
+        return run.result(
+            "push_failed",
+            reason="the remote's address holds a line break or another control character, so set "
+                   "it again with `git remote set-url`, or fix the rewrite rule that adds it",
+        )
+    return _Addresses(
+        remote if run.named(remote) else "the remote",
+        # A local path can end in a space, and without it the path can name the
+        # repository beside it (#1175).
+        fetch.stdout.removesuffix("\n"),
+        tuple(dict.fromkeys(line for line in push.stdout.split("\n") if line)),
+    )
 
 
-def _call_remote(
-    run: _Run, remote: str, *args: str,
-) -> StateStoreResult | subprocess.CompletedProcess[str]:
-    """Run a git call that reaches the remote and return it, or the outcome
-    that stopped it before git answered.
-
-    The URL goes through `check_remote` first. A push looks up every push
-    URL, since a remote can push somewhere other than where it fetches from,
-    and `git push` sends to each `pushurl` the remote lists. A timeout leaves
-    the commit local, the same as an unreachable remote."""
-    push = ("--push", "--all") if args[0] == "push" else ()
-    url = run("remote", "get-url", *push, remote)
-    urls = [line.strip() for line in url.stdout.splitlines() if line.strip()]
-    if url.returncode or not urls:
-        return run.failure(url)
-    for each in urls:
-        _spec_store.check_remote(each)
-    try:
-        proc = run(*args, timeout=NETWORK_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return run.result("push_failed", reason=f"timed out after {NETWORK_TIMEOUT}s")
-    return proc
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def _fetch_upstream(run: _Run, remote: str, merge: str, tracking: str) -> StateStoreResult | str:
-    """Ask the remote for the upstream branch's commit, fetch it by name
-    unless the tracking ref already points at it, and return it, or "" when
-    the remote has no such branch.
+def _branch_at(run: Run, address: str, merge: str) -> str | subprocess.CompletedProcess[str]:
+    """The commit of the branch `merge` at `address`, "" when it has no such
+    branch, or the call when it failed.
+
+    `ls-remote` matches the end of a ref name, so `refs/heads/x` also lists a
+    branch `a/refs/heads/x`, and only the line naming `merge` exactly counts."""
+    listed = run.reach(address, "ls-remote", _ADDRESS, merge)
+    if listed.returncode:
+        return listed
+    return next((line.split("\t", 1)[0] for line in listed.stdout.splitlines()
+                 if line.endswith(f"\t{merge}")), "")
+
+
+def _fetch_upstream(
+    run: Run, addresses: _Addresses, merge: str, tracking: str,
+) -> StateStoreResult | str:
+    """Ask the fetch address for the upstream branch's commit, fetch it unless
+    the tracking ref already points at it, and return it, or "" when the remote
+    has no such branch.
 
     A tracking ref can't answer this. A fetch leaves one in place after its
     branch is deleted on the remote, never updates one a negative refspec
     such as `^refs/heads/main` excludes, and doesn't exist when no fetch
     refspec maps the upstream. Pruning would clear the first, but it prunes
     every ref the remote's refspecs map, tags included under a tag refspec or
-    `fetch.pruneTags`. `ls-remote` matches the end of a ref name, so
-    `refs/heads/x` also lists a branch `a/refs/heads/x`, and only the line
-    naming `merge` exactly counts. The commit comes from that line rather
-    than `FETCH_HEAD`, which a fetch from another remote in the state dir
-    rewrites. The named fetch brings the commit's objects in and moves the
-    tracking ref, which the offline check in `store_state` reads."""
-    listed = _call_remote(run, remote, "ls-remote", remote, merge)
-    if isinstance(listed, StateStoreResult):
-        return listed
-    if listed.returncode:
-        return run.failure(listed)
-    sha = next((line.split("\t", 1)[0] for line in listed.stdout.splitlines()
-                if line.endswith(f"\t{merge}")), "")
+    `fetch.pruneTags`. The commit comes from `ls-remote` rather than
+    `FETCH_HEAD`, which a fetch from another remote in the state dir
+    rewrites."""
+    address, called = addresses.fetch, addresses.remote
+    sha = _branch_at(run, address, merge)
+    if not isinstance(sha, str):
+        return run.unreached(called, sha)
     if not sha:
         return ""
     # A tracking ref already at the listed commit needs no fetch. Any other,
@@ -494,16 +810,172 @@ def _fetch_upstream(run: _Run, remote: str, merge: str, tracking: str) -> StateS
     if tracking:
         current = run("rev-parse", "-q", "--verify", f"{tracking}^{{commit}}").stdout.strip()
     if current != sha:
-        stopped = _reach(run, remote, "fetch", "-q", remote, merge)
-        if stopped is not None:
-            return stopped
-    fetched = run("rev-parse", "-q", "--verify", f"{sha}^{{commit}}")
-    if fetched.returncode:
-        return run.failure(fetched)
-    return fetched.stdout.strip()
+        # Git refuses to fetch into the checked-out branch, and moving it here
+        # would drop the local commits from it.
+        if tracking.startswith("refs/heads/"):
+            return run.result(
+                "push_failed",
+                reason=f"the remote's branch is fetched into {tracking}, which is a local branch",
+            )
+        fetched = run.reach(address, "fetch", "-q", _ADDRESS, merge)
+        if fetched.returncode:
+            return run.unreached(called, fetched)
+    found = run("rev-parse", "-q", "--verify", f"{sha}^{{commit}}")
+    if found.returncode:
+        return run.failure(found)
+    if current != sha:
+        moved = _track(run, tracking, sha)
+        if moved is not None and moved.returncode:
+            return run.failure(moved)
+    return found.stdout.strip()
 
 
-def _held(run: _Run, branch: str) -> StateStoreResult | str:
+def _track(run: Run, tracking: str, commit: str) -> subprocess.CompletedProcess[str] | None:
+    """Move the tracking branch, as git does when a call names the remote. A ref
+    the user's refspec puts anywhere but `refs/remotes/` is left alone, since it
+    can be a branch or the review notes."""
+    if not tracking.startswith("refs/remotes/"):
+        return None
+    return run("update-ref", tracking, commit)
+
+
+# The statuses `git log --name-status` gives a file without `--find-renames`. A
+# merge has one letter for each parent.
+_STATUS = re.compile(r"[AMDTU]+")
+
+
+def _outgoing_files(run: Run, upstream: str, commit: str) -> list[tuple[str, str]] | str:
+    """Each file the commits after `upstream` add or change, with the commit that
+    did, or why they can't be listed. With no `upstream`, it reads the whole
+    history.
+
+    Each commit's entry starts with `/` and its id, which no status does. A
+    merge lists a file only when it differs from every parent, so a merge of the
+    upstream doesn't list what the upstream already has. Without the first and
+    third options, a replace ref or a setting that prints signatures hid a
+    report (#1175)."""
+    fields = run.paths(
+        "--no-replace-objects", "-c", "log.showRoot=true", "-c", "log.showSignature=false",
+        "log", "--diff-merges=combined", "--no-renames", "--format=/%H", "--name-status", "-z",
+        *([f"{upstream}..{commit}"] if upstream else [commit]), "--",
+    )
+    if isinstance(fields, subprocess.CompletedProcess):
+        return _reason(fields)
+    found: list[tuple[str, str]] = []
+    changed_by = ""
+    rest = iter(fields)
+    for field in rest:
+        # Git puts a newline before an ordinary commit's first status.
+        field = field.removeprefix("\n")
+        if field.startswith("/"):
+            changed_by = field[1:]
+            continue
+        path = next(rest, None)
+        if not changed_by or path is None or not _STATUS.fullmatch(field):
+            return f"git printed a status wfctl doesn't know ({field})"
+        if set(field) != {"D"}:
+            found.append((path, changed_by))
+    return found
+
+
+def _protected_files(
+    run: Run, upstream: str, commit: str,
+) -> list[tuple[str, str]] | str:
+    files = _outgoing_files(run, upstream, commit)
+    if isinstance(files, str):
+        return files
+    return [f for f in files if is_protected(f[0])]
+
+
+class _Outgoing:
+    """Whether a push would send a push address a report it doesn't have."""
+
+    def __init__(self, run: Run, addresses: _Addresses, merge: str, upstream: str) -> None:
+        self._run = run
+        self._addresses = addresses
+        self._merge = merge
+        # What each address's branch holds. The fetch address has just answered.
+        self._holds: dict[str, str | subprocess.CompletedProcess[str]] = {addresses.fetch: upstream}
+
+    def stop(self, commit: str) -> StateStoreResult | None:
+        """The `reports_held` outcome if pushing `commit` would send one, or if
+        the store can't tell."""
+        run, fetch = self._run, self._addresses.fetch
+        # The fetch address first, so the line names another only for a report
+        # the fetch address already has.
+        for address in sorted(self._addresses.push, key=lambda a: a != fetch):
+            if address != fetch:
+                every = _protected_files(run, "", commit)
+                if isinstance(every, str):
+                    return run.result("reports_held", reason=every)
+                if not every:
+                    continue
+            called = self._addresses.called(address)
+            holds = self._read(address)
+            if not isinstance(holds, str):
+                return run.result("reports_held", address=called, reason=_reason(holds))
+            files = _protected_files(run, holds, commit)
+            if isinstance(files, str):
+                return run.result("reports_held", reason=files)
+            if files:
+                return run.result(
+                    "reports_held", held=_named(run, files),
+                    address=called if address != fetch else "",
+                )
+        return None
+
+    def checked(self, address: str) -> str | None:
+        """The commit the address's branch held when the store checked it, "" for
+        no branch, or None when the history holds no report to check for."""
+        holds = self._holds.get(address)
+        return holds if isinstance(holds, str) else None
+
+    def _read(self, address: str) -> str | subprocess.CompletedProcess[str]:
+        """What the address's branch holds, or the call that couldn't say. A
+        commit this machine doesn't have can't be compared with."""
+        if address not in self._holds:
+            sha = _branch_at(self._run, address, self._merge)
+            if isinstance(sha, str) and sha and not self._run.exists(f"{sha}^{{commit}}"):
+                sha = _Explained(
+                    [], 1, "", f"its branch is at {sha[:7]}, a commit this machine doesn't have",
+                )
+            self._holds[address] = sha
+        return self._holds[address]
+
+
+def _named(run: Run, files: list[tuple[str, str]]) -> tuple[str, ...]:
+    """One line for each project with a report in `files`, or for each commit
+    when the paths don't name a project."""
+    by: dict[str, set[str]] = {}
+    for path, commit in files:
+        key = path.split("/", 1)[0] if run.names_projects else run.short(commit) or commit
+        by.setdefault(key, set()).add(path)
+    return tuple(
+        f"{key}: {_count(len(paths), 'report')}, such as {min(paths)}"
+        for key, paths in sorted(by.items())
+    )
+
+
+def _old_reports(run: Run, sync: ReportSync) -> list[str]:
+    """The line that says this project's old reports are still in the state
+    repository while the project doesn't allow sync. Without it, a user could
+    take the default to mean they're gone."""
+    project = sync.project
+    if project is None or not run.names_projects:
+        return []
+    tracked = run.paths("--literal-pathspecs", "ls-files", "-z", "--", f"{project}/")
+    if isinstance(tracked, subprocess.CompletedProcess):
+        return []
+    old = [path for path in tracked if is_sensitive(path)]
+    if not old or sync.setting.allowed:
+        return []
+    are = "is" if len(old) == 1 else "are"
+    them = "it" if len(old) == 1 else "them"
+    return [f"ℹ {_count(len(old), 'review report')} from {project} {are} still in the state "
+            f"repository. The setting doesn't take {them} back"]
+
+
+def _held(run: Run, branch: str) -> StateStoreResult | str:
     """The commit the branch points to, or `busy` if the branch no longer
     holds this run's commit.
 
@@ -524,14 +996,19 @@ def _held(run: _Run, branch: str) -> StateStoreResult | str:
     return commit
 
 
-def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> StateStoreResult:
+def _send(
+    run: Run, branch: str, remote: str, merge: str, tracking: str,
+) -> StateStoreResult:
     """Fetch, rebase if the upstream moved, and push.
 
     The counts and the push use a commit read from the branch rather than
     `HEAD`. A rebase another process starts after the check below
     detaches `HEAD` and moves it as it replays, while git moves the branch
     only when that rebase ends."""
-    upstream = _fetch_upstream(run, remote, merge, tracking)
+    addresses = _addresses(run, remote)
+    if isinstance(addresses, StateStoreResult):
+        return addresses
+    upstream = _fetch_upstream(run, addresses, merge, tracking)
     if isinstance(upstream, StateStoreResult):
         return upstream
     # The check for another process's work ran before the commit, and another
@@ -545,6 +1022,13 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
     if isinstance(held, StateStoreResult):
         return held
 
+    # Before the rebase, since the store never rewrites a commit it stops on,
+    # and after it, since the fetch can bring in a report another machine sent.
+    outgoing = _Outgoing(run, addresses, merge, upstream)
+    stopped = outgoing.stop(held)
+    if stopped is not None:
+        return stopped
+
     carried: int | subprocess.CompletedProcess[str]
     if upstream:
         behind = run.count(f"{held}..{upstream}")
@@ -556,6 +1040,9 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
                 return rebased
             held = rebased
             run.sha = run.short(held)
+            stopped = outgoing.stop(held)
+            if stopped is not None:
+                return stopped
         carried = run.count(f"{upstream}..{held}")
     else:
         # The push creates the upstream branch, holding every commit on this one.
@@ -566,21 +1053,81 @@ def _send(run: _Run, branch: str, remote: str, merge: str, tracking: str) -> Sta
         run.unpushed = carried
     # A remote-tracking branch left behind, such as by a push to the URL,
     # counted commits the remote then showed the upstream already has.
-    if upstream and not carried and not run.files:
-        return run.result("up_to_date")
+    nothing_else = bool(upstream) and not carried and not run.files
+    usual = (
+        run.result("up_to_date") if nothing_else
+        else run.result("stored") if run.files else run.result("pushed", pushed=carried)
+    )
+    if nothing_else:
+        return usual
 
     # Pushing the checked commit rather than the branch closes the window
     # between the check and the push. `push.followTags` would also send an
     # annotated tag on that commit, outside `refs/heads/`.
-    stopped = _reach(run, remote, "push", "-q", "--no-follow-tags", remote, f"{held}:{merge}")
+    stopped = _push(run, remote, addresses, outgoing, held, merge)
     if stopped is not None:
         return stopped
-    if run.files:
-        return run.result("stored")
-    return run.result("pushed", pushed=carried)
+    _track(run, tracking, held)
+    return usual
 
 
-def _rebased(run: _Run, upstream: str, branch: str, held: str) -> StateStoreResult | str:
+def _changed(run: Run, remote: str, addresses: _Addresses) -> StateStoreResult | None:
+    """The outcome that stops the store when the remote pushes somewhere else
+    than it did at the start. What the store worked out about the recorded
+    addresses says nothing about a new one."""
+    now = _addresses(run, remote)
+    if isinstance(now, StateStoreResult):
+        return now
+    return run.result("addresses_changed") if now.push != addresses.push else None
+
+
+def _push_to(
+    run: Run, address: str, commit: str, merge: str, checked: str | None,
+) -> subprocess.CompletedProcess[str]:
+    """Push `commit` to `address`, only while its branch holds `checked`.
+
+    The user can take old reports out of the remote after the store checks it.
+    An ordinary push would put them back, since it's still a fast-forward. Git
+    compares the branch with the lease before it sends anything (#1175).
+
+    A lease also lets git replace commits the push doesn't build on, so the store
+    refuses that itself."""
+    lease = []
+    if checked is not None:
+        if checked:
+            kept = run("--no-replace-objects", "merge-base", "--is-ancestor", checked, commit)
+            if kept.returncode:
+                return _Explained([], 1, "", DIVERGED) if kept.returncode == 1 else kept
+        lease = [f"--force-with-lease={merge}:{checked}"]
+    return run.reach(
+        address, "push", "-q", "--no-follow-tags", *lease, _ADDRESS, f"{commit}:{merge}",
+    )
+
+
+def _push(
+    run: Run, remote: str, addresses: _Addresses, outgoing: _Outgoing, commit: str, merge: str,
+) -> StateStoreResult | None:
+    """Push to each recorded address, or return the outcome that stopped it.
+
+    The list is read again once, before the first push. One address that
+    refuses doesn't keep the state from the others, as with `git push`."""
+    changed = _changed(run, remote, addresses)
+    if changed is not None:
+        return changed
+    failed: list[tuple[str, subprocess.CompletedProcess[str]]] = []
+    for address in addresses.push:
+        pushed = _push_to(run, address, commit, merge, outgoing.checked(address))
+        if pushed.returncode:
+            failed.append((address, pushed))
+    if not failed:
+        return None
+    return run.result(
+        "push_failed", reason="; ".join(
+            f"{addresses.called(address)}: {_reason(proc)}" for address, proc in failed),
+    )
+
+
+def _rebased(run: Run, upstream: str, branch: str, held: str) -> StateStoreResult | str:
     """Rebase the branch onto the upstream and return its new tip, or the
     outcome that stopped the run.
 
@@ -599,7 +1146,11 @@ def _rebased(run: _Run, upstream: str, branch: str, held: str) -> StateStoreResu
     # rebase.
     if run("symbolic-ref", "-q", "HEAD").stdout.strip() != branch:
         return run.result("busy")
-    stopped = _rebase(run, upstream, branch.removeprefix("refs/heads/"))
+    stopped = set_edits_aside(run) or _rebase(run, upstream, branch.removeprefix("refs/heads/"))
+    # Undoing a rebase resets every tracked file, so an edit put back while one
+    # is unfinished would be lost when the user undoes it.
+    if not _in_progress(run, _REBASE_FOLDERS):
+        restore_edits(run)
     if stopped is not None:
         return stopped
     tip = run("rev-parse", "-q", "--verify", f"{branch}^{{commit}}")
@@ -621,7 +1172,7 @@ def _rebased(run: _Run, upstream: str, branch: str, held: str) -> StateStoreResu
     return rebased
 
 
-def _unfinished(run: _Run) -> StateStoreResult | None:
+def _unfinished(run: Run) -> StateStoreResult | None:
     """The `unfinished` outcome if another process has work in progress in
     the state dir, or None.
 
@@ -640,12 +1191,12 @@ def _unfinished(run: _Run) -> StateStoreResult | None:
     return None
 
 
-def _in_progress(run: _Run, markers: tuple[str, ...]) -> bool:
+def _in_progress(run: Run, markers: tuple[str, ...]) -> bool:
     """Whether any of git's rebase or merge markers exists in the repository."""
     return any(os.path.exists(run.git_path(m)) for m in markers)
 
 
-def _rebase(run: _Run, onto: str, name: str) -> StateStoreResult | None:
+def _rebase(run: Run, onto: str, name: str) -> StateStoreResult | None:
     """Rebase onto the upstream, or undo a rebase that stopped (FR-005).
 
     The local commit stays either way. If git refused the rebase before

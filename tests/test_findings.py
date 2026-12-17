@@ -17,8 +17,9 @@ from wfctl import _review
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
 from wfctl._review_config import Group, Reviewer
-from wfctl.evidence import _findings
+from wfctl.evidence import ReviewFolders, _findings, review_folders
 from wfctl.evidence._measure import _records as rec, _sources, _summary
+from tests.conftest import folders_of
 
 # The report texts the measure tests use, and the severity counts measure gave
 # for each before the parser moved out of `_sources.py`.
@@ -61,7 +62,7 @@ def test_measure_counts_each_report_as_it_did_before_the_parser_moved(
     text, counts = REPORTS[name]
     b.write_run(tmp_path, "code", 1, reports={"c1": text}, head="f00", reviewers=[{"id": "c1", "model": "claude"}])
 
-    [report] = [r for r in _sources.run_records(tmp_path) if r["kind"] == "review-report"]
+    [report] = [r for r in _sources.run_records(folders_of(tmp_path)) if r["kind"] == "review-report"]
 
     assert report["severities"] == counts
     # The command numbers findings by the same lines, so the two can't disagree.
@@ -74,10 +75,10 @@ def test_a_run_can_be_read_by_its_number(tmp_path: Path) -> None:
     for number in (1, 2, 3):
         b.write_run(tmp_path, "code", number, head=f"h{number}", reviewers=[])
 
-    found = _review.run_at(tmp_path, "code", 2)
+    found = _review.run_at(folders_of(tmp_path), "code", 2)
 
     assert found is not None and (found.number, found.head) == (2, "h2")
-    assert _review.run_at(tmp_path, "code", 4) is None
+    assert _review.run_at(folders_of(tmp_path), "code", 4) is None
 
 
 # --- recording a run's table ---------------------------------------------------
@@ -114,16 +115,19 @@ def report_text(head: str, lines: list[str], verdict: str | None = None) -> str:
 def run_of(
     repo: Path, state: Path, group: Group = CODE,
     reports: dict[str, list[str]] | None = None, *, complete: bool = True,
+    folders: ReviewFolders | None = None,
 ) -> _review.Run:
     """A run of `group` with a report per reviewer, completed unless only the
-    slots named in `reports` get one."""
-    started = _review.start(repo, state, group, cap=9)
+    slots named in `reports` get one. A test that runs the CLI after it passes
+    the `folders` the CLI uses."""
+    folders = folders or folders_of(state)
+    started = _review.start(repo, folders, group, cap=9)
     assert started.run is not None
     if reports is None:
         reports = {"c1": ["WARNING a"], "c2": ["BLOCKER b", "NIT c"]}
     for slot in [r.id for r in group.reviewers] if complete else reports:
-        (started.run.path / f"{slot}.md").write_text(report_text(started.head, reports.get(slot, [])))
-    assert _review.check(state, group.name).complete == complete
+        started.run.new_file(f"{slot}.md").write_text(report_text(started.head, reports.get(slot, [])))
+    assert _review.check(folders, group.name).complete == complete
     return started.run
 
 
@@ -142,7 +146,7 @@ def record(repo: Path, state: Path, table: object, group: str = "code",
            number: int | None = None) -> _findings.Recorded:
     path = state.parent / "table.json"
     path.write_text(table if isinstance(table, str) else json.dumps(table))
-    return _findings.record_findings(state, repo, group, path, number)
+    return _findings.record_findings(folders_of(state), repo, group, path, number)
 
 
 def refused(repo: Path, state: Path, table: object, group: str = "code",
@@ -153,7 +157,7 @@ def refused(repo: Path, state: Path, table: object, group: str = "code",
 
 
 def stored(run: _review.Run) -> dict:
-    return json.loads((run.path / "findings.json").read_text())
+    return json.loads(run.new_file("findings.json").read_text())
 
 
 def by_id(run: _review.Run) -> dict[str, dict]:
@@ -183,7 +187,7 @@ def test_a_complete_table_is_written_beside_the_reports(repo: Path, state: Path)
         "id": "code/001/c2/1", "slot": "c2", "n": 1, "severity": "blocker",
         "disposition": "rejected", "evidence": {"kind": "code", "ref": "wfctl/cli.py:1"}}
     assert found["reports"] == {
-        slot: hashlib.sha256((run.path / f"{slot}.md").read_bytes()).hexdigest()
+        slot: hashlib.sha256(run.new_file(f"{slot}.md").read_bytes()).hexdigest()
         for slot in ("c1", "c2")}
 
 
@@ -194,7 +198,7 @@ def test_a_table_missing_a_finding_names_it_and_writes_nothing(repo: Path, state
     said = refused(repo, state, three()[:-1])
 
     assert "code/001/c2/2 has no entry" in said
-    assert not (run.path / "findings.json").exists()
+    assert not run.new_file("findings.json").exists()
 
 
 @pytest.mark.parametrize("bad, said", [
@@ -221,7 +225,7 @@ def test_a_bad_entry_is_refused_with_its_reason(bad: object, said: str, repo: Pa
     text = refused(repo, state, [bad, *three()[1:]])
 
     assert said in text
-    assert not (run.path / "findings.json").exists()
+    assert not run.new_file("findings.json").exists()
 
 
 @pytest.mark.parametrize("table", ["not json", '{"slot": "c1"}'], ids=["not-json", "not-a-list"])
@@ -299,13 +303,13 @@ def test_a_report_wfctl_cant_number_refuses_the_table_and_keeps_the_original(
     anyone noticing, and the kept copy stops a correction skipping the check."""
     run = run_of(repo, state, reports={"c1": ["WARNING x"]})
     text = report_text(run.head, lines, verdict)
-    (run.path / "c1.md").write_text(text)
+    run.new_file("c1.md").write_text(text)
 
     message = refused(repo, state, [entry("c1", 1)])
 
     assert said in message and "c1.md" in message
-    assert (run.path / "c1.before-format.md").read_text() == text
-    assert not (run.path / "findings.json").exists()
+    assert run.new_file("c1.before-format.md").read_text() == text
+    assert not run.new_file("findings.json").exists()
 
 
 def test_prose_that_only_looks_like_a_finding_is_left_alone(repo: Path, state: Path) -> None:
@@ -345,11 +349,11 @@ def test_a_refused_table_leaves_the_earlier_record_as_it_was(repo: Path, state: 
     """C40."""
     run = run_of(repo, state)
     record(repo, state, three())
-    before = (run.path / "findings.json").read_bytes()
+    before = run.new_file("findings.json").read_bytes()
 
     refused(repo, state, three()[:1])
 
-    assert (run.path / "findings.json").read_bytes() == before
+    assert run.new_file("findings.json").read_bytes() == before
 
 
 def test_a_run_that_isnt_complete_is_refused(repo: Path, state: Path) -> None:
@@ -357,14 +361,14 @@ def test_a_run_that_isnt_complete_is_refused(repo: Path, state: Path) -> None:
     run = run_of(repo, state, reports={"c1": ["x"]}, complete=False)
 
     assert "complete" in refused(repo, state, [], number=1)
-    assert not (run.path / "findings.json").exists()
+    assert not run.new_file("findings.json").exists()
 
 
 def test_a_report_that_stopped_counting_refuses_the_table(repo: Path, state: Path) -> None:
     """C29. A run stays complete when a report changes, and numbering it would
     record findings in text the run never accepted."""
     run = run_of(repo, state)
-    (run.path / "c1.md").write_text(report_text("0" * 40, ["WARNING a"]))
+    run.new_file("c1.md").write_text(report_text("0" * 40, ["WARNING a"]))
 
     said = refused(repo, state, three())
 
@@ -380,7 +384,7 @@ def test_the_latest_completed_run_is_recorded_unless_one_is_named(repo: Path, st
     run_of(repo, state, reports={"c1": ["x"]}, complete=False)
 
     record(repo, state, three())
-    assert (second.path / "findings.json").exists() and not (first.path / "findings.json").exists()
+    assert second.new_file("findings.json").exists() and not first.new_file("findings.json").exists()
 
     record(repo, state, three(), number=1)
     assert stored(first)["run"] == 1
@@ -472,7 +476,7 @@ def test_a_security_entry_refuses_what_would_disclose_it(
 
     text = refused(repo, state, [{**entry("s1", 1, "unverified", "test", None), **extra}], "security")
 
-    assert said in text and not (run.path / "findings.json").exists()
+    assert said in text and not run.new_file("findings.json").exists()
 
 
 def test_a_security_fix_stores_a_count_and_not_its_commit(
@@ -486,7 +490,7 @@ def test_a_security_fix_stores_a_count_and_not_its_commit(
 
     [found] = stored(run)["entries"]
     assert found["commit_count"] == 1 and found["withheld"] == WITHHELD and found["security"] is True
-    assert "commits" not in found and sha_of(repo) not in (run.path / "findings.json").read_text()
+    assert "commits" not in found and sha_of(repo) not in run.new_file("findings.json").read_text()
 
 
 def test_a_security_fix_still_has_to_be_on_the_branch(tmp_path: Path, repo: Path, state: Path) -> None:
@@ -643,8 +647,8 @@ CORRECTED = ["WARNING a", "Severity: Medium — x", "Severity: Low — y",
 
 def corrected_run(repo: Path, state: Path, corrected: list[str]) -> _review.Run:
     run = run_of(repo, state, reports={"c1": ["WARNING x"]})
-    (run.path / "c1.before-format.md").write_text(report_text(run.head, ORIGINAL))
-    (run.path / "c1.md").write_text(report_text(run.head, corrected))
+    run.new_file("c1.before-format.md").write_text(report_text(run.head, ORIGINAL))
+    run.new_file("c1.md").write_text(report_text(run.head, corrected))
     return run
 
 
@@ -658,8 +662,8 @@ def test_a_correction_that_only_changes_the_format_records(repo: Path, state: Pa
 
     record(repo, state, all_entries(5))
 
-    assert stored(run)["reports"]["c1"] == hashlib.sha256((run.path / "c1.md").read_bytes()).hexdigest()
-    assert [e.id for e in _review.check(state, "code").entries] == ["c1", "c2"]
+    assert stored(run)["reports"]["c1"] == hashlib.sha256(run.new_file("c1.md").read_bytes()).hexdigest()
+    assert [e.id for e in _review.check(folders_of(state), "code").entries] == ["c1", "c2"]
 
 
 @pytest.mark.parametrize("corrected", [
@@ -688,31 +692,31 @@ def test_a_second_refusal_keeps_the_first_copy_and_publishes_none_of_it(
     """C61."""
     run = run_of(repo, state, reports={"c1": ["WARNING x"]})
     first = report_text(run.head, ["**Medium — the seeded defect**", "**Low — second**"])
-    (run.path / "c1.md").write_text(first)
+    run.new_file("c1.md").write_text(first)
     refused(repo, state, all_entries(2))
-    (run.path / "c1.md").write_text(report_text(
+    run.new_file("c1.md").write_text(report_text(
         run.head, ["Severity: Medium — the seeded defect", "**Low — second**"]))
 
     refused(repo, state, all_entries(2))
-    assert (run.path / "c1.before-format.md").read_text() == first
+    assert run.new_file("c1.before-format.md").read_text() == first
 
-    (run.path / "c1.md").write_text(report_text(
+    run.new_file("c1.md").write_text(report_text(
         run.head, ["Severity: Medium — the seeded defect", "Severity: Low — second"]))
     record(repo, state, all_entries(2))
 
-    assert "seeded defect" not in (run.path / "findings.json").read_text()
-    assert "seeded defect" not in json.dumps(_sources.finding_records(state))
-    assert (run.path / "c1.before-format.md").exists()
+    assert "seeded defect" not in run.new_file("findings.json").read_text()
+    assert "seeded defect" not in json.dumps(_sources.finding_records(folders_of(state)))
+    assert run.new_file("c1.before-format.md").exists()
 
 
 def test_recording_is_not_part_of_completing_a_run(repo: Path, state: Path) -> None:
     """C50. The agent's sign-off reads a run the same way with neither file."""
     run = run_of(repo, state)
-    before = _review.last_run_blocker(state, CODE)
-    (run.path / "c1.before-format.md").write_text("BLOCKER planted\n")
+    before = _review.last_run_blocker(folders_of(state), CODE)
+    run.new_file("c1.before-format.md").write_text("BLOCKER planted\n")
 
-    assert _review.last_run_blocker(state, CODE) == before
-    assert _review.check(state, "code").complete
+    assert _review.last_run_blocker(folders_of(state), CODE) == before
+    assert _review.check(folders_of(state), "code").complete
 
 
 # --- the command ---------------------------------------------------------------
@@ -729,13 +733,14 @@ def test_the_command_records_a_table_and_says_where(repo: Path, monkeypatch: pyt
     """contracts/review-findings.md."""
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
-    run = run_of(repo, resolve_agent_dir(repo, "637-x"))
+    state = resolve_agent_dir(repo, "637-x")
+    run = run_of(repo, state, folders=review_folders(repo, "637-x", state))
 
     code, out = command(repo, three())
 
     assert code == 0, out
     assert "✓ recorded 3 findings for code run 001" in out
-    assert "findings.json" in out and (run.path / "findings.json").exists()
+    assert "findings.json" in out and run.new_file("findings.json").exists()
 
 
 @pytest.mark.parametrize("table", ["not json", three()[:1]], ids=["not-json", "short"])
@@ -745,7 +750,8 @@ def test_the_command_refuses_with_a_line_for_each_problem(
     """C39. A traceback would leave the agent with nothing to fix."""
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
-    run_of(repo, resolve_agent_dir(repo, "637-x"))
+    state = resolve_agent_dir(repo, "637-x")
+    run_of(repo, state, folders=review_folders(repo, "637-x", state))
 
     code, out = command(repo, table)
 
@@ -797,8 +803,8 @@ def test_a_correction_that_changes_the_report_length_is_refused(
         original += "Extra.\n"
     else:
         corrected += "\nBLOCKER added\n\nVerdict: Request changes\n"
-    (run.path / "c1.before-format.md").write_text(original)
-    (run.path / "c1.md").write_text(corrected)
+    run.new_file("c1.before-format.md").write_text(original)
+    run.new_file("c1.md").write_text(corrected)
 
     assert "c1.before-format.md" in refused(repo, state, [entry("c1", 1)])
 
@@ -806,7 +812,7 @@ def test_a_correction_that_changes_the_report_length_is_refused(
 def test_a_fence_opened_with_more_marks_hides_a_shorter_one(repo: Path, state: Path) -> None:
     """A quoted report can hold its own fence, and its lines aren't findings."""
     run = run_of(repo, state, reports={"c1": []})
-    (run.path / "c1.md").write_text(
+    run.new_file("c1.md").write_text(
         f"Reviewed: {run.head[:7]}\n\n````\n```\n**Medium — quoted**\n```\n````\n\nVerdict: Approve\n")
 
     assert record(repo, state, []).count == 0
@@ -860,9 +866,9 @@ def test_a_correction_cant_drop_a_line_that_stops_the_sign_off(repo: Path, state
     """A security report's `Severity:` line stops the agent's sign-off whatever
     its word, so rewriting it as a bare `NIT` would remove the stop."""
     run = run_of(repo, state, reports={"c1": ["WARNING x"]})
-    (run.path / "c1.before-format.md").write_text(
+    run.new_file("c1.before-format.md").write_text(
         report_text(run.head, ["Severity: Informational — x"]))
-    (run.path / "c1.md").write_text(report_text(run.head, ["NIT — x"]))
+    run.new_file("c1.md").write_text(report_text(run.head, ["NIT — x"]))
 
     assert "c1.before-format.md at line " in refused(repo, state, all_entries(1))
 
@@ -875,7 +881,7 @@ def corrected_after_refusal(
 ) -> _review.Run:
     """A run whose `c1` report was refused for its format and then rewritten."""
     run = run_of(repo, state, reports={"c1": ["WARNING x"]})
-    path = run.path / "c1.md"
+    path = run.new_file("c1.md")
     path.write_text(report_text(run.head, original, "Request changes"))
     refused(repo, state, all_entries(1))
     path.write_text(report_text(run.head, corrected, "Request changes"))
@@ -925,7 +931,7 @@ def test_only_a_report_that_takes_added_lines_is_told_to_add_them(
     """A flagged report was told to add a severity line, and doing so was
     refused."""
     run = run_of(repo, state, reports={"c1": ["WARNING x"]})
-    (run.path / "c1.md").write_text(report_text(run.head, lines, "Request changes"))
+    run.new_file("c1.md").write_text(report_text(run.head, lines, "Request changes"))
 
     said = refused(repo, state, all_entries(1))
 
@@ -948,7 +954,7 @@ def test_opting_in_keeps_every_security_disposition_rule(
     [found] = stored(run)["entries"]
     assert found["security"] is True and found["evidence"]["kind"] == "held"
     counted = _summary.summarize(rec.merge(rec.Records(), [
-        *_sources.run_records(state), *_sources.finding_records(state)]))["findings"]["security"]
+        *_sources.run_records(folders_of(state)), *_sources.finding_records(folders_of(state))]))["findings"]["security"]
     assert counted["by_disposition"] == {"unverified": 1}
 
 
@@ -977,10 +983,10 @@ def test_two_recordings_at_once_keep_a_security_mark(
     monkeypatch.setattr(_findings, "read_table", paused)
 
     def second() -> None:
-        _findings.record_findings(state, repo, "code", marked)
+        _findings.record_findings(folders_of(state), repo, "code", marked)
         second_is_done.set()
 
-    first = threading.Thread(target=_findings.record_findings, args=(state, repo, "code", plain))
+    first = threading.Thread(target=_findings.record_findings, args=(folders_of(state), repo, "code", plain))
     other = threading.Thread(target=second)
     first.start()
     assert first_has_read.wait(10)
@@ -1010,6 +1016,6 @@ def test_recording_again_after_a_report_changed_is_refused(repo: Path, state: Pa
     record(repo, state, all_entries(1))
     record(repo, state, [entry("c1", 1, "unverified", ref="wfctl/cli.py:2")])
 
-    (run.path / "c1.md").write_text(report_text(run.head, ["WARNING inserted", "WARNING a"]))
+    run.new_file("c1.md").write_text(report_text(run.head, ["WARNING inserted", "WARNING a"]))
 
     assert "c1.md changed since" in refused(repo, state, all_entries(2))

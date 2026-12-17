@@ -49,7 +49,7 @@ def test_a_completed_review_puts_nothing_under_reviews_in_the_stored_specs(
 
     started = runner.invoke(app, ["review", "start", "security"])
     assert started.exit_code == 0, started.output
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     for rid in ("s1", "s2", "s3"):
         (reports / f"{rid}.md").write_text(report(head))
     checked = runner.invoke(app, ["review", "check", "security"])

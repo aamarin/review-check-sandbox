@@ -6,8 +6,9 @@ import json
 import os
 import re
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import NamedTuple
 
 from ._manifest import load_manifest
@@ -235,34 +236,30 @@ def declared_trunk_problems(repo_root: Path) -> list[str]:
 
 
 SECURITY_FINDINGS_KEY = "file_security_findings"
-SECURITY_FINDINGS_PROBLEM = f"{SECURITY_FINDINGS_KEY} must be true or false"
-
-
-def parse_security_findings(value: object) -> tuple[bool | None, str | None]:
-    """The setting's value as a boolean, or why it isn't one.
-
-    Only `true` and `false` count. `"yes"` and `1` read as on to a person and
-    as neither to wfctl, so they come back as a problem rather than as off,
-    which would make a maintainer who meant on find out from a refused filing.
-    """
-    if isinstance(value, bool):
-        return value, None
-    return None, SECURITY_FINDINGS_PROBLEM
 
 
 def security_findings_problems(repo_root: Path) -> list[str]:
-    """The working tree's setting, for `check config`. A missing key is off
-    and no problem. An unreadable file is left to the readers that already
-    report it, the same way `declared_trunk` leaves it."""
+    """What's wrong with the working tree's setting, for `check config`."""
+    return boolean_setting_problems(repo_root, SECURITY_FINDINGS_KEY)
+
+
+def boolean_setting_problems(repo_root: Path, key: str) -> list[str]:
+    """What's wrong with `key` in the working tree's `wfctl.json`, when it has
+    to be `true` or `false`.
+
+    `"yes"` and `1` read as on to a person and as neither to wfctl, so they
+    come back as a problem rather than as off, which would make a maintainer
+    who meant on find out from a refusal. A missing key is off and no problem.
+    An unreadable file is left to the readers that already report it, the same
+    way `declared_trunk` leaves it."""
     path = repo_root / _CONFIG_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return []
-    if not isinstance(data, dict) or SECURITY_FINDINGS_KEY not in data:
+    if not isinstance(data, dict) or key not in data or isinstance(data[key], bool):
         return []
-    problem = parse_security_findings(data[SECURITY_FINDINGS_KEY])[1]
-    return [problem] if problem else []
+    return [f"{key} must be true or false"]
 
 
 DESIGN_RECORD_CHECKS_KEY = "design_record_checks"
@@ -980,6 +977,35 @@ def without_git_location(env: Mapping[str, str]) -> dict[str, str]:
     `rev-parse --show-toplevel` still names the folder, so a check on the top
     folder passes while every later call reads and writes the other one."""
     return {k: v for k, v in env.items() if k not in _GIT_LOCATION_VARS}
+
+
+@contextmanager
+def offline_git() -> Iterator[dict[str, str]]:
+    """Keep every git call inside the block off the network, and give the
+    environment as it was outside.
+
+    In a partial clone, any call that reads an object can download it, from the
+    address in the config, and ask for a login on the way. The setting goes in
+    this process's environment, so each call inherits it, including one added
+    later or made by another module. An option passed to each call was missed on
+    a call nobody expected to read an object (#1175).
+
+    An empty `GIT_ALLOW_PROTOCOL` refuses every transport, and git reads it
+    before any `protocol.*` setting. The messages are in English, since the
+    refusal is recognized by its words. Not for use while another thread starts
+    programs, since they share the environment.
+    """
+    before = dict(os.environ)
+    ours = {"GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+    os.environ.update(ours)
+    try:
+        yield before
+    finally:
+        for key in ours:
+            if key in before:
+                os.environ[key] = before[key]
+            else:
+                os.environ.pop(key, None)
 
 
 def _trusted_env() -> dict[str, str]:

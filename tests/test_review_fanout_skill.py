@@ -68,7 +68,7 @@ def test_the_skill_shows_the_round_in_the_start_header_and_the_cap_outcomes() ->
     prose = _prose()
 
     assert (
-        "security run 003 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6"
+        "security run 003 · delivery 1 · round 3 of 4 · 2 commits since a1b2c3d · head 9f8e7d6"
     ) in prose
     assert (
         "After a sign-off, `review start` runs the group again, up to "
@@ -81,21 +81,43 @@ def test_the_skill_shows_the_round_in_the_start_header_and_the_cap_outcomes() ->
     ) in prose
     assert (
         "When it refuses at the cap, stop and follow `opening-a-change` Step 1, "
-        "which asks the user for a sign-off."
+        "which asks the user whether they want more rounds, a new delivery, or a "
+        "sign-off."
     ) in prose
 
 
-def test_the_skill_launches_one_reviewer_per_id_with_only_the_reports_folder() -> None:
+def test_the_skill_launches_one_reviewer_per_id_with_only_three_values() -> None:
     """`reviewing-security` reads the run's commits from `run.json` (#636). A
     range handed over beside it would be built with `git log`, which includes
     the merge commits wfctl leaves out, so a reviewer would report code the
-    branch didn't write."""
+    branch didn't write. The reports moved to a private folder and `run.json`
+    didn't, so a reviewer given one folder would look for the other file there
+    (#1175, C26)."""
     prose = _prose()
 
     assert "Launch one reviewer per id `review start` printed" in prose
-    assert "give each one only two values: its id and the reports folder" in prose
+    assert (
+        "give each one only three values: its id, the path on the `run:` line, and the reports "
+        "folder"
+    ) in prose
     assert "Don't give a reviewer a commit range" in prose
-    assert "Review the commits listed in `run.json` in the reports folder" in prose
+    assert "Review the commits listed in `run.json`, at the path on the `run:` line" in prose
+    assert "\nrun: <state>/reviews/security/runs/003/run.json\nreports: " in _SKILL.read_text()
+
+
+@pytest.mark.parametrize(("name", "says"), [
+    ("reviewing-security/SKILL.md", "The path of the run record"),
+    ("testing-review/SKILL.md", "the path on the `run:` line"),
+    ("testing-review/references/post-code-report.md", "the path on the `run:` line"),
+])
+def test_each_reviewer_skill_reads_the_run_record_from_its_own_path(name: str, says: str) -> None:
+    """A reviewer that looks for `run.json` beside its report finds nothing, and
+    can't name the commit its report has to name (#1175, C26)."""
+    prose = " ".join((_AGENTS / "skills" / name).read_text().split())
+
+    assert says in prose
+    assert "<reports folder>/run.json" not in prose
+    assert "`run.json` in the reports folder" not in prose
 
 
 def test_the_skill_tells_each_reviewer_to_name_the_head_and_end_on_a_verdict() -> None:
@@ -268,6 +290,17 @@ def test_the_skills_end_an_auto_approved_review_at_the_cap(skill: Path) -> None:
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])
+def test_the_skills_have_older_reviews_read_before_a_persons_sign_off(skill: Path) -> None:
+    """The message at the cap can leave out another branch's reviews from an older
+    wfctl, so a user who trusts it can sign off over a finding nobody told them
+    about (#1242)."""
+    prose = " ".join(skill.read_text().split())
+
+    assert "at most" in prose and "record which branch" in prose
+    assert "every branch for the issue, including merged and deleted ones" in prose
+
+
+@pytest.mark.parametrize("skill", [_SKILL, _OPENING])
 def test_the_skills_stop_on_a_security_finding_before_filing_anything(skill: Path) -> None:
     """A filed issue on a public tracker can describe an exploit before its
     fix ships, so the agent checks for a blocker or security finding first
@@ -394,7 +427,7 @@ def _dispatch_list() -> str:
 
 def test_the_dispatch_list_sends_each_reviewer_to_the_brief() -> None:
     """The brief reaches a reviewer only through this list, since the
-    coordinator hands each one its id and the reports folder and nothing else
+    coordinator hands each one its id and two paths and nothing else
     (FR-015, FR-016). The bullet carries the brief's three uses and the line
     the report records, and the line goes above the verdict, because `judge`
     counts only a report that ends on one."""

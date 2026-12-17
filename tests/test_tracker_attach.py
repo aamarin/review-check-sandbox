@@ -1049,7 +1049,7 @@ def test_the_retry_after_a_security_finding_keeps_security(
 
     monkeypatch.setattr(
         _review, "trunk_security_findings",
-        lambda *_a, **_k: _review.TrunkSecurityFindings(True, None),
+        lambda *_a, **_k: _review.TrunkAnswer("on"),
     )
     _drawing(fake.work)
     body = _body(fake.work, "![Flow](drawing.svg)")

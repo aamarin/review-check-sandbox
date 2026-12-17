@@ -96,20 +96,43 @@ sign off on that group alone. If they say to, run `wfctl review sign-off
 since that one also skips security and code.
 
 **wfctl stops a group after the repository's round cap.** `wfctl review start`
-counts each group's runs since the latest sign-off and refuses one past
-`review.rounds`, which is 4 by default. When it refuses, stop and show the user
-the refusal it printed, and ask whether they want to sign off or proceed some
-other way. If they say to sign off, run `wfctl review sign-off --head <sha>`
-with the branch's head commit, and Claude Code asks them to approve the command
-before it runs. The sha is how the prompt shows them which commit they're
+counts each group's runs in the issue's open delivery, or since the latest
+sign-off if that's later, and refuses one past `review.rounds`, which is 4 by
+default. A delivery is a piece of work on an issue that the user authorized. When
+`review start` refuses, stop and do what the refusal says: read the commits it
+lists, tell the user what it asks for, and then ask which of these they want:
+
+1. **More review of this work.** `wfctl review authorize rounds <count> --delivery
+   <number> --reason "<why>"` adds rounds for every group to the open delivery.
+2. **A new delivery.** `wfctl review authorize delivery <number> --reason
+   "<why>"` starts every group again at round 1. It fits when this branch is work
+   of its own, such as the issue's second PR.
+3. **Accept the commits unreviewed.** `wfctl review sign-off --head <sha>`, with
+   the branch's head commit, covers every commit no group reviewed.
+
+Before anyone signs off, check whether older reviews are missing from that
+refusal. It can leave out another branch's reviews if wfctl was upgraded partway
+through an issue with more than one branch, or if it says "at most" and "record
+which branch". In either case, read each group's latest reports on every branch
+for the issue, including merged and deleted ones. wfctl keeps them under each
+branch's folder, beside the one `wfctl state-dir` prints. Tell the user which
+commits those reports cover and which findings are unresolved, so they can
+decide with the full picture. Do this wherever a step below asks the user to
+sign off, too.
+
+Run the one they choose, with the numbers from the refusal and their reason.
+Claude Code asks them to approve it before it runs. The first two mark no commit
+as reviewed, so start the group's next round afterwards. Don't offer a sign-off
+as the way to get more review, since it lets the commits merge without one.
+In a sign-off, the sha is how the prompt shows them which commit they're
 signing off on. When the first group is the one at the cap, the refusal names
 `wfctl review sign-off --group <name> --head <sha>` instead, so ask for that
 one. A sign-off gives each
 group `review.rounds` more rounds, and the first of them reviews the commits
 the sign-off covered. A sign-off of the first group alone, with `--group`,
-gives no group more rounds. The agent shouldn't start another round, or sign off
-unless the user asks. In a host that can't ask first, the guard refuses the
-sign-off, so the user runs it in their own terminal.
+gives no group more rounds. The agent shouldn't run any of these commands
+unless the user asks. In a host that can't ask first, the guard refuses them,
+so the user runs the command in their own terminal.
 
 **Under auto-approve, the round cap ends the review instead of the run.** When
 `review start` refuses at the cap and its second line says auto-approve is on,
@@ -168,10 +191,13 @@ steps instead:
 
 The command refuses when a group still has rounds left, when a group's last
 run didn't complete, or when a group's last completed run reports a blocker
-or any security finding. Each refusal says what to do next. A blocker or a
-security finding stops the run even after you fix it, and so does a second
-agent sign-off. The guard leaves the agent's command alone, so it runs in auto
-mode too.
+or any security finding. It also refuses when wfctl can't show that this branch
+ran every one of those rounds. Another branch for the issue may have run some, or
+reviews and sign-offs from an older wfctl may not record who did. And it refuses
+when this branch ran reviews under an earlier name that the user hasn't signed
+off on. Each refusal says what to do next. A blocker or a security finding stops the run
+even after you fix it, and so does a second agent sign-off. The guard leaves the
+agent's command alone, so it runs in auto mode too.
 
 **None of the panel's output goes in the description.** That covers every
 finding, whether you applied it, accepted it, or rejected it, and it covers the
@@ -560,8 +586,9 @@ response:
 
 - **Commits no review covered.** The guard lists them under each group. Go back
   to Step 1 and run the groups it names, then open the PR again. If
-  `review start` refuses a group at the round cap, ask the user for a
-  sign-off, or under auto-approve sign off yourself, as Step 1 says.
+  `review start` refuses a group at the round cap, ask the user which of its
+  three choices they want, or under auto-approve sign off yourself, as Step 1
+  says.
 - **The review check failed.** Something stopped the check from reaching an
   answer, such as a `gh` call that timed out or a record it couldn't read. Stop
   and tell the person, naming the error the refusal printed. Don't retry the
@@ -595,12 +622,15 @@ response:
   `(amended, not accepted since)`. Under auto-approve, first run `wfctl arch
   agent-accept <slug>` on each record this branch adds, and name each one it
   accepts in the body. `agent-accept` refuses a record that was on the trunk
-  before the branch, so it never accepts an amendment to one. Then stop and ask the
+  before the branch, so it never accepts an amendment to one. Then run `wfctl
+  arch check-accept <slug>...` with every record you'll ask about, and fix what
+  it lists. Stop and ask the
   person to accept each amended record, and to accept or reject each record
   still `proposed`, including every one the command refused. If they say to
-  accept one, run `wfctl arch accept <slug>`, and Claude Code asks them to
-  approve it first. Don't run the person's accept on your own reading, since
-  that ruling is theirs.
+  accept them, run `wfctl arch accept <slug>...` once, naming every record they
+  agreed to and no other. Claude Code asks them to approve each command, so one
+  command means one prompt. Don't run the person's accept on your own reading,
+  since that ruling is theirs.
 - **Any other refusal**, such as a chained command or an environment prefix,
   names the shape it refused. Run the command in the shape this step shows.
 

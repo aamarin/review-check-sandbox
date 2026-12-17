@@ -59,6 +59,22 @@ if TYPE_CHECKING:
         render_summary,
     )
     from ._prompted import PROMPTED, Prompted, bob_host, claude_code_shell, codex_shell, prompted_host, prompted_match
+    from ._deliveries import (
+        Delivery,
+        DeliveryError,
+        Issue,
+        SignOff,
+        add_rounds,
+        check_number,
+        earlier_name_runs,
+        issue_lock,
+        issue_of,
+        open_delivery,
+        read_deliveries,
+        read_run,
+        runs_by_name,
+        standing,
+    )
     from ._mode import (
         MODE_NAME,
         ModeChange,
@@ -74,11 +90,20 @@ if TYPE_CHECKING:
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._findings import FindingsRefused, finding_reader, record_findings
+    from ._folders import (
+        ReviewFolders,
+        branch_folder_of,
+        branch_folders_of,
+        is_private_report,
+        is_sensitive,
+        review_folders,
+    )
     from ._rounds import REVIEWS, record_round, undecided_majors
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
     from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
+    from ._plan_corrections import PLAN_FINDING, PlanCount, PlanNotRecorded, count_plan_corrections
 
 _LAZY = {
     "WAITING": "._events",
@@ -103,6 +128,20 @@ _LAZY = {
     "main_checkout_branch": "._timings",
     "read_open_worktrees": "._timings",
     "render_summary": "._timings",
+    "Delivery": "._deliveries",
+    "DeliveryError": "._deliveries",
+    "Issue": "._deliveries",
+    "SignOff": "._deliveries",
+    "add_rounds": "._deliveries",
+    "check_number": "._deliveries",
+    "earlier_name_runs": "._deliveries",
+    "issue_lock": "._deliveries",
+    "issue_of": "._deliveries",
+    "open_delivery": "._deliveries",
+    "read_deliveries": "._deliveries",
+    "read_run": "._deliveries",
+    "runs_by_name": "._deliveries",
+    "standing": "._deliveries",
     "MODE_NAME": "._mode",
     "ModeChange": "._mode",
     "auto_approve": "._mode",
@@ -145,6 +184,12 @@ _LAZY = {
     "FindingsRefused": "._findings",
     "record_findings": "._findings",
     "finding_reader": "._findings",
+    "ReviewFolders": "._folders",
+    "branch_folder_of": "._folders",
+    "branch_folders_of": "._folders",
+    "is_private_report": "._folders",
+    "is_sensitive": "._folders",
+    "review_folders": "._folders",
     "REVIEWS": "._rounds",
     "record_round": "._rounds",
     "undecided_majors": "._rounds",
@@ -159,6 +204,10 @@ _LAZY = {
     "KeptHeads": "._kept_heads",
     "keep_review_heads": "._kept_heads",
     "kept_heads_lines": "._kept_heads",
+    "PLAN_FINDING": "._plan_corrections",
+    "PlanCount": "._plan_corrections",
+    "PlanNotRecorded": "._plan_corrections",
+    "count_plan_corrections": "._plan_corrections",
 }
 
 __all__ = [
@@ -196,6 +245,20 @@ __all__ = [
     "main_checkout_branch",
     "read_open_worktrees",
     "render_summary",
+    "Delivery",
+    "DeliveryError",
+    "Issue",
+    "SignOff",
+    "add_rounds",
+    "check_number",
+    "earlier_name_runs",
+    "issue_lock",
+    "issue_of",
+    "open_delivery",
+    "read_deliveries",
+    "read_run",
+    "runs_by_name",
+    "standing",
     "MODE_NAME",
     "ModeChange",
     "auto_approve",
@@ -226,6 +289,12 @@ __all__ = [
     "FindingsRefused",
     "record_findings",
     "finding_reader",
+    "ReviewFolders",
+    "is_private_report",
+    "is_sensitive",
+    "review_folders",
+    "branch_folder_of",
+    "branch_folders_of",
     "REVIEWS",
     "record_round",
     "undecided_majors",
@@ -240,6 +309,10 @@ __all__ = [
     "KeptHeads",
     "keep_review_heads",
     "kept_heads_lines",
+    "PLAN_FINDING",
+    "PlanCount",
+    "PlanNotRecorded",
+    "count_plan_corrections",
 ]
 
 

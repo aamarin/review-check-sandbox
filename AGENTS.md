@@ -475,13 +475,26 @@ commit. The command refuses any other group.
 A reviewer's ID is its group's first letter and its position in the group's
 list. The file above gives `s1` to `s4`, with `s3` and `s4` on Codex,
 then `c1` to `c3`, then `m1` and `m2`. That's why no two groups may share a
-first letter.
+first letter. A group can't be named `reviews` or `held-findings`, since the
+state store takes a folder with either name for review findings.
 
-`review.rounds` caps how many times each group runs on one branch between
-sign-offs, and the default is 4. `wfctl review start` refuses a run past the
-cap until the user signs off, and each sign-off gives every group the cap's
-number of rounds again. A sign-off of the first group alone gives no group
-more rounds. A cap of 0 means no review runs, so every change needs
+`review.rounds` caps how many times each group runs in one delivery, and the
+default is 4. A delivery is a piece of work on an issue that the user
+authorized. Every branch that names the issue shares the open delivery's rounds,
+and a renamed branch keeps the ones it used
+(`delivery-rounds-limit-agent-sign-off`). `wfctl review start` refuses a run past the
+cap until the user does one of three things:
+
+1. Adds rounds to the open delivery (using `wfctl review authorize rounds <count>
+   --delivery <number> --reason "<why>"`).
+2. Opens the issue's next delivery (using `wfctl review authorize delivery
+   <number> --reason "<why>"`), which gives every group the cap's number of
+   rounds again.
+3. Signs off, which accepts the commits unreviewed and also gives every group
+   the cap's number of rounds again. A sign-off of the first group alone gives no
+   group more rounds.
+
+The first two mark no commit as reviewed. A cap of 0 means no review runs, so every change needs
 a sign-off. wfctl reads the value from the trunk's `wfctl.json`, not the
 branch's, since the agent can edit the branch. Raising the cap is a change
 merged to the trunk, and `review start` warns when a branch sets a different
@@ -493,9 +506,11 @@ nonmaterial finding it didn't fix and signs off itself (using `wfctl review
 agent-sign-off --head <sha>`). If there's a material finding that wasn't fixed
 or couldn't be checked, the run stops for the user instead. The command
 refuses when a group's last run didn't complete, when a group's last
-completed run reports a blocker or any security finding,
-and when the agent already signed off since the user's last sign-off. It
-stores its sign-off in `reviews/agent-sign-off.json`, apart from the user's,
+completed run reports a blocker or any security finding, when wfctl can't show
+that this branch ran every round the issue used since the user's last sign-off
+or the delivery's start (`1207-agent-needs-complete-count`), when the branch ran
+reviews under an earlier name, and when the agent already signed off since the
+user's last sign-off. It stores its sign-off in `reviews/agent-sign-off.json`, apart from the user's,
 so it gives no group more rounds. The review check on GitHub counts the
 agent's note only after it recounts the rounds from the notes, and `check-body`
 asks the PR body to name the commit (`agent-signs-off-at-round-cap`).
@@ -632,7 +647,11 @@ There is one exception. wfctl refuses `issue create`, `comment`, and `edit`
 when they carry `--security`, unless the trunk's `wfctl.json` sets
 `"file_security_findings": true` (`security-findings-filing-opt-in`). That
 refusal comes from wfctl, not the host, so don't report it with `wfctl
-report-block`. The finding stays unfiled, and the user decides where it goes.
+report-block`. Save the finding with `wfctl review hold`, which keeps it on this
+machine, and tell the user the path it prints. `"sync_security_findings"` is a
+separate setting that records that a project wants its review reports to sync.
+It sends nothing yet, so reports always stay on the machine
+(`review-reports-stay-local`).
 
 **The review and record checks are the refusals wfctl makes.** The worktree
 guard is a hook wfctl installs. While a review group has commits it hasn't
@@ -679,8 +698,8 @@ example because a `gh` call timed out. Stop and tell the person. Running the
 same command in their own terminal, where the hook doesn't run, is their call.
 So is a sign-off.
 
-**Three commands wait on a person's yes: `wfctl arch accept`, `wfctl review
-sign-off`, and `wfctl arch approve-imports`.** In Claude Code, the agent runs
+**Four commands wait on a person's yes: `wfctl arch accept`, `wfctl review
+sign-off`, `wfctl review authorize`, and `wfctl arch approve-imports`.** In Claude Code, the agent runs
 one only when the user asks, and Claude Code shows the user the command and
 waits for their approval before it runs (`prompt-approves-person-commands`).
 `install-skills --agent claude` writes the `ask` rules that make it ask, and
@@ -689,8 +708,8 @@ plain spelling those rules match, such as `wfctl arch accept <slug>`, and
 refuses every wrapped or chained form, since Claude Code wouldn't ask about
 it. That includes `uv run wfctl`, because the user approves the command by
 its text, and the branch's copy may have been edited to do something else. To
-try a change to one of the three, reinstall the tool from the branch first.
-It also refuses all three in Bob Shell, which can't ask, and in any Claude
+try a change to one of the four, reinstall the tool from the branch first.
+It also refuses all four in Bob Shell, which can't ask, and in any Claude
 Code permission mode other than default, accept-edits, or plan. In auto mode,
 Claude Code ran the accept with no prompt even though its `ask` rule was
 loaded, so there the user runs the command in their own terminal. wfctl's
