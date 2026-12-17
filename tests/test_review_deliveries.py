@@ -894,6 +894,8 @@ def test_a_branch_with_no_issue_folder_of_its_own_counts_as_before(
     assert _review.pending_at_head(repo, branch, for_status=True).error is None
     assert record.read_text() == "{"
     state = issue_dir(repo, branch)
-    assert not [*state.rglob("round.json"), *state.rglob("delivery.json")]
+    # A round names its branch and no delivery.
+    assert [json.loads(p.read_text()).get("delivery") for p in state.rglob("round.json")] == [None]
+    assert not [*state.rglob("delivery.json")]
     # A branch with no issue shares its count with no other branch.
     assert (state / "deliveries.lock").exists() == pinned

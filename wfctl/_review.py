@@ -27,6 +27,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import uuid
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
@@ -1367,22 +1368,46 @@ def bring_tally_up(rounds_dir: Path, group: str, used: int) -> int:
     return max(number, used)
 
 
-def _tally_round(rounds_dir: Path, group: str, used: int) -> Path:
+def _tally_round(
+    rounds_dir: Path, group: str, used: int, branch: str | None = None,
+    delivery: _deliveries.Delivery | None = None,
+) -> Path:
     """Record one more round, where `used` is the rounds already counted, and
-    return its folder."""
+    return its folder.
+
+    The round names its branch before it takes a number, so no start can count
+    a round and leave it unnamed. Without the name, a start that stopped before
+    saving its run lost the round to a rename onto another issue (#1272).
+    """
     tally = _tally_dir(rounds_dir, group)
     number = bring_tally_up(rounds_dir, group, used)
-    # `exist_ok=False` so two branches starting at once can't record one round.
-    # A collision means the other branch took that number, so this one takes the
-    # next and still adds its own round.
-    while True:
-        number += 1
-        path = tally / f"{number:03d}"
-        try:
-            path.mkdir()
-            return path
-        except FileExistsError:
-            continue
+    staging = None
+    if branch is not None:
+        # No digits-only name, so nothing counts it until it's renamed.
+        staging = tally / f".new-{os.getpid()}-{uuid.uuid4().hex}"
+        staging.mkdir()
+    try:
+        if staging is not None and branch is not None:
+            _deliveries.name_round(staging, delivery, branch)
+        # A collision means another branch took that number, so this one takes
+        # the next and still adds its own round.
+        while True:
+            number += 1
+            path = tally / f"{number:03d}"
+            if path.exists():
+                continue
+            try:
+                if staging is None:
+                    path.mkdir()
+                else:
+                    staging.rename(path)
+                return path
+            except OSError:
+                if not path.exists():
+                    raise
+    finally:
+        if staging is not None and staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 def latest_run(folders: ReviewFolders, group: str) -> Run | None:
@@ -1778,9 +1803,7 @@ def start(
         # record goes before both, so no round names a delivery it doesn't hold.
         if issue is not None:
             delivery = _deliveries.open_first(issue)
-        tallied = _tally_round(tally_dir, group.name, stands.count)
-        if delivery is not None and branch is not None:
-            _deliveries.name_round(tallied, delivery, branch)
+        tallied = _tally_round(tally_dir, group.name, stands.count, branch, delivery)
         # A latest record that can't be read stops the start here.
         latest_run(folders, group.name)
         # Numbered past the old runs too. A stored measurement keeps a run by
@@ -2280,8 +2303,9 @@ def uncounted_window(agent_dir: Path, branch_id: str | None) -> str | None:
     return None if record is None else core.uncounted(record.get("branch_id"), branch_id)
 
 
-def runs_under_name(folder: Path) -> dict[str, int]:
-    """Each group's rounds that ran under one branch name, from that name's folder.
+def runs_under_name(folder: Path, name: str, rounds_dir: Path) -> dict[str, int]:
+    """Each group's rounds that ran under the branch name `name`, from that
+    name's `folder` and the rounds in `rounds_dir` that name it.
 
     Old rounds in a shared `WFCTL_STATE_DIR` are left out, since no name ran them
     and `_rounds_used` already starts the issue's count from them. Counting them
@@ -2293,17 +2317,44 @@ def runs_under_name(folder: Path) -> dict[str, int]:
     failed before it wrote its run record left its round only there.
     """
     groups = {
-        p.name for kind in ("reviews", "rounds") if (folder / kind).is_dir()
-        for p in (folder / kind).iterdir() if p.is_dir()
+        p.name for d, kind in ((folder, "reviews"), (folder, "rounds"), (rounds_dir, "rounds"))
+        if (d / kind).is_dir()
+        for p in (d / kind).iterdir() if p.is_dir()
     }
     counts = {
         g: max(
             runs_started(folder, g),
+            _runs_and_named_rounds(folder, g, _deliveries.rounds_owned(_tally_dir(rounds_dir, g), name)),
             rounds_tallied(folder, g) - (old.count if (old := _old_rounds(g)) else 0),
         )
         for g in sorted(groups)
     }
     return {g: n for g, n in counts.items() if n > 0}
+
+
+def _runs_and_named_rounds(folder: Path, group: str, owned: Mapping[int, bool]) -> int:
+    """The saved runs in `folder`, plus the rounds in `owned` that none of them
+    is, so a round with a run counts once.
+
+    A run says which round it was, except one an older wfctl saved. That one can
+    only be a round whose run wouldn't have said, so it stands for one of those.
+    """
+    saved, roundless, claimed = 0, 0, set()
+    for run in run_numbers(folder, group):
+        path = run_file_path(folder, group, run)
+        if not path.exists():
+            continue
+        saved += 1
+        try:
+            number = _read_json(path).get("round")
+        except ReviewError:
+            continue
+        if _is_count(number):
+            claimed.add(number)
+        else:
+            roundless += 1
+    left = [says for number, says in owned.items() if number not in claimed]
+    return saved + sum(left) + max(0, len(left) - sum(left) - roundless)
 
 
 def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, int]:

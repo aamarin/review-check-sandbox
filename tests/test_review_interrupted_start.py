@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
-from tests.test_review_agent_sign_off import fix, sign
+from tests.test_review_agent_sign_off import fix, sign, terminal  # noqa: F401
 from tests.test_review_rename import NEW, OLD, git, grant, repo, run, start_rounds  # noqa: F401
 from wfctl import _review
+from wfctl.cli import app
 from wfctl.core import _paths
 
 
@@ -112,7 +114,7 @@ def test_a_start_that_cannot_save_its_owner_uses_no_round(
 
 
 def test_start_status_and_both_sign_offs_agree_on_an_interrupted_round(
-    repo: Path, layout: str, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    repo: Path, layout: str, monkeypatch: pytest.MonkeyPatch, terminal: None,  # noqa: F811
 ) -> None:
     start_rounds(3)
     interrupted_start(monkeypatch, "run-folder")
@@ -128,7 +130,7 @@ def test_start_status_and_both_sign_offs_agree_on_an_interrupted_round(
     found = _review.pending_at_head(repo, NEW, for_status=True)
     assert not found.agent_may_sign and not found.agent_sign_off_open
 
-    signed = run("review", "sign-off", "--head", tip)
+    signed = CliRunner().invoke(app, ["review", "sign-off", "--head", tip], input=f"{tip[:7]}\n")
     assert signed.exit_code == 0, signed.output
     record = json.loads(
         (_paths.resolve_agent_dir(repo, NEW) / "reviews" / "sign-off.json").read_text()
@@ -136,3 +138,17 @@ def test_start_status_and_both_sign_offs_agree_on_an_interrupted_round(
     assert record["earlier"][OLD]["security"] == 4
     fix(repo)
     assert "round 1 of 4" in run("review", "start", "security").output
+
+
+def test_a_shared_folder_at_the_default_place_still_counts_without_the_variable(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    """A round that names a branch and no delivery isn't a sign of a lost record."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(_paths.resolve_agent_dir(repo, OLD).parent.parent))
+    start_rounds(1)
+    monkeypatch.delenv("WFCTL_STATE_DIR")
+
+    result = run("review", "start", "security")
+
+    assert result.exit_code == 0, result.output
+    assert "round 2 of 4" in result.output
