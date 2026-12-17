@@ -229,7 +229,7 @@ def test_the_coverage_comes_before_the_store(rule: str) -> None:
 
 @pytest.mark.parametrize("rule", [
     pytest.param(
-        rf"asked for only one worktree's state[^.]*\. {_NEVER} run the store yet", id="no store yet",
+        rf"only one worktree's state[^.]*\. {_NEVER} run the store yet", id="no store yet",
     ),
     pytest.param(r"it would push more than they asked for", id="why it waits"),
     pytest.param(r"ask whether to store all of it, and stop", id="ask and stop"),
