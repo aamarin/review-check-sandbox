@@ -2192,17 +2192,20 @@ def runs_under_name(folder: Path) -> dict[str, int]:
     and `_rounds_used` already starts the issue's count from them. Counting them
     here too would charge a renamed branch for them again with each earlier name.
 
-    In a shared folder, only the run records count. A name with no issue keeps its
-    tally in this folder, and a start or a sign-off brings that tally up to a count
-    that includes the old rounds.
+    A name with no issue keeps its tally in this folder, and a start or a sign-off
+    brings that tally up to a count that includes the old rounds. So the old rounds
+    are subtracted from it. The rest of the tally still counts, since a start that
+    failed before it wrote its run record left its round only there.
     """
-    shared = core.unattributed_state_dir() is not None
     groups = {
         p.name for kind in ("reviews", "rounds") if (folder / kind).is_dir()
         for p in (folder / kind).iterdir() if p.is_dir()
     }
     counts = {
-        g: max(runs_started(folder, g), 0 if shared else rounds_tallied(folder, g))
+        g: max(
+            runs_started(folder, g),
+            rounds_tallied(folder, g) - (old.count if (old := _old_rounds(g)) else 0),
+        )
         for g in sorted(groups)
     }
     return {g: n for g, n in counts.items() if n > 0}
