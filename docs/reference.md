@@ -525,6 +525,10 @@ To keep them on another disk, make `wfctl-private` itself the link. Link it to a
 folder, since wfctl refuses one with a `.gitignore` it didn't write. Reports from
 before this change stay in the state dir, and wfctl still reads them there.
 
+wfctl doesn't write a report through a link at the file's name. A reviewer writes its
+own report with its own tools, though, so don't make a link at that name. If it leads
+into the state dir, the next `wfctl store state` can push the report.
+
 `wfctl review hold --title "<one line>"` saves a security finding that the
 project doesn't let wfctl file. It reads the details from standard input, saves
 them under `held-findings/` in the private folder, and prints the path.

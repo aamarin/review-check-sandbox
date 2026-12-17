@@ -15,6 +15,8 @@ This is a partial delivery of #1175. The requirements for sending reports, in `r
 
 wfctl keeps these files in a private folder outside the state repository, `$XDG_STATE_HOME/wfctl-private/<project>/<branch>`. wfctl picks the folder, creates it so only the user can read it, and tells each reviewer where to write.
 
+wfctl is responsible for the reports and copies it writes itself, and it never writes one through a link at the file's name. A reviewer writes its own report with its own tools, so wfctl is responsible only for giving it a safe folder.
+
 wfctl pushes the rest of the state only if it can establish that no report would go with it, including one committed earlier. If it can't, it refuses that push and says why.
 
 wfctl decides whether a file in the state repository can hold a report from the file's path alone. Any file under a folder called `reviews` or `held-findings` counts as a report, at any depth and in upper or lower case. The only exceptions are the files that hold just commits and counts, such as a run's `run.json`.
@@ -65,6 +67,7 @@ The control covers only the pushes the state store makes. It doesn't stop anothe
 5. (I5) A push address lacks commits that hold old reports, so pushing the rest of the state would send them too: `git remote set-url --add --push origin https://github.com/o/public.git`
 6. (I6) The push addresses, or git's rules for rewriting them, change after wfctl checks what each one holds: `git config url.https://github.com/o/public.git.pushInsteadOf https://github.com/o/private.git`
 7. (I7) A submodule of the state repository holds reports, and git's settings tell a push to send the submodule's commits too: `git config push.recurseSubmodules on-demand`
+8. (I13) A link at the name of a file wfctl writes a report to, such as the copy it keeps before a format correction, leads into the state repository: `ln -s $XDG_STATE_HOME/wfctl/notes.md s1.before-format.md`
 
 ### Accepts
 
@@ -73,6 +76,7 @@ The control covers only the pushes the state store makes. It doesn't stop anothe
 3. (I10) `wfctl store specs` pushes plan review and testing review reports, which are kept in the spec folder: `wfctl store specs`
 4. (I11) A program you've set up for git, such as a login helper, a password program, ssh, or a hook, writes a remote's address to your terminal during a store: `git config credential.helper <your program>`
 5. (I12) Your git settings or the remote's server make git contact an address wfctl didn't check, while the store syncs the rest of the state: `wfctl store state`
+6. (I14) You make a link at the name of a reviewer's own report, and the reviewer writes its report through it: `ln -s $XDG_STATE_HOME/wfctl/notes.md s1.md`
 
 I8 is limited to old reports. wfctl no longer copies a report into the state repository, so the script has no new ones to push.
 
@@ -83,6 +87,8 @@ I10 is outside #1175, which covers review runs. Those reports are already stored
 I11 exposes a remote's address, which can hold a password, rather than a report. Git gives these programs the address whenever you use it, with or without wfctl. The maintainer accepted this on 2026-12-16.
 
 I12 sends no report, because wfctl refuses a push while an unpushed commit holds one. It works the same way on the trunk before this change. #1261 covers it.
+
+I14 can publish a report. If the link leads into the state repository, outside a `reviews` or `held-findings` folder, the next store pushes what the reviewer wrote. wfctl makes no such link, so someone has to make it by hand in the run's folder before the reviewer writes. The maintainer decided on 2026-12-17 that wfctl secures the files it writes, and not every other program that writes to the folder.
 
 ### Must let through
 
@@ -122,3 +128,4 @@ The maintainer owns "may reports leave the machine at all?", and the answer is n
 
 - 2026-12-16  proposed    — #1175: the maintainer decided to deliver only the established guarantees and to turn off report sync until wfctl can guarantee where a report goes
 - 2026-12-16  accepted    — Its fine
+- 2026-12-17  amended     — #1175: wfctl never writes a report through a link at the file's name (I13), and a link at the name of a reviewer's own report is an accepted risk (I14). The rest of the decision doesn't change
