@@ -505,7 +505,7 @@ def test_a_rejected_plan_blocker_is_not_revised_again_on_an_unchanged_plan() -> 
     _says(
         _PLAN_REVIEW,
         "`rejected: plan review <feature> <id> \"<title>\" at plan.md <identity>:",
-        "every open blocker either has a `rejected` entry at the current `plan.md` identity",
+        "every open blocker either waits on a person or has a `rejected` entry at the current `plan.md` identity",
         "don't run `wfctl step sign-off` for it",
         "stops instead of handing back",
     )
@@ -518,7 +518,7 @@ def test_a_revise_run_may_write_the_rejection_and_keeps_the_maintainers_ruling()
     with the same check (code review of #1174, run 005)."""
     _says(
         _PLAN_REVIEW,
-        "edit `plan.md`, the handoff's `## in flight` for `rejected` and `deferred` lines",
+        "the handoff's `rejected`, `stands`, and `deferred` lines under `## in flight`",
         "without rejecting it again",
     )
     _says(

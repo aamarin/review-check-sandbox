@@ -25,8 +25,14 @@ wfctl does three things to make this work:
    missing the rule. It lets them through while wfctl's auto-approve is on,
    since the prompt still waits for the user.
 3. `wfctl arch accept` writes a `Log` line that claims only what wfctl can see.
-   With no `--agreed` citation, the line reads "accepted — approved at the
-   permission prompt".
+   After Claude Code's prompt, the line reads "accepted — approved at the
+   permission prompt". In the user's own terminal, where they confirm with
+   `--yes`, it reads "accepted — confirmed with --yes at a terminal".
+
+One approval covers only the records the command names. The user can accept
+several records at once if the command names each one, so the prompt shows
+every record the approval covers. If any record fails a check, wfctl accepts
+none of them.
 
 This record replaces `accept-check-threat-model.md` and
 `guard-catches-literal-accept.md`, and its threat model covers all three
@@ -279,12 +285,24 @@ those lists, since they set what counts as a regression in that same change.
 - Ask the user to type a confirmation after the prompt, as sign-off and
   approve-imports do today. We didn't choose this because an agent's shell
   has no terminal to type into, and the prompt already shows the command.
+- If the command names no record, accept every record it would list, as #756
+  first asked. We didn't choose this because the prompt would show only the
+  command, so the user would approve before seeing which records it covers. On
+  2026-12-15, that list held 13 older proposed records the user was keeping for
+  a later review. Accepting one new record this way would have accepted all 13
+  too.
+- Keep `--agreed` as an optional citation. We didn't choose this because most
+  citations said only that the user agreed in a chat, and the `Log` line
+  already records the agreement.
 
 ## Consequences
 
 - The three commands no longer need a terminal in Claude Code. In Codex, they
   need one until a run there confirms the prompt appears.
-- `--agreed` is optional on `wfctl arch accept`.
+- `wfctl arch accept` no longer takes `--agreed`. In the user's own terminal,
+  it requires `--yes` instead. After Claude Code's prompt, `--yes` is optional,
+  since the user's approval is the confirmation. Existing citations in a
+  record's `Log` stay as written.
 - `install-skills` writes one `ask` rule for each command, on the `wfctl`
   spelling only. `doctor` reports any that are missing, as #407 does for its
   own rule.
@@ -331,3 +349,5 @@ those lists, since they set what counts as a regression in that same change.
 - 2026-11-21  accepted    — approved at the permission prompt · drawing drawings/prompt-approves-person-commands-data-flow.svg sha256:85b9ae46cc83
 - 2026-11-21  amended     — #833: under Claude Code, `review sign-off` and `arch approve-imports` require `--head <sha>`, so the prompt names the commit the user approves, and they refuse when the branch is at another commit. "Accepts" now says so, in place of the follow-up issue it named.
 - 2026-11-22  accepted    — approved at the permission prompt · drawing drawings/prompt-approves-person-commands-data-flow.svg sha256:85b9ae46cc83
+- 2026-12-15  amended     — #756: one approval can cover several records, but only the ones the command names. In the user's own terminal, `--yes` replaces the `--agreed` citation. "Considered" adds the two options we didn't choose. The threat model is unchanged.
+- 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/prompt-approves-person-commands-data-flow.svg sha256:85b9ae46cc83

@@ -210,7 +210,77 @@ def test_the_listing_names_the_agents_command(repo: Repo) -> None:
 
     assert result.exit_code == 1
     assert "wfctl arch agent-accept <slug>" in result.output
-    assert "--agreed" not in result.output
+    assert "--yes" not in result.output
+
+
+@pytest.mark.parametrize(("name", "reply"), [
+    ("branch-decisoin", "did you mean one of these?\n    branch-decision\n"),
+    (
+        "zzzz",
+        "Proposed, and promotable:\n    branch-decision\n\n  wfctl arch agent-accept <slug>\n",
+    ),
+], ids=["close", "unlike-any"])
+def test_an_unknown_name_gets_the_agents_own_help(repo: Repo, name: str, reply: str) -> None:
+    """The user's accept and the agent's find their records separately since
+    #756, so the user's tests no longer cover this. The command named at the
+    end has to be the one the agent may run."""
+    path = _new(repo)
+    before = path.read_bytes()
+
+    result = repo.run("arch", "agent-accept", name)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.startswith(f"✗ No record '{name}'")
+    assert result.output.endswith(reply)
+    assert path.read_bytes() == before
+
+
+def test_the_agents_accept_still_takes_one_record(repo: Repo) -> None:
+    """The user's accept takes several names since #756, and the agent's was
+    left as it is, so the agent still decides about one record at a time."""
+    paths = [_new(repo, "branch-decision"), _new(repo, "branch-choice")]
+    before = [path.read_bytes() for path in paths]
+
+    result = repo.run("arch", "agent-accept", "branch-decision", "branch-choice")
+
+    assert result.exit_code == 2, result.output
+    assert "unexpected extra argument" in result.output
+    assert [path.read_bytes() for path in paths] == before
+
+
+def test_a_successful_agent_accept_prints_these_two_lines_and_no_more(repo: Repo) -> None:
+    """#756 gives the user's accept a closing count and several names. The
+    agent's accept shares its code and takes one record, so this pins its whole
+    output: a count there would change what an unattended run reads."""
+    path = _new(repo)
+
+    result = repo.agent_accept("branch-decision")
+
+    entry = path.read_text().splitlines()[-1]
+    assert result.exit_code == 0
+    assert result.output == (
+        f"✓ branch-decision is accepted — {AGENT_ACCEPT}\n  Logged: {entry}\n"
+    )
+
+
+def test_a_refused_agent_accept_prints_the_problem_and_no_more(repo: Repo) -> None:
+    """The other half of the same promise. `Nothing was accepted.` closes the
+    user's refused run, and the agent's still ends after the record's path (#756)."""
+    path = _new(repo)
+    path.write_text(path.read_text().replace("```mermaid\nflowchart LR\n  A --> B\n```\n\n", ""))
+    blockers = _arch.accept_blockers(_arch.parse_record(path))
+    assert len(blockers) == 1, "guards the premise: one problem to print"
+    before = path.read_bytes()
+
+    result = repo.agent_accept("branch-decision")
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "✗ branch-decision cannot be accepted yet.\n"
+        f"    {blockers[0]}\n\n"
+        "  docs/architecture/branch-decision.md\n"
+    )
+    assert path.read_bytes() == before
 
 
 # --- Must keep catching ----------------------------------------------------------
@@ -584,6 +654,19 @@ def test_a_testing_policy_record_stays_the_maintainers(repo: Repo) -> None:
     )
 
 
+def test_a_testing_policy_is_refused_as_one_even_when_the_trunk_is_unknown(repo: Repo) -> None:
+    """The policy check needs only the record's name, so it runs before the
+    trunk check. After it, an agent in this clone would be told to fix
+    `origin/HEAD`, and would then be refused anyway."""
+    _new(repo, slug="testing-policy-cli")
+    _git(repo.root, "remote", "set-head", "origin", "--delete")
+
+    _refused(
+        repo, "testing-policy-cli",
+        "✗ testing-policy-cli is a testing policy, so the maintainer accepts it.",
+    )
+
+
 def test_a_trunk_read_from_the_working_tree_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -757,20 +840,6 @@ def test_a_trunk_lookup_error_names_its_cause(repo: Repo, monkeypatch: pytest.Mo
         "wfctl couldn't find the trunk branch", "the trunk is the branch under review",
     )
 
-
-
-def test_a_persons_citation_cant_claim_the_agents_marker(repo: Repo) -> None:
-    """PR #907, CodeRabbit. A person's citation that starts with the agent's
-    marker reads back as the agent's accept, so a later amendment wouldn't
-    count the person's agreement."""
-    _new(repo)
-
-    result = repo.run(
-        "arch", "accept", "branch-decision", "--agreed", f"{AGENT_ACCEPT} on #1", "--dry-run",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "is the agent's marker" in result.output
 
 
 def test_a_record_moved_before_the_reread_refuses(

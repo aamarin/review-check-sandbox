@@ -20,8 +20,9 @@ records are what bind a change.
   wheel and checks what it installs into a scratch repository. A local
   `wfctl verify` does neither (`.github/workflows/ci.yml`).
 - The tests live in `tests/` and run with `pytest`. There's one snapshot file,
-  `tests/pipeline_payload_snapshot.json`, and no property-based or end-to-end
-  suite (`tests/`, `pyproject.toml`).
+  `tests/pipeline_payload_snapshot.json`, and one property-based suite,
+  `tests/test_plan_corrections_properties.py`, which uses `hypothesis`. There's
+  no end-to-end suite (`tests/`, `pyproject.toml`).
 - `tests/conftest.py` sets `NO_COLOR` and removes `FORCE_COLOR` for every run.
 - `pyproject.toml` registers five markers, for tests that step around a
   conftest stub or shell out to `mypy` or a wheel build.

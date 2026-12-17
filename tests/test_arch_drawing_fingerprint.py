@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -84,8 +85,12 @@ def _warnings(root: Path) -> list[str]:
     return [f.message for f in _arch.validate(_arch.load_records(root))]
 
 
-def _accept(slug: str = "a", agreed: str = "the walkthrough") -> str:
-    result = runner.invoke(app, ["arch", "accept", slug, "--agreed", agreed])
+# What the accept writes at a terminal, where every test here runs it (#756).
+_CONFIRMED = "confirmed with --yes at a terminal"
+
+
+def _accept(slug: str = "a") -> str:
+    result = runner.invoke(app, ["arch", "accept", slug, "--yes"])
     assert result.exit_code == 0, result.output
     return result.output
 
@@ -109,7 +114,7 @@ def test_the_accepted_line_ends_with_the_svgs_link_and_fingerprint(
     _accept()
 
     assert _log_lines(path)[-1].endswith(
-        f"accepted    — the walkthrough · drawing drawings/a-data-flow.svg sha256:{_sha(_SVG)}"
+        f"accepted    — {_CONFIRMED} · drawing drawings/a-data-flow.svg sha256:{_sha(_SVG)}"
     )
 
 
@@ -148,7 +153,9 @@ def test_a_fence_records_accepted_line_is_unchanged(
 
     _accept()
 
-    assert re.fullmatch(r"- \d{4}-\d{2}-\d{2}  accepted    — the walkthrough", _log_lines(path)[-1])
+    assert re.fullmatch(
+        rf"- \d{{4}}-\d{{2}}-\d{{2}}  accepted    — {_CONFIRMED}", _log_lines(path)[-1]
+    )
 
 
 def test_crlf_and_lf_copies_of_one_svg_get_the_same_fingerprint(tmp_path: Path) -> None:
@@ -177,7 +184,7 @@ def _accepted(root: Path, svg_text: str = _SVG, **kw: object) -> Path:
 
 _CHANGED = (
     "drawing drawings/a-data-flow.svg changed since it was accepted — look at it, "
-    'then run wfctl arch accept --agreed "<where>" -- a'
+    "then run wfctl arch accept --yes -- a"
 )
 
 
@@ -196,6 +203,26 @@ def test_the_warning_quotes_a_slug_a_person_would_paste(tmp_path: Path) -> None:
     findings = _arch.validate(_arch.load_records(tmp_path), None)
 
     assert any("-- '-x y'" in f.message for f in findings), findings
+
+
+def test_the_command_the_warning_prints_signs_off_the_drawing(
+    agent_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The line is there to be pasted. When the accept's options changed in
+    #756, a line still carrying the old one would have been refused, so this
+    runs the printed command rather than comparing its text."""
+    root = _arch_root(agent_dir, monkeypatch)
+    _svg(root, text=_MOVED)
+    _accepted(root)
+    [warning] = _warnings(root)
+    command = shlex.split(warning.split("then run ", 1)[1])
+    assert command == ["wfctl", "arch", "accept", "--yes", "--", "a"]
+
+    result = runner.invoke(app, command[1:])
+
+    assert result.exit_code == 0, result.output
+    assert "✓ a: drawing signed off" in result.output
+    assert _warnings(root) == []
 
 
 def test_doctor_warns_when_an_accepted_records_svg_changed(tmp_path: Path) -> None:
@@ -240,9 +267,10 @@ def test_doctor_reads_the_last_line_naming_the_svg(tmp_path: Path) -> None:
 def test_a_citation_holding_the_drawing_marker_still_reads_the_right_link(
     tmp_path: Path,
 ) -> None:
-    """The citation is free text a person writes, and the sign-off pattern
-    matches from the first ` · drawing ` it meets. Read as the link, a
-    citation holding one left doctor quiet about a changed SVG."""
+    """Before #756 a person typed the citation, and older Logs still hold
+    those. The sign-off pattern matches from the first ` · drawing ` it meets.
+    Read as the link, a citation holding one left doctor quiet about a changed
+    SVG."""
     _svg(tmp_path, text=_MOVED)
     log = (
         f"{_PROPOSED_LOG}\n- 2026-11-20  accepted    — see · drawing review thread · drawing "
@@ -289,12 +317,12 @@ def test_accepting_a_changed_record_appends_a_redrawn_line_and_clears_the_warnin
     path = _accepted(root)
     before = path.read_text()
 
-    output = _accept(agreed="layout check")
+    output = _accept()
 
     assert "✓ a: drawing signed off" in output
     lines = _log_lines(path)
     assert re.fullmatch(
-        r"- \d{4}-\d{2}-\d{2}  redrawn     — layout check · drawing "
+        rf"- \d{{4}}-\d{{2}}-\d{{2}}  redrawn     — {_CONFIRMED} · drawing "
         rf"drawings/a-data-flow\.svg sha256:{_sha(_MOVED)}",
         lines[-1],
     )
@@ -332,7 +360,7 @@ def test_a_redraw_is_refused_when_the_sequence_svg_dropped_its_failing_step(
     path = _accepted(root, svg_text=_SEQUENCE_SVG, diagram="sequence")
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "a", "--yes"])
 
     assert result.exit_code == 1
     assert 'a sequence drawing with no step that fails: add class="failing-step"' in result.output
@@ -349,7 +377,7 @@ def test_accepting_a_matching_record_refuses_as_it_did_before(
     path = _accepted(root)
     before = path.read_text()
 
-    result = runner.invoke(app, ["arch", "accept", "a", "--agreed", "x"])
+    result = runner.invoke(app, ["arch", "accept", "a", "--yes"])
 
     assert result.exit_code == 1
     assert "a is already accepted (2026-11-20). Nothing to do." in result.output

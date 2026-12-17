@@ -34,7 +34,10 @@ dependencies = [
 # pytest-cov is pinned to a minor for the same reason as ruff. CI calls it with
 # `--cov-report=markdown-append`, and a release that renames or drops a report
 # type fails the test job on a branch that changed nothing.
-dev = ["pytest>=8", "pytest-cov>=7.1,<7.2", "ruff>=0.15,<0.16", "mypy>=1.11,<3", "build>=1", "pyyaml>=6,<7", "towncrier>=26.9,<27"]
+#
+# hypothesis is pinned to a major. It runs the correction count against
+# generated histories, and the tests fix its settings themselves.
+dev = ["pytest>=8", "pytest-cov>=7.1,<7.2", "ruff>=0.15,<0.16", "mypy>=1.11,<3", "build>=1", "pyyaml>=6,<7", "towncrier>=26.9,<27", "hypothesis>=6.173,<7"]
 
 [dependency-groups]
 # The same tools, reached the way `uv run` reaches things. uv installs a
