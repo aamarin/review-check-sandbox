@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 500" width="860" height="500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; font-weight: 400; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge { stroke: #ff7b72; }
+      .refused-label { fill: #ff7b72; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="860" height="500" rx="8" class="bg"/>
+  <rect x="325" y="20" width="190" height="350" rx="8" class="group"/>
+  <text x="337" y="40" class="name">spec folder</text>
+  <rect x="20" y="60" width="160" height="50" rx="6" class="box"/>
+  <text x="100" y="90" text-anchor="middle" class="name">plan reviewer</text>
+  <rect x="20" y="300" width="160" height="50" rx="6" class="box"/>
+  <text x="100" y="330" text-anchor="middle" class="name">planning agent</text>
+  <rect x="340" y="60" width="160" height="50" rx="6" class="box"/>
+  <text x="420" y="90" text-anchor="middle" class="name">report</text>
+  <rect x="340" y="140" width="160" height="50" rx="6" class="box"/>
+  <text x="420" y="161" text-anchor="middle" class="name">round records</text>
+  <text x="420" y="179" text-anchor="middle" class="caption">and checksum list</text>
+  <rect x="340" y="220" width="160" height="50" rx="6" class="box"/>
+  <text x="420" y="250" text-anchor="middle" class="name">scan file</text>
+  <rect x="340" y="300" width="160" height="50" rx="6" class="box"/>
+  <text x="420" y="330" text-anchor="middle" class="name">plan.md</text>
+  <rect x="660" y="60" width="170" height="210" rx="6" class="box"/>
+  <text x="745" y="170" text-anchor="middle" class="name">wfctl counts</text>
+
+  <line x1="180" y1="85" x2="338" y2="85" class="edge" marker-end="url(#arrow)"/>
+  <text x="252" y="76" text-anchor="middle" class="label">links repeats</text>
+  <path d="M100,300 V165 H338" class="edge" marker-end="url(#arrow)"/>
+  <text x="212" y="156" text-anchor="middle" class="label">records each round</text>
+  <line x1="180" y1="325" x2="338" y2="325" class="edge" marker-end="url(#arrow)"/>
+  <text x="252" y="316" text-anchor="middle" class="label">writes reassessment</text>
+  <line x1="500" y1="85" x2="658" y2="85" class="edge later" marker-end="url(#arrow)"/>
+  <text x="586" y="76" text-anchor="middle" class="label">related findings</text>
+  <line x1="500" y1="165" x2="658" y2="165" class="edge later" marker-end="url(#arrow)"/>
+  <text x="586" y="156" text-anchor="middle" class="label">status each round</text>
+  <line x1="500" y1="245" x2="658" y2="245" class="edge later" marker-end="url(#arrow)"/>
+  <text x="586" y="236" text-anchor="middle" class="label">when reviews ran</text>
+  <path d="M500,325 H690 V272" class="edge later" marker-end="url(#arrow)"/>
+  <text x="590" y="316" text-anchor="middle" class="label">where to restart</text>
+  <path d="M750,270 V400 H120 V352" class="edge" marker-end="url(#arrow)"/>
+  <text x="430" y="391" text-anchor="middle" class="label">the count, or unknown when a round is missing or changed</text>
+  <path d="M60,350 V440 H810 V276" class="refused-edge"/>
+  <text x="810" y="284" text-anchor="middle" class="refused-label">✗</text>
+  <text x="430" y="431" text-anchor="middle" class="refused-label">says how many times it corrected the rule</text>
+  <text x="20" y="482" class="caption">wfctl counts plan corrections from the saved rounds, and a missing round makes the count unknown.</text>
+</svg>

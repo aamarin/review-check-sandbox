@@ -233,6 +233,9 @@ Every finding carries these fields:
 10. `Repeats`, when the finding is the same kind of defect as an earlier
     finding that a revision fixed, naming the most recent such ID. What it
     names and how its family is counted are in `references/report-format.md`.
+11. `Waits on`, when the finding is a BLOCKER about a decision reserved for a
+    named decision-maker, naming them. Write it when you raise the finding.
+    Drop it once the answer is recorded with who gave it and where.
 
 Whenever findings from an earlier report are carried forward, in a re-review
 or a full review, count each `Repeats` family as `references/report-format.md`

@@ -463,7 +463,7 @@ recorded there each report carries a `WARNING` that costs a round.
    `Escalations` entry, with no new `/test-planning` run and no fix commit.
    Once the person records an `answered:` line, the reviewer reads the
    obligation by `post-code-report.md`'s mapping table. If the answer gives
-   the outcome, run `/test-planning` with the `answered:` line to add the
+   the outcome, or says the maintainer has it, run `/test-planning` with the `answered:` line to add the
    obligation whose `Source` cites it, as `plan-contract.md` says, then run
    the pre-code mode again as item 2 does, since the new obligation is in
    the planned part. A deferral needs neither run.

@@ -525,7 +525,11 @@ def scan_reason(spec_dir: Path, step: str) -> str | None:
     scan = spec_scan(spec_dir, step)
     if not _file_exists(scan):
         return SCAN_MISSING
-    text = scan.read_text(errors="replace")
+    return scan_text_reason(scan.read_text(errors="replace"))
+
+
+def scan_text_reason(text: str) -> str | None:
+    """What `scan_reason` finds missing from the text of a scan, or None."""
     if not _SCAN_VERDICT.search(text):
         return SCAN_NO_VERDICT
     if not _SCAN_ROW.search(text):
