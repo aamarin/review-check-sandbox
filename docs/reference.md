@@ -1924,6 +1924,10 @@ If the same branch name is removed again, the new bundle also keeps the earlier
 commits. If wfctl can't keep a commit, it prints the reason and the removal goes
 ahead.
 
+In a `WFCTL_STATE_DIR` folder, wfctl doesn't keep the commits from old reviews
+at the top of the folder, since they don't say which branch ran them. If you still
+need one, create a branch on it before Git deletes it.
+
 To restore the commits, run this in any clone of the project. Replace `<bundle>`
 with the path from the `✓ kept` line, which already ends in `heads.bundle`. Keep
 the quotes, since the path can contain a space:

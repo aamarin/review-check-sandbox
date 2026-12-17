@@ -1203,6 +1203,29 @@ def test_a_head_kept_on_another_machine_isnt_listed_as_missing(
     assert co.states() == {head: "kept"}
 
 
+def test_a_failed_removal_on_a_second_machine_remembers_the_first_ones_bundle(
+    co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failed removal's reason replaces `bundle-elsewhere` in the synced list.
+    Without the mark it leaves, the next removal calls the commit missing while
+    the first machine's bundle still holds it."""
+    head = co.dropped("a")
+    co.remove()
+    other = _checkout(tmp_path / "laptop" / "api", remote=co.remote)
+    first_state = co.state
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "there"))
+    other.state.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(first_state, other.state, dirs_exist_ok=True)
+
+    with monkeypatch.context() as m:
+        m.setattr(_kept_heads, "_GIT_TIMEOUT", 0.0)
+        other.remove()
+    assert other.states() == {head: "timed-out"}
+
+    other.remove()
+    assert other.states() == {head: "bundle-elsewhere"}
+
+
 @pytest.mark.parametrize("content", [
     b"{", b"[]", b'{"heads": [1]}', pytest.param(TOO_DEEP.encode(), id="nested too deep"), b"\xff\xfe",
 ])
@@ -1259,6 +1282,8 @@ def test_a_failed_removal_never_touches_another_branchs_list(
         others.append(Checkout(co.remote, co.main, wt, branch))
     co.prune(first)
     failed, last = others
+    # Its own commit, so the failing removal has something to keep.
+    failed.dropped("c")
     with monkeypatch.context() as m:
         if failure == "out of time":
             m.setattr(_kept_heads, "_GIT_TIMEOUT", 0.0)

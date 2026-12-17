@@ -196,8 +196,7 @@ def _kept_earlier(list_path: Path) -> set[str]:
     """The heads an earlier removal kept, in whichever bundle, by the list on disk.
 
     The list syncs and bundles don't, so it can name a bundle on another
-    machine, or another branch's when `WFCTL_STATE_DIR` gives every branch one
-    list. A list wfctl can't read counts as no list.
+    machine. A list wfctl can't read counts as no list.
     """
     heads = (_read_object(list_path) or {}).get("heads")
     return {
