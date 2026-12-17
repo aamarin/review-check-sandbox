@@ -112,8 +112,8 @@ class Checkout:
         _git(self.main, "merge", "-q", "--no-ff", "--no-edit", sha)
         _git(self.main, "push", "-q", "origin", "main")
 
-    def advance_main(self, name: str, subject: str | None = None) -> str:
-        (self.main / name).write_text(f"{name}\n")
+    def advance_main(self, name: str, subject: str | None = None, text: str | None = None) -> str:
+        (self.main / name).write_text(f"{name}\n" if text is None else text)
         _git(self.main, "add", name)
         _git(self.main, "commit", "-q", "-m", subject or name)
         _git(self.main, "push", "-q", "origin", "main")
@@ -791,11 +791,25 @@ def _home_tracks_the_bundle(co: Checkout) -> None:
     shutil.rmtree(core.private_root())
 
 
+def _link_out(co: Checkout) -> None:
+    elsewhere = co.main.parent / "elsewhere"
+    elsewhere.mkdir()
+    co.folder.parent.mkdir(parents=True)
+    co.folder.symlink_to(elsewhere)
+
+
+def _someone_elses_ignore_file(co: Checkout) -> None:
+    core.private_root().mkdir(parents=True)
+    (core.private_root() / ".gitignore").write_text("*.log\n")
+
+
 @pytest.mark.parametrize(("break_it", "reason", "printed"), [
     (_unwritable, "cannot-write", "can't write to the private folder"),
     (_no_remote_main, "no-remote-main", "can't find main on the remote"),
     (_repository_below, "not-ignored", "a Git repository above the private folder doesn't ignore it"),
     (_home_tracks_the_bundle, "not-ignored", "a Git repository above the private folder doesn't ignore it"),
+    (_link_out, "outside-private-folder", "a link leads out of the private folder"),
+    (_someone_elses_ignore_file, "gitignore-in-use", "the private folder has a .gitignore wfctl didn't write"),
 ])
 def test_a_head_that_cant_be_kept_gives_a_fixed_reason(
     break_it: Callable[[Checkout], None], reason: str, printed: str, co: Checkout, scratch: Path,
@@ -1216,6 +1230,74 @@ def test_the_store_sends_the_list_and_never_the_bundle(
     stored = CliRunner().invoke(app, ["store", "state"])
     assert stored.exit_code == 0, stored.output
     assert _bundles_in(sent()) == []
+
+
+def test_a_project_that_syncs_reports_still_sends_no_bundle(
+    co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The setting is for review reports, and a bundle holds the discarded code
+    (C58: I10). wfctl doesn't send reports yet, so what reaches the remote is
+    the list. The store's warning shows that it read the setting."""
+    remote = tmp_path / "state.git"
+    _state_repository(co.state.parent.parent, remote)
+    co.advance_main("wfctl.json", text='{"sync_security_findings": true}\n')
+    _git(co.main, "remote", "set-head", "origin", "main")
+    co.dropped("a")
+    report = core.private_dir(co.worktree, BRANCH) / "reviews" / "code" / "runs" / "001" / "c1.md"
+    report.parent.mkdir(parents=True)
+    report.write_text("a finding\n")
+
+    def sent() -> str:
+        return _git(remote, "log", "--name-only", "--format=", "main")
+
+    code, out = co.hook()
+
+    assert code == 0, out
+    assert "sync_security_findings is on" in out
+    assert co.bundle.is_file(), "no bundle was written"
+    assert f"api/{BRANCH}/kept-review-heads.json" in sent().splitlines()
+    assert _bundles_in(sent()) == []
+
+    co.dropped("b")
+    co.remove()
+    monkeypatch.chdir(co.worktree)
+    stored = CliRunner().invoke(app, ["store", "state"])
+    assert "sync_security_findings is on" in stored.output
+    assert _bundles_in(sent()) == []
+
+
+@pytest.mark.parametrize("how", ["copied", "staged", "committed"])
+def test_a_bundle_put_in_the_state_repository_is_never_sent(
+    how: str, co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bundle copied to its usual path there stays out of the store's commit,
+    even when someone staged it. If someone already committed it, the store
+    pushes nothing, since a push sends every commit (C59: I9)."""
+    remote = tmp_path / "state.git"
+    top = _state_repository(co.state.parent.parent, remote)
+    co.dropped("a")
+    co.remove()
+    copied = co.state / "kept-review-heads" / "heads.bundle"
+    copied.parent.mkdir()
+    shutil.copy(co.bundle, copied)
+    if how != "copied":
+        _git(top, "add", "--force", str(copied))
+    if how == "committed":
+        _git(top, "commit", "-q", "-m", "by hand", "--", str(copied))
+    before = _git(remote, "rev-parse", "main")
+    monkeypatch.chdir(co.worktree)
+
+    stored = CliRunner().invoke(app, ["store", "state"])
+
+    assert _bundles_in(_git(remote, "log", "--name-only", "--format=", "main")) == []
+    if how == "committed":
+        assert stored.exit_code == 1 and "nothing was pushed" in stored.output
+        assert _git(remote, "rev-parse", "main") == before
+    else:
+        assert stored.exit_code == 0, stored.output
+        assert _bundles_in(_git(top, "log", "--name-only", "--format=")) == []
+        assert f"api/{BRANCH}/kept-review-heads.json" in _git(
+            remote, "ls-tree", "-r", "--name-only", "main").splitlines()
 
 
 def test_a_users_own_git_add_stages_only_the_list(co: Checkout, tmp_path: Path) -> None:
