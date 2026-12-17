@@ -48,6 +48,15 @@ they reach the limit by themselves.
 `wfctl status` and `wfctl review start` use the same check, so neither sends the
 agent to a sign-off that refuses.
 
+Each round also names its branch before it takes a number. A start that fails
+before saving its run still leaves the round named, so renaming the branch to
+another issue doesn't give the round back. For this, `round.json` is now written
+in a shared folder too, with `branch` and no `delivery`, so it doesn't count as a
+sign that a delivery record was lost. Its `run_names_round` field says the run
+will save the round's number, so a round and its run count once. A start builds
+the round in a `.new-*` folder and renames it into place, and nothing counts that
+folder before the rename.
+
 ## Diagram
 
 ```
@@ -102,3 +111,5 @@ count of rounds used, and the new value says only which of those rounds a run wa
 
 - 2026-12-16  proposed  — #1212 security review run 001 found that no record names the saved round number
 - 2026-12-16  approved  — the maintainer approved it in the #1212 session
+- 2026-12-17  amended   — #1212 security review run 005: describes what each round
+  stores since the fix for #1272 case 2

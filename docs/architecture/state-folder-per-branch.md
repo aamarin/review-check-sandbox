@@ -194,3 +194,4 @@ accepting this record.
 - 2026-12-16  amended     — #1212: says that `approvals-need-branch-history` supersedes the older behavior in E9, where auto-approve carried over between repositories with the same folder and branch names. The decision and the threat model are the same.
 - 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
 - 2026-12-17  amended     — #1212: says which state two repositories with the same folder and branch names still share. The decision and the threat model are the same.
+- 2026-12-17  accepted    — confirmed with --yes at a terminal · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
