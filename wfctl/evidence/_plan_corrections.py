@@ -284,6 +284,8 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
     edge = max((i for i, at in enumerate(times) if at and began and at <= began), default=-1)
 
     said = [f"the time in `{s.heading}` can't be read" for s in sections[edge + 1:] if s.at is None]
+    if edge >= 0 and _may_follow(times, good, start, edge):
+        said.append(f"the review at {times[edge]:%Y-%m-%dT%H:%MZ} may have run after round {start:03d} was saved")
     owned: set[int] = set()
     for n in range(start + 1, latest + 1):
         if n not in good:
@@ -296,6 +298,31 @@ def _review_gaps(history: History, good: dict[int, SavedRound], start: int, late
     said += [f"the review at {at:%Y-%m-%dT%H:%MZ} has no saved round" for i, at in enumerate(times)
              if i > edge and at and at <= last and i not in owned]
     return [Gap(text) for text in said]
+
+
+def _may_follow(times: list[datetime | None], good: dict[int, SavedRound], start: int, edge: int) -> bool:
+    """Whether the review at `edge`, the last one from no later than round
+    `start`'s save, could have run after it.
+
+    A heading has no seconds, so a review in the minute of a save can be on
+    either side of it. It ran before the save when every earlier review is needed
+    for an earlier round. With one left over, that one could be the round's own,
+    and this one a review nobody recorded. A lost round still needs its review,
+    since its number shows it was saved."""
+    at = times[edge]
+    if any(t and at and t > at for t in times[:edge]):
+        return True  # sections are only added at the end, so this time is wrong
+    i, n = edge, start
+    while i > 0:
+        saved, before, previous = good.get(n), times[i - 1], good.get(n - 1)
+        if saved and times[i] and times[i] != saved.at:
+            return False
+        if n == 1 or (previous and before and before > previous.at):
+            return True
+        if previous and before and before < previous.at:
+            return False
+        i, n = i - 1, n - 1
+    return False
 
 
 # --- the files ----------------------------------------------------------------------

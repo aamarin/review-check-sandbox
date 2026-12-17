@@ -387,8 +387,9 @@ def _close_reviews() -> Iterator[tuple[pc.History, bool, bool]]:
 
 def test_no_missed_review_goes_unseen_however_close_the_reviews_are() -> None:
     """C86. The histories above keep reviews 10 minutes apart, so none of them
-    could show a missed review in the minute of the starting round's save. A
-    complete history never gets the reason this adds."""
+    could show a missed review in the minute of the starting round's save. This
+    is never the only reason a complete history is unknown, so it asks the
+    maintainer nothing new about one."""
     seen = 0
     for history, before, after in _close_reviews():
         said = [gap.text for gap in pc.count_plan(history, "PR-001").missing]
@@ -396,5 +397,5 @@ def test_no_missed_review_goes_unseen_however_close_the_reviews_are() -> None:
             seen += 1
             assert said, history
         elif not before:
-            assert not any("may have run after" in text for text in said), history
+            assert not said or any("may have run after" not in text for text in said), history
     assert seen > 100
