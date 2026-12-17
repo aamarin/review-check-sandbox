@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from typer.testing import CliRunner
@@ -1014,6 +1014,12 @@ def test_each_outcome_has_its_own_line(result: KeptHeads, expected: list[str]) -
     assert kept_heads_lines(result) == expected
 
 
+def test_every_reason_has_text_to_print() -> None:
+    """The lines loop over the text, so a reason without any printed nothing. Two
+    reasons from #1175 arrived that way (FR-011)."""
+    assert set(_kept_heads._REASON_TEXT) == set(get_args(_kept_heads.Reason))
+
+
 @pytest.mark.parametrize("text", [
     "", "{", "{}", '{"head": 7}', '{"head": "--all"}', "[]",
 ])
@@ -1030,6 +1036,42 @@ def test_a_damaged_run_record_is_counted_and_the_rest_are_kept(text: str, co: Ch
     assert co.states() == {head: "kept"}
     assert co.list()["unreadable_records"] == 1
     assert "⚠ couldn't read 1 review record, so its commit isn't listed" in out
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can open every folder")
+@pytest.mark.parametrize(("closed", "kept"), [
+    ("code/runs/002", "ab"), ("code", "a"), (".", ""),
+])
+def test_a_review_folder_wfctl_cant_open_costs_only_its_own_commits(
+    closed: str, kept: str, co: Checkout,
+) -> None:
+    """One folder another account owned stopped the whole step, so a removal kept
+    nothing and wrote no list (C16: FR-013)."""
+    heads = {"a": co.dropped("a", "security"), "b": co.dropped("b"), "c": co.dropped("c")}
+    folder = co.state / "reviews" / closed
+    folder.chmod(0)
+    try:
+        code, out = co.hook()
+    finally:
+        folder.chmod(0o700)
+
+    assert code == 0, out
+    assert co.states() == {heads[name]: "kept" for name in kept}
+    assert co.list()["unreadable_records"] == 1
+    assert "⚠ couldn't read 1 review record" in out
+
+
+def test_a_start_that_never_wrote_its_record_isnt_counted(co: Checkout) -> None:
+    """`review start` makes the run's folder first. One that stopped there named
+    no commit, so there's nothing to warn about."""
+    head = co.dropped("a")
+    (co.state / "reviews" / "code" / "runs" / "002").mkdir()
+
+    code, out = co.hook()
+
+    assert code == 0, out
+    assert co.states() == {head: "kept"}
+    assert co.list()["unreadable_records"] == 0
 
 
 def test_a_head_kept_on_another_machine_isnt_listed_as_missing(
