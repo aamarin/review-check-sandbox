@@ -53,7 +53,7 @@ when this drawing stops matching it. See **Staleness** below.
    │ │ _prompted 117   _timings 443                             │ │
    │ │ _faults 880   _fault_copy 360   _fault_outcome 139       │ │
    │ │ _junit 82   _corrections 308   _brief 411                │ │
-   │ │ _findings 857   _rounds 616   _folders 321               │ │
+   │ │ _findings 861   _rounds 616   _folders 321               │ │
    │ │ _deliveries 731   _plan_corrections 476                  │ │
    │ └──────────────────────────────────────────────────────────┘ │
    │ ┌ tracker/ ────────────────────────────────────────────────┐ │

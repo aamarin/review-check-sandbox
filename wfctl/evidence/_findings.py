@@ -325,7 +325,11 @@ def _check_formats(run: _review.Run, reports: dict[str, _Report]) -> None:
         # Once only, or a second refusal would save a partly corrected report
         # as the original.
         if run.find(kept_report_name(slot)) is None:
-            run.new_file(kept_report_name(slot)).write_bytes(reports[slot].data)
+            kept = run.new_file(kept_report_name(slot))
+            # `find` also misses a link to a file that isn't there yet. Writing
+            # through it could put the report where the state store pushes it.
+            kept.unlink(missing_ok=True)
+            kept.write_bytes(reports[slot].data)
     raise FindingsRefused(problems, _FORMAT_HINT)
 
 
