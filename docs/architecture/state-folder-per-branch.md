@@ -181,6 +181,9 @@ accepting this record.
   git settings hold their own ID for the branch, so an approval given in one
   doesn't count in the other. The threat model above keeps the older text as
   history.
+- The rest of E9 still holds. Those two repositories share one state folder, so
+  they share the branch's handoff, event log, review runs, and used rounds. A
+  sign-off or a verify result counts only for the commit it names.
 
 ## Log
 
@@ -190,3 +193,4 @@ accepting this record.
 - 2026-12-16  accepted    — #1212: reviewed the amendment, 2026-12-16 · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
 - 2026-12-16  amended     — #1212: says that `approvals-need-branch-history` supersedes the older behavior in E9, where auto-approve carried over between repositories with the same folder and branch names. The decision and the threat model are the same.
 - 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/state-folder-per-branch-data-flow.svg sha256:69fb38c07f8c
+- 2026-12-17  amended     — #1212: says which state two repositories with the same folder and branch names still share. The decision and the threat model are the same.

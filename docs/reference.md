@@ -2244,6 +2244,25 @@ If you copy a whole repository folder, such as with `cp -r`, the copy keeps its
 approvals when both folders have the same name, since git's settings and history are
 copied too. If the copy shouldn't have them, use `git clone` instead.
 
+### Two repositories with the same folder and branch names
+
+wfctl names a project's state folder after the repository's folder, so
+`~/work/app` and `~/play/app` on `11-aaa` use one folder. This is what carries
+over between them:
+
+| What | Carries over? |
+| --- | --- |
+| Auto-approve, and a sign-off's extra rounds | No. Each repository's git settings hold their own ID for the branch |
+| A sign-off's commits | Only for a repository that has the same commits |
+| Review runs, reports, and used rounds | Yes. Both read and add to one history |
+| A verify result | Only when both are at the commit it names |
+| The handoff and the event log | Yes. Each sees what the other wrote |
+
+To keep them apart, give one folder a different name, or set `WFCTL_STATE_DIR` to
+a different folder for one of them. Two folders inside one shared state folder
+don't help when the repository folders have the same name. A branch that's deleted
+and made again also gets the old handoff and review history (#1279).
+
 If git has no history for a branch, `wfctl auto-approve on` refuses, and a
 sign-off opens no extra rounds. This happens in a bare-repository layout when you
 run `git worktree add -b` from the bare repository's folder, since git keeps no
