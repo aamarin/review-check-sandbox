@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -275,6 +276,44 @@ def run_numbers(state: Path, group: str) -> list[int]:
         int(p.name) for p in runs.glob("[0-9][0-9][0-9]*")
         if p.name.isdigit() and (p / RUN_FILE).is_file()
     )
+
+
+def readable_runs(state: Path) -> tuple[list[tuple[str, int]], int]:
+    """Every run wfctl can open, sorted, and how many folders it couldn't.
+
+    For a worktree removal, which has to save what it can, since nobody runs it
+    again. `groups_run` and `run_numbers` raise on the first folder another
+    account owns, which is right where a run left out would give a wrong round
+    count. A closed folder counts once, however many runs are in it.
+    """
+    runs: list[tuple[str, int]] = []
+    closed = 0
+
+    def names(folder: Path) -> list[str]:
+        nonlocal closed
+        try:
+            return sorted(p.name for p in folder.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            closed += 1
+            return []
+
+    for group in names(reviews_dir(state)):
+        for number in names(_runs(state, group)):
+            if not number.isdigit() or len(number) < 3:
+                continue
+            try:
+                # `is_file` hides a closed folder on Python 3.14.
+                mode = run_file_path(state, group, int(number)).stat().st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError:
+                closed += 1
+                continue
+            if stat.S_ISREG(mode):
+                runs.append((group, int(number)))
+    return runs, closed
 
 
 def run_file_path(state: Path, group: str, number: int) -> Path:

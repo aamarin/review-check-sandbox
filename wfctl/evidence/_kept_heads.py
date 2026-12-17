@@ -31,7 +31,7 @@ from typing import Literal, NamedTuple
 
 from wfctl import _review, core
 from wfctl._spec_store import acquire_lock
-from ._folders import groups_run, run_file_path, run_numbers
+from ._folders import readable_runs, run_file_path
 
 FOLDER = "kept-review-heads"
 BUNDLE_FILE = "heads.bundle"
@@ -173,8 +173,7 @@ def _recorded_heads(agent_dir: Path) -> tuple[set[str], int]:
     can edit and `--all` would reach git as an option.
     """
     heads: set[str] = set()
-    unreadable = 0
-    runs = [(group, n) for group in groups_run(agent_dir) for n in run_numbers(agent_dir, group)]
+    runs, unreadable = readable_runs(agent_dir)
     for group, number in runs:
         record = _read_object(run_file_path(agent_dir, group, number))
         head = record.get("head") if record is not None else None
