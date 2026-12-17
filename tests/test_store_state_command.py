@@ -23,6 +23,7 @@ from tests.state_repo import BRANCH, OLD, PROJECT, Env, make_env
 from tests.test_review import git
 from wfctl.arch import _records as _arch
 from wfctl.cli import app
+from wfctl.core import private_root
 from wfctl.session import _state_store
 from wfctl.session._state_store import StateStoreResult, report_line
 
@@ -88,6 +89,19 @@ def test_the_text_keeps_the_agent_to_one_store(rule: str) -> None:
 
 
 @pytest.mark.parametrize("rule", [
+    pytest.param(r"the longest time limit your host allows", id="allow for a slow remote"),
+    pytest.param(
+        r"If the host stops it first, say you can't tell whether the state is backed up",
+        id="no claim when it was cut off",
+    ),
+])
+def test_a_store_the_host_cuts_off_gets_no_claim(rule: str) -> None:
+    """C2. The store's network calls can take longer than a host's usual limit. A
+    store that's cut off prints nothing, and it may or may not have pushed."""
+    assert re.search(rule, _prose(_COMMAND.read_text()))
+
+
+@pytest.mark.parametrize("rule", [
     pytest.param(r"[Tt]ell the user what the host said", id="report what it said"),
     pytest.param(r"the state isn't backed up", id="say it isn't backed up"),
     pytest.param(r"[Tt]hen stop", id="stop"),
@@ -113,20 +127,22 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         id="exit 0 is not enough",
     ),
     pytest.param(
-        r"no later line says something stayed on this machine[^.]*\. The state is backed up\.",
-        id="backed up needs every line",
-    ),
-    pytest.param(r"read every line", id="read past the first line"),
-    pytest.param(
-        r"names the remote branch, but the command exits 1 or a later line says",
-        id="exit 1 is partly backed up only with a remote branch",
+        r"the command exits 0, and that's the only line\. The state is backed up\.",
+        id="backed up needs a single line",
     ),
     pytest.param(
-        r"Whichever it is, name anything [^.]*only on this machine", id="name what stayed",
+        r"names the remote branch, but the command exits 1 or prints another line\. "
+        r"Say the state was pushed, and do not call it backed up\.",
+        id="another line means pushed, not backed up",
     ),
     pytest.param(
-        r"call the state backed up or partly backed up, add that [^.]*review reports",
-        id="review reports are never in the backup",
+        r"Whichever it is, tell the user what every later line means",
+        id="explain every later line",
+    ),
+    pytest.param(
+        r"the store never sends wfctl's private folder, which holds review reports and held "
+        r"security findings",
+        id="the private folder is never in the backup",
     ),
     pytest.param(r"including output you don't recognize", id="unrecognized output"),
     pytest.param(r"say the state is already stored", id="already stored"),
@@ -170,7 +186,9 @@ def test_the_text_names_no_pipeline_command(name: str) -> None:
 
 @pytest.mark.parametrize("rule", [
     pytest.param(r"every worktree on this machine", id="covers every worktree"),
-    pytest.param(r"review reports stay on this machine", id="leaves review reports out"),
+    pytest.param(
+        r"If `WFCTL_STATE_DIR` is set, it covers only that folder", id="covers a pinned folder",
+    ),
     pytest.param(
         r"only one worktree's state, [^.]*before you run", id="answers a request for one",
     ),
@@ -248,45 +266,40 @@ def _an_edit_from_an_interrupted_store(env: Env) -> None:
     env.write(OLD, "a newer edit\n")
 
 
-def _partly_backed_up() -> str:
-    """The numbered rule for a store that pushed and left something behind."""
-    found = re.search(r"\d\. ((?:(?! \d\. ).)*partly backed up.*?)(?= \d\. )",
-                      _prose(_COMMAND.read_text()))
-    assert found, "the text has no rule for a state that's only partly backed up"
-    return found[1]
+def _an_old_report_already_pushed(env: Env) -> None:
+    env.committed(OLD)
+    env.push()
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
 @pytest.mark.parametrize("left", [
     _reports_with_sync_on, _a_file_that_could_be_a_report, _an_edit_from_an_interrupted_store,
+    _an_old_report_already_pushed,
 ])
-def test_the_text_names_each_line_that_says_something_stayed(
+def test_a_pushed_store_with_more_to_say_prints_another_line(
     env: Env, left: Callable[[Env], None],
 ) -> None:
     """C21. The first line says the remote has everything, and the file that
-    stayed can be the only copy. An agent that stops at the `✓` tells the user
-    it's safe to delete the machine. The words come from the text, so a store
-    that changes its line fails here."""
+    stayed can be the only copy. The text goes by whether there's another line.
+    It looked for the words in one before, and missed the line about old reports."""
     left(env)
     env.handoff()
 
     stored = env.store()
 
     assert stored.lines[0].startswith("✓") and "origin/main" in stored.lines[0], stored.text
-    words = re.findall(r'"([^"]+)"', _partly_backed_up())
-    assert any(w in line for w in words for line in stored.lines[1:]), stored.text
+    assert len(stored.lines) > 1, stored.text
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
-def test_an_ordinary_store_says_nothing_stayed(env: Env) -> None:
-    """C21. Otherwise the agent would call every store a partial one."""
+def test_an_ordinary_store_prints_one_line(env: Env) -> None:
+    """C21. With a second line here, the agent would never call the state backed up."""
     env.handoff()
 
     stored = env.store()
 
     assert stored.lines[0].startswith("✓") and stored.code == 0, stored.text
-    words = re.findall(r'"([^"]+)"', _partly_backed_up())
-    assert words and not any(w in stored.text for w in words), stored.text
+    assert len(stored.lines) == 1, stored.text
 
 
 def test_the_text_knows_the_name_of_a_remote_wfctl_wont_print(env: Env) -> None:
@@ -311,9 +324,9 @@ def test_the_text_knows_the_name_of_a_remote_wfctl_wont_print(env: Env) -> None:
 def test_something_can_stay_when_the_store_names_no_remote(
     env: Env, left: Callable[[Env], None], code: int,
 ) -> None:
-    """C21. This output names no remote, so "partly backed up" would claim a push
-    that didn't happen. What stayed still has to be named, which is why that rule
-    comes after the list and covers every outcome."""
+    """C21. This output names no remote, so the agent claims no push. What stayed
+    still has to be explained, which is why that rule comes after the list and
+    covers every outcome."""
     left(env)
     env.store()  # so nothing is waiting once the branch has no upstream
     git(env.state, "branch", "--unset-upstream")
@@ -324,18 +337,22 @@ def test_something_can_stay_when_the_store_names_no_remote(
     assert stored.code == code, stored.text
     assert any("stayed on this machine" in line for line in stored.lines[1:]), stored.text
     text = _prose(_COMMAND.read_text())
-    assert "Whichever it is" not in _partly_backed_up()
-    assert re.search(r"Whichever it is, name anything", text[text.index(" 4. "):])
+    assert "Whichever it is, tell the user what every later line means" in text[text.index(" 4. "):]
 
 
 @pytest.mark.usefixtures("ask_rules_installed")
-def test_the_store_keeps_reports_without_saying_so_by_default(env: Env) -> None:
+def test_the_store_keeps_the_private_folder_without_saying_so_by_default(env: Env) -> None:
     """C21. The agent can't learn this from the output, so the text has to have it
-    say that review reports are never in the backup."""
-    folder = env.review()
+    say what the store never sends. It names the folder, so a new kind of file
+    kept there needs no new rule."""
+    report = env.review() / "s1.md"
+    held = env.private / "held-findings" / "001-3fa9c2.md"
+    held.parent.mkdir(parents=True)
+    held.write_text("a finding\n")
     env.handoff()
 
     stored = env.store()
 
-    assert stored.code == 0 and "stayed" not in stored.text, stored.text
-    assert (folder / "s1.md").is_file() and not folder.is_relative_to(env.state)
+    assert stored.code == 0 and len(stored.lines) == 1, stored.text
+    for kept in (report, held):
+        assert kept.is_relative_to(private_root()) and not kept.is_relative_to(env.state)
