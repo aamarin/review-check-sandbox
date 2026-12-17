@@ -13,9 +13,9 @@ Read what the user typed as part of the request.
 ## 1. Before the store
 
 One command does the whole store, `wfctl store state`. It commits and pushes the
-session state of every worktree on this machine, not only this one. If the user
-asks for only one worktree's state, tell them that before you run it. Any
-review reports stay on this machine.
+session state of every worktree on this machine, not only this one. If
+`WFCTL_STATE_DIR` is set, it covers only that folder. If the user asks for only
+one worktree's state, tell them what it covers before you run it.
 
 Run nothing else that writes to the state repository. Do not run `git add`,
 `git commit`, or `git push` there yourself, because wfctl first checks whose
@@ -28,29 +28,33 @@ wfctl store state
 ```
 
 Wait for it to finish before you report. A slow remote can take a few minutes,
-and a second store must never start while the first one is running.
+so give it the longest time limit your host allows. A second store must never
+start while the first one is running. If the host stops it first, say you can't
+tell whether the state is backed up, and leave the next step to the user.
 
-Repeat the output word for word. Then read every line of it, not only the
-first, and tell the user which of these it is:
+Repeat the output word for word. Then tell the user which of these it is:
 
 1. The output starts with `✓` and names the remote branch, such as
-   `origin/main` or "the upstream branch", the command exits 0, and no later
-   line says something stayed on this machine. The state is backed up. If
-   nothing was waiting, say the state is already stored.
+   `origin/main` or "the upstream branch", the command exits 0, and that's the
+   only line. The state is backed up. If nothing was waiting, say the state is
+   already stored.
 2. The output starts with `✓` and names the remote branch, but the command exits
-   1 or a later line says something stayed. That line says files or reports
-   "stayed on this machine", or an edit "is saved at" a path. The state is only
-   partly backed up.
+   1 or prints another line. Say the state was pushed, and do not call it backed
+   up.
 3. The output starts with `✓` and names no remote branch. Nothing was waiting
    to be stored, so claim nothing about a backup or a remote.
 4. The output starts with anything else, including output you don't recognize.
    The state isn't backed up, even when the command exits 0. If the output says
    there was nothing to store or nothing was committed, say nothing was stored.
 
-Whichever it is, name anything the output says is still only on this machine,
-since that can be the only copy. When you call the state backed up or partly
-backed up, add that the store doesn't send review reports. It usually prints
-nothing about them.
+Whichever it is, tell the user what every later line means. A file that stayed
+on this machine can be the only copy. Review reports that are still in the state
+repository are the opposite case. An older wfctl committed them, so they can
+already be on the remote.
+
+When you say the state is backed up or was pushed, add that the store never sends
+wfctl's private folder, which holds review reports and held security findings.
+It usually prints nothing about that folder.
 
 Leave any step the output suggests to the user, such as deleting a lock file or
 storing again. Do not run the store again, and do not push another way.
