@@ -10,6 +10,8 @@ import errno
 import fcntl
 import json
 import os
+import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -247,6 +249,30 @@ def test_a_dropped_commit_restores_in_a_fresh_clone(co: Checkout, tmp_path: Path
     assert code == 0, out
     assert co.states() == {head: "kept"}
     _restores(co.bundle, co.remote, tmp_path / "fresh", head)
+
+
+def test_the_documented_restore_works_with_the_path_the_hook_prints(
+    co: Checkout, tmp_path: Path,
+) -> None:
+    """The docs told the reader to add `/heads.bundle` to a path that already
+    ended in it, so pasting the printed path made the fetch fail (FR-023)."""
+    head = co.dropped("a")
+    _, out = co.hook()
+    printed = re.search(r"✓ kept 1 discarded review commit in (.+)", out)
+    assert printed, out
+    docs = (Path(__file__).parents[1] / "docs" / "reference.md").read_text(encoding="utf-8")
+    section = docs.split("## Review commits kept at removal")[1].split("\n## ")[0]
+    block = next(b for b in re.findall(r"```bash\n(.*?)```", section, re.DOTALL) if "git fetch" in b)
+    fetch, switch = block.strip().splitlines()
+    clone = _fresh_clone(co.remote, tmp_path / "fresh")
+
+    # The fetch has one placeholder, for what the `✓ kept` line prints.
+    fetch = re.sub(r"<[^>]+>", lambda _: shlex.quote(printed[1]), fetch)
+    for command in (fetch, switch.replace("<sha>", head)):
+        done = subprocess.run(shlex.split(command), cwd=clone, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+
+    assert _git(clone, "rev-parse", "HEAD") == head
 
 
 def test_a_head_on_a_pushed_unmerged_branch_is_kept(co: Checkout, tmp_path: Path) -> None:
@@ -534,15 +560,57 @@ def test_a_lock_that_never_comes_free_costs_only_the_new_heads(
     assert co.states() == {first: "kept", second: "kept"}
 
 
-def _ended(pid: int) -> bool:
+def test_a_removal_that_never_got_the_lock_keeps_the_other_ones_list(
+    co: Checkout, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The removal holding the lock can finish while the other one writes its
+    list. The slower list then said the commit wasn't kept, with the commit in
+    the bundle, and it's the list that syncs."""
+    head = co.dropped("a")
+    real_lock, real_write = _kept_heads.acquire_lock, core.write_atomic
+
+    def the_other_finishes_first(path: Path, text: str) -> None:
+        monkeypatch.setattr(_kept_heads, "acquire_lock", real_lock)
+        monkeypatch.setattr(core, "write_atomic", real_write)
+        co.remove()
+        assert co.states() == {head: "kept"}
+        real_write(path, text)
+
+    monkeypatch.setattr(_kept_heads, "acquire_lock", lambda *_: False)
+    monkeypatch.setattr(core, "write_atomic", the_other_finishes_first)
+
+    code, out = co.hook()
+
+    assert code == 0, out
+    assert _bundled(co.bundle) == {head}
+    assert co.states() == {head: "kept"}
+    assert co.list()["bundle"] == "kept-review-heads/heads.bundle"
+    assert "couldn't keep" not in out
+
+
+def _ended(pid: int, tries: int = 50) -> bool:
     """Whether the process is gone, given a moment for the system to reap it."""
-    for _ in range(50):
+    for _ in range(tries):
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
         time.sleep(0.1)
     return False
+
+
+def test_a_process_nobody_has_reaped_yet_counts_as_ended() -> None:
+    """A killed process keeps its ID until its parent reaps it. On a slow machine
+    that can outlast the wait, and the stalled-git test then failed with nothing
+    running."""
+    child = subprocess.Popen(["sleep", "60"])
+    try:
+        assert not _ended(child.pid, tries=1)
+        child.kill()
+        assert _ended(child.pid)
+    finally:
+        child.kill()
+        child.wait()
 
 
 def test_a_git_call_that_stalls_is_stopped_and_blocks_no_later_removal(
