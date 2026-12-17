@@ -15,8 +15,18 @@ Read what the user typed as part of the request.
 One command does the whole store, `wfctl store state`. It commits and pushes the
 session state of every worktree on this machine, not only this one. If
 `WFCTL_STATE_DIR` is set, or this branch's state dir is its own repository, it
-covers only that folder. If the user asks for only one worktree's state, tell
-them what it covers before you run it.
+covers only that folder. If you don't know whether either one applies, go by
+every worktree.
+
+Read what the user asked for before you run it:
+
+1. They asked for a backup and set no limit on it. Tell them what the store
+   covers, then run it without waiting for a reply.
+2. They asked for only one worktree's state, or some other part of it. Do not
+   run the store yet, because it would push more than they asked for. Explain
+   that wfctl can't store only that part, ask whether to store all of it, and
+   stop. Run the store only after the user says yes. wfctl's auto-approve isn't
+   that yes. Do not suggest another way to push only that part.
 
 Run nothing else that writes to the state repository. Do not run `git add`,
 `git commit`, or `git push` there yourself, because wfctl first checks whose
