@@ -405,3 +405,32 @@ def test_a_branch_state_dir_that_is_its_own_repository_keeps_the_reports(env: En
     assert stored.code == 1
     assert NOT_SENT in stored.lines
     assert not [f for f in git(env.branch_state, "ls-files").splitlines() if is_sensitive(f)]
+
+
+# --- the copy of a report kept before its format is corrected ---------------------------
+
+
+@pytest.mark.parametrize("link", [True, False], ids=["link", "no link"])
+def test_the_kept_copy_of_a_report_isnt_written_through_a_link(env: Env, link: bool) -> None:
+    """The copy went wherever a link at its name led. One that led to a file
+    not there yet, in the state dir, put the report where the next store pushed
+    it (C111)."""
+    env.handoff()
+    reports = env.review()
+    text = f"Reviewed: {git(env.repo, 'rev-parse', 'HEAD')[:7]}\n\n**Medium: a finding**\n\nVerdict: Request changes\n"
+    (reports / "s1.md").write_text(text)
+    notes, kept = env.branch_state / "notes.md", reports / "s1.before-format.md"
+    if link:
+        kept.symlink_to(notes)
+    (env.tmp / "table.json").write_text("[]")
+
+    recorded = run("review", "findings", "security", "--file", str(env.tmp / "table.json"))
+    stored = run("store", "state")
+
+    assert recorded.exit_code == 1 and "can't number" in recorded.output, recorded.output
+    assert stored.exit_code == 0, stored.output
+    files = files_at(env.remote)
+    assert f"{PROJECT}/{BRANCH}/session-summary.md" in files
+    assert f"{PROJECT}/{BRANCH}/notes.md" not in files
+    assert not notes.exists()
+    assert kept.is_file() and not kept.is_symlink() and kept.read_text() == text
