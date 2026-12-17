@@ -63,12 +63,12 @@ if TYPE_CHECKING:
         is_in_tree,
         is_main_checkout,
         is_moved_save,
-        parse_security_findings,
         security_findings_problems,
         is_own_spec_dir,
         main_checkout,
         moved_save_name,
         non_record_subtrees,
+        offline_git,
         base_copy_of,
         inherited_git_location,
         without_git_location,
@@ -92,6 +92,18 @@ if TYPE_CHECKING:
         unattributed_state_dir,
         uncommitted_records,
         worktree_branches,
+    )
+    from ._private import (
+        MARKS_FOLDER,
+        SYNC_FINDINGS_KEY,
+        PrivateFolderRefused,
+        checkout_id,
+        open_private_folder,
+        private_dir,
+        private_root,
+        record_checkout,
+        recorded_checkouts,
+        sync_findings_problems,
     )
 
 # Each public name, and the module and attribute it comes from.
@@ -132,7 +144,6 @@ _LAZY = {
     "claim_conflicts": ("._paths", "claim_conflicts"),
     "decided_on_this_branch": ("._paths", "decided_on_this_branch"),
     "declared_trunk": ("._paths", "declared_trunk"),
-    "parse_security_findings": ("._paths", "parse_security_findings"),
     "security_findings_problems": ("._paths", "security_findings_problems"),
     "declared_trunk_problems": ("._paths", "declared_trunk_problems"),
     "design_record_checks": ("._paths", "design_record_checks"),
@@ -149,6 +160,7 @@ _LAZY = {
     "main_checkout": ("._paths", "main_checkout"),
     "moved_save_name": ("._paths", "moved_save_name"),
     "non_record_subtrees": ("._paths", "non_record_subtrees"),
+    "offline_git": ("._paths", "offline_git"),
     "project_name": ("._paths", "project_name"),
     "project_state_dir": ("._paths", "project_state_dir"),
     "base_copy_of": ("._paths", "base_copy_of"),
@@ -172,6 +184,16 @@ _LAZY = {
     "unattributed_state_dir": ("._paths", "unattributed_state_dir"),
     "uncommitted_records": ("._paths", "uncommitted_records"),
     "worktree_branches": ("._paths", "worktree_branches"),
+    "PrivateFolderRefused": ("._private", "PrivateFolderRefused"),
+    "open_private_folder": ("._private", "open_private_folder"),
+    "private_dir": ("._private", "private_dir"),
+    "private_root": ("._private", "private_root"),
+    "MARKS_FOLDER": ("._private", "MARKS_FOLDER"),
+    "checkout_id": ("._private", "checkout_id"),
+    "record_checkout": ("._private", "record_checkout"),
+    "recorded_checkouts": ("._private", "recorded_checkouts"),
+    "SYNC_FINDINGS_KEY": ("._private", "SYNC_FINDINGS_KEY"),
+    "sync_findings_problems": ("._private", "sync_findings_problems"),
 }
 
 __all__ = [
@@ -212,7 +234,6 @@ __all__ = [
     "decided_on_this_branch",
     "declared_trunk",
     "declared_trunk_problems",
-    "parse_security_findings",
     "security_findings_problems",
     "design_record_checks",
     "design_record_checks_problems",
@@ -228,6 +249,7 @@ __all__ = [
     "main_checkout",
     "moved_save_name",
     "non_record_subtrees",
+    "offline_git",
     "project_name",
     "project_state_dir",
     "base_copy_of",
@@ -251,6 +273,16 @@ __all__ = [
     "unattributed_state_dir",
     "uncommitted_records",
     "worktree_branches",
+    "PrivateFolderRefused",
+    "open_private_folder",
+    "private_dir",
+    "private_root",
+    "MARKS_FOLDER",
+    "checkout_id",
+    "record_checkout",
+    "recorded_checkouts",
+    "SYNC_FINDINGS_KEY",
+    "sync_findings_problems",
 ]
 
 

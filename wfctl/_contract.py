@@ -464,7 +464,7 @@ def fixture_states() -> dict[str, FixtureRepo]:
     """
     import shutil
 
-    from wfctl import _design_exceptions
+    from wfctl import _design_exceptions, _review
     from wfctl.evidence import record_blocked
     from wfctl._stall import digest
 
@@ -538,10 +538,9 @@ def fixture_states() -> dict[str, FixtureRepo]:
         uncounted = build_fixture_repo("uncounted")
         states["uncounted"] = uncounted
         (uncounted.agent_dir / "mode.json").write_text(json.dumps({"auto_approve": True}))
-        (uncounted.agent_dir / "reviews").mkdir()
-        (uncounted.agent_dir / "reviews" / "sign-off.json").write_text(
-            json.dumps({"sha": "0" * 40, "rounds": {}})
-        )
+        sign_off = _review.sign_off_path(uncounted.agent_dir)
+        sign_off.parent.mkdir()
+        sign_off.write_text(json.dumps({"sha": "0" * 40, "rounds": {}}))
 
         return states
     except BaseException:

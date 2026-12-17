@@ -17,6 +17,7 @@ from tests.fixtures.measure import builders as b
 from wfctl import cli, install
 from wfctl.cli import app
 from wfctl.evidence._measure import _records as rec, _sources, _summary
+from tests.conftest import folders_of
 
 runner = CliRunner()
 
@@ -239,7 +240,7 @@ def test_a_run_takes_its_bundle_from_the_latest_install_before_it(
 ) -> None:
     """C22, C48. A reinstall partway through a branch changes the bundle."""
     b.write_run(tmp_path, "code", 1, head="f00", reviewers=[], started_at=at("12:00:00"), method=method)
-    records = [enrolled(), *_sources.run_records(tmp_path),
+    records = [enrolled(), *_sources.run_records(folders_of(tmp_path)),
                event("11:00:00", bundle="early"), event("13:00:00", bundle="late")]
 
     [run] = summarized(*records)["reviews"]

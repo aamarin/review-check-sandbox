@@ -1,12 +1,9 @@
 """Review records: which commits each review group has covered on a branch.
 
-Everything lives in the branch's state directory under `reviews/`, beside
-`verify.json`, so `wfctl store specs` never commits it and removing a worktree
-keeps it (`622-review-records-in-state-dir.md`):
-
-    reviews/<group>/last-reviewed.json     the group's last reviewed commit
-    reviews/<group>/runs/<NNN>/run.json    a run's expected reviewers and commits
-    reviews/<group>/runs/<NNN>/<id>.md     one report per reviewer
+The records live in the branch's state directory under `reviews/`, beside
+`verify.json`, so `wfctl store specs` never commits them and removing a
+worktree keeps them (`622-review-records-in-state-dir.md`). Every path there is
+built in `evidence/_folders.py`, which lists them.
 
 The round count is the one exception. `start` also writes one empty folder per
 round under `rounds/<group>/` in the state directory of the issue the branch
@@ -36,12 +33,26 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
-from typing import TypeGuard
+from typing import Literal, TypeGuard, TypeVar
 
 from wfctl import core, _review_config
 from wfctl.core import append_event, load_manifest, write_atomic
 from wfctl._review_config import Group, Reviewer
 from wfctl.evidence import _deliveries
+from wfctl.evidence._folders import (
+    ReviewFolders,
+    agent_sign_off_path,
+    first_sign_off_path,
+    groups_run,
+    last_reviewed_path,
+    report_name,
+    review_folders,
+    run_file_path,
+    run_numbers,
+    runs_dir,
+    sign_off_path,
+    start_lock_path,
+)
 from wfctl.evidence._brief import FILE as BRIEF_FILE
 from wfctl.evidence._brief import (
     Brief, EarlierRun, FindingReader, build_brief, is_commit_id, recorded_findings,
@@ -88,6 +99,18 @@ _EVERY_BRANCH = ("refs/heads/*", "refs/*")
 
 class ReviewError(Exception):
     """A question git or a record couldn't answer. The message names which."""
+
+
+class GitFailed(ReviewError):
+    """A git command that failed. The message holds git's own error, which can
+    hold a remote's address with its password, so a caller whose output reaches
+    agent logs prints `command`, the arguments wfctl gave git, instead."""
+
+    def __init__(self, command: tuple[str, ...], detail: str) -> None:
+        super().__init__(f"git {command[0]} failed: {detail}")
+        self.command = command
+        # Git says this when `core.offline_git` stopped a download.
+        self.needs_download = bool(re.search(r"^fatal: transport '.*' not allowed$", detail, re.M))
 
 
 class NoTrunk(ReviewError):
@@ -313,7 +336,7 @@ def _git(
     )
     if r.returncode not in answers:
         detail = r.stderr.strip() or f"exit {r.returncode}"
-        raise ReviewError(f"git {args[0]} failed: {detail}")
+        raise GitFailed(args, detail)
     return r
 
 
@@ -692,12 +715,38 @@ def trunk_rounds(
 
 
 @dataclass(frozen=True)
-class TrunkSecurityFindings:
-    """Whether the trunk allows filing a security finding, and why not when it
-    doesn't."""
+class TrunkSetting:
+    """A key only the trunk can turn on, with what to say when the checkout
+    can't be trusted to name the trunk. Each key has its own words, so a line
+    about syncing reports never tells the user to file a finding."""
 
-    allowed: bool
-    reason: str | None
+    key: str
+    detached: str
+    elsewhere: str
+
+
+FILE_FINDINGS = TrunkSetting(
+    core.SECURITY_FINDINGS_KEY,
+    "HEAD is detached; check out a branch to file a security finding",
+    "file security findings from another branch",
+)
+SYNC_FINDINGS = TrunkSetting(
+    core.SYNC_FINDINGS_KEY,
+    "HEAD is detached; check out a branch to sync review reports",
+    "sync review reports from another branch",
+)
+
+
+@dataclass(frozen=True)
+class TrunkAnswer:
+    """What the trunk says about a setting. `reason` says why it isn't on."""
+
+    state: Literal["on", "off", "invalid", "unreadable"]
+    reason: str | None = None
+
+    @property
+    def allowed(self) -> bool:
+        return self.state == "on"
 
 
 NO_DEFAULT_BRANCH = (
@@ -708,20 +757,25 @@ NARROW_FETCH = (
     "origin doesn't fetch every branch, so its default branch can't be trusted; "
     "run git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' and git fetch"
 )
-DETACHED = "HEAD is detached; check out a branch to file a security finding"
 
 
-def trunk_security_findings(
-    repo_root: Path, timeout: float | None = None,
-) -> TrunkSecurityFindings:
-    """`file_security_findings` from `wfctl.json` on the trunk, never the branch.
+def trunk_security_findings(repo_root: Path, timeout: float | None = None) -> TrunkAnswer:
+    """Whether the trunk allows filing a security finding on the tracker
+    (`security-findings-filing-opt-in`)."""
+    return trunk_allows(repo_root, FILE_FINDINGS, timeout)
+
+
+def trunk_allows(
+    repo_root: Path, setting: TrunkSetting, timeout: float | None = None,
+) -> TrunkAnswer:
+    """`setting` from `wfctl.json` on the trunk, never the branch.
 
     The agent can edit the branch's copy, so a setting read there is one the
     agent could turn on for itself (`security-findings-filing-opt-in`, E1).
-    Only `true` allows filing. A missing key or file, `false`, any other value,
-    and a file that can't be read all refuse.
+    Only `true` is on. A missing key or file and `false` are off, any other
+    value is invalid, and a file or a trunk wfctl can't read is unreadable.
 
-    It refuses when `review_trunk` has no `source`, unlike `trunk_rounds`,
+    It's unreadable when `review_trunk` has no `source`, unlike `trunk_rounds`,
     which falls back to a default. No source means the clone has no default
     branch on `origin`, or `origin` doesn't fetch every branch, so the trunk
     came from the working tree's resolution, and a branch can name its own
@@ -729,56 +783,105 @@ def trunk_security_findings(
     would be a guess. The two causes get their own message, since
     `set-head --auto` fixes only the first.
 
-    It refuses when the trunk is the branch checked out, and on a detached
+    It's never on when the trunk is the branch checked out, or on a detached
     HEAD, where there is no branch name to compare. Otherwise, `git remote
     set-head origin <branch>` after pushing the branch reads the branch's own
     setting (E4). The trunk's own checkout has the same shape, so it's refused
-    too. It also refuses when origin's default branch is the branch checked
+    too. It's also never on when origin's default branch is the branch checked
     out, whatever trunk that branch's `wfctl.json` declares: the agent wrote
     that file, so a `trunk` key there can name a local branch that turns the
     setting on, and the trunk check alone would pass. The branch comes from
     git, not `WFCTL_BRANCH`, because the agent sets that variable as easily as
     it runs `set-head`.
 
-    `NoTrunk`, `ReviewError`, and a git failure are refusals too, each with
-    its own message, since the caller has nothing better to do with them.
+    In those checkouts it's off unless the trunk's copy says `true`. A caller
+    that prints a line only when the setting can't be used then says nothing to
+    a user who never turned it on.
+
+    Nothing here uses the network. The store asks from a removal hook, and its
+    output ends up in agent logs, so it can't start a download that asks for a
+    login.
     """
+    with core.offline_git():
+        return _trunk_allows(repo_root, setting, timeout)
+
+
+def _trunk_allows(
+    repo_root: Path, setting: TrunkSetting, timeout: float | None,
+) -> TrunkAnswer:
     try:
-        branch = _git(repo_root, "branch", "--show-current", timeout=timeout).stdout.strip()
+        branch = _git(
+            repo_root, "branch", "--show-current", timeout=timeout,
+        ).stdout.strip()
         if not branch:
-            return TrunkSecurityFindings(False, DETACHED)
+            return _untrusted(repo_root, setting, setting.detached, timeout)
         found = review_trunk(repo_root, timeout, branch=branch)
         if found.source is None:
             fetches_all = _origin_fetches_every_branch(repo_root, timeout)[0]
-            return TrunkSecurityFindings(False, NO_DEFAULT_BRANCH if fetches_all else NARROW_FETCH)
+            return TrunkAnswer("unreadable", NO_DEFAULT_BRANCH if fetches_all else NARROW_FETCH)
         if found.name.removeprefix("origin/") == branch:
-            return TrunkSecurityFindings(
-                False,
-                f"the trunk, {branch}, is the branch checked out; "
-                "file security findings from another branch",
+            return _untrusted(
+                repo_root, setting,
+                f"the trunk, {branch}, is the branch checked out; {setting.elsewhere}", timeout,
             )
         if found.source.removeprefix("origin/") == branch:
-            return TrunkSecurityFindings(
-                False,
-                f"origin's default branch, {branch}, is the branch checked out; "
-                "file security findings from another branch",
+            return _untrusted(
+                repo_root, setting,
+                f"origin's default branch, {branch}, is the branch checked out; {setting.elsewhere}",
+                timeout,
             )
         short, _, data, reason = _trunk_config(repo_root, timeout, branch)
+    except GitFailed as e:
+        if e.needs_download:
+            return TrunkAnswer(
+                "unreadable",
+                f"this clone hasn't downloaded the trunk's {_review_config.CONFIG_PATH}, and wfctl "
+                f"doesn't download it here, so run {_in_the_project(e.command)}",
+            )
+        return _no_answer("failed", e.command)
+    except subprocess.TimeoutExpired as e:
+        command = tuple(a for a in e.cmd[1:] if a != "--no-replace-objects")
+        return _no_answer(f"took longer than {e.timeout:g}s", command)
     except (ReviewError, subprocess.SubprocessError, OSError) as e:
-        return TrunkSecurityFindings(False, str(e) or type(e).__name__)
-    key = core.SECURITY_FINDINGS_KEY
+        return TrunkAnswer("unreadable", str(e) or type(e).__name__)
+    key = setting.key
     if reason is not None:
-        return TrunkSecurityFindings(
-            False, f"can't read {_review_config.CONFIG_PATH} on {short} ({reason})",
+        return TrunkAnswer(
+            "unreadable", f"can't read {_review_config.CONFIG_PATH} on {short} ({reason})",
         )
-    if data is None or key not in data:
-        return TrunkSecurityFindings(False, f"{key} isn't true on {short}")
-    value, problem = core.parse_security_findings(data[key])
-    if problem is not None:
-        return TrunkSecurityFindings(False, f"{key} on {short} must be true or false")
-    if not value:
-        return TrunkSecurityFindings(False, f"{key} isn't true on {short}")
-    return TrunkSecurityFindings(True, None)
+    value = False if data is None else data.get(key, False)
+    if not isinstance(value, bool):
+        return TrunkAnswer("invalid", f"{key} on {short} must be true or false")
+    return TrunkAnswer("on") if value else TrunkAnswer("off", f"{key} isn't true on {short}")
+
+
+def _in_the_project(command: tuple[str, ...]) -> str:
+    """`command` as the user can paste it. A branch name can hold `$(...)`, so
+    each argument is quoted for the shell."""
+    return f"`git {shlex.join(command)}` in the project from your own terminal"
+
+
+def _no_answer(what: str, command: tuple[str, ...]) -> TrunkAnswer:
+    """The answer when a git call gave none. It names the call that failed, since
+    another one can succeed and show the user nothing."""
+    step = next((a for a in command if not a.startswith("-")), "command")
+    return TrunkAnswer(
+        "unreadable",
+        f"git couldn't read the trunk's {_review_config.CONFIG_PATH} (`git {step}` {what}). "
+        f"To look for the cause, run {_in_the_project(command)}",
+    )
+
+
+def _untrusted(
+    repo_root: Path, setting: TrunkSetting, reason: str, timeout: float | None,
+) -> TrunkAnswer:
+    """The answer for a checkout that can't be trusted to name the trunk."""
+    try:
+        data = _trunk_config(repo_root, timeout, None)[2]
+    except (ReviewError, subprocess.SubprocessError, OSError):
+        data = None
+    asked = data is not None and data.get(setting.key) is True
+    return TrunkAnswer("unreadable" if asked else "off", reason)
 
 
 @dataclass(frozen=True)
@@ -1097,10 +1200,6 @@ def _has_own_edits(
 # --- records ---------------------------------------------------------------------
 
 
-def group_dir(agent_dir: Path, group: str) -> Path:
-    return agent_dir / "reviews" / group
-
-
 def _read_json(path: Path) -> dict[str, object]:
     """A record wfctl wrote, or a `ReviewError` naming the file.
 
@@ -1119,7 +1218,7 @@ def _read_json(path: Path) -> dict[str, object]:
 
 def last_reviewed(agent_dir: Path, group: str) -> str | None:
     """The group's last reviewed commit, or None when no run has completed."""
-    path = group_dir(agent_dir, group) / "last-reviewed.json"
+    path = last_reviewed_path(agent_dir, group)
     if not path.exists():
         return None
     sha = _read_json(path).get("sha")
@@ -1130,9 +1229,21 @@ def last_reviewed(agent_dir: Path, group: str) -> str | None:
 
 @dataclass(frozen=True)
 class Run:
+    """One run's record, with the folders it was read with, so a reader of its
+    reports looks where `run.json` was found and can't name a second place."""
+
+    folders: ReviewFolders
+    group: str
     number: int
-    path: Path
     record: dict[str, object]
+
+    def find(self, name: str) -> Path | None:
+        """The run's report or built file called `name`, or None."""
+        return self.folders.find(self.group, self.number, name)
+
+    def new_file(self, name: str) -> Path:
+        """Where the run's report or built file called `name` is written."""
+        return self.folders.new_file(self.group, self.number, name)
 
     @property
     def head(self) -> str:
@@ -1142,23 +1253,6 @@ class Run:
     def reviewers(self) -> list[dict[str, str]]:
         found = self.record.get("reviewers")
         return [r for r in found if isinstance(r, dict)] if isinstance(found, list) else []
-
-
-def run_numbers(agent_dir: Path, group: str) -> list[int]:
-    """The numbers of `group`'s runs, lowest first.
-
-    A folder with no `run.json` is a start that was interrupted, or one still
-    writing, and isn't a run. `latest_run` and `runs_started` share this rule,
-    so the count and the next run number can't disagree about how many runs
-    there have been.
-    """
-    runs = group_dir(agent_dir, group) / "runs"
-    if not runs.is_dir():
-        return []
-    return sorted(
-        int(p.name) for p in runs.glob("[0-9][0-9][0-9]*")
-        if p.name.isdigit() and (p / "run.json").is_file()
-    )
 
 
 def runs_started(agent_dir: Path, group: str) -> int:
@@ -1214,7 +1308,7 @@ def _old_rounds(group: str) -> OldRounds | None:
         return None
     found = max(
         OldRounds(rounds_tallied(old, group), _tally_dir(old, group)),
-        OldRounds(runs_started(old, group), group_dir(old, group) / "runs"),
+        OldRounds(runs_started(old, group), runs_dir(old, group)),
         key=lambda rounds: rounds.count,
     )
     return found if found.count else None
@@ -1291,7 +1385,7 @@ def _tally_round(rounds_dir: Path, group: str, used: int) -> Path:
             continue
 
 
-def latest_run(agent_dir: Path, group: str) -> Run | None:
+def latest_run(folders: ReviewFolders, group: str) -> Run | None:
     """The highest-numbered run of `group`, or None when it has never started.
 
     `check` and `relay` act on this run only. An earlier run that never
@@ -1302,22 +1396,22 @@ def latest_run(agent_dir: Path, group: str) -> Run | None:
     writing, and is passed over. Read as the latest run, it would fail every
     `start`, `check` and `relay` on the group until someone deleted it.
     """
-    numbers = run_numbers(agent_dir, group)
-    return run_at(agent_dir, group, numbers[-1]) if numbers else None
+    numbers = run_numbers(folders.state, group)
+    return run_at(folders, group, numbers[-1]) if numbers else None
 
 
-def run_at(agent_dir: Path, group: str, number: int) -> Run | None:
+def run_at(folders: ReviewFolders, group: str, number: int) -> Run | None:
     """Run `number` of `group`, or None when it has no folder."""
-    if number not in run_numbers(agent_dir, group):
+    if number not in run_numbers(folders.state, group):
         return None
-    path = group_dir(agent_dir, group) / "runs" / f"{number:03d}"
-    record = _read_json(path / "run.json")
+    path = folders.run_file(group, number)
+    record = _read_json(path)
     if not isinstance(record.get("head"), str):
-        raise ReviewError(f"can't read {path / 'run.json'}: no head")
-    return Run(number, path, record)
+        raise ReviewError(f"can't read {path}: no head")
+    return Run(folders, group, number, record)
 
 
-def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
+def earlier_runs(folders: ReviewFolders, group: str) -> list[EarlierRun]:
     """Every run of `group` on this branch, lowest first, for the brief.
 
     Lenient where `latest_run` is strict. The brief refuses nothing
@@ -1327,10 +1421,9 @@ def earlier_runs(agent_dir: Path, group: str) -> list[EarlierRun]:
     the next run from it, and that refusal stays.
     """
     found: list[EarlierRun] = []
-    for number in run_numbers(agent_dir, group):
-        path = group_dir(agent_dir, group) / "runs" / f"{number:03d}" / "run.json"
+    for number in run_numbers(folders.state, group):
         try:
-            record = _read_json(path)
+            record = _read_json(folders.run_file(group, number))
         # Any failure, not a list of types. `_read_json` names the ones it
         # expects, and the parser raises others past its own limits.
         except Exception:
@@ -1409,10 +1502,9 @@ def reviewed_commits(agent_dir: Path, group: str) -> frozenset[str]:
     directory does, and the commits in between were reviewed by an earlier
     run.
     """
-    runs = group_dir(agent_dir, group) / "runs"
     found: set[str] = set()
-    for path in sorted(runs.glob("[0-9][0-9][0-9]*/run.json")) if runs.is_dir() else []:
-        record = _read_json(path)
+    for number in run_numbers(agent_dir, group):
+        record = _read_json(run_file_path(agent_dir, group, number))
         commits = record.get("commits")
         if record.get("completed_at") and isinstance(commits, list):
             found.update(c for c in commits if isinstance(c, str))
@@ -1521,9 +1613,9 @@ def _start_lock(agent_dir: Path, group: str) -> Iterator[None]:
     # still load where it is missing.
     import fcntl
 
-    folder = group_dir(agent_dir, group)
-    folder.mkdir(parents=True, exist_ok=True)
-    fd = os.open(folder / "start.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    path = start_lock_path(agent_dir, group)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -1559,7 +1651,7 @@ def _naming(branch: str | None) -> dict[str, str]:
 
 def start(
     repo_root: Path,
-    agent_dir: Path,
+    folders: ReviewFolders,
     group: Group,
     *,
     timeout: float | None = None,
@@ -1599,7 +1691,7 @@ def start(
     every branch on one issue, and in the branch's own run records. The larger
     count applies, so a rename can't lower it, and a branch whose runs were
     recorded before the tally existed keeps its count. A caller that passes no
-    `rounds_dir` counts in `agent_dir` alone.
+    `rounds_dir` counts in the state dir alone.
 
     When `branch` names an issue, the window also starts over at each delivery,
     and the rounds the user added to the open one raise the limit
@@ -1612,6 +1704,7 @@ def start(
     carries. The record keeps them, so a later override can't change what an
     earlier run says it ran.
     """
+    agent_dir = folders.state
     head = head_commit(repo_root, timeout)
     tally_dir = rounds_dir or agent_dir
     found = commit_range(
@@ -1632,6 +1725,10 @@ def start(
     reviewers, unavailable = _availability(
         group.reviewers, which or shutil.which, commands_ref,
     )
+    # Before the lock, whose file is in the state dir, and before the tally, so a
+    # refusal writes nothing and costs no round.
+    if found.commits:
+        _open_private(lambda: folders.open_runs(group.name))
     issue = _deliveries.issue_of(repo_root, branch, timeout=timeout) if rounds_dir else None
     with _start_lock(agent_dir, group.name), round_lock(agent_dir, tally_dir, issue):
         ledger = round_ledger(repo_root, branch, agent_dir, tally_dir, issue, timeout)
@@ -1684,24 +1781,25 @@ def start(
         tallied = _tally_round(tally_dir, group.name, stands.count)
         if delivery is not None and branch is not None:
             _deliveries.name_round(tallied, delivery, branch)
-        runs = group_dir(agent_dir, group.name) / "runs"
-        runs.mkdir(parents=True, exist_ok=True)
-        previous = latest_run(agent_dir, group.name)
+        # A latest record that can't be read stops the start here.
+        latest_run(folders, group.name)
         # Numbered past the old runs too. A stored measurement keeps a run by
         # its group and number, so a second `code/1` would replace the first.
         old = core.unattributed_state_dir()
         taken = run_numbers(old, group.name) if old else []
-        number = max([previous.number if previous else 0, *taken]) + 1
-        # `exist_ok=False` so two starts racing for one number can't share a folder.
+        number = max([folders.next_number(group.name), *(n + 1 for n in taken)])
+        # `exist_ok=False` so two starts racing for one number can't share a
+        # folder. The private one fails too, so a run never begins with reports
+        # in it.
         while True:
-            path = runs / f"{number:03d}"
             try:
-                path.mkdir()
+                folders.run_dir(group.name, number).mkdir(parents=True)
+                folders.report_dir(group.name, number).mkdir()
                 break
             except FileExistsError:
                 number += 1
         # Read before this run's `run.json` exists, so this run isn't among them.
-        earlier = _with_findings(earlier_runs(agent_dir, group.name), group.name, findings)
+        earlier = _with_findings(earlier_runs(folders, group.name), group.name, findings)
         brief = build_brief(
             group.name, branch, earlier, found.commits,
             _rewritten(repo_root, earlier, found.commits, head, timeout),
@@ -1734,16 +1832,17 @@ def start(
             # field naming a file that was never written (R-002).
             # UTF-8 with no newline translation, since those are the bytes
             # `brief.record()` hashes, and every brief carries a `·`.
-            write_atomic(path / BRIEF_FILE, brief.text, newline="", encoding="utf-8")
+            write_atomic(folders.new_file(group.name, number, BRIEF_FILE), brief.text, newline="", encoding="utf-8")
             record["brief"] = brief.record()
         if issue is not None and delivery is not None:
             # A file of its own, since `run.json` is read by older versions. It
             # goes first for the reason the brief does.
-            _deliveries.name_run(path, issue, delivery)
-        write_atomic(path / "run.json", json.dumps(record, indent=2) + "\n")
+            _deliveries.name_run(folders.delivery_file(group.name, number), issue, delivery)
+        write_atomic(folders.run_file(group.name, number), json.dumps(record, indent=2) + "\n")
     started = Started(
-        group.name, found.base, head, found.commits, Run(number, path, record),
-        tuple(reviewers), unavailable, rounds, limit, number_open, (), since, brief,
+        group.name, found.base, head, found.commits,
+        Run(folders, group.name, number, record), tuple(reviewers), unavailable,
+        rounds, limit, number_open, (), since, brief,
     )
     append_event(
         agent_dir, "review-start", group=group.name, run=number, head=head,
@@ -1865,8 +1964,8 @@ def judged_roster(run: Run) -> list[Entry]:
                 Entry(rid, model, False, f"unavailable: {r.get('reason', '')}", expected=False)
             )
             continue
-        path = run.path / f"{rid}.md"
-        if not REVIEWER_ID.fullmatch(rid) or not path.is_file():
+        path = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
+        if path is None:
             entries.append(Entry(rid, model, False, "no report"))
             continue
         try:
@@ -1883,7 +1982,7 @@ def judged_roster(run: Run) -> list[Entry]:
     return entries
 
 
-def check(agent_dir: Path, group: str) -> Checked:
+def check(folders: ReviewFolders, group: str) -> Checked:
     """Judge the latest run's reports and complete the run when every expected
     reviewer has a counted report.
 
@@ -1903,7 +2002,8 @@ def check(agent_dir: Path, group: str) -> Checked:
     contradict the record the next run starts from. The roster still shows the
     changed report, and `missing` counts it.
     """
-    run = latest_run(agent_dir, group)
+    agent_dir = folders.state
+    run = latest_run(folders, group)
     if run is None:
         raise NoRun(group)
     entries = judged_roster(run)
@@ -1915,20 +2015,16 @@ def check(agent_dir: Path, group: str) -> Checked:
         at = utc_now()
         record = {**run.record, "completed_at": at}
         write_atomic(
-            group_dir(agent_dir, group) / "last-reviewed.json",
+            last_reviewed_path(agent_dir, group),
             json.dumps({"sha": run.head, "run": run.number, "at": at}, indent=2) + "\n",
         )
-        write_atomic(run.path / "run.json", json.dumps(record, indent=2) + "\n")
+        write_atomic(folders.run_file(group, run.number), json.dumps(record, indent=2) + "\n")
         append_event(agent_dir, "review-complete", group=group, run=run.number, head=run.head)
-        run = Run(run.number, run.path, record)
+        run = replace(run, record=record)
     return Checked(group, run, tuple(entries), expected, complete)
 
 
 # --- sign-off and what is still unreviewed ---------------------------------------
-
-
-def sign_off_path(agent_dir: Path) -> Path:
-    return agent_dir / "reviews" / "sign-off.json"
 
 
 class EventNotSaved(Exception):
@@ -2060,11 +2156,10 @@ class RoundLedger:
     def runs_here(self, group: str, stands: _deliveries.Standing) -> int:
         """How many of the rounds `stands` counts this branch ran, from the round
         number in each of its runs. A run that names no round isn't counted."""
-        runs = group_dir(self.agent_dir, group) / "runs"
         numbers = []
         for run in run_numbers(self.agent_dir, group):
             try:
-                numbers.append(_read_json(runs / f"{run:03d}" / "run.json").get("round"))
+                numbers.append(_read_json(run_file_path(self.agent_dir, group, run)).get("round"))
             except ReviewError:
                 continue
         return sum(1 for n in numbers if _is_count(n) and stands.start < n <= stands.count)
@@ -2223,9 +2318,8 @@ def round_counts(agent_dir: Path, rounds_dir: Path | None = None) -> dict[str, i
     tally_dir = rounds_dir or agent_dir
     old = [d] if (d := core.unattributed_state_dir()) else []
     groups: set[str] = set()
-    for reviews in (d / "reviews" for d in (agent_dir, *old)):
-        if reviews.is_dir():
-            groups.update(p.name for p in reviews.iterdir() if (p / "runs").is_dir())
+    for d in (agent_dir, *old):
+        groups.update(groups_run(d))
     for tallies in (d / "rounds" for d in (tally_dir, *old)):
         if tallies.is_dir():
             groups.update(p.name for p in tallies.iterdir() if p.is_dir())
@@ -2332,10 +2426,6 @@ def rounds_in_window(
     return _in_window(used, signed_off_rounds(agent_dir, branch_id), group)
 
 
-def first_sign_off_path(agent_dir: Path) -> Path:
-    return agent_dir / "reviews" / "first-sign-off.json"
-
-
 def first_sign_off(agent_dir: Path, sha: str, group: str, *, branch: str | None = None) -> None:
     """Record a person's sign-off of the first group alone through `sha`,
     replacing any earlier one.
@@ -2412,7 +2502,7 @@ def is_security_group(group: Group) -> bool:
 
 
 def last_run_blocker(
-    agent_dir: Path, group: Group, branch_id: str | None, rounds_dir: Path | None = None,
+    folders: ReviewFolders, group: Group, branch_id: str | None, rounds_dir: Path | None = None,
 ) -> Blocker | None:
     """The first blocker in the latest completed run of `group` since the
     person's latest sign-off, or None.
@@ -2437,22 +2527,20 @@ def last_run_blocker(
     branch started in the meantime makes the window reach one run further
     back, which can only find a blocker the person already saw.
     """
-    numbers = run_numbers(agent_dir, group.name)
-    window = rounds_in_window(agent_dir, group.name, branch_id, rounds_dir)
-    runs = group_dir(agent_dir, group.name) / "runs"
+    numbers = run_numbers(folders.state, group.name)
+    window = rounds_in_window(folders.state, group.name, branch_id, rounds_dir)
     security = is_security_group(group)
     for number in reversed(numbers[max(0, len(numbers) - window):] if window else []):
-        path = runs / f"{number:03d}"
-        record = _read_json(path / "run.json")
+        record = _read_json(folders.run_file(group.name, number))
         if not record.get("completed_at"):
             continue
-        run = Run(number, path, record)
+        run = Run(folders, group.name, number, record)
         for reviewer in run.reviewers:
             if reviewer.get("state") == "unavailable":
                 continue
             rid = str(reviewer.get("id", ""))
-            report = path / f"{rid}.md"
-            if not REVIEWER_ID.fullmatch(rid) or not report.is_file():
+            report = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
+            if report is None:
                 return Blocker(number, rid, f"no report that counts: no {rid}.md", counted=False)
             text = report.read_text(errors="replace")
             reason = judge(text, run.head)
@@ -2468,10 +2556,6 @@ def last_run_blocker(
                 return Blocker(number, rid, "Verdict: Request changes")
         return None
     return None
-
-
-def agent_sign_off_path(agent_dir: Path) -> Path:
-    return agent_dir / "reviews" / "agent-sign-off.json"
 
 
 @dataclass(frozen=True)
@@ -2828,6 +2912,7 @@ def pending_at_head(
                 error=None, remedy=None, first=first,
             )
         own_id = core.branch_id(repo_root, branch, timeout)
+        folders = review_folders(repo_root, branch, agent_dir, timeout)
         stands = _at_cap(repo_root, branch, agent_dir, pending, head, timeout)
         cap, capped, past_a_rename = stands.cap, stands.groups, stands.past_a_rename
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
@@ -2840,7 +2925,7 @@ def pending_at_head(
         )
         may_sign = (
             bool(capped) and cap is not None and not past_a_rename and not elsewhere
-            and agent_may_sign(agent_dir, groups, pending, own_id, cap, rounds_dir)
+            and agent_may_sign(folders, groups, pending, own_id, cap, rounds_dir)
         )
         # A capped group never runs again, so another group's round can't
         # clear its blocker, replace its old rounds, or bring its reports to this
@@ -2849,7 +2934,7 @@ def pending_at_head(
             bool(capped) and cap is not None and not past_a_rename
             and agent_sign_off_open(agent_dir, own_id) and not elsewhere
             and not any(old_rounds_reach_cap(agent_dir, g, own_id, cap) for g in capped)
-            and not _capped_blocker(agent_dir, groups, capped, own_id, rounds_dir)
+            and not _capped_blocker(folders, groups, capped, own_id, rounds_dir)
         )
         if may_sign and cap is not None and set(pending) <= set(capped):
             # The command recounts from the review notes too, and status
@@ -2894,7 +2979,7 @@ def pending_at_head(
 
 
 def _capped_blocker(
-    agent_dir: Path, groups: Sequence[Group], capped: Collection[str],
+    folders: ReviewFolders, groups: Sequence[Group], capped: Collection[str],
     branch_id: str | None, rounds_dir: Path,
 ) -> bool:
     """Whether a capped group's last run stops the agent's sign-off. A run
@@ -2902,7 +2987,7 @@ def _capped_blocker(
     status asks the user instead of reporting an error."""
     try:
         return any(
-            last_run_blocker(agent_dir, g, branch_id, rounds_dir)
+            last_run_blocker(folders, g, branch_id, rounds_dir)
             for g in groups if g.name in capped
         )
     except ReviewError:
@@ -2910,7 +2995,7 @@ def _capped_blocker(
 
 
 def agent_may_sign(
-    agent_dir: Path, groups: Sequence[Group], owing: Collection[str],
+    folders: ReviewFolders, groups: Sequence[Group], owing: Collection[str],
     branch_id: str | None, cap: int, rounds_dir: Path | None = None,
 ) -> bool:
     """Whether the agent's sign-off would get past the refusals that read only
@@ -2932,17 +3017,17 @@ def agent_may_sign(
     sign-off and the command's don't. The two differ only after an agent
     sign-off since the user's last one, which this refuses first.
     """
-    if not agent_sign_off_open(agent_dir, branch_id):
+    if not agent_sign_off_open(folders.state, branch_id):
         return False
     try:
         for name in owing:
-            if old_rounds_reach_cap(agent_dir, name, branch_id, cap):
+            if old_rounds_reach_cap(folders.state, name, branch_id, cap):
                 return False
-            latest = latest_run(agent_dir, name)
+            latest = latest_run(folders, name)
             if latest is not None and not latest.record.get("completed_at"):
                 return False
         if any(
-            last_run_blocker(agent_dir, g, branch_id, rounds_dir) is not None for g in groups
+            last_run_blocker(folders, g, branch_id, rounds_dir) is not None for g in groups
         ):
             return False
     except ReviewError:
@@ -3120,8 +3205,39 @@ def roster_lines(entries: Sequence[Entry]) -> list[str]:
 # --- relay -----------------------------------------------------------------------
 
 
+_T = TypeVar("_T")
+
+
+def _open_private(open_folder: Callable[[], _T]) -> _T:
+    """Open a private folder, with a refusal or a failed write as the
+    `ReviewError` every review command already prints."""
+    try:
+        return open_folder()
+    except core.PrivateFolderRefused as e:
+        raise ReviewError(f"{e}\n  {e.hint}") from e
+    except OSError as e:
+        raise ReviewError(f"can't write to the private folder for review reports: {e}") from e
+
+
+def hold(folders: ReviewFolders, title: str, details: str) -> Path:
+    """Save a security finding the project doesn't let wfctl file, and return
+    its path."""
+    title = " ".join(title.split())
+    if not title:
+        raise ReviewError("a held finding needs a --title")
+    if not details.strip():
+        raise ReviewError("a held finding needs its details on standard input")
+    path = _open_private(folders.new_held_file)
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # Fails if the file exists, and nobody else can read it at any moment.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(f"# {title}\n\nHeld: {at}\n\n{details.rstrip()}\n")
+    return path
+
+
 def relay(
-    agent_dir: Path,
+    folders: ReviewFolders,
     groups: Sequence[Group],
     reviewer: str,
     reason: str,
@@ -3167,17 +3283,17 @@ def relay(
     group = matched[0] if matched else None
     if group is None or not REVIEWER_ID.fullmatch(reviewer):
         raise RelayRefused(f"{reviewer} isn't a reviewer in any review group")
-    run = latest_run(agent_dir, group.name)
+    run = latest_run(folders, group.name)
     if run is None:
         raise NoRun(group.name)
     listed = {str(r.get("id")) for r in run.reviewers if r.get("state") == "expected"}
     if reviewer not in listed:
         raise RelayRefused(f"{reviewer} isn't a reviewer in {group.name} run {run.number:03d}")
-    path = run.path / f"{reviewer}.md"
-    if path.exists():
+    if run.find(report_name(reviewer)) is not None:
         raise RelayRefused(f"{reviewer} already has a report in run {run.number:03d}")
-    write_atomic(path, f"{_RELAYED}{reason}\nRelayed-at: {utc_now()}\n\n{text}")
+    _open_private(lambda: folders.open_reports(group.name, run.number))
+    write_atomic(run.new_file(report_name(reviewer)), f"{_RELAYED}{reason}\nRelayed-at: {utc_now()}\n\n{text}")
     append_event(
-        agent_dir, "review-relay", group=group.name, run=run.number, id=reviewer, reason=reason,
+        folders.state, "review-relay", group=group.name, run=run.number, id=reviewer, reason=reason,
     )
     return reason

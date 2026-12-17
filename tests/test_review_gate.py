@@ -25,6 +25,7 @@ from wfctl import _review, _review_config, _review_gate
 from wfctl.cli import app
 from wfctl.guard import _hook
 from wfctl.core._paths import resolve_agent_dir
+from wfctl.evidence import review_folders
 
 from tests.conftest import BRANCH_ID, git_repo, give_id
 
@@ -106,14 +107,14 @@ class Repos:
         for group in groups:
             if only is not None and group.name != only:
                 continue
-            started = _review.start(root, agent_dir, group, cap=9)
+            started = _review.start(root, review_folders(root, branch, agent_dir), group, cap=9)
             if started.run is None:
                 continue
             for rid in started.expected:
-                (started.run.path / f"{rid}.md").write_text(
+                started.run.new_file(f"{rid}.md").write_text(
                     f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
                 )
-            assert _review.check(agent_dir, group.name).complete
+            assert _review.check(review_folders(root, branch, agent_dir), group.name).complete
 
 
 @pytest.fixture
@@ -3165,6 +3166,27 @@ def test_a_plain_spelling_passes_in_a_mode_that_asks(prompted_repo, mode: str) -
     """The modes where Claude Code stops at an `ask` rule, so the prompt is
     still what stands between the agent and the command."""
     assert prompted_repo.run("wfctl arch accept s", mode=mode) == (0, "")
+
+
+@pytest.mark.parametrize("command", [
+    "wfctl arch accept a b --yes",
+    "wfctl arch accept --yes",
+])
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto"])
+def test_several_names_and_yes_reach_the_prompt_only_in_a_mode_that_asks(
+    prompted_repo, command: str, mode: str,
+) -> None:
+    """#756. The user approves every named record at one prompt, so the guard
+    has to let the longer form through where Claude Code asks. `--yes` is a word
+    the agent can type, so it changes nothing in auto mode, where nobody is
+    asked."""
+    code, err = prompted_repo.run(command, mode=mode)
+
+    if mode == "auto":
+        assert code == 2
+        assert err.splitlines()[0] == _PERSON_ONLY.format("arch accept")
+    else:
+        assert (code, err) == (0, "")
 
 
 @pytest.mark.parametrize("mode", ["auto", "default", "acceptEdits", "bypassPermissions", None])

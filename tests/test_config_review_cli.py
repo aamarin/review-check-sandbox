@@ -767,3 +767,22 @@ def test_show_origin_keeps_the_model_of_a_dropped_agent(repo: Path, tmp_path: Pa
     result = config("security", "--show-origin")
 
     assert "count 0 (branch)  model sonnet (clone)" in result.output
+
+
+# --- sync_security_findings ----------------------------------------------------
+
+
+@pytest.mark.parametrize(("value", "reported"), [
+    ("yes", True), (1, True), (True, False), (False, False), (None, False),
+])
+def test_check_config_reports_a_sync_setting_that_isnt_a_boolean(
+    repo: Path, value: object, reported: bool,
+) -> None:
+    """A `"yes"` the maintainer meant as on reads as off, so the reports stay
+    local and nothing says why until someone checks (#1175, C24)."""
+    data = {} if value is None else {"sync_security_findings": value}
+    (repo / "wfctl.json").write_text(json.dumps(data))
+
+    out = run("check", "config").output
+
+    assert ("sync_security_findings must be true or false" in out) is reported

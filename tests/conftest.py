@@ -4,7 +4,9 @@ import json
 import os
 import subprocess
 import types
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +16,8 @@ from wfctl._evidence import _REQUIRED_PLAN_SECTIONS, _REQUIRED_SPEC_SECTIONS
 from wfctl.core import resolve_agent_dir, resolve_branch
 from wfctl.core._paths import spec_scan
 from wfctl._plan_review import REPORT_NAME, identity
+from wfctl.core import private_root
+from wfctl.evidence import ReviewFolders
 
 if TYPE_CHECKING:
     from wfctl._pipeline import PipelineReport
@@ -41,6 +45,16 @@ os.environ["NO_COLOR"] = "1"
 # asserting on a line styled bold or dim, while the green `✓` lines NO_COLOR
 # already handled kept passing. Popping it is what makes the two agree.
 os.environ.pop("FORCE_COLOR", None)
+
+
+@contextmanager
+def as_another_program() -> Iterator[None]:
+    """Run git as another program on the machine would, from a step that runs in
+    the middle of a store. The store keeps its own process offline, and a git
+    call a test makes there would inherit that."""
+    with pytest.MonkeyPatch.context() as patched:
+        patched.delenv("GIT_ALLOW_PROTOCOL", raising=False)
+        yield
 
 
 def init_git(path: Path) -> Path:
@@ -192,6 +206,16 @@ def pre_opened(repo_root: Path, agent_dir: Path) -> None:
     })
 
 
+def folders_of(state: Path) -> ReviewFolders:
+    """Review folders for `state`, for a test that has no checkout to ask.
+
+    The private folder takes its last two names from the state dir, as the real
+    one does, so for a state dir wfctl resolved itself this is the folder the
+    code under test reads. With a state dir the test pinned it isn't, and a test
+    that also runs the CLI uses `review_folders`."""
+    return ReviewFolders(state, private_root() / state.parent.name / state.name)
+
+
 def init_release_repo(path: Path, version: str) -> Path:
     """A repository on `main` at `version`, with a bare `origin` it has pushed to.
 
@@ -333,6 +357,27 @@ def _no_real_state_repo(
         )
 
     monkeypatch.setattr("wfctl.session._state_store.check_repo", refuse_unless_under_tmp)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_private_folder(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point `XDG_STATE_HOME` at a folder of this test's own, outside its
+    `tmp_path`.
+
+    Review reports go to `$XDG_STATE_HOME/wfctl-private`, and pinning
+    `WFCTL_STATE_DIR` doesn't move that folder. Without this, a test that pins
+    the state dir and runs a review would write its reports beside the
+    developer's real ones. It also keeps a test that pins nothing away from the
+    real state repository, before `check_repo` has to refuse.
+
+    Outside `tmp_path`, because many fixtures make `tmp_path` a git repository,
+    and wfctl refuses a private folder inside one that tracks it. Only the name
+    is set. Nothing is created until a test writes there.
+    """
+    home = tmp_path_factory.getbasetemp() / "state-homes" / uuid.uuid4().hex
+    monkeypatch.setenv("XDG_STATE_HOME", str(home))
 
 
 @pytest.fixture(autouse=True)

@@ -12,7 +12,7 @@ import re
 import shlex
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import dropwhile, takewhile
 from pathlib import Path
 from typing import Literal
@@ -515,7 +515,7 @@ def validate(
                     f"drawing {drawing.link} changed since it was accepted — look at it, "
                     # Quoted and after `--`, since a person pastes this line and
                     # a slug is a file name, which can hold a space or start with `-`.
-                    f'then run wfctl arch accept --agreed "<where>" -- '
+                    "then run wfctl arch accept --yes -- "
                     f"{shlex.quote(record.slug)}",
                 ))
 
@@ -985,10 +985,10 @@ def _sign_off_note(record: Record) -> str:
 def drawing_fingerprints(record: Record) -> str:
     """The SVG fingerprints an accept would sign off for `record` right now.
 
-    The same text the `Log` line carries after the citation. `wfctl arch
-    agent-accept` reads it once with its checks and again before the write,
-    and refuses when the two differ, so a drawing edited in between isn't
-    signed off.
+    The same text the `Log` line carries after the citation. Both accept
+    commands read it once with their checks and again before the write, and
+    refuse when the two differ, so a drawing edited in between isn't signed
+    off.
     """
     return _sign_off_note(record)
 
@@ -1718,6 +1718,15 @@ REDRAWN_LINE = re.compile(
 )
 
 
+class RecordChanged(ValueError):
+    """The record or one of its drawings isn't what the caller checked.
+
+    A `ValueError`, so a caller that handles every refusal the same way still
+    does. Its own class, so `wfctl arch accept` can tell the user that the
+    record changed, rather than that it couldn't be written.
+    """
+
+
 def _refuse_if_changed(record: Record, lines: list[str], expect: str | None) -> None:
     """Raise when `expect` is given and the file no longer reads exactly that.
 
@@ -1725,7 +1734,23 @@ def _refuse_if_changed(record: Record, lines: list[str], expect: str | None) -> 
     this comparison and the text that goes in force.
     """
     if expect is not None and "".join(lines) != expect:
-        raise ValueError(f"{record.path}: changed while wfctl was checking it, so nothing was written")
+        raise RecordChanged(f"{record.path}: changed while wfctl was checking it, so nothing was written")
+
+
+def _drawings_as_checked(record: Record, expect: str | None) -> str:
+    """The fingerprints to sign off, refused when `expect` names others.
+
+    Read once, so the value compared is the value that goes on the `Log` line.
+    `accept` and `redraw` call it before their other checks. A drawing removed
+    or put back since the caller's check fails one of those too, and the reason
+    would then be something other than the change.
+    """
+    drawings = drawing_fingerprints(record)
+    if expect is not None and drawings != expect:
+        raise RecordChanged(
+            f"{record.path}: a drawing changed while wfctl was checking it, so nothing was written"
+        )
+    return drawings
 
 
 def _read_lines(record: Record) -> list[str]:
@@ -1909,6 +1934,23 @@ def supersede(record: Record, date: str, reason: str) -> str:
     statuses may be superseded is a question nothing has yet had to answer.
     """
     return _set_status(record, "superseded", date, reason)
+
+
+def as_superseded(record: Record, date: str, reason: str) -> Record:
+    """`record` as `supersede` would leave it, with nothing written.
+
+    For an accept of several records, which checks them all before it writes
+    any. A later check has to see what an earlier record's accept would do to
+    this one. It carries the `Log` line too, since `predecessor_outcome` takes
+    the successor's name from it. The body's own `status` line isn't changed,
+    because every reader takes the status from the field.
+
+    Raises where `_append_log` does. `predecessor_outcome` refuses both of those
+    cases first, so a record it says to mark never raises here.
+    """
+    lines = record.body.splitlines(keepends=True)
+    _append_log(lines, date, "superseded", reason)
+    return replace(record, status="superseded", body="".join(lines))
 
 
 def acceptable(record: Record, records: list[Record] | None = None) -> bool:
@@ -2309,13 +2351,16 @@ def _starts_threat_model(lines: list[str]) -> bool:
     return _spells_threat_model(text)
 
 
-def accept(record: Record, date: str, citation: str, *, expect: str | None = None) -> str:
+def accept(
+    record: Record, date: str, citation: str, *,
+    expect: str | None = None, expect_drawings: str | None = None,
+) -> str:
     """Mark `record` accepted: change `status`, append one `Log` line.
 
     The transition `a-human-accepts-a-decision` gives a human. wfctl performs it
-    and records where the agreement happened; it never decides that one did.
-    `citation` is written into the log and never read back — whether it is true
-    has no objective test, and the record says so rather than implying a check.
+    and records how the agreement was given. It never decides that one was.
+    `citation` is the caller's wording for that, such as `approved at the
+    permission prompt`, and it's written into the log as it is.
 
     Only `proposed` promotes. Refusing an already-accepted record is the guard
     `supersede` does not carry, and it is not symmetry for its own sake: a second
@@ -2343,7 +2388,12 @@ def accept(record: Record, date: str, citation: str, *, expect: str | None = Non
     this branch in the normal case; it exists for the caller that is not the
     CLI, which is every reason this guard needs to live here rather than only
     at the console.
+
+    `expect` and `expect_drawings` are the file's text and
+    `drawing_fingerprints` as the caller checked them. When given, the accept
+    raises `RecordChanged` unless both still match.
     """
+    drawings = _drawings_as_checked(record, expect_drawings)
     if record.status != "proposed" and not needs_reaccept(record):
         raise ValueError(record.status)
     blockers = accept_problems(record)
@@ -2351,10 +2401,13 @@ def accept(record: Record, date: str, citation: str, *, expect: str | None = Non
         raise ValueError("; ".join(blockers))
     # The fingerprint goes on the line the agreement is recorded on, since it
     # says which version of the drawing that agreement covers (FR-020).
-    return _set_status(record, IN_FORCE, date, citation + _sign_off_note(record), expect=expect)
+    return _set_status(record, IN_FORCE, date, citation + drawings, expect=expect)
 
 
-def redraw(record: Record, date: str, citation: str, *, expect: str | None = None) -> str:
+def redraw(
+    record: Record, date: str, citation: str, *,
+    expect: str | None = None, expect_drawings: str | None = None,
+) -> str:
     """Sign off an accepted record's changed drawing with one `redrawn` Log line.
 
     The status stays `accepted`, and `accepted_on` keeps the original date,
@@ -2365,8 +2418,10 @@ def redraw(record: Record, date: str, citation: str, *, expect: str | None = Non
     Raises, writing nothing, when the record isn't accepted, when any
     acceptance check fails, or when every SVG already matches its fingerprint.
     Every check reruns because a layout fix could drop what acceptance required,
-    such as a sequence drawing's failing step.
+    such as a sequence drawing's failing step. `expect` and `expect_drawings`
+    are `accept`'s.
     """
+    drawings = _drawings_as_checked(record, expect_drawings)
     if record.status != IN_FORCE:
         raise ValueError(record.status)
     blockers = accept_problems(record)
@@ -2377,7 +2432,7 @@ def redraw(record: Record, date: str, citation: str, *, expect: str | None = Non
     lines = _read_lines(record)
     _refuse_if_changed(record, lines, expect)
     try:
-        entry = _append_log(lines, date, REDRAWN, citation + _sign_off_note(record))
+        entry = _append_log(lines, date, REDRAWN, citation + drawings)
     except ValueError as e:
         raise ValueError(f"{record.path}: {e}") from None
     write_atomic(record.path, "".join(lines), newline="")

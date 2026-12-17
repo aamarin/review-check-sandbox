@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from tests.conftest import folders_of
 from tests.test_review import commit, git
 from wfctl import _evidence, _review, _review_config
 from wfctl.core import _paths
@@ -451,7 +452,7 @@ def test_two_branches_starting_at_once_get_one_last_round_between_them(
         here = shared.paths[worktree]
         try:
             started = _review.start(
-                here, _paths.resolve_agent_dir(here, branch), group, branch=branch, cap=4,
+                here, folders_of(_paths.resolve_agent_dir(here, branch)), group, branch=branch, cap=4,
                 rounds_dir=_paths.resolve_round_dir(here, branch),
             )
             said.append(f"round {started.rounds + 1}")

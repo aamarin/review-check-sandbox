@@ -50,6 +50,9 @@ _REVIEWER_KEYS = ("name", "count")
 # a trailing newline. A model name follows the same rule, since `review start`
 # prints it in lines the panel skill reads one at a time.
 PLAIN_NAME = re.compile(r"[a-z][a-z0-9-]*")
+# Folders wfctl has of its own beside or above a group's. The store finds a
+# report's branch by these names, so a group can't take one.
+_RESERVED_NAMES = ("reviews", "held-findings")
 # A skill is named the way an agent loads one, optionally after a plugin name,
 # such as `agent-skills:review`. A path is never a skill name.
 _SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)?")
@@ -151,6 +154,9 @@ def parse(text: str | None, *, rounds: bool = True) -> tuple[list[Group], list[s
                 f"review group {name!r}: a name is lowercase letters, digits and "
                 "hyphens, starting with a letter"
             )
+            continue
+        if name in _RESERVED_NAMES:
+            problems.append(f"review group '{name}': wfctl uses that name for a folder of its own")
             continue
         if name in declared:
             problems.append(f"review group '{name}' is listed twice")

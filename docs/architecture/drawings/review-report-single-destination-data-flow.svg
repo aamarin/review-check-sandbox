@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 690" width="1020" height="690" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .head-red { fill: #cf222e; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    .threat-caught { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    .threat-accepted { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; stroke-dasharray: 3 2; }
+    .threat-let-through { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    .threat-code { fill: #1f2328; font-weight: 600; font-size: 10px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge { stroke: #ff7b72; }
+      .refused-label, .head-red { fill: #ff7b72; }
+      .threat-caught { fill: #04260f; stroke: #3fb950; }
+      .threat-accepted { fill: #2e2205; stroke: #d29922; }
+      .threat-let-through { fill: #0c2d6b; stroke: #58a6ff; }
+      .threat-code { fill: #e6edf3; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1020" height="690" rx="8" class="bg"/>
+
+  <rect x="20" y="30" width="230" height="540" class="group"/>
+  <text x="30" y="50" class="name">agent and reviewers</text>
+  <rect x="390" y="30" width="270" height="540" class="group"/>
+  <text x="400" y="50" class="name">wfctl</text>
+  <rect x="770" y="30" width="230" height="610" class="group"/>
+  <text x="780" y="50" class="name">outside wfctl</text>
+  <rect x="35" y="70" width="200" height="46" rx="6" class="box"/>
+  <text x="135" y="97" text-anchor="middle" class="label">branch's wfctl.json</text>
+  <rect x="35" y="180" width="200" height="46" rx="6" class="box"/>
+  <text x="135" y="198.5" text-anchor="middle" class="label">review reports<tspan x="135" dy="1.3em">and held findings</tspan></text>
+  <rect x="35" y="310" width="200" height="46" rx="6" class="box"/>
+  <text x="135" y="337" text-anchor="middle" class="label">private folder</text>
+  <rect x="35" y="500" width="200" height="46" rx="6" class="box"/>
+  <text x="135" y="527" text-anchor="middle" class="label">the rest of the state</text>
+  <rect x="405" y="70" width="240" height="46" rx="6" class="box"/>
+  <text x="525" y="88.5" text-anchor="middle" class="label">reads the setting<tspan x="525" dy="1.3em">from the trunk</tspan></text>
+  <rect x="405" y="180" width="240" height="46" rx="6" class="box"/>
+  <text x="525" y="198.5" text-anchor="middle" class="label">asks GitHub about<tspan x="525" dy="1.3em">the one push address</tspan></text>
+  <rect x="405" y="310" width="240" height="46" rx="6" class="box"/>
+  <text x="525" y="328.5" text-anchor="middle" class="label">copies this project's reports<tspan x="525" dy="1.3em">and pushes them</tspan></text>
+  <rect x="405" y="400" width="240" height="46" rx="6" class="box"/>
+  <text x="525" y="427" text-anchor="middle" class="label">reports stay on the machine</text>
+  <rect x="405" y="500" width="240" height="46" rx="6" class="box"/>
+  <text x="525" y="518.5" text-anchor="middle" class="label">commits and pushes<tspan x="525" dy="1.3em">the rest of the state</tspan></text>
+  <rect x="785" y="70" width="200" height="46" rx="6" class="box"/>
+  <text x="885" y="97" text-anchor="middle" class="label">trunk's wfctl.json</text>
+  <rect x="785" y="180" width="200" height="46" rx="6" class="box"/>
+  <text x="885" y="207" text-anchor="middle" class="label">GitHub</text>
+  <rect x="785" y="310" width="200" height="236" rx="6" class="box"/>
+  <text x="885" y="432" text-anchor="middle" class="label">state repository's upstream</text>
+  <rect x="785" y="580" width="200" height="46" rx="6" class="box"/>
+  <text x="885" y="607" text-anchor="middle" class="label">user's own script</text>
+  <path d="M235,85 H398" class="refused-edge"/>
+  <text x="316" y="77" text-anchor="middle" class="refused-label">turns sync on</text>
+  <text x="392" y="90" text-anchor="start" class="refused-label">✗</text>
+  <circle cx="285" cy="106" r="12" class="threat-caught"/>
+  <text x="285" y="110" text-anchor="middle" class="threat-code">E1</text>
+  <circle cx="315" cy="106" r="12" class="threat-caught"/>
+  <text x="315" y="110" text-anchor="middle" class="threat-code">E2</text>
+  <path d="M785,93 H647" class="edge later" marker-end="url(#arrow)"/>
+  <text x="716" y="85" text-anchor="middle" class="label">read each run</text>
+  <circle cx="690" cy="112" r="12" class="threat-caught"/>
+  <text x="690" y="116" text-anchor="middle" class="threat-code">I2</text>
+  <circle cx="720" cy="112" r="12" class="threat-accepted"/>
+  <text x="720" y="116" text-anchor="middle" class="threat-code">E3</text>
+  <path d="M645,203 H783" class="edge" marker-end="url(#arrow)"/>
+  <text x="714" y="195" text-anchor="middle" class="label">is it private?</text>
+  <circle cx="680" cy="222" r="12" class="threat-caught"/>
+  <text x="680" y="226" text-anchor="middle" class="threat-code">I3</text>
+  <circle cx="710" cy="222" r="12" class="threat-caught"/>
+  <text x="710" y="226" text-anchor="middle" class="threat-code">I4</text>
+  <circle cx="740" cy="222" r="12" class="threat-accepted"/>
+  <text x="740" y="226" text-anchor="middle" class="threat-code">S1</text>
+  <path d="M525,116 V178" class="edge" marker-end="url(#arrow)"/>
+  <text x="533" y="150" text-anchor="start" class="label">sync is on</text>
+  <path d="M525,226 V308" class="edge" marker-end="url(#arrow)"/>
+  <text x="533" y="270" text-anchor="start" class="label">private</text>
+  <path d="M135,226 V308" class="edge" marker-end="url(#arrow)"/>
+  <text x="155" y="262" text-anchor="start" class="label">written to</text>
+  <circle cx="135" cy="262" r="12" class="threat-caught"/>
+  <text x="135" y="266" text-anchor="middle" class="threat-code">I8</text>
+  <path d="M235,333 H403" class="edge" marker-end="url(#arrow)"/>
+  <text x="300" y="325" text-anchor="middle" class="label">copied</text>
+  <circle cx="262" cy="333" r="12" class="threat-caught"/>
+  <text x="262" y="337" text-anchor="middle" class="threat-code">I7</text>
+  <path d="M645,333 H783" class="edge" marker-end="url(#arrow)"/>
+  <text x="714" y="325" text-anchor="middle" class="label">reports</text>
+  <rect x="669" y="341" width="22" height="22" class="threat-let-through"/>
+  <text x="680" y="356" text-anchor="middle" class="threat-code">L2</text>
+  <circle cx="710" cy="352" r="12" class="threat-accepted"/>
+  <text x="710" y="356" text-anchor="middle" class="threat-code">T1</text>
+  <circle cx="740" cy="352" r="12" class="threat-accepted"/>
+  <text x="740" y="356" text-anchor="middle" class="threat-code">I11</text>
+  <circle cx="767" cy="352" r="12" class="threat-caught"/>
+  <text x="767" y="356" text-anchor="middle" class="threat-code">I14</text>
+  <path d="M405,104 H365 V423 H403" class="edge" marker-end="url(#arrow)"/>
+  <text x="396" y="146" text-anchor="start" class="label">sync is off</text>
+  <circle cx="365" cy="142" r="12" class="threat-caught"/>
+  <text x="365" y="146" text-anchor="middle" class="threat-code">I1</text>
+  <path d="M405,215 H365" class="edge"/>
+  <text x="396" y="248" text-anchor="start" class="label">either check fails</text>
+  <path d="M235,523 H403" class="edge" marker-end="url(#arrow)"/>
+  <text x="300" y="515" text-anchor="middle" class="label">staged</text>
+  <circle cx="270" cy="542" r="12" class="threat-caught"/>
+  <text x="270" y="546" text-anchor="middle" class="threat-code">I5</text>
+  <circle cx="300" cy="542" r="12" class="threat-caught"/>
+  <text x="300" y="546" text-anchor="middle" class="threat-code">I6</text>
+  <path d="M645,523 H783" class="edge" marker-end="url(#arrow)"/>
+  <text x="714" y="515" text-anchor="middle" class="label">other state</text>
+  <rect x="679" y="531" width="22" height="22" class="threat-let-through"/>
+  <text x="690" y="546" text-anchor="middle" class="threat-code">L1</text>
+  <circle cx="720" cy="542" r="12" class="threat-accepted"/>
+  <text x="720" y="546" text-anchor="middle" class="threat-code">I10</text>
+  <circle cx="750" cy="542" r="12" class="threat-caught"/>
+  <text x="750" y="546" text-anchor="middle" class="threat-code">I13</text>
+  <circle cx="720" cy="572" r="12" class="threat-caught"/>
+  <text x="720" y="576" text-anchor="middle" class="threat-code">I15</text>
+  <path d="M885,580 V548" class="edge" marker-end="url(#arrow)"/>
+  <text x="903" y="568" text-anchor="start" class="label">no check</text>
+  <circle cx="868" cy="564" r="12" class="threat-accepted"/>
+  <text x="868" y="568" text-anchor="middle" class="threat-code">I9</text>
+  <rect x="24" y="589" width="22" height="22" class="threat-let-through"/>
+  <text x="35" y="604" text-anchor="middle" class="threat-code">L3</text>
+  <text x="54" y="604" text-anchor="start" class="label">filing in the tracker has its own setting</text>
+  <circle cx="405" cy="600" r="12" class="threat-accepted"/>
+  <text x="405" y="604" text-anchor="middle" class="threat-code">I12</text>
+  <text x="424" y="604" text-anchor="start" class="label">the spec folder is stored separately</text>
+  <circle cx="405" cy="632" r="12" class="threat-accepted"/>
+  <text x="405" y="636" text-anchor="middle" class="threat-code">I16</text>
+  <text x="424" y="636" text-anchor="start" class="label">your own git programs can show an address</text>
+  <text x="20" y="670" class="caption">Review reports leave the machine only if the trunk allows it and GitHub confirms the only push address is private.</text>
+</svg>

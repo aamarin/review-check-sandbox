@@ -13,6 +13,7 @@ from tests.test_findings import (
     trunk_setting, withheld_off,
 )
 from wfctl.evidence._measure import _records as rec, _sources, _summary
+from tests.conftest import folders_of
 
 __all__ = ["repo", "state"]
 
@@ -63,7 +64,7 @@ def enrolled() -> dict:
 
 def records(state: Path, *extra: dict, stored: rec.Records | None = None) -> rec.Records:
     return rec.merge(stored or rec.Records(), [
-        enrolled(), *_sources.run_records(state), *_sources.finding_records(state), *extra])
+        enrolled(), *_sources.run_records(folders_of(state)), *_sources.finding_records(folders_of(state)), *extra])
 
 
 def measured(state: Path, *extra: dict) -> dict:
@@ -209,7 +210,7 @@ def test_a_table_with_no_time_to_give_emits_nothing(tmp_path: Path) -> None:
     folder = a_run(tmp_path, "code", 1, None, completed_at=None)
     write_table(folder, "code", 1, [found("code", 1)], recorded=None)
 
-    assert _sources.finding_records(tmp_path) == []
+    assert _sources.finding_records(folders_of(tmp_path)) == []
     assert runs(measured(tmp_path))["code 1"]["reason"] == "not-recorded"
 
 
@@ -310,7 +311,7 @@ def test_a_security_fixs_commit_is_in_no_record(tmp_path: Path, repo: Path, stat
     run_of(repo, state, SECURITY, reports=HIGH)
     record(repo, state, [entry("s1", 1, "applied", "test", None, commits=[sha_of(repo)])], "security")
 
-    [finding] = [r for r in _sources.finding_records(state) if r["kind"] == "finding"]
+    [finding] = [r for r in _sources.finding_records(folders_of(state)) if r["kind"] == "finding"]
 
     assert "commits" not in finding and finding["commit_count"] == 1
 
@@ -323,7 +324,7 @@ def test_an_opted_in_security_finding_keeps_its_rule_and_commits(
     run_of(repo, state, SECURITY, reports=HIGH)
     record(repo, state, [opted_entry(repo)], "security")
 
-    [finding] = [r for r in _sources.finding_records(state) if r["kind"] == "finding"]
+    [finding] = [r for r in _sources.finding_records(folders_of(state)) if r["kind"] == "finding"]
     summary = measured(state, commit_at(sha_of(repo), 1),
                        _sources.event_records([{"ts": "2099-01-01T00:00:00Z", "event": "verify",
                                                 "kind": "full", "exit": 0, "sha": sha_of(repo),
@@ -350,7 +351,7 @@ def test_a_typed_report_name_is_not_published_as_a_slot(tmp_path: Path) -> None:
     write_table(folder, "code", 1, [found("code", 1)], recorded=ts(16),
                 reports={"the lock is never released": "0", "c1": "0"})
 
-    [table] = [r for r in _sources.finding_records(tmp_path) if r["kind"] == "finding-table"]
+    [table] = [r for r in _sources.finding_records(folders_of(tmp_path)) if r["kind"] == "finding-table"]
 
     assert table["slots"] == ["c1"]
 
@@ -375,7 +376,7 @@ def test_a_report_name_that_is_no_reviewer_id_reads_partial(name: str, tmp_path:
     write_table(folder, "code", 1, [found("code", 1)], recorded=ts(16),
                 reports={"c1": digest, name: digest})
 
-    [table] = [r for r in _sources.finding_records(tmp_path) if r["kind"] == "finding-table"]
+    [table] = [r for r in _sources.finding_records(folders_of(tmp_path)) if r["kind"] == "finding-table"]
 
     assert (table["availability"], table["slots"]) == ("partial", ["c1"])
 

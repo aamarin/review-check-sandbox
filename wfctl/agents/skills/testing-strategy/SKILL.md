@@ -390,12 +390,12 @@ Each proposed record:
 
 ```
 Proposed, not in force yet. To approve it, run:
-  wfctl arch accept <slug> --agreed "<where you agreed>"
+  wfctl arch accept <slug> --yes
 ```
 
 Before printing that, run `wfctl arch check-accept <slug>`, and fix what it
 reports, so the command you print works. At a terminal, `wfctl arch accept`
-refuses a run without `--agreed`, so the line always carries it.
+refuses a run without `--yes`, so the line always carries it.
 
 A re-run that updated a proposed record:
 
@@ -428,7 +428,7 @@ A request for an area policy while the repo-wide policy is only proposed:
 
 ```
 <slug> isn't accepted yet, and an area policy builds on it. Accept it first:
-  wfctl arch accept <slug> --agreed "<where you agreed>"
+  wfctl arch accept <slug> --yes
 ```
 
 A repository whose domain page names no contexts:

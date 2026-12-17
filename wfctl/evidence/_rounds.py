@@ -42,9 +42,9 @@ _FINDING = {
 # The number of any finding ID a line names, in any case and with any dash an
 # editor can put in place of `-`. Not `\b`, since the underscores of bold text
 # count as part of a word.
-_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}-\N{{EM DASH}}\N{{MINUS SIGN}}](\d+)",
-                          re.IGNORECASE)
-       for review, prefix in _PREFIX.items()}
+FINDING_ID = {review: re.compile(rf"(?<![A-Z0-9]){prefix}[-\N{{HYPHEN}}-\N{{EM DASH}}\N{{MINUS SIGN}}](\d+)",
+                                 re.IGNORECASE)
+              for review, prefix in _PREFIX.items()}
 # A plan finding's link can outlive the finding it names, and `/plan-review`
 # tells the user which one does.
 _REPEATS = re.compile(r"\s*- Repeats:")
@@ -55,6 +55,12 @@ _COUNT = re.compile(r"(BLOCKER|MAJOR|MINOR):\s*(\d+)\s*$")
 _NOT_RUN = re.compile(r"Review state:\s*not run\b")
 _DOCUMENT = re.compile(r"(\S.*) ([0-9a-f]{40})")
 _TEST_PLAN = "test-plan.md"
+ROUND_LIST = "plan-review.rounds.json"
+_LIST_FORMAT = "rounds 1"
+# What the list holds for a round whose save stopped partway, or one saved before
+# wfctl kept the list.
+_NO_CHECKSUM = ""
+CHANGED = "changed after wfctl saved it"
 
 _REPORT_HINT = "Correct the report's format, then record again. Nothing was written."
 _TABLE_HINT = "Fix the table, then run again with the same --file. Nothing was written."
@@ -82,7 +88,7 @@ class RecordedRound:
 # --- the report -------------------------------------------------------------------
 
 
-def _unfenced(lines: list[str]) -> tuple[list[int], int | None]:
+def unfenced(lines: list[str]) -> tuple[list[int], int | None]:
     """The indexes of the lines outside fenced blocks, and of a fence that
     never closes, which hides every line after it."""
     found, mark, opening = [], "", None
@@ -104,7 +110,7 @@ def read_findings(review: str, text: str) -> list[Reported]:
     since a list missing one finding would read as everything the round raised.
     """
     lines = text.splitlines()
-    outside, unclosed = _unfenced(lines)
+    outside, unclosed = unfenced(lines)
     free = [i for i in outside if not lines[i].startswith("    ")]
     name = f"{review}.md"
     if any(_NOT_RUN.match(lines[i]) for i in free):
@@ -130,11 +136,11 @@ def read_findings(review: str, text: str) -> list[Reported]:
     # A testing report states no counts, so an ID no heading gives is the only
     # sign of a finding written another way. Matching the forms it can take always
     # left one out. An indented line is checked too, since a finding can sit in a list.
-    headed = {_ID[review].findall(lines[i])[0] for i in free if named.match(lines[i])}
+    headed = {FINDING_ID[review].findall(lines[i])[0] for i in free if named.match(lines[i])}
     for i in outside:
         if review == PLAN and _REPEATS.match(lines[i]):
             continue
-        lost = [f"{_PREFIX[review]}-{number}" for number in dict.fromkeys(_ID[review].findall(lines[i]))
+        lost = [f"{_PREFIX[review]}-{number}" for number in dict.fromkeys(FINDING_ID[review].findall(lines[i]))
                 if number not in headed]
         if lost:
             problems.append(f"{name} line {i + 1} names {', '.join(lost)}, which has no heading "
@@ -191,7 +197,7 @@ def _count_problems(name: str, lines: list[str], found: list[Reported]) -> list[
     return problems
 
 
-def _report(spec_dir: Path, review: str) -> tuple[bytes, list[Reported]]:
+def load_report(spec_dir: Path, review: str) -> tuple[bytes, list[Reported]]:
     path = spec_dir / f"{review}.md"
     try:
         # Opening a pipe waits for a writer and raises nothing.
@@ -212,7 +218,7 @@ def round_files(spec_dir: Path, review: str) -> list[tuple[int, Path]]:
                   if re.fullmatch(r"\d{3,}", path.stem, re.ASCII))
 
 
-def _read_round(review: str, number: int, path: Path) -> dict:
+def read_round(review: str, number: int, path: Path) -> dict:
     """One stored round. A file edited out of shape is refused by name, since
     its decisions and its security marks can't be known."""
     try:
@@ -222,6 +228,77 @@ def _read_round(review: str, number: int, path: Path) -> dict:
     if problem := round_problem(review, number, record):
         raise FindingsRefused([f"can't read {path}: {problem}"], _ROUND_HINT)
     return record
+
+
+# --- the checksum list ----------------------------------------------------------------
+
+
+def _checksum(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _read_list(spec_dir: Path) -> dict[int, str] | None:
+    """The checksum wfctl kept for each plan review round, or None when the list
+    can't be read. With no list, it's empty.
+
+    The list is a file of its own, outside the rounds' folder. A checksum inside
+    a round is deleted along with it, and matches the round's older copies too
+    (`plan-corrections-from-round-records`)."""
+    try:
+        found = json.loads((spec_dir / ROUND_LIST).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(found, dict) or found.get("format") != _LIST_FORMAT or not isinstance(found.get("rounds"), dict):
+        return None
+    if not all(re.fullmatch(r"\d{3,9}", n, re.ASCII) and isinstance(held, str) for n, held in found["rounds"].items()):
+        return None
+    return {int(n): held for n, held in found["rounds"].items()}
+
+
+def _write_list(spec_dir: Path, listed: dict[int, str]) -> None:
+    rounds = {f"{n:03d}": held for n, held in sorted(listed.items())}
+    core.write_atomic(spec_dir / ROUND_LIST, json.dumps({"format": _LIST_FORMAT, "rounds": rounds}, indent=2) + "\n")
+
+
+def _list_every_round(spec_dir: Path) -> dict[int, str]:
+    """The list, with the number of every round in the folder on it.
+
+    It's saved before wfctl reads a round, since a round it can't read stops the
+    save and can then be moved out. Writing over a list nobody can read would
+    hide the loss."""
+    listed = _read_list(spec_dir)
+    if listed is None:
+        raise FindingsRefused([f"can't read {spec_dir / ROUND_LIST}"], _ROUND_HINT)
+    every = {n: _NO_CHECKSUM for n, _ in round_files(spec_dir, PLAN)} | listed
+    if every != listed:
+        _write_list(spec_dir, every)
+    return every
+
+
+def _refuse_changed(rounds: list[tuple[int, Path, dict]], listed: dict[int, str]) -> None:
+    """Saving over a changed round would hide the change."""
+    changed = [path for n, path, _ in rounds if listed.get(n) and _checksum(path) != listed[n]]
+    if changed:
+        raise FindingsRefused([f"{path} {CHANGED}" for path in changed], _ROUND_HINT)
+
+
+def damaged_rounds(spec_dir: Path) -> dict[int, str]:
+    """What's wrong with each plan review round, by number, as the list shows it."""
+    listed, files = _read_list(spec_dir) or {}, dict(round_files(spec_dir, PLAN))
+    said = {n: "is lost: its file is missing" for n in listed if n not in files}
+    for n, path in files.items():
+        if not listed.get(n):
+            said[n] = "has no checksum, so nothing shows it's whole"
+            continue
+        try:
+            whole = _checksum(path) == listed[n]
+        except OSError:
+            whole = False
+        if not whole:
+            said[n] = CHANGED
+    return said
 
 
 def round_problem(review: str, number: int, record: dict) -> str | None:
@@ -293,12 +370,12 @@ def _undecided(entries: list[dict]) -> list[dict]:
 def undecided_majors(spec_dir: Path) -> list[str]:
     """The open MAJOR findings of the current plan review report that nobody
     gave a disposition. With no round for this report, that's every one of them."""
-    data, reported = _report(spec_dir, PLAN)
+    data, reported = load_report(spec_dir, PLAN)
     majors = [f.id for f in reported if f.severity == "major" and f.status == "open"]
     rounds = round_files(spec_dir, PLAN)
     if not rounds:
         return majors
-    record = _read_round(PLAN, *rounds[-1])
+    record = read_round(PLAN, *rounds[-1])
     if record["reports"].get(f"{PLAN}.md") != hashlib.sha256(data).hexdigest():
         return majors
     decided = {e["finding"] for e in record["entries"] if "disposition" in e}
@@ -310,21 +387,25 @@ def undecided_majors(spec_dir: Path) -> list[str]:
 
 def record_round(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
     """Write one entry for each finding in `review`'s current report, with the
-    decisions `table` gives. Nothing is written on a refusal."""
+    decisions `table` gives. A refusal writes no round, though it can list the
+    number of one that had none."""
     # On the folder, not on a file in it, since `wfctl store specs` pushes every file there.
     with locked(spec_dir):
         return _record(repo_root, spec_dir, review, table)
 
 
 def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> RecordedRound:
-    data, reported = _report(spec_dir, review)
+    data, reported = load_report(spec_dir, review)
     digest = hashlib.sha256(data).hexdigest()
-    rounds = [(number, path, _read_round(review, number, path))
+    listed = _list_every_round(spec_dir) if review == PLAN else {}
+    rounds = [(number, path, read_round(review, number, path))
               for number, path in round_files(spec_dir, review)]
+    _refuse_changed(rounds, listed)
     current = None
     if rounds and rounds[-1][2]["reports"].get(f"{review}.md") == digest:
         current = rounds.pop()
-    number = current[0] if current else (rounds[-1][0] + 1 if rounds else 1)
+    # A listed round whose file is gone keeps its number, so the gap shows the loss.
+    number = current[0] if current else max([n for n, _, _ in rounds] + list(listed), default=0) + 1
     path = current[1] if current else spec_dir / "findings" / review / f"{number:03d}.json"
     before = {e["finding"]: e for e in current[2]["entries"]} if current else {}
 
@@ -340,9 +421,22 @@ def _record(repo_root: Path, spec_dir: Path, review: str, table: Path) -> Record
     if missing:
         raise FindingsRefused([f"{name} has no entry" for name in missing])
     path.parent.mkdir(parents=True, exist_ok=True)
+    rewritten = {number} | {n for n, _, other in rounds if any(
+        e["id"] in elsewhere and not e.get("withheld") for e in other["entries"])}
+    vouched = {n for n in rewritten if listed.get(n)} | ({number} if current is None else set())
+    if review == PLAN:
+        # A new round's number goes on the list before its file is written, and a
+        # round this save writes has no checksum until the save ends. A save that
+        # stops anywhere after this leaves a number that shows a later loss.
+        listed |= dict.fromkeys(rewritten, _NO_CHECKSUM)
+        _write_list(spec_dir, listed)
     # Before this round's record, so a failure between the two leaves less stored.
     withhold_elsewhere(rounds, elsewhere)
     core.write_atomic(path, json.dumps(record, indent=2) + "\n")
+    if review == PLAN:
+        # Only the rounds this save wrote get a checksum. One that had none before
+        # never gets one, since nothing vouches for it.
+        _write_list(spec_dir, listed | {n: _checksum(p) for n, p in round_files(spec_dir, PLAN) if n in vouched})
     return RecordedRound(review, number, len(entries), len(_undecided(entries)), path)
 
 

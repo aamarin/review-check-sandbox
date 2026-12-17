@@ -110,6 +110,9 @@ about.
    3. `failed before <commit>` with a note that the case came after its code:
       the commit holds the code, the test comes from the branch, and the row
       says why the case came late.
+   A case for an obligation whose outcome is `the maintainer has the outcome`
+   gives only IDs and commits. Don't ask for its failure line, and judge the
+   claim from the commits, as `post-code-report.md` rule 22 says.
    If the testing policy asks for a separate failing commit and grants no
    exemption for the case, a `failed before` claim of either form doesn't
    meet it. The claim still supports `verified` when it holds, and the

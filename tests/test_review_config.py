@@ -129,6 +129,16 @@ def test_a_custom_group_with_no_skill_runs_the_code_review(tmp_path: Path) -> No
             id="bad-name",
         ),
         pytest.param(
+            {"groups": [{"group": "reviews", "reviewers": [{"name": "claude", "count": 1}]}]},
+            "review group 'reviews': wfctl uses that name for a folder of its own",
+            id="name-of-the-reviews-folder",
+        ),
+        pytest.param(
+            {"groups": [{"group": "held-findings", "reviewers": [{"name": "claude", "count": 1}]}]},
+            "review group 'held-findings': wfctl uses that name for a folder of its own",
+            id="name-of-the-held-findings-folder",
+        ),
+        pytest.param(
             {"groups": [{"group": "money-rules"}]},
             "review group 'money-rules' has no reviewers", id="custom-no-reviewers-key",
         ),
