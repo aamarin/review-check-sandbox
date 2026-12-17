@@ -117,6 +117,17 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         id="backed up needs every line",
     ),
     pytest.param(r"read every line", id="read past the first line"),
+    pytest.param(
+        r"names the remote branch, but the command exits 1 or a later line says",
+        id="exit 1 is partly backed up only with a remote branch",
+    ),
+    pytest.param(
+        r"Whichever it is, name anything [^.]*only on this machine", id="name what stayed",
+    ),
+    pytest.param(
+        r"call the state backed up or partly backed up, add that [^.]*review reports",
+        id="review reports are never in the backup",
+    ),
     pytest.param(r"including output you don't recognize", id="unrecognized output"),
     pytest.param(r"say the state is already stored", id="already stored"),
     pytest.param(r"say nothing was stored", id="nothing was stored"),
@@ -291,3 +302,40 @@ def test_the_text_knows_the_name_of_a_remote_wfctl_wont_print(env: Env) -> None:
 
     assert "the upstream branch" in stored.lines[0], stored.text
     assert '"the upstream branch"' in _prose(_COMMAND.read_text())
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+@pytest.mark.parametrize(("left", "code"), [
+    (_reports_with_sync_on, 1), (_a_file_that_could_be_a_report, 0),
+])
+def test_something_can_stay_when_the_store_names_no_remote(
+    env: Env, left: Callable[[Env], None], code: int,
+) -> None:
+    """C21. This output names no remote, so "partly backed up" would claim a push
+    that didn't happen. What stayed still has to be named, which is why that rule
+    comes after the list and covers every outcome."""
+    left(env)
+    env.store()  # so nothing is waiting once the branch has no upstream
+    git(env.state, "branch", "--unset-upstream")
+
+    stored = env.store()
+
+    assert stored.lines[0] == "✓ state is stored; nothing is waiting to be pushed", stored.text
+    assert stored.code == code, stored.text
+    assert any("stayed on this machine" in line for line in stored.lines[1:]), stored.text
+    text = _prose(_COMMAND.read_text())
+    assert "Whichever it is" not in _partly_backed_up()
+    assert re.search(r"Whichever it is, name anything", text[text.index(" 4. "):])
+
+
+@pytest.mark.usefixtures("ask_rules_installed")
+def test_the_store_keeps_reports_without_saying_so_by_default(env: Env) -> None:
+    """C21. The agent can't learn this from the output, so the text has to have it
+    say that review reports are never in the backup."""
+    folder = env.review()
+    env.handoff()
+
+    stored = env.store()
+
+    assert stored.code == 0 and "stayed" not in stored.text, stored.text
+    assert (folder / "s1.md").is_file() and not folder.is_relative_to(env.state)
