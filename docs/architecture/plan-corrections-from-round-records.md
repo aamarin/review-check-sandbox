@@ -129,3 +129,4 @@ The count still depends on the reviewer linking a repeat. If the reviewer misses
 - 2026-12-16  amended     — #1190 security review: a save lists every round's number before it writes any round file, and adds the checksums last, so a round left by an interrupted save can't be lost unnoticed
 - 2026-12-16  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:6459ea7beb21
 - 2026-12-17  amended     — #1190 acceptance review: a review whose time can't show that it ran before the starting round was saved makes the count unknown, instead of counting as an earlier one
+- 2026-12-17  accepted    — approved at the permission prompt · drawing drawings/plan-corrections-from-round-records-data-flow.svg sha256:6459ea7beb21
