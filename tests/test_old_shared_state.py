@@ -435,6 +435,27 @@ def test_a_sign_off_before_a_rename_adds_no_old_round_twice(
     assert then in result.output
 
 
+@pytest.mark.parametrize("old", [0, 1])
+def test_an_interrupted_start_stays_used_after_a_rename(
+    main_checkout: types.SimpleNamespace, old: int,
+) -> None:
+    """The second code review's finding. A start that fails before it writes
+    `run.json` leaves its round only in the tally. Leaving out the whole tally, to
+    avoid counting the old rounds twice, gave that round back after the rename."""
+    old_rounds(main_checkout.folder, old, "both")
+    assert main_checkout.run("main", "review", "start", "code").exit_code == 0
+    runs = _paths.resolve_agent_dir(main_checkout.repo, "scratch") / "reviews" / "code" / "runs"
+    [record] = runs.glob("*/run.json")
+    record.unlink()
+    assert main_checkout.run("main", "review", "start", "code").exit_code == 0
+    rename(main_checkout, "main", "44-ddd")
+
+    result = main_checkout.run("main", "review", "start", "code")
+
+    assert result.exit_code == 0, result.output
+    assert f"round {old + 3} of 4" in result.output
+
+
 def test_a_sign_off_after_a_rename_opens_one_window(
     shared_worktrees: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
