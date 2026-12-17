@@ -525,6 +525,8 @@ refuses, exits 1, and writes nothing. It also refuses if a link inside
 To keep them on another disk, make `wfctl-private` itself the link. Link it to an empty
 folder, since wfctl refuses one with a `.gitignore` it didn't write. Reports from
 before this change stay in the state dir, and wfctl still reads them there.
+The exception is a `WFCTL_STATE_DIR` folder, where wfctl no longer reads the old
+reports at the top.
 
 wfctl doesn't write a report through a link at the file's name. A reviewer writes its
 own report with its own tools, though, so don't make a link at that name. If it leads
