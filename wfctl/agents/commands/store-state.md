@@ -69,8 +69,11 @@ repository are the opposite case. An older wfctl committed them, so they can
 already be on the remote.
 
 For outcomes 1 and 2 above, add that the store never sends wfctl's private
-folder, which holds review reports and held security findings. It usually prints
-nothing about that folder.
+folder, which holds review reports and held security findings. Also say that if
+any folder in the state dir is its own Git repository, the backup doesn't include
+that folder's files. The store usually prints nothing about either one, so its
+output can't tell you whether there is such a folder. Do not say that nothing was
+left out.
 
 Leave any step the output suggests to the user, such as deleting a lock file or
 storing again. Do not run the store again, and do not push another way.
