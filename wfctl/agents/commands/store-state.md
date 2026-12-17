@@ -34,19 +34,23 @@ Repeat the output word for word. Then read every line of it, not only the
 first, and tell the user which of these it is:
 
 1. The output starts with `✓` and names the remote branch, such as
-   `origin/main` or "the upstream branch", and no later line says something
-   stayed on this machine. The state is backed up. If nothing was waiting, say
-   the state is already stored.
-2. The output starts with `✓` and names the remote branch, but a later line
-   says that files or reports "stayed on this machine", or that an edit "is
-   saved at" a path. The state is only partly backed up. Tell the user what's
-   still only on this machine, since it can be the only copy. Do the same
-   whenever the command exits 1 after a `✓`.
+   `origin/main` or "the upstream branch", the command exits 0, and no later
+   line says something stayed on this machine. The state is backed up. If
+   nothing was waiting, say the state is already stored.
+2. The output starts with `✓` and names the remote branch, but the command exits
+   1 or a later line says something stayed. That line says files or reports
+   "stayed on this machine", or an edit "is saved at" a path. The state is only
+   partly backed up.
 3. The output starts with `✓` and names no remote branch. Nothing was waiting
    to be stored, so claim nothing about a backup or a remote.
 4. The output starts with anything else, including output you don't recognize.
    The state isn't backed up, even when the command exits 0. If the output says
    there was nothing to store or nothing was committed, say nothing was stored.
+
+Whichever it is, name anything the output says is still only on this machine,
+since that can be the only copy. When you call the state backed up or partly
+backed up, add that the store doesn't send review reports. It usually prints
+nothing about them.
 
 Leave any step the output suggests to the user, such as deleting a lock file or
 storing again. Do not run the store again, and do not push another way.
