@@ -2081,6 +2081,10 @@ in these cases:
 Give the approval again if you still want it. The review rounds already used stay
 used, and a sign-off still covers the commits it names.
 
+If you copy a whole repository folder, such as with `cp -r`, the copy keeps its
+approvals when both folders have the same name, since git's settings and history are
+copied too. If the copy shouldn't have them, use `git clone` instead.
+
 If git has no history for a branch, `wfctl auto-approve on` refuses, and a
 sign-off opens no extra rounds. This happens in a bare-repository layout when you
 run `git worktree add -b` from the bare repository's folder, since git keeps no
