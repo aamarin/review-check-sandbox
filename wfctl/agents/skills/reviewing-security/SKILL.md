@@ -1,6 +1,6 @@
 ---
 name: reviewing-security
-description: 'Run both security reviews wfctl ships over one review run''s commits, and write one report wfctl can count. Use when you are a reviewer in the security group of a review panel and have been given a reviewer id and a reports folder from `wfctl review start`.'
+description: 'Run both security reviews wfctl ships over one review run''s commits, and write one report wfctl can count. Use when you are a reviewer in the security group of a review panel and have been given a reviewer id, a run record, and a reports folder from `wfctl review start`.'
 ---
 
 # Reviewing security
@@ -27,18 +27,21 @@ don't apply. Where this skill and either file disagree, this skill wins.
 
 ## What you're given
 
-The agent that launched you passes on two values for the run `wfctl review
+The agent that launched you passes on three values for the run `wfctl review
 start` began:
 
 1. Your reviewer id, such as `s1`.
-2. The reports folder, such as `<state>/reviews/security/runs/003/`.
+2. The path of the run record, such as
+   `<state>/reviews/security/runs/003/run.json`.
+3. The reports folder, such as `<private>/reviews/security/runs/003/`. It's a
+   different folder from the run record's.
 
-Your report goes in that folder as `<id>.md`, such as
-`<state>/reviews/security/runs/003/s1.md`.
+Your report goes in the reports folder as `<id>.md`, such as
+`<private>/reviews/security/runs/003/s1.md`.
 
 The launcher may pass the run's commit range too. Don't build the list of
-commits from it. wfctl wrote the run's commits to `run.json` in the reports
-folder, and that list is the one this review covers:
+commits from it. wfctl wrote the run's commits to the run record, and that list
+is the one this review covers:
 
 ```json
 {

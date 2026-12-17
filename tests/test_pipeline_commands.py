@@ -38,6 +38,7 @@ from wfctl._pipeline import (
     next_step_content,
 )
 from wfctl._evidence import blocks
+from wfctl.evidence import review_folders
 
 runner = CliRunner()
 
@@ -2160,13 +2161,13 @@ def _review_every_group(storyctl_dir: types.SimpleNamespace) -> None:
 
     repo, state = storyctl_dir.repo_root, storyctl_dir.agent_dir
     for group in _review_config.load(repo)[0]:
-        started = _review.start(repo, state, group, cap=9)
+        started = _review.start(repo, review_folders(repo, "418-storyctl", state), group, cap=9)
         assert started.run is not None
         for reviewer in started.expected:
-            (started.run.path / f"{reviewer}.md").write_text(
+            started.run.new_file(f"{reviewer}.md").write_text(
                 f"Reviewed: {started.head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"
             )
-        assert _review.check(state, group.name).complete
+        assert _review.check(review_folders(repo, "418-storyctl", state), group.name).complete
 
 
 def _review_row(payload: dict) -> dict:

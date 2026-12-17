@@ -336,8 +336,9 @@ counts any other group's report.
 
 Read these before judging anything:
 
-1. **The run record**, `<reports folder>/run.json`, which names the run's head
-   and the commits it covers. The report's `Reviewed` line names that head.
+1. **The run record**, `run.json`, at the path on the `run:` line that `wfctl
+   review start` printed. It isn't in the reports folder. It names the run's
+   head and the commits it covers. The report's `Reviewed` line names that head.
 2. **The test plan**, `test-plan.md` in the folder `wfctl feature-paths`
    prints. Read all of it: `Inputs`, `Policy`, `Obligations`, `Cases`,
    `Failure families`, `Escalations`, `Assessment`, and `Implementation`.

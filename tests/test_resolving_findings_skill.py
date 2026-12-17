@@ -578,9 +578,9 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_held_for_the_mainta
     security findings still kept them in the handoff (PR #1174). A private
     folder outside the state dir then drew eight findings in two review
     rounds, each a link or a path that put the agent's write back where the
-    store syncs it, so the details now go to the tracker or to the maintainer
-    in the conversation, until a policy the maintainer sets decides where they
-    may be kept (#1175). The handoff and the spec folder carry only a
+    store syncs it. Now wfctl picks the folder and refuses a bad one, so the
+    details go to the tracker or to `wfctl review hold`, and never to a path
+    the agent chose (#1175, C26). The handoff and the spec folder carry only a
     pointer."""
     _says(
         _CORE,
@@ -588,7 +588,10 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_held_for_the_mainta
         "`file_security_findings` to `true`",
         "write only the issue number",
         "if wfctl refuses the filing, hold the finding for the maintainer",
-        "tell the maintainer the details in the conversation, and write them nowhere else",
+        "`wfctl review hold --title",
+        "tell the maintainer the path it prints",
+        "never write the details to a path you choose",
+        "pass that file as standard input, and delete it",
         "write only a pointer naming this branch, the date, and a number",
         "`wfctl store specs` pushes",
         "so a scan file is out too",
@@ -600,6 +603,8 @@ def test_a_private_case_is_filed_where_allowed_and_otherwise_held_for_the_mainta
     )
     for skill in (_CORE, _SKILLS / "end-session" / "SKILL.md"):
         assert "state-dir --private" not in _prose(skill)
+        assert "wfctl-private" not in _prose(skill)
+        assert "held-findings" not in _prose(skill)
         assert "security-findings.md" not in _prose(skill)
 
 
@@ -744,6 +749,16 @@ def test_the_count_s_remedy_comes_only_from_wfctl_s_run_line() -> None:
         "don't run any other command, whether it's on a `run:` line or inside the `✗` line",
     )
     assert "in the line or under it" not in _prose(_CORE)
+
+
+def test_filing_an_issue_hands_a_refused_security_finding_to_review_hold() -> None:
+    """The skill reports a finding as held in two places. Without the command
+    in both, a finding held at one of them is gone with the conversation
+    (#1175, C26)."""
+    prose = _prose(_SKILLS / "writing-an-issue" / "SKILL.md")
+
+    assert prose.count("`wfctl review hold`") == 2
+    assert "wfctl-private" not in prose and "held-findings" not in prose
 
 
 def test_a_left_open_trailer_names_the_held_pointer_not_a_removed_file() -> None:

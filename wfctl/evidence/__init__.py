@@ -90,6 +90,14 @@ if TYPE_CHECKING:
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._findings import FindingsRefused, finding_reader, record_findings
+    from ._folders import (
+        ReviewFolders,
+        branch_folder_of,
+        branch_folders_of,
+        is_private_report,
+        is_sensitive,
+        review_folders,
+    )
     from ._rounds import REVIEWS, record_round, undecided_majors
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
@@ -175,6 +183,12 @@ _LAZY = {
     "FindingsRefused": "._findings",
     "record_findings": "._findings",
     "finding_reader": "._findings",
+    "ReviewFolders": "._folders",
+    "branch_folder_of": "._folders",
+    "branch_folders_of": "._folders",
+    "is_private_report": "._folders",
+    "is_sensitive": "._folders",
+    "review_folders": "._folders",
     "REVIEWS": "._rounds",
     "record_round": "._rounds",
     "undecided_majors": "._rounds",
@@ -271,6 +285,12 @@ __all__ = [
     "FindingsRefused",
     "record_findings",
     "finding_reader",
+    "ReviewFolders",
+    "is_private_report",
+    "is_sensitive",
+    "review_folders",
+    "branch_folder_of",
+    "branch_folders_of",
     "REVIEWS",
     "record_round",
     "undecided_majors",

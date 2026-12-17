@@ -475,7 +475,8 @@ commit. The command refuses any other group.
 A reviewer's ID is its group's first letter and its position in the group's
 list. The file above gives `s1` to `s4`, with `s3` and `s4` on Codex,
 then `c1` to `c3`, then `m1` and `m2`. That's why no two groups may share a
-first letter.
+first letter. A group can't be named `reviews` or `held-findings`, since the
+state store takes a folder with either name for review findings.
 
 `review.rounds` caps how many times each group runs in one delivery, and the
 default is 4. A delivery is a piece of work on an issue that the user
@@ -646,7 +647,11 @@ There is one exception. wfctl refuses `issue create`, `comment`, and `edit`
 when they carry `--security`, unless the trunk's `wfctl.json` sets
 `"file_security_findings": true` (`security-findings-filing-opt-in`). That
 refusal comes from wfctl, not the host, so don't report it with `wfctl
-report-block`. The finding stays unfiled, and the user decides where it goes.
+report-block`. Save the finding with `wfctl review hold`, which keeps it on this
+machine, and tell the user the path it prints. `"sync_security_findings"` is a
+separate setting that records that a project wants its review reports to sync.
+It sends nothing yet, so reports always stay on the machine
+(`review-reports-stay-local`).
 
 **The review and record checks are the refusals wfctl makes.** The worktree
 guard is a hook wfctl installs. While a review group has commits it hasn't

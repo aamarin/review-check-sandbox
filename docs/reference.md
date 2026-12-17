@@ -350,9 +350,11 @@ other group still reviews every commit.
 A run has four steps, and `/fanning-out-code-review` drives them:
 
 1. `wfctl review start <group>` starts the group's next run. It prints the
-   reviewers, how many commits the run covers, and the run's reports folder.
-   It writes the commits to `run.json` in that folder. They're every commit
-   since the group's last review, or since the branch left the trunk. A run
+   reviewers, how many commits the run covers, and two paths. The `run:` line
+   names `run.json` in the state dir, which lists the commits: every commit
+   since the group's last review, or since the branch left the trunk. The
+   `reports:` line names the folder the reports go in, described under
+   [Where review reports are kept](#where-review-reports-are-kept). A run
    after the group's first also writes `brief.md` there, a history of the
    group's earlier runs that every reviewer reads, and prints an `earlier`
    line naming it.
@@ -449,7 +451,9 @@ three things you can do:
    (#1242). Read each group's latest reports on every branch for the issue,
    including merged and deleted ones, and confirm that each finding is resolved
    or that you accept it. By default, the reports are in
-   `~/.local/state/wfctl/<project>/<branch>/reviews/`.
+   `~/.local/state/wfctl-private/<project>/<branch>/reviews/`. Reports written
+   before wfctl moved them there are still in
+   `~/.local/state/wfctl/<project>/<branch>/reviews/`, so check both.
 
 For example, security has used its 4 rounds in delivery 1, and you want its last
 fix reviewed:
@@ -503,6 +507,115 @@ wherever Claude Code wouldn't ask you first. It refuses any hand-written
 would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
 the unreviewed commits from the git notes and exits 1 while any remain, so a CI
 job can fail the PR on it. wfctl's own `review` CI job does that.
+
+### Where review reports are kept
+
+A review report can describe a security problem before it's fixed, so wfctl
+keeps reports on your machine. Each branch has a private folder at
+`$XDG_STATE_HOME/wfctl-private/<project>/<branch>/`, outside the state dir, and
+only you can read it. The state dir keeps each run's `run.json` and
+`delivery.json`, the sign-offs, and the last reviewed commits, which hold only
+commits, counts, and the issue's number.
+
+`WFCTL_STATE_DIR` doesn't move the private folder. If a repository could commit
+a file there, such as a dotfiles repository that already tracks it, the command
+refuses, exits 1, and writes nothing. It also refuses if a link inside
+`wfctl-private` leads out of it, since other users could read the reports there.
+To keep them on another disk, make `wfctl-private` itself the link. Link it to an empty
+folder, since wfctl refuses one with a `.gitignore` it didn't write. Reports from
+before this change stay in the state dir, and wfctl still reads them there.
+
+wfctl doesn't write a report through a link at the file's name. A reviewer writes its
+own report with its own tools, though, so don't make a link at that name. If it leads
+into the state dir, the next `wfctl store state` can push the report.
+
+`wfctl review hold --title "<one line>"` saves a security finding that the
+project doesn't let wfctl file. It reads the details from standard input, saves
+them under `held-findings/` in the private folder, and prints the path.
+
+### Review reports and the state store (`sync_security_findings`)
+
+If you've made the state dir a Git repository, `wfctl store state` leaves
+review reports and held findings out of it. They stay on your machine, and the
+rest of the state still syncs.
+
+wfctl doesn't send review reports yet, whatever `sync_security_findings` is set
+to. The store's push runs under your own git and ssh settings, so wfctl can't
+guarantee that a report reaches only a repository it confirmed is private. If
+the trunk's `wfctl.json` sets `"sync_security_findings": true`, the store prints
+`⚠ review reports stayed on this machine: <reason>`, how many stayed, and the
+path of one, and exits 1. A worktree removal prints the same lines and goes
+ahead. To stop the warning, remove the setting or set it to `false`.
+
+There's one known gap. If you run the store from the trunk's own checkout, or
+with a detached HEAD, it prints a line that tells you to sync from a branch, and
+it doesn't exit 1 for the reports. Ignore that advice, since no branch can send
+them yet. The reports still stay on your machine.
+
+Each checkout that writes a report leaves a file named by its own ID in a
+`.written-by` folder beside it. Nothing reads those files yet. They record which
+checkout wrote each report, for when reports can sync.
+
+The store never prints a remote's address or git's own error, since either can
+hold a password. It names the remote, such as `origin`. If `origin` pushes to
+several addresses, it gives the address's position instead, such as `push
+address 2 of 3 for origin`, in the order `git remote get-url --push --all
+origin` prints them. It also says what failed and what to check next. If it
+can't tell the cause, it says so and names a git command that shows the error
+and sends nothing. Run it in your own terminal, so a password in the error
+doesn't end up in an agent's log.
+
+Git gives the address to the programs you've set up for it, such as a login
+helper, ssh, or a hook. During a store they can still write it to your terminal,
+as they can whenever you run git yourself.
+
+Only the store's own fetch and push use the network, and wfctl gives git only an
+address it has checked. Your git settings or the remote's server can still make
+git contact another address, and wfctl can't rule that out. No review report
+goes with it. Keeping the other calls off the network has three effects:
+
+1. A hook that runs while the store commits or rebases can't fetch or push with
+   git. A `pre-push` hook still can.
+2. The store doesn't push a submodule's commits.
+3. The store refuses a state repository that's a partial clone, one made with
+   `git clone --filter`, since git downloads its missing files on its own. The
+   line it prints says how to convert the repository.
+
+Two problems have a workaround for now:
+
+1. If you press Ctrl-C while the store is rebasing, the rebase stays unfinished,
+   and every later store says so and stops. Run `git rebase --abort` in the state
+   repository, then run `wfctl store state` again. Your commit is kept.
+2. If your project is a partial clone, the command the store names for
+   downloading the trunk's `wfctl.json` doesn't always download it. Run `git show
+   refs/remotes/origin/main:wfctl.json` in the project instead, with your trunk's
+   name in place of `main`.
+
+The store goes by a file's path alone to tell whether it can hold a report.
+Any file under a folder called `reviews` or `held-findings` stays, at any depth
+and in upper or lower case, unless it's one of the files that hold only commits
+and counts. That includes a report an older wfctl saved while
+`WFCTL_STATE_DIR` pointed inside the state repository. It also keeps two kinds
+of ordinary files out of the state repository:
+
+1. Files saved from a removed worktree that were in a folder with one of those
+   names, such as `src/reviews/index.ts`.
+2. The handoff and other state of a project called `reviews`, or of a branch
+   such as `reviews/x` or `a/reviews/b`.
+
+The files stay where they are. The store says why and lists each folder with
+files it left out, so you know they aren't backed up. It needs Git 2.31 or
+later.
+
+If the state repository's unpushed commits already hold a file that has to stay,
+such as a report an older wfctl committed, the store pushes nothing, whatever
+the setting says. It names the project and a path, and exits 1. wfctl doesn't
+rewrite your commits, so removing the files from them is up to you. If you push
+the commits without wfctl, the reports go with them. Turning the setting off doesn't take back reports already pushed.
+
+If you take old reports out of the remote while a store is running, the store
+refuses that push and tells you to run it again. The next run finds the reports
+in your local history and stops, as above.
 
 ### Overriding the panel on one machine (`wfctl config review`)
 
@@ -839,7 +952,7 @@ it and only the implementation ships.
 | `check security-findings` | Say whether the trunk's `wfctl.json` allows security details in pushed plan files. Exits 0 only when it does, and 1 with the reason otherwise |
 | `check reviews` | List each commit on this branch a review group hasn't reviewed, from the review notes, and exit 1 while there is one. The groups are the trunk's committed `wfctl.json` plus any the head's adds. `--base <branch>` names the branch the PR merges into, as the `review` job on GitHub passes it |
 | `store reviews` | Send the review notes to `origin`, joining them with `origin`'s when the push is rejected, then rerun the PR's failed `review` check. wfctl sends them itself when a review completes; this is for a send that failed |
-| `store state` | Commit everything that changed in the state dir, rebase onto its upstream, and push. It runs only if you've made the state dir a Git repository whose top folder is the state dir or `$XDG_STATE_HOME/wfctl`, and leaves a state dir inside another repository alone. If `WFCTL_STATE_DIR` is set, the top folder has to be that folder. It pushes only to a branch, so an upstream that names any other ref counts as no upstream. The worktree removal hook runs the same step, so this is for a push that failed there |
+| `store state` | Commit everything that changed in the state dir except review reports, rebase onto its upstream, and push. It never sends review reports, even with [`sync_security_findings`](#review-reports-and-the-state-store-sync_security_findings) on. It runs only if you've made the state dir a Git repository whose top folder is the state dir or `$XDG_STATE_HOME/wfctl`, and leaves a state dir inside another repository alone. If `WFCTL_STATE_DIR` is set, the top folder has to be that folder. It pushes only to a branch, so an upstream that names any other ref counts as no upstream. The worktree removal hook runs the same step, so this is for a push that failed there |
 | `log` | Print color-coded event timeline for the current session |
 | `state-dir` | Print the active XDG state directory path (`--branch` for another's). |
 | `feature-paths` | Print the active feature's `spec.md`/`plan.md`/`tasks.md` paths (used by the installed speckit scripts) |
@@ -871,7 +984,7 @@ it and only the implementation ships.
 | `uninstall-skills` | Remove what `install-skills` installed for `--agent`, restoring anything it overwrote |
 | `install-config` | Seed a standardized repo config wfctl ships into the project (`workmux`, `github`) |
 | `tracker-check` | Validate a tracker config: the built-in `github` one, or a `.agents/trackers/<name>.json` |
-| `hook` | Run a hook from an agent's `settings.json` or workmux's `.workmux.yaml` (`worktree-guard`, `user-prompt`, `session-restart`, `worktree-remove`); not for interactive use. `worktree-remove` is what `pre_remove` calls: it runs the checks, `store specs` and `archive unsaved`, and stops the removal when work would be lost. It runs `store state` last, and a failed push there warns without stopping the removal |
+| `hook` | Run a hook from an agent's `settings.json` or workmux's `.workmux.yaml` (`worktree-guard`, `user-prompt`, `session-restart`, `worktree-remove`); not for interactive use. `worktree-remove` is what `pre_remove` calls: it runs the checks, `store specs` and `archive unsaved`, and stops the removal when work would be lost. It runs `store state` last, and a failed push or reports that stayed on the machine there warn without stopping the removal |
 | `check-body` | Check a PR description's drawings, the sections `change_sections` lists, and whether the definition of done has passed |
 | `doctor` | Check the installed skills against the ones this wfctl ships |
 

@@ -95,8 +95,8 @@ what the reviewer found at the head.
 
 ## Rules
 
-1. The `Reviewed` line names the run's head from `run.json`. A report naming
-   another commit doesn't count.
+1. The `Reviewed` line names the run's head from `run.json`, at the path on the
+   `run:` line. A report naming another commit doesn't count.
 2. The verdict is the last non-blank line, or `### Verdict` with the verdict on
    the next line.
 3. The table has one row per obligation in the plan, in the plan's order.

@@ -138,7 +138,7 @@ def test_a_review_finished_on_a_stacked_branch_does_not_cover_its_parent(repo: P
     git(repo, "checkout", "-q", "-b", "626-hotfix-typo")
     head = commit(repo, "b")
     started = run("review", "start", "security")
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     for rid in ("s1", "s2", "s3"):
         (reports / f"{rid}.md").write_text(
             f"Reviewed: {head[:7]}\n\nNo findings.\n\nVerdict: Approve\n"

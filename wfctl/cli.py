@@ -63,7 +63,9 @@ if TYPE_CHECKING:
     from wfctl.tracker import AttachResult as _AttachResult
     from wfctl.tracker import SearchResult as _SearchResult
 
-app = typer.Typer(no_args_is_help=True)
+# Typer can print every local variable after a crash, and the state store's hold
+# remote addresses, so this doesn't depend on the installed Typer's default.
+app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 # highlight=False: don't let rich auto-color numbers/paths — this output is parsed
 # by agents and asserted on in tests. Explicit [green]/[cyan]/… markup still applies.
 console = Console(highlight=False)
@@ -9295,7 +9297,7 @@ def _record_review_lines(
     return added
 
 
-def _round_note_lines(repo_root: Path, agent_dir: Path, branch: str, group: str, run: Path) -> list[str]:
+def _round_note_lines(repo_root: Path, agent_dir: Path, branch: str, group: str, named_in: Path) -> list[str]:
     """What a completed round adds to its commit's note: today's line, the
     delivery the run started in, and every authorization that still applies.
 
@@ -9311,7 +9313,7 @@ def _round_note_lines(repo_root: Path, agent_dir: Path, branch: str, group: str,
     if issue is None:
         return lines
     try:
-        ran_in = read_run(run)
+        ran_in = read_run(named_in)
     except DeliveryError as e:
         _say(f"⚠ {e}, so the note names no delivery")
         return lines
@@ -9516,12 +9518,13 @@ def review_start_cmd(
     override_lines = local.override_lines.get(group, [])
     for line in override_lines:
         _say(f"⚠ {line}")
-    from wfctl.evidence import finding_reader
+    from wfctl.evidence import finding_reader, review_folders
 
+    folders = review_folders(repo_root, branch, agent_dir)
     try:
         started = _review.start(
-            repo_root, agent_dir, chosen, branch=branch, cap=cap,
-            findings=finding_reader(agent_dir),
+            repo_root, folders, chosen, branch=branch, cap=cap,
+            findings=finding_reader(folders),
             rounds_dir=resolve_round_dir(repo_root, branch),
             commands_ref=trunk_commands.ref, groups=groups, overrides=override_lines,
             notes={"reason": reason, "from_fixes": from_fixes,
@@ -9580,7 +9583,8 @@ def review_start_cmd(
         f"{n} commit{'s' if n != 1 else ''} "
         f"since {started.base[:7]} · head {started.head[:7]}"
     )
-    _say(f"reports: {started.run.path}/")
+    _say(f"run: {folders.run_file(group, started.run.number)}")
+    _say(f"reports: {folders.report_dir(group, started.run.number)}/")
     if started.brief is not None:
         _say(f"earlier: {started.brief.line}")
     id_width = max(len(r["id"]) for r in started.reviewers)
@@ -9626,7 +9630,7 @@ def review_findings_cmd(
     you decided, so `[]` is valid, and the rest are recorded as undecided.
     """
     from wfctl import core
-    from wfctl.evidence import REVIEWS, FindingsRefused, record_findings, record_round
+    from wfctl.evidence import REVIEWS, FindingsRefused, record_findings, record_round, review_folders
 
     problem = None
     if report is None and group is None:
@@ -9650,7 +9654,8 @@ def review_findings_cmd(
                  f"{recorded.undecided} undecided")
             _say(f"  {recorded.path}")
             return
-        done = record_findings(resolve_agent_dir(repo_root, branch), repo_root, group, file, run)
+        folders = review_folders(repo_root, branch, resolve_agent_dir(repo_root, branch))
+        done = record_findings(folders, repo_root, group, file, run)
     except FindingsRefused as e:
         for problem in e.problems:
             _say(f"✗ {_one_line(problem)}")
@@ -9659,6 +9664,31 @@ def review_findings_cmd(
         raise typer.Exit(1)
     _say(f"✓ recorded {done.count} findings for {done.group} run {done.run:03d}")
     _say(f"  {done.path}")
+
+
+@review_app.command("hold")
+def review_hold_cmd(
+    title: str = typer.Option(..., "--title", help="One line naming the finding."),
+) -> None:
+    """Save a security finding the project doesn't let wfctl file, with its
+    details read from standard input.
+
+    The file goes in the branch's private folder, where no repository can
+    commit it. A second finding never replaces the first.
+    """
+    from wfctl import _review
+    from wfctl.evidence import review_folders
+
+    details = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    repo_root = _get_repo_root_or_exit()
+    branch = resolve_branch(repo_root)
+    folders = review_folders(repo_root, branch, resolve_agent_dir(repo_root, branch))
+    try:
+        path = _review.hold(folders, title, details)
+    except (_review.ReviewError, OSError) as e:
+        _say(f"✗ {e}")
+        raise typer.Exit(1)
+    _say(f"✓ held finding {path.stem}: {path}")
 
 
 @review_app.command("check")
@@ -9673,6 +9703,7 @@ def review_check_cmd(
     incomplete.
     """
     from wfctl import _review, _review_config
+    from wfctl.evidence import review_folders
 
     if not _review_config.PLAIN_NAME.fullmatch(group):
         _say(f"✗ no review group named '{group}'")
@@ -9681,7 +9712,7 @@ def review_check_cmd(
     branch = resolve_branch(repo_root)
     agent_dir = resolve_agent_dir(repo_root, branch)
     try:
-        checked = _review.check(agent_dir, group)
+        checked = _review.check(review_folders(repo_root, branch, agent_dir), group)
     except _review.ReviewError as e:
         _say(f"✗ {e}")
         raise typer.Exit(1)
@@ -9708,7 +9739,8 @@ def review_check_cmd(
         again = f"wfctl review check {group}"
         if not _note_covers_only_reviewed(repo_root, agent_dir, group, checked.run.head, branch):
             return
-        lines = _round_note_lines(repo_root, agent_dir, branch, group, checked.run.path)
+        named_in = checked.run.folders.delivery_file(group, checked.run.number)
+        lines = _round_note_lines(repo_root, agent_dir, branch, group, named_in)
         if _record_review_lines(repo_root, checked.run.head, lines, again) is not None:
             _send_review_notes(repo_root, agent_dir, branch)
         return
@@ -10239,6 +10271,7 @@ def review_agent_sign_off_cmd(
         issue_lock,
         issue_of,
         newest_is_grant,
+        review_folders,
         revoked,
     )
 
@@ -10333,6 +10366,7 @@ def review_agent_sign_off_cmd(
                     f"✗ {g.name} hasn't reviewed this branch, and the trunk runs it first.",
                     f"  Run wfctl review start {g.name}, then ask again.",
                 )
+        folders = review_folders(repo_root, branch, agent_dir)
         ledger = read_ledger()
         if names := ledger.unaccepted_names():
             refuse(
@@ -10362,11 +10396,11 @@ def review_agent_sign_off_cmd(
             if place is not None and not place.agent_can_read:
                 refuse(f"✗ {place.line(g.name)}, so a person has to sign off", stop)
         for g in groups:
-            latest = _review.latest_run(agent_dir, g.name)
+            latest = _review.latest_run(folders, g.name)
             if g.name in owing and latest is not None and not latest.record.get("completed_at"):
                 refuse(f"✗ {g.name} run {latest.number:03d} hasn't completed.", stop)
         for g in groups:
-            found = _review.last_run_blocker(agent_dir, g, rounds_dir)
+            found = _review.last_run_blocker(folders, g, rounds_dir)
             if found is not None:
                 said = "reports a blocker:" if found.counted else "has"
                 refuse(
@@ -10749,6 +10783,7 @@ def relay_cmd(
     the commands it quotes.
     """
     from wfctl import _review
+    from wfctl.evidence import review_folders
 
     if reason is None or not reason.strip():
         _say("✗ a relay needs --reason saying why the reviewer couldn't write")
@@ -10776,7 +10811,7 @@ def relay_cmd(
     agent_dir = resolve_agent_dir(repo_root, branch)
     try:
         saved = _review.relay(
-            agent_dir, local.groups, reviewer, reason, text,
+            review_folders(repo_root, branch, agent_dir), local.groups, reviewer, reason, text,
             trunk=local.trunk, required=local.required,
         )
     except _review.ReviewError as e:
@@ -11430,6 +11465,7 @@ def check_config_cmd() -> None:
     _, problems = _declared.load(repo_root, is_installed=_is_installed(repo_root))
     problems += core.declared_trunk_problems(repo_root)
     problems += core.security_findings_problems(repo_root)
+    problems += core.sync_findings_problems(repo_root)
     problems += design_checks
     from wfctl import session as _session
 

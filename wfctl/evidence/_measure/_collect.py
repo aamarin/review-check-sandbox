@@ -20,6 +20,7 @@ from wfctl.core import (
 )
 
 from .._events import read_events
+from .._folders import review_folders
 from . import _claude, _enrollment, _records, _sources
 from ._render import render
 from ._summary import summarize
@@ -81,12 +82,13 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     logged, skipped = _claude.read_logs(_claude.log_folders(_projects(), worktrees, branch), branch)
     trunk = trunk_branch(repo_root)
     state = resolve_agent_dir(repo_root, branch)
+    folders = review_folders(repo_root, branch, state)
     found = [
         *logged,
         *_sources.event_records(
             _sources.branch_events(read_events(state), branch, shared=state_dir_pinned())),
-        *_sources.run_records(state),
-        *_sources.finding_records(state, feature_dir(branch, repo_root)),
+        *_sources.run_records(folders),
+        *_sources.finding_records(folders, feature_dir(branch, repo_root)),
         *_sources.section_records(_scan_text(branch, repo_root)),
         *_sources.commit_records(repo_root, branch, trunk),
         *_sources.pr_records(repo_root, branch, cutoff),

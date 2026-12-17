@@ -15,6 +15,8 @@ from typer.testing import CliRunner, Result
 
 from tests.test_review import agent_signs, commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
+from wfctl.core import private_dir
+from wfctl.evidence import review_folders
 
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
@@ -37,6 +39,11 @@ def runs(tmp_path: Path, group: str = "security") -> Path:
     return tmp_path / "state" / "reviews" / group / "runs"
 
 
+def private_runs(repo: Path, group: str = "security") -> Path:
+    """Where the run's reports go, which is outside the state dir."""
+    return private_dir(repo, "637-x") / "reviews" / group / "runs"
+
+
 # --- review start --------------------------------------------------------------
 
 
@@ -54,7 +61,8 @@ def test_start_prints_the_run_the_reports_path_and_one_line_per_reviewer(
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [
         f"security run 001 · round 1 of 4 · 2 commits since {base[:7]} · head {head[:7]}",
-        f"reports: {runs(tmp_path) / '001'}/",
+        f"run: {runs(tmp_path) / '001' / 'run.json'}",
+        f"reports: {private_runs(repo) / '001'}/",
         "s1 claude",
         "s2 claude",
         "s3 claude",
@@ -277,7 +285,7 @@ def test_start_up_to_date_at_the_cap_is_not_refused(repo: Path) -> None:
     head = commit(repo, "a")
     start_rounds(2)
     third = run("review", "start", "security")
-    reports = Path(third.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(third.output.splitlines()[2].removeprefix("reports: "))
     for rid in ("s1", "s2", "s3"):
         (reports / f"{rid}.md").write_text(report(head))
     assert run("review", "check", "security").exit_code == 0
@@ -311,7 +319,7 @@ def test_start_prints_the_command_after_a_reviewer_on_another_model(
     result = run("review", "start", "security")
 
     assert result.exit_code == 0, result.output
-    assert result.output.splitlines()[2:] == [
+    assert result.output.splitlines()[3:] == [
         "s1 claude",
         "s2 claude",
         "s3 codex  codex exec --sandbox read-only",
@@ -324,7 +332,7 @@ def test_start_with_nothing_new_says_the_group_is_up_to_date(repo: Path) -> None
     when the last run covered the head."""
     head = commit(repo, "a")
     started = run("review", "start", "security")
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     for rid in ("s1", "s2", "s3"):
         (reports / f"{rid}.md").write_text(report(head))
     assert run("review", "check", "security").exit_code == 0
@@ -615,7 +623,7 @@ def _started(repo: Path) -> tuple[Path, str]:
     head = commit(repo, "a")
     started = run("review", "start", "security")
     assert started.exit_code == 0, started.output
-    return Path(started.output.splitlines()[1].removeprefix("reports: ")), head
+    return Path(started.output.splitlines()[2].removeprefix("reports: ")), head
 
 
 def test_check_prints_the_roster_and_completes_when_every_report_counts(repo: Path) -> None:
@@ -884,7 +892,7 @@ def test_start_runs_the_trunks_command_when_the_branch_sets_another(
         "but wfctl runs `codex exec --sandbox read-only` from origin/main until "
         "the change merges"
     )
-    assert lines[3:] == [
+    assert lines[4:] == [
         "s1 claude",
         "s2 claude",
         "s3 codex  codex exec --sandbox read-only",
@@ -945,7 +953,7 @@ def test_start_leaves_out_a_model_the_trunk_has_no_command_for(
         "sets no command for gemini, so its reviewers are left out until the "
         "change merges"
     )
-    assert lines[3:] == [
+    assert lines[4:] == [
         "s1 claude",
         "s2 gemini ✗ unavailable",
         "⚠ gemini: no command in wfctl.json on origin/main; s2 left out of this run",
@@ -974,7 +982,7 @@ def test_start_runs_the_trunks_command_for_a_group_the_branch_removed(
         "⚠ this branch sets no command for codex, but wfctl runs "
         "`codex exec --sandbox read-only` from origin/main until the change merges"
     )
-    assert lines[3:] == ["m1 codex codex exec --sandbox read-only"]
+    assert lines[4:] == ["m1 codex codex exec --sandbox read-only"]
 
 
 @pytest.mark.parametrize(("commands", "problem"), [
@@ -1019,7 +1027,7 @@ def test_start_marks_a_missing_model_and_says_which_reviewers_it_left_out(
     result = run("review", "start", "security")
 
     assert result.exit_code == 0, result.output
-    assert result.output.splitlines()[2:] == [
+    assert result.output.splitlines()[3:] == [
         "s1 claude",
         "s2 claude",
         "s3 codex  ✗ unavailable",
@@ -1110,8 +1118,8 @@ def test_start_pads_the_id_column_once_a_group_has_ten_reviewers(repo: Path) -> 
 
     lines = run("review", "start", "security").output.splitlines()
 
-    assert lines[2] == "s1  claude"
-    assert lines[11] == "s10 claude"
+    assert lines[3] == "s1  claude"
+    assert lines[12] == "s10 claude"
 
 
 # --- review sign-off -----------------------------------------------------------
@@ -1232,7 +1240,7 @@ def test_sign_off_counts_before_it_asks_so_a_run_during_the_prompt_uses_the_wind
     head = commit(repo, "b")
 
     def typed(prompt: str = "") -> str:
-        _review.start(repo, tmp_path / "state", SECURITY, cap=9)
+        _review.start(repo, review_folders(repo, "637-x", tmp_path / "state"), SECURITY, cap=9)
         return head[:7]
 
     monkeypatch.setattr("builtins.input", typed)
@@ -1450,7 +1458,7 @@ def test_start_runs_a_group_the_branch_removed_with_the_trunks_reviewers(
     result = run("review", "start", "money-rules")
 
     assert result.exit_code == 0, result.output
-    assert result.output.splitlines()[2:] == ["m1 claude", "m2 claude"]
+    assert result.output.splitlines()[3:] == ["m1 claude", "m2 claude"]
 
 
 def test_groups_lists_a_group_the_branch_removed(tmp_path: Path, repo: Path) -> None:
@@ -1473,7 +1481,7 @@ def test_start_runs_a_group_only_the_working_tree_lists(repo: Path) -> None:
     result = run("review", "start", "audit")
 
     assert result.exit_code == 0, result.output
-    assert result.output.splitlines()[2:] == ["a1 claude"]
+    assert result.output.splitlines()[3:] == ["a1 claude"]
 
 
 def test_start_on_a_group_no_list_names_is_refused(tmp_path: Path, repo: Path) -> None:
@@ -1710,7 +1718,7 @@ def test_check_counts_commits_an_earlier_run_reviewed_whose_note_was_not_written
 
     second = commit(repo, "b")
     started = run("review", "start", "security")
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     for rid in ("s1", "s2", "s3"):
         (reports / f"{rid}.md").write_text(report(second))
 
@@ -1727,7 +1735,7 @@ def test_check_records_a_group_no_list_names_any_more(repo: Path) -> None:
     ]}}))
     head = commit(repo, "a")
     started = run("review", "start", "audit")
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     (reports / "a1.md").write_text(report(head))
     (repo / "wfctl.json").unlink()
 
@@ -2411,7 +2419,7 @@ def test_check_on_the_first_group_names_its_own_sign_off_for_a_commit_only_the_l
     head = commit(repo, "a")
     started = run("review", "start", "rabbit")
     assert started.exit_code == 0, started.output
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     (reports / "r1.md").write_text(report(head))
 
     result = run("review", "check", "rabbit")
@@ -2821,7 +2829,7 @@ def test_group_sign_off_offers_the_commit_only_the_local_trunk_has_after_a_refus
     git(repo, "checkout", "-q", "-B", "637-x")
     head = commit(repo, "a")
     started = run("review", "start", "rabbit")
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     (reports / "r1.md").write_text(report(head))
     run("review", "check", "rabbit")
     assert note_on(repo, head) is None
@@ -2845,7 +2853,7 @@ def test_sign_off_lists_the_commit_only_the_local_trunk_has_under_the_first_grou
     git(repo, "checkout", "-q", "-B", "637-x")
     head = commit(repo, "a")
     started = run("review", "start", "rabbit")
-    reports = Path(started.output.splitlines()[1].removeprefix("reports: "))
+    reports = Path(started.output.splitlines()[2].removeprefix("reports: "))
     (reports / "r1.md").write_text(report(head))
     run("review", "check", "rabbit")
     assert note_on(repo, head) is None
@@ -2869,5 +2877,5 @@ def test_only_a_later_run_prints_the_earlier_line(tmp_path: Path, repo: Path) ->
     assert first.exit_code == 0 and second.exit_code == 0, second.output
     assert not any(line.startswith("earlier:") for line in first.output.splitlines())
     lines = second.output.splitlines()
-    assert lines[1] == f"reports: {runs(tmp_path) / '002'}/"
-    assert lines[2] == "earlier: run 001 · none completed · findings unrecorded · brief.md"
+    assert lines[2] == f"reports: {private_runs(repo) / '002'}/"
+    assert lines[3] == "earlier: run 001 · none completed · findings unrecorded · brief.md"
