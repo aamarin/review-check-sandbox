@@ -46,6 +46,11 @@ def _prose(text: str) -> str:
     return " ".join(text.split("---", 2)[2].split())
 
 
+def _before_the_store() -> str:
+    """The text above the `bash` block. A rule below it comes after the push."""
+    return _prose(_COMMAND.read_text().split("```bash", 1)[0])
+
+
 def _after_a_refusal() -> str:
     """The text from the first mention of a refusal on. A rule stated only for
     a failed store doesn't tell the agent what to do when the store never ran."""
@@ -150,8 +155,12 @@ def test_a_refusal_is_reported_and_ends_the_command(rule: str) -> None:
         id="unrecognized output",
     ),
     pytest.param(
-        r"The state is backed up\. If nothing was waiting, say the state is already stored",
-        id="already stored",
+        r"If the line says the store committed or pushed something, say this store made a new "
+        r"backup", id="a new backup",
+    ),
+    pytest.param(
+        r"If it says \"state is stored\", say the state was already stored and this store added "
+        r"nothing new", id="already stored",
     ),
     pytest.param(
         r"If the output says there was nothing to store or nothing was committed, say nothing "
@@ -203,15 +212,36 @@ def test_the_text_names_no_pipeline_command(name: str) -> None:
         r"covers only that folder", id="covers one folder",
     ),
     pytest.param(
-        r"only one worktree's state, [^.]*before you run", id="answers a request for one",
+        r"If you don't know whether either one applies, go by every worktree",
+        id="covers every worktree when unsure",
+    ),
+    pytest.param(
+        r"asked for a backup and set no limit on it\. Tell them what the store covers, then run "
+        r"it without waiting for a reply", id="goes ahead for a general request",
     ),
 ])
 def test_the_coverage_comes_before_the_store(rule: str) -> None:
-    """C11. The push can't be taken back, so a user who asked for one worktree's
-    state hears that it covers all of them before it runs. The agent doesn't wait
-    for an answer, since the user accepted that a store covers every worktree."""
-    before = _COMMAND.read_text().split("```bash", 1)[0]
-    assert re.search(rule, _prose(before))
+    """C11. The push can't be taken back, so the user hears what it covers before
+    it runs. A general request already approves all of it, so the agent doesn't
+    wait for an answer."""
+    assert re.search(rule, _before_the_store())
+
+
+@pytest.mark.parametrize("rule", [
+    pytest.param(
+        rf"asked for only one worktree's state[^.]*\. {_NEVER} run the store yet", id="no store yet",
+    ),
+    pytest.param(r"it would push more than they asked for", id="why it waits"),
+    pytest.param(r"ask whether to store all of it, and stop", id="ask and stop"),
+    pytest.param(r"Run the store only after the user says yes", id="only after a yes"),
+    pytest.param(r"wfctl's auto-approve isn't that yes", id="auto-approve is no answer"),
+    pytest.param(rf"{_NEVER} suggest another way to push only that part", id="no way around it"),
+])
+def test_a_request_for_one_worktree_waits_for_a_yes(rule: str) -> None:
+    """C11. The store can't pick out one worktree, so running it pushes state the
+    user left out of the request. Explaining that first isn't their approval."""
+    before = _before_the_store()
+    assert re.search(rule, before[before.index("only one worktree's state"):])
 
 
 def test_the_command_passes_on_what_the_user_typed() -> None:
@@ -241,6 +271,17 @@ def test_a_check_mark_and_a_remote_branch_mean_the_state_is_on_a_remote(
     line = report_line(_result(outcome, upstream))[0]
     reads_as_backed_up = line.startswith("✓") and "origin/main" in line
     assert reads_as_backed_up == (outcome in _ON_A_REMOTE and upstream is not None)
+
+
+@pytest.mark.parametrize("outcome", sorted(_ON_A_REMOTE))
+def test_the_line_tells_a_new_backup_from_one_already_there(outcome: _state_store.Outcome) -> None:
+    """C21. The text tells the two apart by words in the line, so the words it
+    names have to be the ones wfctl prints. A user who reads "backed up" when
+    nothing was sent thinks a change they expected to store is there."""
+    line = report_line(_result(outcome, "origin/main"))[0]
+    new = "committed" in line or "pushed" in line
+    assert new == (outcome != "up_to_date")
+    assert ("state is stored" in line) == (outcome == "up_to_date")
 
 
 def test_a_check_mark_alone_is_not_a_backup() -> None:
