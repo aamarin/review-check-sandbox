@@ -1095,13 +1095,17 @@ def test_every_reason_has_text_to_print() -> None:
     assert set(_kept_heads._REASON_TEXT) == set(get_args(_kept_heads.Reason))
 
 
+# Python's JSON reader raises `RecursionError` on this, not `ValueError`.
+TOO_DEEP = "[" * 200_000
+
+
 @pytest.mark.parametrize("text", [
-    "", "{", "{}", '{"head": 7}', '{"head": "--all"}', "[]",
+    "", "{", "{}", '{"head": 7}', '{"head": "--all"}', "[]", pytest.param(TOO_DEEP, id="nested too deep"),
 ])
 def test_a_damaged_run_record_is_counted_and_the_rest_are_kept(text: str, co: Checkout) -> None:
     """A removal killed while a run was starting leaves half a record, and a
-    head that starts with `-` would reach Git as an option. The last shape is
-    valid JSON that isn't an object (C16, PR-009)."""
+    head that starts with `-` would reach Git as an option. `[]` is valid JSON
+    that isn't an object (C16, PR-009)."""
     head = co.dropped("a")
     co.record(None, text=text)
 
@@ -1134,6 +1138,26 @@ def test_a_review_folder_wfctl_cant_open_costs_only_its_own_commits(
     assert co.states() == {heads[name]: "kept" for name in kept}
     assert co.list()["unreadable_records"] == 1
     assert "⚠ couldn't read 1 review record" in out
+
+
+@pytest.mark.parametrize("name", ["²²²", "٠٠١", "notes", "1"])
+def test_a_folder_that_isnt_a_run_costs_no_commit(name: str, co: Checkout) -> None:
+    """Python calls `²²²` digits and can't turn it into a number, which stopped
+    the whole step, so a removal kept nothing and wrote no list. It reads `٠٠١`
+    as 1, which would count run 001 twice (FR-001)."""
+    head = co.dropped("a")
+    co.record(None, text="{")
+    runs = co.state / "reviews" / "code" / "runs"
+    (runs / "002").rename(runs / "003")
+    (runs / "001").rename(runs / "002")
+    (runs / "003").rename(runs / "001")
+    (runs / name).mkdir()
+
+    code, out = co.hook()
+
+    assert code == 0, out
+    assert co.states() == {head: "kept"}
+    assert co.list()["unreadable_records"] == 1
 
 
 def test_a_start_that_never_wrote_its_record_isnt_counted(co: Checkout) -> None:
@@ -1178,7 +1202,9 @@ def test_a_head_kept_on_another_machine_isnt_listed_as_missing(
     assert co.states() == {head: "kept"}
 
 
-@pytest.mark.parametrize("content", [b"{", b"[]", b'{"heads": [1]}', b"\xff\xfe"])
+@pytest.mark.parametrize("content", [
+    b"{", b"[]", b'{"heads": [1]}', pytest.param(TOO_DEEP.encode(), id="nested too deep"), b"\xff\xfe",
+])
 def test_a_damaged_list_is_replaced_and_costs_nothing(content: bytes, co: Checkout) -> None:
     """A merge conflict in the state repository can leave the list in any shape.
     One head is gone, so wfctl has to read it. The last shape isn't text (C44,
