@@ -26,7 +26,9 @@ Read what the user asked for before you run it:
    run the store yet, because it would push more than they asked for. Explain
    that wfctl can't store only that part, ask whether to store all of it, and
    stop. Run the store only after the user says yes. wfctl's auto-approve isn't
-   that yes. Do not suggest another way to push only that part.
+   that yes. Do not suggest another way to push only that part, such as setting
+   `WFCTL_STATE_DIR` to that worktree's folder. wfctl commits nothing from a
+   folder inside a larger repository, so that usually stores nothing.
 
 Run nothing else that writes to the state repository. Do not run `git add`,
 `git commit`, or `git push` there yourself, because wfctl first checks whose
