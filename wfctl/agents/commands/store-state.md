@@ -14,8 +14,9 @@ Read what the user typed as part of the request.
 
 One command does the whole store, `wfctl store state`. It commits and pushes the
 session state of every worktree on this machine, not only this one. If
-`WFCTL_STATE_DIR` is set, it covers only that folder. If the user asks for only
-one worktree's state, tell them what it covers before you run it.
+`WFCTL_STATE_DIR` is set, or this branch's state dir is its own repository, it
+covers only that folder. If the user asks for only one worktree's state, tell
+them what it covers before you run it.
 
 Run nothing else that writes to the state repository. Do not run `git add`,
 `git commit`, or `git push` there yourself, because wfctl first checks whose
@@ -35,12 +36,13 @@ tell whether the state is backed up, and leave the next step to the user.
 Repeat the output word for word. Then tell the user which of these it is:
 
 1. The output starts with `✓` and names the remote branch, such as
-   `origin/main` or "the upstream branch", the command exits 0, and that's the
-   only line. The state is backed up. If nothing was waiting, say the state is
+   `origin/main` or "the upstream branch", the command exits 0, and there's no
+   other line, except one that says review reports are "still in the state
+   repository". The state is backed up. If nothing was waiting, say the state is
    already stored.
 2. The output starts with `✓` and names the remote branch, but the command exits
-   1 or prints another line. Say the state was pushed, and do not call it backed
-   up.
+   1 or prints any other line. Say the remote has what the store sends, and do
+   not call the state backed up.
 3. The output starts with `✓` and names no remote branch. Nothing was waiting
    to be stored, so claim nothing about a backup or a remote.
 4. The output starts with anything else, including output you don't recognize.
@@ -48,13 +50,13 @@ Repeat the output word for word. Then tell the user which of these it is:
    there was nothing to store or nothing was committed, say nothing was stored.
 
 Whichever it is, tell the user what every later line means. A file that stayed
-on this machine can be the only copy. Review reports that are still in the state
+on this machine can be the only copy. Review reports still in the state
 repository are the opposite case. An older wfctl committed them, so they can
 already be on the remote.
 
-When you say the state is backed up or was pushed, add that the store never sends
-wfctl's private folder, which holds review reports and held security findings.
-It usually prints nothing about that folder.
+For the first two, add that the store never sends wfctl's private folder, which
+holds review reports and held security findings. It usually prints nothing about
+that folder.
 
 Leave any step the output suggests to the user, such as deleting a lock file or
 storing again. Do not run the store again, and do not push another way.
