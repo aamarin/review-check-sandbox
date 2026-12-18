@@ -19,8 +19,9 @@ briefing includes every one of them:
 
 1. The handoff hasn't changed since the last stop.
 2. The handoff's In Flight section has an entry other than "Nothing; between
-   tasks", or still holds the template's placeholder. The agent quotes the
-   entries word for word.
+   tasks", or still holds the template's placeholder. The agent reads every
+   entry and says what they mean for the user in its own words, keeping each
+   decision, limit, and open question they record.
 3. Another conversation holds the branch, no conversation holds it, or wfctl
    can't tell which conversation this is.
 4. A tracker read for the issue, its parent, or its PR has no answer, such as
@@ -127,3 +128,4 @@ template, which is what any text wfctl renders would become.
 
 - 2026-12-14  proposed    — #434 level 2: the agent writes the briefing in plain words, and wfctl decides which facts it has to include
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-18  amended     — #434 second delivery: item 2 no longer asks for In Flight word for word, since the maintainer confirmed on 2026-12-16 that the briefing summarizes the handoff and asks an open question once
