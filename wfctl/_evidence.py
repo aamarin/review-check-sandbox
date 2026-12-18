@@ -3007,14 +3007,12 @@ def _capped_reason(coverage: _review.HeadCoverage) -> str:
     groups = ", ".join(coverage.capped)
     if coverage.places:
         said = "; ".join(place.line(group) for group, place in coverage.places.items())
-        reason = f"{said}, so a person has to decide what happens next"
-    elif coverage.shared:
-        reason = f"{_shared_lines(coverage)}, so a person has to sign off"
-    elif len(coverage.capped) == 1:
-        reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
-    else:
-        reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
-    return reason
+        return f"{said}, so a person has to decide what happens next"
+    if coverage.shared:
+        return f"{_shared_lines(coverage)}, so a person has to sign off"
+    if len(coverage.capped) == 1:
+        return f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
+    return f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
 
 
 def _review_display(coverage: _review.HeadCoverage) -> str:

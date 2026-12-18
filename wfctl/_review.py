@@ -182,7 +182,7 @@ class CapPlace:
     missing: str = ""
 
     @property
-    def agent_can_read(self) -> bool:
+    def ran_on_this_branch(self) -> bool:
         """Whether the count holds every round and each one records that this
         branch ran it. The count alone is a budget, and can't show that. Another
         branch's reports stay in its own folder, where `last_run_blocker` doesn't
@@ -238,17 +238,17 @@ class CountPlace:
     since: str | None = None
 
     @property
-    def agent_can_read(self) -> bool:
+    def ran_on_this_branch(self) -> bool:
         """Whether this branch ran every round, for the reason `CapPlace` gives."""
         return self.here >= self.used
 
     def line(self, group: str) -> str:
         # The count starts again at a sign-off, so the line names it. Otherwise a
         # count that dropped from 3 to 0 would read as a reset nobody explained.
-        where = " on this branch" if self.agent_can_read else ""
+        where = " on this branch" if self.ran_on_this_branch else ""
         if self.since:
             where = f" since the sign-off at {self.since[:7]}"
-        ran = "" if self.agent_can_read else f", and this branch has a record of {self.here} of them"
+        ran = "" if self.ran_on_this_branch else f", and this branch has a record of {self.here} of them"
         if self.used > self.limit:
             return (
                 f"{group} has run {self.used} rounds{where}, "
@@ -2509,7 +2509,7 @@ class Blocker:
     counted: bool = True
 
 
-def stops_sign_off(line: str, security: bool) -> bool:
+def is_blocker_line(line: str, security: bool) -> bool:
     """Whether this report line alone stops an unattended run at the cap."""
     return bool(_BLOCKER.match(line) or (security and _SEVERITY.match(line)))
 
@@ -2566,7 +2566,7 @@ def last_run_blocker(
             if reason is not None:
                 return Blocker(number, rid, f"no report that counts: {reason}", counted=False)
             for line in text.splitlines():
-                if stops_sign_off(line, security):
+                if is_blocker_line(line, security):
                     return Blocker(number, rid, line)
             # Every counted report ends on a verdict, read the way `judge`
             # reads it, so a security reviewer asking for changes is a finding
@@ -2853,8 +2853,8 @@ def pending_at_head(
         # rounds, or bring its reports to this branch. That round would be spent
         # before the run stops for the maintainer anyway.
         elsewhere = not (
-            all(place.agent_can_read for place in stands.places.values())
-            and all(place.agent_can_read for place in stands.shared.values())
+            all(place.ran_on_this_branch for place in stands.places.values())
+            and all(place.ran_on_this_branch for place in stands.shared.values())
         )
         rounds_left_first = (
             bool(capped) and cap is not None and not past_a_rename and not elsewhere
