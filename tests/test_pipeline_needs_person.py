@@ -14,6 +14,7 @@ import types
 
 from typer.testing import CliRunner
 
+from tests.conftest import BRANCH_ID
 from wfctl._pipeline import build_report
 from wfctl.evidence import grant_auto_approve
 from wfctl.cli import app
@@ -47,7 +48,7 @@ def test_an_autonomous_run_skips_a_pass_that_needs_a_person_and_says_why(
     and the reason travels with it rather than leaving a bare `skipped`."""
     storyctl_dir.stage_upstream_of("tasks")
     _declare(storyctl_dir, [_walkthrough()])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     walk = _pass(storyctl_dir)
     assert walk["state"] == "skipped"
@@ -62,7 +63,7 @@ def test_the_skip_writes_nothing(storyctl_dir: types.SimpleNamespace) -> None:
     rejected claim-based design carried."""
     storyctl_dir.stage_upstream_of("tasks")
     _declare(storyctl_dir, [_walkthrough()])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     before = sorted(p for p in storyctl_dir.repo_root.rglob("*") if ".git" not in p.parts)
 
     _pass(storyctl_dir)
@@ -82,7 +83,7 @@ def test_a_skipped_pass_does_not_hold_back_the_pass_after_it(
         _walkthrough(),
         {"name": "after", "manual": True, "evidence": "after.md"},
     ])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     assert _pass(storyctl_dir, "after")["state"] == "in_progress"
 
@@ -95,7 +96,7 @@ def test_an_autonomous_run_moves_past_the_skipped_pass(
     skipped."""
     storyctl_dir.stage_upstream_of("tasks")
     _declare(storyctl_dir, [_walkthrough()])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     report = build_report(storyctl_dir.spec_dir, storyctl_dir.repo_root, storyctl_dir.agent_dir)
     assert report.next_command != "/walk"
@@ -112,7 +113,7 @@ def test_next_step_md_moves_past_the_skipped_pass_too(
     nobody there."""
     storyctl_dir.stage_upstream_of("tasks")
     _declare(storyctl_dir, [_walkthrough()])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     assert runner.invoke(app, ["next"]).exit_code == 0
 
@@ -142,10 +143,10 @@ def test_with_auto_approve_off_the_pass_waits_for_a_person(
     outstanding again with no file created or deleted."""
     storyctl_dir.stage_upstream_of("tasks")
     _declare(storyctl_dir, [_walkthrough()])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     assert _pass(storyctl_dir)["state"] == "skipped"
 
-    grant_auto_approve(storyctl_dir.agent_dir, False)
+    grant_auto_approve(storyctl_dir.agent_dir, False, None)
 
     walk = _pass(storyctl_dir)
     assert walk["state"] == "in_progress"
@@ -161,7 +162,7 @@ def test_evidence_counts_whichever_mode_is_on(storyctl_dir: types.SimpleNamespac
     (storyctl_dir.spec_dir / "walked.md").write_text("Mode: plan\n")
 
     for granted in (False, True):
-        grant_auto_approve(storyctl_dir.agent_dir, granted)
+        grant_auto_approve(storyctl_dir.agent_dir, granted, BRANCH_ID)
         assert _pass(storyctl_dir)["state"] == "done"
 
 
@@ -176,7 +177,7 @@ def test_a_claim_wins_whichever_mode_is_on(storyctl_dir: types.SimpleNamespace) 
     assert claimed.exit_code == 0, claimed.output
 
     for granted in (False, True):
-        grant_auto_approve(storyctl_dir.agent_dir, granted)
+        grant_auto_approve(storyctl_dir.agent_dir, granted, BRANCH_ID)
         walk = _pass(storyctl_dir)
         assert walk["state"] == "skipped"
         assert walk["claimed"] == "docs-only change"
@@ -189,7 +190,7 @@ def test_a_pass_without_the_flag_is_not_skipped_on_an_autonomous_run(
     decides that a pass needs a person."""
     storyctl_dir.stage_upstream_of("tasks")
     _declare(storyctl_dir, [_walkthrough(needs_person=False)])
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     assert _pass(storyctl_dir)["state"] == "in_progress"
 

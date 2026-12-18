@@ -5,12 +5,17 @@ message text, a command, a path from a log, or a credential.
 """
 from __future__ import annotations
 
+UNCERTAIN = "Uncertain: it holds events or review runs that may belong to another branch."
+
 
 def render(summary: dict) -> str:
     """The report for a person: why each verification ran, what it
     accomplished, and what it cost."""
     reviews, values, outcome = summary["reviews"], summary["values"], summary["outcome"]
-    out = [f"# Measurement: {summary['branch']}", "", "## Why each verification ran", ""]
+    out = [f"# Measurement: {summary['branch']}", ""]
+    # First, since the report is pushed and its reader never sees the command's output.
+    out += [UNCERTAIN, ""] if summary["uncertain"] else []
+    out += ["## Why each verification ran", ""]
     out += _table(("Run", "Reason", "What made it due"),
                   [(r["name"], r["reason"], r["due"]) for r in reviews], "No review ran.")
     out += ["", "## What it accomplished", ""]
@@ -103,6 +108,7 @@ def compact(summary: dict, folder: str) -> str:
                 else f"attributed {_attributed(summary['attribution'], detail=False)}"),
         f"  unavailable {len(summary['unavailable'])}: {gaps}",
         f"  {folder}/measurement.md",
+        *([UNCERTAIN] if summary["uncertain"] else []),
     ])
 
 

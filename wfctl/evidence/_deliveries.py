@@ -17,7 +17,7 @@ import json
 import os
 import re
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -32,9 +32,6 @@ from wfctl.evidence._folders import (
 )
 
 RECORD_FILE = "deliveries.json"
-# What `git branch -m` and `git branch -c` write to the new name's reflog. The
-# rename tests run both commands, so they fail if git rewords these.
-_RENAME_ENTRY = re.compile(r"Branch: (renamed|copied) refs/heads/(\S+) to refs/heads/\S+")
 
 # In a tally folder, naming the round's delivery and branch.
 ROUND_FILE = "round.json"
@@ -153,13 +150,13 @@ def issue_of(
 ) -> Issue | None:
     """The issue `branch` names, or None when its rounds have no deliveries.
 
-    `WFCTL_STATE_DIR` is checked first. It pins one folder for every branch, so
-    a record found there may belong to another issue (#1212).
+    A branch has none while `WFCTL_STATE_DIR` is set, since no delivery record
+    is kept there (`state-folder-per-branch`).
     """
     # Local for the reason `resolve_round_dir` gives (#901).
     from wfctl import tracker
 
-    if branch is None or core.state_dir_pinned():
+    if branch is None or core.unattributed_state_dir() is not None:
         return None
     key = core.extract_issue_key(branch, tracker.load_key_pattern(repo_root))
     if key == "unknown":
@@ -196,7 +193,7 @@ def _rename_entries(repo_root: Path, branch: str, timeout: float | None) -> list
                 raise OSError(f"git read no entries from {log}")
     except (_review.ReviewError, OSError) as e:
         raise DeliveryError(f"can't read the earlier names of {branch}: {e}", remedy) from e
-    found = (_RENAME_ENTRY.fullmatch(line.strip()) for line in shown.stdout.splitlines())
+    found = (core.RENAME_ENTRY.fullmatch(line.strip()) for line in shown.stdout.splitlines())
     return [(m.group(1), m.group(2)) for m in found if m]
 
 
@@ -225,7 +222,10 @@ def earlier_name_runs(
         if name == branch or name in found or folder == own:
             continue
         found[name] = EarlierName(
-            name, _review.round_counts(folder),
+            name,
+            _review.runs_under_name(
+                folder, name, core.resolve_round_dir(repo_root, name, create=False, timeout=timeout),
+            ),
             same_issue=issue != "unknown" and core.extract_issue_key(name, pattern) == issue,
             renamed=renamed,
         )
@@ -261,10 +261,15 @@ def runs_still_counted(
 # --- the record -----------------------------------------------------------------------
 
 
-@contextmanager
-def issue_lock(issue: Issue) -> Iterator[None]:
+def issue_lock(issue: Issue) -> AbstractContextManager[None]:
     """Hold `deliveries.lock` in the issue's folder while a round starts or a
-    delivery changes, so each round belongs to exactly one delivery.
+    delivery changes, so each round belongs to exactly one delivery."""
+    return folder_lock(issue.folder)
+
+
+@contextmanager
+def folder_lock(folder: Path) -> Iterator[None]:
+    """Hold `deliveries.lock` in `folder`, which counts an issue's rounds.
 
     A start takes its group's lock first and then this one. Nothing takes them
     in the other order, so two commands can't wait on each other. `fcntl.flock`
@@ -273,8 +278,8 @@ def issue_lock(issue: Issue) -> Iterator[None]:
     # Imported here because `fcntl` is POSIX only.
     import fcntl
 
-    issue.folder.mkdir(parents=True, exist_ok=True)
-    fd = os.open(issue.folder / "deliveries.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / "deliveries.lock", os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -432,10 +437,22 @@ def _authorized(issue: Issue) -> tuple[str, str] | None:
 
 
 def _rounds_naming_a_delivery(issue: Issue) -> int:
-    """How many tally folders hold a `round.json`. A malformed one counts, since
-    only a wfctl that also wrote the record creates the file."""
+    """How many tally folders hold a `round.json` that names a delivery. A
+    malformed one counts, since it may have named one.
+
+    A file with a branch and no delivery comes from a shared `WFCTL_STATE_DIR`,
+    which keeps no record, so it's no sign that one was lost.
+    """
+    def names_one(path: Path) -> bool:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return not isinstance(record, dict) or "delivery" in record or "branch" not in record
+
     return sum(
-        1 for p in (issue.folder / "rounds").glob(f"*/*/{ROUND_FILE}") if p.parent.name.isdigit()
+        1 for p in (issue.folder / "rounds").glob(f"*/*/{ROUND_FILE}")
+        if p.parent.name.isdigit() and names_one(p)
     )
 
 
@@ -680,9 +697,40 @@ def branch_with_older_runs(
 # --- what a round and a run name ----------------------------------------------------
 
 
-def name_round(folder: Path, delivery: Delivery, branch: str) -> None:
-    record = {"delivery": delivery.number, "branch": branch}
+def name_round(folder: Path, delivery: Delivery | None, branch: str) -> None:
+    """Say which branch ran the round in `folder`, and its delivery when the
+    issue keeps one. A shared `WFCTL_STATE_DIR` keeps none."""
+    record: dict[str, object] = {"branch": branch, "run_names_round": True}
+    if delivery is not None:
+        record["delivery"] = delivery.number
     write_atomic(folder / ROUND_FILE, json.dumps(record) + "\n")
+
+
+def rounds_owned(tally: Path, branch: str) -> dict[int, bool]:
+    """Each round in `tally` that `branch` ran, and whether its run would name
+    the round's number.
+
+    A round file that can't be read counts for every name asked about, so a
+    damaged one never gives a round back. A round with no file names nobody, as
+    in the ones an older wfctl counted in a shared folder.
+    """
+    if not tally.is_dir():
+        return {}
+    owned: dict[int, bool] = {}
+    for p in tally.iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            record = json.loads((p / ROUND_FILE).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            record = None
+        if not isinstance(record, dict) or not isinstance(record.get("branch"), str):
+            owned[int(p.name)] = False
+        elif record["branch"] == branch:
+            owned[int(p.name)] = record.get("run_names_round") is True
+    return owned
 
 
 def name_run(path: Path, issue: Issue, delivery: Delivery) -> None:

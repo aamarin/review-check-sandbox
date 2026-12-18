@@ -39,10 +39,14 @@ import subprocess
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from tests.conftest import CLEAN_PLAN, SPEC_SECTIONS, git_repo
 from wfctl import _completion
 from wfctl._pipeline import _infer_steps
+from wfctl.core import resolve_agent_dir, resolve_branch
 
 SNAPSHOT = Path(__file__).parent / "pipeline_payload_snapshot.json"
 
@@ -295,7 +299,7 @@ def _dump(feature: Path | None, repo: Path) -> list[dict[str, str | None]]:
 
 @contextlib.contextmanager
 def _state_dir(path: Path) -> Iterator[None]:
-    """Point `resolve_agent_dir` at `path` for the duration.
+    """Point `WFCTL_STATE_DIR` at `path` for the duration.
 
     `verification_block` resolves the state dir itself from the repo root and the
     branch, so a verification record cannot be placed by building a feature dir —
@@ -343,7 +347,8 @@ def _verify_rows(root: Path) -> dict[str, list[dict[str, str | None]]]:
                         capture_output=True, text=True,
                     )
                     record = {**record, "sha": head.stdout.strip()}
-                (state / "verify.json").write_text(json.dumps(record))
+                own = resolve_agent_dir(repo, resolve_branch(repo))
+                (own / "verify.json").write_text(json.dumps(record))
             if name == "stale-dirty":
                 (repo / "uncommitted.txt").write_text("x\n")
             out[f"implement-{name}"] = _dump(feature, repo)
@@ -464,20 +469,27 @@ def test_the_snapshot_is_not_stale_against_the_step_table() -> None:
         assert [s["name"] for s in steps] == _STEP_NAMES, f"{row!r} predates the step table"
 
 
-def test_fault_records_change_no_step(tmp_path: Path) -> None:
+def test_fault_records_change_no_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """C20: a fault or probe record is evidence for a reviewer, and #880 adds
     no gate, so no step reads it. Every row that doesn't set its own state
     directory runs here with records, a lock, and an orphan list in place."""
-    state = tmp_path / "state"
-    faults = state / "faults"
-    faults.mkdir(parents=True)
-    (faults / "F1.json").write_text(json.dumps({"id": "F1", "kind": "fault", "outcome": "survived"}))
-    (faults / "P1.json").write_text(json.dumps({"id": "P1", "kind": "probe", "outcome": "failed"}))
-    (faults / "F1.patch").write_text("--- a/x\n+++ b/x\n")
-    (faults / "run.lock").write_text(json.dumps({"pending": {"F2": {"kind": "fault"}}}))
-    (faults / "orphans.json").write_text(json.dumps([{"run": "r", "child_pgid": 1}]))
+    build_repo = _repo
+
+    def with_fault_records(*args: Any, **kwargs: Any) -> Path:
+        repo = build_repo(*args, **kwargs)
+        faults = resolve_agent_dir(repo, resolve_branch(repo)) / "faults"
+        faults.mkdir()
+        (faults / "F1.json").write_text(json.dumps({"id": "F1", "kind": "fault", "outcome": "survived"}))
+        (faults / "P1.json").write_text(json.dumps({"id": "P1", "kind": "probe", "outcome": "failed"}))
+        (faults / "F1.patch").write_text("--- a/x\n+++ b/x\n")
+        (faults / "run.lock").write_text(json.dumps({"pending": {"F2": {"kind": "fault"}}}))
+        (faults / "orphans.json").write_text(json.dumps([{"run": "r", "child_pgid": 1}]))
+        return repo
+
+    monkeypatch.setitem(globals(), "_repo", with_fault_records)
     expected = json.loads(SNAPSHOT.read_text())
-    with _state_dir(state):
+    with _state_dir(tmp_path / "state"):
         actual = build_payload(tmp_path / "payload")
+    assert len(list((tmp_path / "state").glob("*/*/faults/F1.json"))) == 5
     for row in sorted(expected):
         assert actual[row] == expected[row], f"payload changed for {row!r}"

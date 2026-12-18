@@ -1,5 +1,5 @@
 {
-  "version": "1.5",
+  "version": "1.6",
   "paths": {
     "attention": "object | null",
     "attention.detail": "string",
@@ -47,6 +47,10 @@
     "steps[].sub_steps[].name": "string",
     "steps[].sub_steps[].needs_person": "boolean",
     "steps[].sub_steps[].state": "string",
+    "uncounted_approvals": "array",
+    "uncounted_approvals[]": "object",
+    "uncounted_approvals[].approval": "string",
+    "uncounted_approvals[].reason": "string",
     "version": "string",
     "warnings": "array",
     "warnings[]": "object",

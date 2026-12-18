@@ -20,7 +20,10 @@ from tests.conftest import folders_of
 from tests.test_review import SECURITY, commit, report, review_repo
 from wfctl import _review
 from wfctl.cli import app
-from wfctl.core import PrivateFolderRefused, open_private_folder, private_dir, private_root
+from wfctl.core import (
+    PrivateFolderRefused, open_private_folder, private_dir, private_root, resolve_agent_dir,
+    resolve_round_dir,
+)
 
 pytestmark = pytest.mark.usefixtures("ask_rules_installed")
 
@@ -192,10 +195,13 @@ def recorded(repo: Path, state: Path, *, complete: bool) -> None:
 
 def command(name: str, repo: Path, tmp_path: Path) -> Callable[[], Result]:
     """Prepare what `name` reads, and return a call that runs it."""
-    state = Path(os.environ["WFCTL_STATE_DIR"])
+    state = resolve_agent_dir(repo, git(repo, "branch", "--show-current").strip())
     source = tmp_path / "source"
     if name == "start":
         recorded(repo, state, complete=True)
+        # The CLI makes this folder for the issue's round count before it starts
+        # a run, so a branch with an earlier run already has it.
+        resolve_round_dir(repo, git(repo, "branch", "--show-current").strip())
         commit(repo, "b")
         args = ["review", "start", "security"]
     elif name == "relay":

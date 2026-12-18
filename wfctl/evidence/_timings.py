@@ -54,7 +54,6 @@ class Summary:
     """What `wfctl timings` prints, as values. Never written anywhere."""
 
     window_days: int | None
-    pinned: bool
     branch_count: int
     span_seconds: list[float] = field(default_factory=list)
     span_branches: int = 0
@@ -99,7 +98,7 @@ def _number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def load_branch_events(root: Path, pinned: bool = False) -> dict[str, list[dict]]:
+def load_branch_events(root: Path, unattributed: Path | None = None) -> dict[str, list[dict]]:
     """Every branch's events, keyed by the branch's path under the project state folder.
 
     A branch name with a slash, such as `release/v0.30.0`, sits in a nested
@@ -137,16 +136,10 @@ def load_branch_events(root: Path, pinned: bool = False) -> dict[str, list[dict]
     is usually a bare parent, such as `x/` above a branch `x/unsaved/y`, or a
     branch that hasn't logged yet, and filtering it would hide a branch below.
 
-    With `WFCTL_STATE_DIR` set, every branch shares the one log in `root`. Its
-    events are split by their own `branch` field, and the ones that carry none
-    stay together under one name.
+    `unattributed` is the folder whose one log every branch shared under an older
+    wfctl. Each of its events is added to the branch it names, and the ones that
+    name none stay together under `""`.
     """
-    if pinned:
-        by_branch: dict[str, list[dict]] = {}
-        for event in read_events(root):
-            name = event.get("branch")
-            by_branch.setdefault(name if isinstance(name, str) else "", []).append(event)
-        return by_branch
     logs: dict[str, list[dict]] = {}
     for folder, subfolders, files in os.walk(root):
         relative = Path(folder).relative_to(root)
@@ -160,6 +153,9 @@ def load_branch_events(root: Path, pinned: bool = False) -> dict[str, list[dict]
                 and (s not in _SAVED_WORK_DIRS or (Path(folder) / s / "events.jsonl").is_file())
             ]
             logs[relative.as_posix()] = read_events(Path(folder))
+    for event in read_events(unattributed) if unattributed else ():
+        name = event.get("branch")
+        logs.setdefault(name if isinstance(name, str) else "", []).append(event)
     return dict(sorted(logs.items()))
 
 
@@ -246,7 +242,6 @@ def compute_summary(
     trunk: str | None,
     window_days: int | None,
     now: datetime,
-    pinned: bool = False,
     main_branch: str | None = None,
 ) -> Summary:
     """Build the summary from the loaded events, the open worktrees, and the trunk name.
@@ -273,7 +268,7 @@ def compute_summary(
     for branch, events in events_by_branch.items():
         for event in events:
             moment = _parse(event.get("ts"))
-            # A shared `WFCTL_STATE_DIR` log puts every event without a `branch`
+            # An older wfctl's shared log puts every event without a `branch`
             # field under `""`. Many event kinds carry none, so that key names
             # no branch and stays out of the branch counts, while its verify
             # runs still count toward the verify figures.
@@ -298,7 +293,7 @@ def compute_summary(
             elif kind == "verify" and moment is not None and in_window(moment):
                 verifies.append((moment, event))
 
-    summary = Summary(window_days=window_days, pinned=pinned, branch_count=len(active))
+    summary = Summary(window_days=window_days, branch_count=len(active))
     summary.span_seconds = [(r - c).total_seconds() for (_, c), r in spans.items()]
     summary.span_branches = len({branch for branch, _ in spans})
     summary.open_count = len(open_worktrees)
@@ -392,8 +387,6 @@ def render_summary(summary: Summary) -> list[str]:
     days = summary.window_days
     scope = "all events" if days is None else f"last {days} days"
     heading = f"wfctl timings — {scope}, {_plural(summary.branch_count, 'branch')}"
-    if summary.pinned:
-        heading += " · one state folder for every branch (WFCTL_STATE_DIR)"
     lines = [heading, "", "Feature time, worktree created to removed"]
 
     if summary.span_seconds:

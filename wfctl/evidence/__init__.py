@@ -85,6 +85,7 @@ if TYPE_CHECKING:
         newest_is_grant,
         revoke_auto_approve,
         revoked,
+        uncounted_grant,
     )
     from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
     from ._import_check import IMPORT_CHECK_SCRIPT
@@ -102,6 +103,7 @@ if TYPE_CHECKING:
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
+    from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
     from ._plan_corrections import PLAN_FINDING, PlanCount, PlanNotRecorded, count_plan_corrections
 
 _LAZY = {
@@ -150,6 +152,7 @@ _LAZY = {
     "newest_is_grant": "._mode",
     "revoke_auto_approve": "._mode",
     "revoked": "._mode",
+    "uncounted_grant": "._mode",
     "PROMPTED": "._prompted",
     "Prompted": "._prompted",
     "bob_host": "._prompted",
@@ -200,6 +203,9 @@ _LAZY = {
     "BadJudgment": "._corrections",
     "CountNotRun": "._corrections",
     "count_corrections": "._corrections",
+    "KeptHeads": "._kept_heads",
+    "keep_review_heads": "._kept_heads",
+    "kept_heads_lines": "._kept_heads",
     "PLAN_FINDING": "._plan_corrections",
     "PlanCount": "._plan_corrections",
     "PlanNotRecorded": "._plan_corrections",
@@ -264,6 +270,7 @@ __all__ = [
     "newest_is_grant",
     "revoke_auto_approve",
     "revoked",
+    "uncounted_grant",
     "PROMPTED",
     "Prompted",
     "bob_host",
@@ -302,6 +309,9 @@ __all__ = [
     "BadJudgment",
     "CountNotRun",
     "count_corrections",
+    "KeptHeads",
+    "keep_review_heads",
+    "kept_heads_lines",
     "PLAN_FINDING",
     "PlanCount",
     "PlanNotRecorded",

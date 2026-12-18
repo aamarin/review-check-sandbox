@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import BRANCH_ID, MODE_ON
 from wfctl import evidence
 from wfctl.cli import app
 
@@ -241,7 +242,7 @@ def test_a_grant_names_the_session_that_made_it(tmp_path: Path) -> None:
     carries the session. Without it, a reviewer asking how an unattended run got
     the mode has a timestamp and nothing to compare it with.
     """
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
 
     assert _mode_events(tmp_path)[-1]["session"] == "abc"
 
@@ -253,7 +254,7 @@ def test_a_grant_from_a_caller_with_no_identity_writes_no_session_key(tmp_path: 
     for a caller with no identity would give readers a second spelling of the
     same fact to handle.
     """
-    evidence.grant_auto_approve(tmp_path, True)
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID)
 
     assert "session" not in _mode_events(tmp_path)[-1]
 
@@ -267,14 +268,14 @@ def test_a_repeated_on_appends_nothing_and_keeps_the_review_count(tmp_path: Path
     """
     from wfctl._plan_review import review_count
 
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
     append_resume = (tmp_path / "events.jsonl").open("a")
     append_resume.write(json.dumps({"event": "resume", "review": "h1"}) + "\n")
     append_resume.write(json.dumps({"event": "resume", "review": "h2"}) + "\n")
     append_resume.close()
     before = review_count(tmp_path, "418-storyctl")
 
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
 
     assert len(_mode_events(tmp_path)) == 1
     assert review_count(tmp_path, "418-storyctl") == before == 2
@@ -287,9 +288,9 @@ def test_on_over_a_hand_written_mode_file_writes_the_grant(tmp_path: Path) -> No
     count from and never fires. The `on` that follows has to write the grant to
     give the cap its starting point.
     """
-    (tmp_path / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (tmp_path / evidence.MODE_NAME).write_text(MODE_ON)
 
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
 
     assert [e["auto_approve"] for e in _mode_events(tmp_path)] == [True]
 
@@ -301,11 +302,11 @@ def test_on_over_a_hand_edit_made_after_a_revocation_writes_the_grant(tmp_path: 
     log. Checking for "any grant" would skip the write, and the cap would count
     from a grant it already ended.
     """
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
     evidence.revoke_auto_approve(tmp_path, "cap fired")
-    (tmp_path / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (tmp_path / evidence.MODE_NAME).write_text(MODE_ON)
 
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
 
     assert [e["auto_approve"] for e in _mode_events(tmp_path)] == [True, False, True]
 
@@ -316,12 +317,12 @@ def test_on_after_a_revocation_is_a_new_grant(tmp_path: Path) -> None:
     The record gives three more reviews after a revocation only through a new
     grant, and this is that grant.
     """
-    evidence.grant_auto_approve(tmp_path, True)
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID)
     evidence.revoke_auto_approve(tmp_path, "cap fired")
 
-    evidence.grant_auto_approve(tmp_path, True)
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID)
 
-    assert evidence.auto_approve(tmp_path) is True
+    assert evidence.auto_approve(tmp_path, BRANCH_ID) is True
     assert evidence.revoked(tmp_path) is None
     assert [e["auto_approve"] for e in _mode_events(tmp_path)] == [True, False, True]
 
@@ -332,8 +333,8 @@ def test_off_always_writes(tmp_path: Path) -> None:
     Skipping a repeated `off` would leave nothing in the log when a person turns
     off a mode that a hand edit turned on.
     """
-    evidence.grant_auto_approve(tmp_path, False)
-    evidence.grant_auto_approve(tmp_path, False)
+    evidence.grant_auto_approve(tmp_path, False, None)
+    evidence.grant_auto_approve(tmp_path, False, None)
 
     assert [e["auto_approve"] for e in _mode_events(tmp_path)] == [False, False]
 
@@ -354,7 +355,7 @@ def test_a_failed_append_leaves_the_mode_file_as_it_was(
     monkeypatch.setattr(mode, "append_event", fail)
 
     with pytest.raises(OSError):
-        evidence.grant_auto_approve(tmp_path, True)
+        evidence.grant_auto_approve(tmp_path, True, BRANCH_ID)
 
     assert not (tmp_path / evidence.MODE_NAME).exists()
 
@@ -376,9 +377,9 @@ def test_a_failed_file_write_after_the_append_leaves_the_old_mode(
     monkeypatch.setattr(mode, "write_atomic", fail)
 
     with pytest.raises(OSError):
-        evidence.grant_auto_approve(tmp_path, True, session="abc")
+        evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
 
-    assert evidence.auto_approve(tmp_path) is False
+    assert evidence.auto_approve(tmp_path, BRANCH_ID) is False
     assert [e["auto_approve"] for e in _mode_events(tmp_path)] == [True]
 
 
@@ -392,8 +393,8 @@ def test_last_change_is_none_with_no_mode_events(tmp_path: Path) -> None:
 
 def test_last_change_is_the_newest_change_a_person_made(tmp_path: Path) -> None:
     """The bare command shows who turned the mode on or off, whichever was last."""
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
-    evidence.grant_auto_approve(tmp_path, False, session="def")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
+    evidence.grant_auto_approve(tmp_path, False, None, session="def")
 
     change = evidence.last_change(tmp_path)
 
@@ -408,7 +409,7 @@ def test_last_change_skips_the_review_caps_revocation(tmp_path: Path) -> None:
     Reading the revocation as a change would print "turned off by an unknown
     session" over a mode a named session turned on.
     """
-    evidence.grant_auto_approve(tmp_path, True, session="abc")
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID, session="abc")
     evidence.revoke_auto_approve(tmp_path, "cap fired")
 
     change = evidence.last_change(tmp_path)
@@ -435,17 +436,17 @@ def test_newest_is_grant_reads_the_newest_mode_event_of_any_kind(tmp_path: Path)
     The revocation counts as newest. Otherwise a hand edit after the cap fired
     would look like it had a grant behind it.
     """
-    assert evidence.newest_is_grant(tmp_path) is False
+    assert evidence.newest_is_grant(tmp_path, BRANCH_ID) is False
 
-    evidence.grant_auto_approve(tmp_path, True)
-    assert evidence.newest_is_grant(tmp_path) is True
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID)
+    assert evidence.newest_is_grant(tmp_path, BRANCH_ID) is True
 
     evidence.revoke_auto_approve(tmp_path, "cap fired")
-    assert evidence.newest_is_grant(tmp_path) is False
+    assert evidence.newest_is_grant(tmp_path, BRANCH_ID) is False
 
-    evidence.grant_auto_approve(tmp_path, True)
-    evidence.grant_auto_approve(tmp_path, False)
-    assert evidence.newest_is_grant(tmp_path) is False
+    evidence.grant_auto_approve(tmp_path, True, BRANCH_ID)
+    evidence.grant_auto_approve(tmp_path, False, None)
+    assert evidence.newest_is_grant(tmp_path, BRANCH_ID) is False
 
 
 def test_a_mode_change_waits_while_another_holds_the_lock(tmp_path: Path) -> None:
@@ -458,13 +459,13 @@ def test_a_mode_change_waits_while_another_holds_the_lock(tmp_path: Path) -> Non
 
     fd = os.open(tmp_path / "mode.lock", os.O_RDWR | os.O_CREAT, 0o644)
     fcntl.flock(fd, fcntl.LOCK_EX)
-    worker = threading.Thread(target=evidence.grant_auto_approve, args=(tmp_path, True))
+    worker = threading.Thread(target=evidence.grant_auto_approve, args=(tmp_path, True, BRANCH_ID))
     worker.start()
     worker.join(timeout=0.5)
     try:
         assert worker.is_alive()
-        assert not evidence.auto_approve(tmp_path)
+        assert not evidence.auto_approve(tmp_path, BRANCH_ID)
     finally:
         os.close(fd)
     worker.join(timeout=5)
-    assert evidence.auto_approve(tmp_path)
+    assert evidence.auto_approve(tmp_path, BRANCH_ID)

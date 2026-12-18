@@ -16,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.conftest import (
+    use_state_folder,
     CLEAN_PLAN, CLEAN_SPEC, git_repo, pre_opened, write_plan_review, write_scan,
 )
 from tests.test_spec_store import _git, _remote_and_clones
@@ -44,13 +45,10 @@ def _finished_spec_dir(root: Path) -> Path:
 
 
 def _pin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spec_root: Path, project: Path) -> Path:
-    state = tmp_path / "state"
-    state.mkdir()
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(spec_root))
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(project))
     monkeypatch.setenv("WFCTL_BRANCH", BRANCH)
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
-    return state
+    return use_state_folder(monkeypatch, tmp_path / "state", project, BRANCH)
 
 
 @pytest.fixture

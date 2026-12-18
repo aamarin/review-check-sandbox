@@ -209,7 +209,7 @@ def test_another_branch_boundary_does_not_clear_this_one(tmp_path: Path) -> None
 
 
 def test_another_branch_passes_are_not_counted(tmp_path: Path) -> None:
-    """`WFCTL_STATE_DIR` can point several branches at one log.
+    """A log an older wfctl wrote can hold several branches' passes.
 
     Sub-issue branches of one epic are the sharp case: a grouping map resolves
     them to a single spec dir, so their digests match and their step names usually

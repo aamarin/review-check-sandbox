@@ -630,13 +630,13 @@ def _lock(git_dir: str, timeout: float = _LOCK_TIMEOUT) -> Iterator[bool]:
     """
     fd = os.open(os.path.join(git_dir, "wfctl-store.lock"), os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        yield _acquire(fd, timeout)
+        yield acquire_lock(fd, timeout)
     finally:
         # Closing the descriptor is what releases the lock.
         os.close(fd)
 
 
-def _acquire(fd: int, timeout: float) -> bool:
+def acquire_lock(fd: int, timeout: float) -> bool:
     """Non-blocking attempts every `_LOCK_POLL` seconds, rather than one
     blocking call, because a blocking `flock` takes no timeout and a removal
     hook must not hang on a store that never finishes."""

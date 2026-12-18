@@ -1571,7 +1571,7 @@ def refused_record(repo_root: Path, agent_dir: Path) -> str | None:
     disagree, and the guard's refusal before the PR remains the backstop.
     """
     from wfctl import arch as _arch
-    from wfctl.core import is_in_tree
+    from wfctl.core import branch_id, is_in_tree, resolve_branch
     from wfctl.evidence import newest_is_grant
 
     arch = arch_root(repo_root)
@@ -1582,7 +1582,7 @@ def refused_record(repo_root: Path, agent_dir: Path) -> str | None:
     }
     if not proposed:
         return None
-    granted = newest_is_grant(agent_dir)
+    granted = newest_is_grant(agent_dir, branch_id(repo_root, resolve_branch(repo_root)))
     added = branch_records(repo_root, arch, added_only=True)
     every = _arch.load_records(arch)
     for slug in sorted(proposed):
@@ -2989,14 +2989,20 @@ def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
     """
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
-    capped = (
-        f"{groups} {used} {coverage.limit or coverage.cap} review rounds; auto-approve ends the review "
-        "with wfctl review agent-sign-off"
+    said = _shared_lines(coverage) or (
+        f"{groups} {used} {coverage.limit or coverage.cap} review rounds"
     )
+    capped = f"{said}; auto-approve ends the review with wfctl review agent-sign-off"
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
     if not left:
         return capped
     return f"{_review_display(replace(coverage, pending=left))}; then {capped}"
+
+
+def _shared_lines(coverage: _review.HeadCoverage) -> str:
+    """Each capped group's line in a shared `WFCTL_STATE_DIR`, or "" when the
+    folder isn't shared. `review start` prints the same line."""
+    return "; ".join(place.line(group) for group, place in coverage.shared.items())
 
 
 def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
@@ -3006,6 +3012,8 @@ def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
     if coverage.places:
         said = "; ".join(place.line(group) for group, place in coverage.places.items())
         reason = f"{said}, so a person has to decide what happens next"
+    elif coverage.shared:
+        reason = f"{_shared_lines(coverage)}, so a person has to sign off"
     elif len(coverage.capped) == 1:
         reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
     else:

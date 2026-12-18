@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 620" width="980" height="620" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .head-red { fill: #cf222e; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .failing-step, .wrong-way { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    .threat-caught { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+    .threat-accepted { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; stroke-dasharray: 3 2; }
+    .threat-let-through { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+    .threat-code { fill: #1f2328; font-weight: 600; font-size: 10px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge, .failing-step, .wrong-way { stroke: #ff7b72; }
+      .refused-label, .head-red { fill: #ff7b72; }
+      .threat-caught { fill: #04260f; stroke: #3fb950; }
+      .threat-accepted { fill: #2e2205; stroke: #d29922; }
+      .threat-let-through { fill: #0c2d6b; stroke: #58a6ff; }
+      .threat-code { fill: #e6edf3; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head-red"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="980" height="620" rx="8" class="bg"/>
+  <rect x="10" y="10" width="180" height="550" rx="6" class="group"/>
+  <text x="22" y="30" class="name">branches</text>
+  <rect x="690" y="10" width="280" height="550" rx="6" class="group"/>
+  <text x="702" y="30" class="name">shared folder</text>
+  <rect x="25" y="50" width="150" height="80" rx="6" class="box"/>
+  <text x="100" y="95" text-anchor="middle" class="name">11-aaa</text>
+  <rect x="25" y="200" width="150" height="120" rx="6" class="box"/>
+  <text x="100" y="265" text-anchor="middle" class="name">22-bbb</text>
+  <rect x="25" y="390" width="150" height="70" rx="6" class="box"/>
+  <text x="100" y="430" text-anchor="middle" class="name">renamed branch</text>
+  <rect x="390" y="50" width="110" height="490" rx="6" class="box"/>
+  <text x="445" y="300" text-anchor="middle" class="name">wfctl</text>
+  <rect x="710" y="60" width="240" height="60" rx="6" class="box"/>
+  <text x="830" y="95" text-anchor="middle" class="name">11-aaa's own state</text>
+  <rect x="710" y="215" width="240" height="60" rx="6" class="box"/>
+  <text x="830" y="250" text-anchor="middle" class="name">22-bbb's own state</text>
+  <rect x="710" y="350" width="240" height="60" rx="6" class="box"/>
+  <text x="830" y="385" text-anchor="middle" class="name">the issue's round count</text>
+  <rect x="710" y="460" width="240" height="70" rx="6" class="box"/>
+  <text x="830" y="500" text-anchor="middle" class="name">old state at the top</text>
+  <path d="M175,90 H386" class="edge" marker-end="url(#arrow)"/>
+  <text x="280" y="69" text-anchor="middle" class="label">runs a command</text>
+  <circle cx="230" cy="90" r="11" class="threat-accepted"/>
+  <text x="230" y="94" text-anchor="middle" class="threat-code">E8</text>
+  <path d="M175,225 H386" class="edge" marker-end="url(#arrow)"/>
+  <text x="280" y="204" text-anchor="middle" class="label">runs a command</text>
+  <rect x="219" y="214" width="22" height="22" class="threat-let-through"/>
+  <text x="230" y="229" text-anchor="middle" class="threat-code">L2</text>
+  <path d="M175,290 H380" class="refused-edge"/>
+  <text x="384" y="295" text-anchor="middle" class="refused-label">✗</text>
+  <text x="280" y="320" text-anchor="middle" class="refused-label">approved on 11-aaa</text>
+  <circle cx="200" cy="290" r="11" class="threat-caught"/>
+  <text x="200" y="294" text-anchor="middle" class="threat-code">E1</text>
+  <circle cx="230" cy="290" r="11" class="threat-caught"/>
+  <text x="230" y="294" text-anchor="middle" class="threat-code">E2</text>
+  <circle cx="260" cy="290" r="11" class="threat-caught"/>
+  <text x="260" y="294" text-anchor="middle" class="threat-code">S1</text>
+  <circle cx="290" cy="290" r="11" class="threat-caught"/>
+  <text x="290" y="294" text-anchor="middle" class="threat-code">T1</text>
+  <path d="M175,425 H380" class="refused-edge"/>
+  <text x="384" y="430" text-anchor="middle" class="refused-label">✗</text>
+  <text x="280" y="455" text-anchor="middle" class="refused-label">new name, so 0 rounds</text>
+  <circle cx="215" cy="425" r="11" class="threat-caught"/>
+  <text x="215" y="429" text-anchor="middle" class="threat-code">E3</text>
+  <circle cx="250" cy="425" r="11" class="threat-caught"/>
+  <text x="250" y="429" text-anchor="middle" class="threat-code">E4</text>
+  <path d="M710,90 H504" class="edge later" marker-end="url(#arrow)"/>
+  <text x="605" y="69" text-anchor="middle" class="label">reads only for 11-aaa</text>
+  <circle cx="640" cy="90" r="11" class="threat-accepted"/>
+  <text x="640" y="94" text-anchor="middle" class="threat-code">E9</text>
+  <path d="M710,245 H504" class="edge later" marker-end="url(#arrow)"/>
+  <text x="605" y="224" text-anchor="middle" class="label">reads only for 22-bbb</text>
+  <rect x="629" y="234" width="22" height="22" class="threat-let-through"/>
+  <text x="640" y="249" text-anchor="middle" class="threat-code">L3</text>
+  <path d="M710,380 H504" class="edge later" marker-end="url(#arrow)"/>
+  <text x="605" y="359" text-anchor="middle" class="label">reads rounds</text>
+  <rect x="629" y="369" width="22" height="22" class="threat-let-through"/>
+  <text x="640" y="384" text-anchor="middle" class="threat-code">L1</text>
+  <path d="M710,480 H504" class="edge later" marker-end="url(#arrow)"/>
+  <text x="605" y="459" text-anchor="middle" class="label">sets the lowest count</text>
+  <circle cx="640" cy="480" r="11" class="threat-caught"/>
+  <text x="640" y="484" text-anchor="middle" class="threat-code">E5</text>
+  <circle cx="670" cy="480" r="11" class="threat-accepted"/>
+  <text x="670" y="484" text-anchor="middle" class="threat-code">T2</text>
+  <path d="M710,515 H510" class="refused-edge"/>
+  <text x="506" y="520" text-anchor="middle" class="refused-label">✗</text>
+  <text x="605" y="545" text-anchor="middle" class="refused-label">old approval counts</text>
+  <circle cx="640" cy="515" r="11" class="threat-caught"/>
+  <text x="640" y="519" text-anchor="middle" class="threat-code">E6</text>
+  <circle cx="670" cy="515" r="11" class="threat-caught"/>
+  <text x="670" y="519" text-anchor="middle" class="threat-code">E7</text>
+  <text x="20" y="598" class="caption">A shared folder says where state is stored, and each branch still reads only its own approvals.</text>
+</svg>

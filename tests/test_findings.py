@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from tests.fixtures.measure import builders as b
 from tests.test_review import commit, git, push_to_main, review_repo
+from tests.conftest import BRANCH_ID
 from wfctl import _review
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
@@ -712,10 +713,10 @@ def test_a_second_refusal_keeps_the_first_copy_and_publishes_none_of_it(
 def test_recording_is_not_part_of_completing_a_run(repo: Path, state: Path) -> None:
     """C50. The agent's sign-off reads a run the same way with neither file."""
     run = run_of(repo, state)
-    before = _review.last_run_blocker(folders_of(state), CODE)
+    before = _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID)
     run.new_file("c1.before-format.md").write_text("BLOCKER planted\n")
 
-    assert _review.last_run_blocker(folders_of(state), CODE) == before
+    assert _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID) == before
     assert _review.check(folders_of(state), "code").complete
 
 

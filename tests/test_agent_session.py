@@ -317,7 +317,7 @@ def test_session_open_for_returns_unknown_when_no_id_presented(
 def test_a_shared_state_dir_does_not_let_one_branch_answer_for_another(
     agent_dir: Path,
 ) -> None:
-    """`WFCTL_STATE_DIR` can point several branches at one log (`_paths.py:672-676`).
+    """A log an older wfctl wrote can hold several branches' sessions.
 
     `opens_a_new_sitting` already filters its own reads by branch for this
     reason (`_stall.py:174`); `last_session_id` and `session_open_for` read the
@@ -342,7 +342,7 @@ def test_session_started_does_not_let_one_branch_answer_for_another(
 
     `session_started` used to scan for any `"start"` line with no branch filter
     at all, while the holder scan two lines later in `session_open_for` was
-    already scoped. Under a shared `WFCTL_STATE_DIR`, branch "b" here never ran
+    already scoped. In a log two branches share, branch "b" here never ran
     `start` — but inherited branch "a"'s line, so `session_open_for` fell through
     past `"none"` to the holder scan, found no holder on branch "b", and
     answered `"unknown"` instead. `"unknown"` is the row `resume` and the

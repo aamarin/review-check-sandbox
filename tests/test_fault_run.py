@@ -30,8 +30,10 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
+from tests.conftest import use_state_folder
 from tests.fault_fixture import MOD, OTHER, build, fault, faults_key, git, new_file
 from wfctl.cli import app
+from wfctl.core import resolve_branch
 
 
 class TestFixture:
@@ -78,8 +80,7 @@ def make_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kw: Any) -> Env:
     repo = build(tmp_path, **kw)
     for name in ("WFCTL_BRANCH", "WFCTL_REPO_ROOT", "WFCTL_SPEC_DIR"):
         monkeypatch.delenv(name, raising=False)
-    state = tmp_path / "state"
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    state = use_state_folder(monkeypatch, tmp_path / "state", repo, resolve_branch(repo))
     monkeypatch.chdir(repo)
     return Env(repo, state, tmp_path)
 
@@ -1782,6 +1783,7 @@ class TestCodeRabbitSecondRound:
         directory and removed old session files before reading."""
         make_env(tmp_path, monkeypatch)
         state = tmp_path / "state"
+        shutil.rmtree(state)
         code, out = fault_cmd("list")
         assert code == 0, out
         assert not state.exists()

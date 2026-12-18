@@ -22,6 +22,7 @@ import pytest
 from click.testing import Result
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl import arch
 from wfctl.arch import _records as _arch
 from wfctl.cli import app
@@ -47,7 +48,7 @@ def _arch_root(
     agent_dir: Path, monkeypatch: pytest.MonkeyPatch, name: str = "architecture"
 ) -> Path:
     """The records folder, with the user at their own terminal."""
-    root = agent_dir.parent / "docs" / name
+    root = repo_of(agent_dir) / "docs" / name
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     monkeypatch.setattr("wfctl.cli._at_terminal", lambda: True)
     return root

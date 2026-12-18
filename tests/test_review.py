@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import BRANCH_ID, give_id
 from wfctl import _review, _review_config, _review_notes
 
 from wfctl.core import _paths
@@ -60,6 +61,7 @@ def review_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(repo, "push", "-q", "-u", "origin", "main")
     git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     git(repo, "checkout", "-q", "-b", "637-x")
+    give_id(repo, "637-x")
     for name in ("WFCTL_BRANCH", "WFCTL_STATE_DIR", "WFCTL_REPO_ROOT", "WFCTL_SPEC_DIR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
@@ -956,6 +958,7 @@ def test_start_writes_the_run_record(repo: Path, state: Path) -> None:
         ],
         "started_at": record["started_at"],
         "completed_at": None,
+        "round": 1,
     }
     assert record["started_at"].endswith("Z")
 
@@ -1041,7 +1044,7 @@ def test_start_at_the_cap_with_a_sign_off_over_every_commit_writes_nothing(
     for a reviewer to read."""
     head = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, head)
+    _review.sign_off(state, head, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     started = _review.start(repo, folders_of(state), SECURITY, cap=1)
@@ -1076,7 +1079,7 @@ def test_start_at_the_cap_refuses_a_commit_made_after_the_sign_off(
     refusal at the end of it."""
     signed = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, signed)
+    _review.sign_off(state, signed, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=1)
     commit(repo, "b")
 
@@ -1093,7 +1096,7 @@ def test_start_at_the_cap_allows_a_clean_merge_of_main_after_the_sign_off(
     head would ask the user for a sign-off they already gave."""
     signed = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, signed)
+    _review.sign_off(state, signed, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=1)
     push_to_main(tmp_path, repo, "from-main")
     git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "origin/main")
@@ -1116,7 +1119,7 @@ def test_start_at_the_cap_names_every_sign_off_when_two_cover_the_range_together
     branch = git(repo, "branch", "--show-current")
     person = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, person)
+    _review.sign_off(state, person, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=1)
     git(repo, "checkout", "-q", "-b", "side", base)
     agent = commit(repo, "b")
@@ -1202,7 +1205,7 @@ def test_start_under_a_cap_of_zero_allows_a_signed_off_range(
     """With a cap of 0 every change needs a sign-off, and that sign-off is what
     lets the PR through."""
     head = commit(repo, "a")
-    _review.sign_off(state, head)
+    _review.sign_off(state, head, BRANCH_ID)
 
     started = _review.start(repo, folders_of(state), SECURITY, cap=0)
 
@@ -1227,7 +1230,7 @@ def test_a_sign_off_records_each_groups_round_count(repo: Path, state: Path) -> 
     _review.start(repo, folders_of(state), SECURITY, cap=9)
     _review.start(repo, folders_of(state), CODE, cap=9)
 
-    _review.sign_off(state, head)
+    _review.sign_off(state, head, BRANCH_ID)
 
     record = json.loads(_review.sign_off_path(state).read_text())
     assert record["sha"] == head and isinstance(record["at"], str)
@@ -1242,7 +1245,7 @@ def test_a_sign_off_logs_the_counts_it_recorded(repo: Path, state: Path) -> None
     head = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=9)
 
-    _review.sign_off(state, head)
+    _review.sign_off(state, head, BRANCH_ID)
 
     events = [json.loads(line) for line in (state / "events.jsonl").read_text().splitlines()]
     signed = [e for e in events if e["event"] == "review-sign-off"]
@@ -1257,9 +1260,9 @@ def test_a_sign_off_leaves_out_a_group_with_neither_runs_nor_a_tally(
     started, so an entry of 0 would say nothing more."""
     head = commit(repo, "a")
 
-    _review.sign_off(state, head)
+    _review.sign_off(state, head, BRANCH_ID)
 
-    assert _review.signed_off_rounds(state) == {}
+    assert _review.signed_off_rounds(state, BRANCH_ID) == {}
 
 
 def test_a_sign_off_counts_the_issues_tally_when_the_branch_has_no_runs(
@@ -1275,10 +1278,10 @@ def test_a_sign_off_counts_the_issues_tally_when_the_branch_has_no_runs(
     for _ in range(2):
         _review.start(repo, folders_of(other), SECURITY, cap=9, rounds_dir=issue)
 
-    _review.sign_off(state, head, _review.round_counts(state, issue))
+    _review.sign_off(state, head, BRANCH_ID, _review.round_counts(state, issue))
 
-    assert _review.signed_off_rounds(state) == {"security": 2}
-    assert _review.rounds_in_window(state, "security", issue) == 0
+    assert _review.signed_off_rounds(state, BRANCH_ID) == {"security": 2}
+    assert _review.rounds_in_window(state, "security", BRANCH_ID, issue) == 0
 
 
 @pytest.mark.parametrize("rounds", [None, [], "3", {"security": -1}, {"security": 1.5},
@@ -1293,7 +1296,7 @@ def test_a_sign_off_entry_that_isnt_a_whole_count_reads_as_no_entry(
         record["rounds"] = rounds
     write_sign_off(state, record)
 
-    assert (_review.signed_off_rounds(state) or {}).get("security") is None
+    assert (_review.signed_off_rounds(state, BRANCH_ID) or {}).get("security") is None
 
 
 def test_a_sign_off_from_an_older_wfctl_records_no_rounds(state: Path) -> None:
@@ -1302,7 +1305,7 @@ def test_a_sign_off_from_an_older_wfctl_records_no_rounds(state: Path) -> None:
     today's wording."""
     write_sign_off(state, {"sha": "a" * 40, "at": "2026-11-05T00:00:00+00:00"})
 
-    assert _review.signed_off_rounds(state) is None
+    assert _review.signed_off_rounds(state, BRANCH_ID) is None
 
 
 def test_a_recorded_count_above_the_current_count_counts_the_whole_branch(
@@ -1316,7 +1319,7 @@ def test_a_recorded_count_above_the_current_count_counts_the_whole_branch(
     _review.start(repo, folders_of(state), SECURITY, cap=9)
     write_sign_off(state, {"sha": "a" * 40, "at": "x", "rounds": {"security": 99}})
 
-    assert _review.rounds_in_window(state, "security", None) == 1
+    assert _review.rounds_in_window(state, "security", BRANCH_ID, None) == 1
 
 
 def test_a_sign_off_at_the_cap_gives_the_group_three_more_rounds(
@@ -1335,7 +1338,7 @@ def test_a_sign_off_at_the_cap_gives_the_group_three_more_rounds(
     with pytest.raises(_review.RoundCapReached):
         _review.start(repo, folders_of(state), SECURITY, cap=3)
 
-    _review.sign_off(state, b)
+    _review.sign_off(state, b, BRANCH_ID)
 
     windows = []
     for name in ("c", "d", None):
@@ -1363,7 +1366,7 @@ def test_start_reads_the_sign_off_once_so_a_new_one_mid_start_cant_skip_its_roun
     so `start` refuses and the next call sees the new one (#727)."""
     a = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, a)
+    _review.sign_off(state, a, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=1)
     b = commit(repo, "b")
 
@@ -1374,7 +1377,7 @@ def test_start_reads_the_sign_off_once_so_a_new_one_mid_start_cant_skip_its_roun
         data = real(path)
         if path == _review.sign_off_path(state) and not signed_mid_start:
             signed_mid_start.append(b)
-            _review.sign_off(state, b, {"security": 2})
+            _review.sign_off(state, b, BRANCH_ID, {"security": 2})
         return data
 
     monkeypatch.setattr(_review, "_read_json", read_then_sign_off)
@@ -1394,10 +1397,10 @@ def test_a_second_sign_off_with_no_rounds_between_leaves_the_same_window(
     rounds than the cap."""
     a = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, a)
-    _review.sign_off(state, a)
+    _review.sign_off(state, a, BRANCH_ID)
+    _review.sign_off(state, a, BRANCH_ID)
 
-    assert _review.rounds_in_window(state, "security", None) == 0
+    assert _review.rounds_in_window(state, "security", BRANCH_ID, None) == 0
     _review.start(repo, folders_of(state), SECURITY, cap=1)
     commit(repo, "b")
     with pytest.raises(_review.RoundCapReached):
@@ -1411,7 +1414,7 @@ def test_a_group_with_no_runs_at_the_sign_off_counts_its_window_from_zero(
     does start there."""
     a = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, a)
+    _review.sign_off(state, a, BRANCH_ID)
 
     started = _review.start(repo, folders_of(state), CODE, cap=1)
 
@@ -1424,7 +1427,7 @@ def test_a_cap_lowered_after_the_sign_off_shrinks_the_window(repo: Path, state: 
     cap `start` is handed when it runs (FR-006)."""
     a = commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=3)
-    _review.sign_off(state, a)
+    _review.sign_off(state, a, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=3)
     commit(repo, "b")
 
@@ -1461,7 +1464,7 @@ def test_start_ignores_a_sign_off_for_a_commit_the_repository_never_saw(
     the cover check runs only at the cap."""
     commit(repo, "a")
     _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, "0" * 40)
+    _review.sign_off(state, "0" * 40, BRANCH_ID)
     _review.start(repo, folders_of(state), SECURITY, cap=1)
 
     with pytest.raises(_review.RoundCapReached):
@@ -2077,7 +2080,7 @@ def test_a_sign_off_covers_the_signed_commit_and_its_ancestors(repo: Path, state
     commit(repo, "a")
     head = commit(repo, "b")
 
-    _review.sign_off(state, head)
+    _review.sign_off(state, head, BRANCH_ID)
 
     assert pending(repo, state, [SECURITY, CODE], head) == {}
 
@@ -2086,7 +2089,7 @@ def test_a_commit_after_the_sign_off_is_not_covered(repo: Path, state: Path) -> 
     """A commit added later isn't an ancestor of the signed-off commit, so the
     person never read it."""
     signed = commit(repo, "a")
-    _review.sign_off(state, signed)
+    _review.sign_off(state, signed, BRANCH_ID)
     later = commit(repo, "b")
 
     assert pending(repo, state, [SECURITY, CODE], later) == {
@@ -2117,7 +2120,7 @@ def test_coverage_from_state_reads_each_group_and_the_one_sign_off(
     assert _review.coverage_from_state(state, [SECURITY, CODE]) == (
         {"security": None, "code": reviewed}, (), (),
     )
-    _review.sign_off(state, reviewed)
+    _review.sign_off(state, reviewed, BRANCH_ID)
     assert _review.coverage_from_state(state, [SECURITY])[1] == (reviewed,)
 
 
@@ -2129,7 +2132,7 @@ def test_coverage_from_state_counts_the_agents_sign_off_beside_a_persons(
     person's, without being written to the person's file
     (`905-agent-sign-off-own-file.md`)."""
     person = commit(repo, "a")
-    _review.sign_off(state, person)
+    _review.sign_off(state, person, BRANCH_ID)
     agent = commit(repo, "b")
     _review.agent_sign_off(state, agent, person)
 
@@ -2222,14 +2225,14 @@ def test_each_sign_off_replaces_the_last(repo: Path, state: Path) -> None:
     """One file holds one decision about the branch, so a second sign-off
     overwrites the first rather than adding to a list."""
     first = commit(repo, "a")
-    _review.sign_off(state, first)
+    _review.sign_off(state, first, BRANCH_ID)
     second = commit(repo, "b")
-    _review.sign_off(state, second)
+    _review.sign_off(state, second, BRANCH_ID)
 
     record = json.loads(_review.sign_off_path(state).read_text())
 
     assert record["sha"] == second
-    assert set(record) == {"sha", "at", "rounds"}
+    assert set(record) == {"sha", "at", "rounds", "branch_id"}
     assert _review.signed_off(state) == second
 
 
@@ -2741,7 +2744,7 @@ def test_coverage_at_head_is_empty_once_every_group_has_reviewed_head(repo: Path
 
 def test_coverage_at_head_is_empty_after_a_person_approves_head(repo: Path) -> None:
     head = commit(repo, "a")
-    _review.sign_off(head_state(repo), head)
+    _review.sign_off(head_state(repo), head, BRANCH_ID)
 
     assert _review.pending_at_head(repo, "637-x").pending == {}
 
@@ -2902,7 +2905,7 @@ def test_coverage_for_status_agrees_with_start_at_every_count_after_a_sign_off(
     for _ in range(3):
         _review.start(repo, folders_of(agent_dir), SECURITY, cap=3, rounds_dir=rounds_dir)
     signed = commit(repo, "b")
-    _review.sign_off(agent_dir, signed, _review.round_counts(agent_dir, rounds_dir))
+    _review.sign_off(agent_dir, signed, BRANCH_ID, _review.round_counts(agent_dir, rounds_dir))
 
     for step in range(4):
         commit(repo, f"after-{step}")
@@ -2919,7 +2922,7 @@ def test_coverage_for_status_caps_nothing_a_person_approved(tmp_path: Path, repo
     push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 0}}\n')
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     head = commit(repo, "a")
-    _review.sign_off(head_state(repo), head)
+    _review.sign_off(head_state(repo), head, BRANCH_ID)
 
     assert _review.pending_at_head(repo, "637-x", for_status=True).capped == ()
 
@@ -2945,7 +2948,7 @@ def test_coverage_for_status_lets_the_agent_sign_only_with_a_grant_and_no_earlie
 
     assert _review.pending_at_head(repo, "637-x", for_status=True).capped == ("security",)
     assert not may_sign()
-    evidence.grant_auto_approve(agent_dir, True)
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
     assert may_sign()
     _review.agent_sign_off(agent_dir, commit(repo, "c"), _review.signed_off(agent_dir))
     commit(repo, "d")
@@ -2963,7 +2966,7 @@ def test_coverage_for_status_lets_the_agent_sign_with_no_blocker_in_a_last_round
     push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True)
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
     commit(repo, "a")
     complete_with(repo, agent_dir, SECURITY, {"s1": "* Severity: Low"})
     commit(repo, "b")
@@ -2986,7 +2989,7 @@ def test_coverage_for_status_keeps_the_agent_from_signing_while_the_last_round_i
     push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True)
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
     commit(repo, "a")
     _review.start(repo, folders_of(agent_dir), SECURITY, cap=1)
 
@@ -3013,7 +3016,7 @@ def test_coverage_for_status_ignores_an_open_run_in_a_group_that_owes_nothing(
     }}) + "\n")
     git(repo, "merge", "-q", "--ff-only", "origin/main")
     agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True)
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
     a = commit(repo, "a")
     _review.start(repo, folders_of(agent_dir), RABBIT, cap=1)
     _review.first_sign_off(agent_dir, a, "rabbit")
@@ -3041,13 +3044,13 @@ def test_coverage_for_status_answers_no_when_a_state_file_cant_be_read(
     from wfctl import evidence
 
     agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True)
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
     commit(repo, "a")
     complete(repo, agent_dir, SECURITY)
     _review.agent_sign_off(agent_dir, commit(repo, "b"), None)
     _review.sign_off_path(agent_dir).write_text("{not json")
 
-    assert not _review.agent_may_sign(folders_of(agent_dir), [SECURITY], ())
+    assert not _review.agent_may_sign(folders_of(agent_dir), [SECURITY], (), BRANCH_ID, 4)
 
 
 def test_coverage_for_the_guard_reads_no_caps_and_creates_no_tally_folder(
@@ -3079,7 +3082,7 @@ def test_since_is_the_last_reviewed_commit_after_a_run(repo: Path) -> None:
 
 def test_since_is_the_approved_commit_with_no_completed_run(repo: Path) -> None:
     signed = commit(repo, "a")
-    _review.sign_off(head_state(repo), signed)
+    _review.sign_off(head_state(repo), signed, BRANCH_ID)
     commit(repo, "b")
 
     since = _review.pending_at_head(repo, "637-x", for_status=True).since
@@ -3094,7 +3097,7 @@ def test_since_is_an_approval_made_after_the_last_run(repo: Path) -> None:
     state = head_state(repo)
     complete(repo, state, SECURITY)
     signed = commit(repo, "b")
-    _review.sign_off(state, signed)
+    _review.sign_off(state, signed, BRANCH_ID)
     commit(repo, "c")
 
     since = _review.pending_at_head(repo, "637-x", for_status=True).since
@@ -3113,7 +3116,7 @@ def test_since_is_the_agent_sign_off_after_a_run_and_a_person_sign_off(
     state = head_state(repo)
     complete(repo, state, SECURITY)
     person = commit(repo, "b")
-    _review.sign_off(state, person)
+    _review.sign_off(state, person, BRANCH_ID)
     agent = commit(repo, "c")
     agent_signs(monkeypatch, state, agent, person)
     commit(repo, "d")
@@ -3137,7 +3140,7 @@ def test_since_is_a_merge_that_descends_from_two_diverging_commits(
     complete(repo, state, SECURITY)
     git(repo, "checkout", "-q", "-b", "side", base)
     person = commit(repo, "p")
-    _review.sign_off(state, person)
+    _review.sign_off(state, person, BRANCH_ID)
     git(repo, "checkout", "-q", branch)
     git(repo, "merge", "-q", "--no-edit", "side")
     merge = git(repo, "rev-parse", "HEAD").strip()
@@ -3416,8 +3419,8 @@ def test_a_first_group_sign_off_leaves_the_ordinary_sign_off_and_round_windows(
     _review.first_sign_off(state, b, "rabbit")
 
     assert not _review.sign_off_path(state).exists()
-    assert _review.latest_sign_off(state) == (None, None)
-    assert _review.rounds_in_window(state, "rabbit") == 1
+    assert _review.latest_sign_off(state, BRANCH_ID) == (None, None)
+    assert _review.rounds_in_window(state, "rabbit", BRANCH_ID) == 1
 
 
 def test_start_runs_another_group_after_a_first_group_sign_off(
@@ -3527,7 +3530,7 @@ def test_a_blocker_in_the_last_completed_run_is_found(
     commit(repo, "a")
     started = complete_with(repo, state, group, {"s2" if group is not CODE else "c2": line})
 
-    found = _review.last_run_blocker(folders_of(state), group)
+    found = _review.last_run_blocker(folders_of(state), group, BRANCH_ID)
 
     assert found is not None
     assert (found.run, found.reviewer, found.line) == (
@@ -3550,7 +3553,7 @@ def test_prose_and_other_severities_are_not_blockers(
     commit(repo, "a")
     complete_with(repo, state, group, {f"{group.name[0]}1": line}, verdict="Approve")
 
-    assert _review.last_run_blocker(folders_of(state), group) is None
+    assert _review.last_run_blocker(folders_of(state), group, BRANCH_ID) is None
 
 
 def test_a_security_report_asking_for_changes_is_a_blocker(repo: Path, state: Path) -> None:
@@ -3561,7 +3564,7 @@ def test_a_security_report_asking_for_changes_is_a_blocker(repo: Path, state: Pa
     commit(repo, "a")
     started = complete_with(repo, state, SECURITY, {"s2": "A finding, in prose."})
 
-    found = _review.last_run_blocker(folders_of(state), SECURITY)
+    found = _review.last_run_blocker(folders_of(state), SECURITY, BRANCH_ID)
 
     assert found is not None
     assert (found.run, found.reviewer, found.line) == (
@@ -3589,7 +3592,7 @@ def test_every_verdict_form_judge_counts_is_read_as_a_change_request(
         started.run.new_file(f"{r}.md").write_text(f"Reviewed: {started.head[:7]}\n\n{body}\n")
     assert _review.check(folders_of(state), "security").complete
 
-    found = _review.last_run_blocker(folders_of(state), SECURITY)
+    found = _review.last_run_blocker(folders_of(state), SECURITY, BRANCH_ID)
 
     assert found is not None and found.reviewer == "s1"
 
@@ -3600,7 +3603,7 @@ def test_a_code_report_asking_for_changes_is_not_a_blocker(repo: Path, state: Pa
     commit(repo, "a")
     complete_with(repo, state, CODE, {"c1": "WARNING x.py:L1 — rename this"})
 
-    assert _review.last_run_blocker(folders_of(state), CODE) is None
+    assert _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID) is None
 
 
 def test_only_the_latest_completed_run_is_read(repo: Path, state: Path) -> None:
@@ -3614,7 +3617,7 @@ def test_only_the_latest_completed_run_is_read(repo: Path, state: Path) -> None:
     commit(repo, "c")
     _review.start(repo, folders_of(state), CODE, cap=9)
 
-    assert _review.last_run_blocker(folders_of(state), CODE) is None
+    assert _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID) is None
 
 
 def test_a_run_before_the_persons_sign_off_is_not_read(repo: Path, state: Path) -> None:
@@ -3622,9 +3625,9 @@ def test_a_run_before_the_persons_sign_off_is_not_read(repo: Path, state: Path) 
     runs in the window since it count."""
     commit(repo, "a")
     blocked = complete_with(repo, state, CODE, {"c1": "BLOCKER x.py:L1 — broken"})
-    _review.sign_off(state, blocked.head)
+    _review.sign_off(state, blocked.head, BRANCH_ID)
 
-    assert _review.last_run_blocker(folders_of(state), CODE) is None
+    assert _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID) is None
 
 
 # --- PR #996 review: the blocker scan -----------------------------------------------
@@ -3659,7 +3662,7 @@ def test_a_completed_run_missing_a_report_stops_the_agents_sign_off(
     started = complete_with(repo, state, SECURITY, {})
     started.run.new_file("s2.md").unlink()
 
-    found = _review.last_run_blocker(folders_of(state), SECURITY)
+    found = _review.last_run_blocker(folders_of(state), SECURITY, BRANCH_ID)
 
     assert found is not None
     assert (found.run, found.reviewer, found.line) == (
@@ -3676,7 +3679,7 @@ def test_a_completed_run_with_a_report_that_no_longer_counts_stops_the_sign_off(
     started = complete_with(repo, state, CODE, {})
     started.run.new_file("c1.md").write_text("")
 
-    found = _review.last_run_blocker(folders_of(state), CODE)
+    found = _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID)
 
     assert found is not None
     assert (found.reviewer, found.line) == ("c1", "no report that counts: no Reviewed: line")
@@ -3698,7 +3701,7 @@ def test_an_unavailable_reviewer_needs_no_report(
     )
     assert _review.check(folders_of(state), "code").complete
 
-    assert _review.last_run_blocker(folders_of(state), group) is None
+    assert _review.last_run_blocker(folders_of(state), group, BRANCH_ID) is None
 
 
 def test_a_sign_off_count_from_the_issue_doesnt_hide_this_branchs_runs(
@@ -3711,7 +3714,7 @@ def test_a_sign_off_count_from_the_issue_doesnt_hide_this_branchs_runs(
     rounds_dir = tmp_path / "issue-rounds"
     for n in range(1, 5):
         (rounds_dir / "rounds" / "security" / f"{n:03d}").mkdir(parents=True)
-    _review.sign_off(state, commit(repo, "signed"), {"security": 4})
+    _review.sign_off(state, commit(repo, "signed"), BRANCH_ID, {"security": 4})
     for name in "abc":
         commit(repo, name)
         complete_with(repo, state, SECURITY, {})
@@ -3720,7 +3723,7 @@ def test_a_sign_off_count_from_the_issue_doesnt_hide_this_branchs_runs(
     started = complete_with(repo, state, SECURITY, {"s1": "A finding, in prose."})
     _review._tally_round(rounds_dir, "security", _review._rounds_used(state, rounds_dir, "security"))
 
-    found = _review.last_run_blocker(folders_of(state), SECURITY, rounds_dir)
+    found = _review.last_run_blocker(folders_of(state), SECURITY, BRANCH_ID, rounds_dir)
 
     assert found is not None and found.run == started.run.number == 4
 
@@ -3738,7 +3741,7 @@ def test_a_window_wider_than_this_branchs_runs_reads_all_of_them(
     commit(repo, "b")
     _review.start(repo, folders_of(state), CODE, cap=9)
 
-    found = _review.last_run_blocker(folders_of(state), CODE, rounds_dir)
+    found = _review.last_run_blocker(folders_of(state), CODE, BRANCH_ID, rounds_dir)
 
     assert found is not None and found.run == started.run.number
 
@@ -3973,7 +3976,7 @@ def test_a_brief_after_a_sign_off_lists_the_runs_before_it(repo: Path, state: Pa
     is what the brief describes (spec Key Entities, run and round)."""
     signed = commit(repo, "a")
     start_runs(repo, state, 2)
-    _review.sign_off(state, signed)
+    _review.sign_off(state, signed, BRANCH_ID)
     commit(repo, "b")
 
     started = _review.start(repo, folders_of(state), SECURITY, cap=9)

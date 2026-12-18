@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from tests import test_review_gate
 from tests.test_record_gate import governed_record, own_context_exception, record
 from tests.test_review_gate import Guard, Repos, git
+from tests.conftest import BRANCH_ID
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
 from wfctl.evidence import Problem, assess, grant_auto_approve, load_result, write_result
@@ -188,7 +189,7 @@ def test_a_proposed_record_under_auto_approve_goes_in_the_pr_body(branch: Repos)
     """User Story 1. An unattended run can't settle a record nobody accepted,
     so the step lists it for the PR body and finishes instead of stopping."""
     record(branch.feature, "owns-a-thing", "proposed")
-    grant_auto_approve(_state(branch), True)
+    grant_auto_approve(_state(branch), True, BRANCH_ID)
 
     code, out = _pre_open()
 
@@ -263,7 +264,7 @@ def test_a_dirty_tree_with_a_problem_for_a_person_exits_1_under_auto_approve(
     check the run reported success on a result the step reads as stale. No test
     failed when that check was removed (code review round 2, c2)."""
     record(branch.feature, "owns-a-thing", "proposed")
-    grant_auto_approve(_state(branch), True)
+    grant_auto_approve(_state(branch), True, BRANCH_ID)
     (branch.feature / "scratch.txt").write_text("not committed\n")
 
     code, out = _pre_open()
@@ -314,7 +315,7 @@ def test_check_body_asks_for_a_record_that_needs_a_person(branch: Repos) -> None
     """FR-012. Under auto-approve the PR body is where the user meets the
     record, so a body that leaves it out loses the only place it's shown."""
     record(branch.feature, "owns-a-thing", "proposed")
-    grant_auto_approve(_state(branch), True)
+    grant_auto_approve(_state(branch), True, BRANCH_ID)
     _pre_open()
 
     assert _check_body(branch.tmp, "## Summary\n\nA change.\n") == [
@@ -455,11 +456,11 @@ def test_attended_the_mode_is_read_when_the_step_is_read(branch: Repos) -> None:
     _pre_open()
     state = _state(branch)
 
-    grant_auto_approve(state, False)
+    grant_auto_approve(state, False, None)
     blocked = _row()
-    grant_auto_approve(state, True)
+    grant_auto_approve(state, True, BRANCH_ID)
     done = _row()
-    grant_auto_approve(state, False)
+    grant_auto_approve(state, False, None)
     again = _row()
 
     assert (blocked["state"], blocked["reason"]) == ("in_progress", "waiting on you: owns-a-thing")
@@ -747,7 +748,7 @@ def test_an_unapproved_widening_needs_a_person(trunk_check: Repos) -> None:
         "import-approval", "person", "approve-imports",
     )
 
-    grant_auto_approve(_state(trunk_check), True)
+    grant_auto_approve(_state(trunk_check), True, BRANCH_ID)
     code, out = _pre_open()
 
     assert (code, out) == (0, _widening_block([
@@ -778,7 +779,7 @@ def test_check_body_asks_the_pr_body_to_name_approve_imports(trunk_check: Repos)
     """User Story 2. Under auto-approve the PR body is where the user meets the
     widening, and `check-body` reads the subject the problem carries."""
     _new_module(trunk_check)
-    grant_auto_approve(_state(trunk_check), True)
+    grant_auto_approve(_state(trunk_check), True, BRANCH_ID)
     _pre_open()
 
     assert _check_body(trunk_check.tmp, "## Summary\n\nA change.\n") == [

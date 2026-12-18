@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.cli import app
 
 runner = CliRunner()
@@ -29,7 +30,7 @@ def _install(bundle: Path, *extra: str, yaml: str = _WORKMUX_YAML):
 
 
 def test_seed_writes_workmux_and_gitignores_wt(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     result = _install(bundle)
     assert result.exit_code == 0
     assert "worktree_dir: wt" in (repo_root / ".workmux.yaml").read_text()
@@ -37,7 +38,7 @@ def test_seed_writes_workmux_and_gitignores_wt(bundle: Path, agent_dir: Path) ->
 
 
 def test_gitignore_appended_when_line_missing(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".gitignore").write_text("*.log\n")
     _install(bundle)
     lines = (repo_root / ".gitignore").read_text().splitlines()
@@ -45,7 +46,7 @@ def test_gitignore_appended_when_line_missing(bundle: Path, agent_dir: Path) -> 
 
 
 def test_gitignore_no_duplicate_when_present(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".gitignore").write_text("wt/\n")
     _install(bundle)
     assert (repo_root / ".gitignore").read_text().splitlines().count("wt/") == 1
@@ -58,7 +59,7 @@ def test_gitignores_the_directory_the_config_names(bundle: Path, agent_dir: Path
     bug produces. A config declaring anything else must be what gets ignored,
     and the literal must not appear beside it.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     result = _install(bundle, yaml="worktree_dir: trees\nagent: claude\n")
     assert result.exit_code == 0
     lines = (repo_root / ".gitignore").read_text().splitlines()
@@ -74,7 +75,7 @@ def test_a_repos_own_worktree_dir_survives_a_reseed(bundle: Path, agent_dir: Pat
     in `trees/` had them relocated by a command it ran for the agent key, and
     the directory they were really in stayed tracked.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text("worktree_dir: trees\nagent: claude\n")
     result = _install(bundle, "--force")
     assert result.exit_code == 0
@@ -89,7 +90,7 @@ def test_a_worktree_dir_git_cannot_ignore_is_reported(bundle: Path, agent_dir: P
     none survives as a gitignore pattern. `check-ignore` cannot evaluate them, so
     `_ensure_gitignored` reads its own non-zero exit as "write it" and lands a
     line matching nothing while the real directory stays tracked."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text(
         "worktree_dir: ~/.workmux/{project}\nagent: claude\n"
     )
@@ -110,7 +111,7 @@ def test_a_worktree_dir_the_pattern_language_would_read_is_reported(
     the real directory left tracked — reached through the pattern syntax rather
     than through the path, and the same failure either way.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text("worktree_dir: 'trees[1]'\nagent: claude\n")
     result = _install(bundle, "--force")
     assert result.exit_code == 0
@@ -125,7 +126,7 @@ def test_a_quoted_value_survives_the_round_trip(bundle: Path, agent_dir: Path) -
     """Read, carried, and read again — the three points the value passes
     through. `'team''s trees'` truncated at the first read to `team`, ignored
     `team/`, and the next re-seed wrote the truncation back as the setting."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text(
         "worktree_dir: 'team''s trees'\nagent: claude\n"
     )
@@ -146,7 +147,7 @@ def test_a_dot_segment_does_not_reach_the_ignore_rule(
     appends the same dead rule again. The check and the write are now one
     canonical form rather than two readings of the input.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text(f"worktree_dir: '{declared}'\nagent: claude\n")
     result = _install(bundle, "--force")
     assert result.exit_code == 0
@@ -156,7 +157,7 @@ def test_a_dot_segment_does_not_reach_the_ignore_rule(
 def test_the_ignore_rule_is_not_appended_twice(bundle: Path, agent_dir: Path) -> None:
     """A rule git cannot match is a rule `check-ignore` reports as absent, so
     the un-normalised form grew a duplicate line on every re-seed."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text("worktree_dir: './wt'\nagent: claude\n")
     _install(bundle, "--force")
     _install(bundle, "--force")
@@ -166,7 +167,7 @@ def test_the_ignore_rule_is_not_appended_twice(bundle: Path, agent_dir: Path) ->
 def test_no_worktree_dir_says_so_rather_than_guessing(bundle: Path, agent_dir: Path) -> None:
     """A silent `wt/` fallback ignores a directory nothing uses and leaves the
     real one tracked — the same failure, minus the evidence."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     result = _install(bundle, yaml="agent: claude\n")
     assert result.exit_code == 0
     assert "no worktree_dir" in result.output
@@ -174,7 +175,7 @@ def test_no_worktree_dir_says_so_rather_than_guessing(bundle: Path, agent_dir: P
 
 
 def test_refuses_existing_without_force(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text("mine: true\n")
     result = _install(bundle)
     assert result.exit_code != 0
@@ -183,7 +184,7 @@ def test_refuses_existing_without_force(bundle: Path, agent_dir: Path) -> None:
 
 
 def test_force_overwrites(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".workmux.yaml").write_text("mine: true\n")
     result = _install(bundle, "--force")
     assert result.exit_code == 0
@@ -198,7 +199,7 @@ def test_seeding_never_touches_the_manifest(bundle: Path, agent_dir: Path) -> No
     and would put files the user owns under `uninstall-skills`. Asserted for
     both states, since "absent" and "unchanged" are different bugs.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     manifest = repo_root / ".wf-skills-manifest.json"
 
     assert _install(bundle).exit_code == 0
@@ -219,7 +220,7 @@ def _seed_github(bundle: Path, body: str = "# Pull Request\n") -> Path:
 
 def test_nested_config_lands_at_its_path_in_the_repo(bundle: Path, agent_dir: Path) -> None:
     """A source directory's structure is the structure that lands in the repo."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _seed_github(bundle)
 
     result = runner.invoke(app, ["install-config", "github"])
@@ -236,7 +237,7 @@ def test_nested_config_merges_into_a_directory_the_repo_already_has(
     conflict check on the top-level directory name would refuse all of them. The
     workflows beside the template must also survive the copy.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     workflow = repo_root / ".github" / "workflows" / "ci.yml"
     workflow.parent.mkdir(parents=True)
     workflow.write_text("name: CI\n")
@@ -254,7 +255,7 @@ def test_install_skills_leaves_an_edited_pr_template_as_it_was(
     """C22, #1109. A repository picks up the new template only by running
     `install-config github --force` itself, so the skills install, which every
     session start can run, must never touch the file."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     existing = repo_root / ".github" / "pull_request_template.md"
     existing.parent.mkdir(parents=True)
     existing.write_bytes(b"# Ours\n\n## Summary\n")
@@ -268,7 +269,7 @@ def test_install_skills_leaves_an_edited_pr_template_as_it_was(
 def test_nested_config_refuses_an_existing_file_by_its_repo_path(
     bundle: Path, agent_dir: Path
 ) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     existing = repo_root / ".github" / "pull_request_template.md"
     existing.parent.mkdir(parents=True)
     existing.write_text("mine\n")
@@ -295,7 +296,7 @@ def test_not_a_git_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_agent_flag_substituted(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install(bundle, "--agent", "bob")
     text = (repo_root / ".workmux.yaml").read_text()
     assert "agent: bob" in text
@@ -303,7 +304,7 @@ def test_agent_flag_substituted(bundle: Path, agent_dir: Path) -> None:
 
 
 def test_agent_defaults_from_manifest(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".wf-skills-manifest.json").write_text(json.dumps({"bob": {"items": []}}))
     _install(bundle)
     assert "agent: bob" in (repo_root / ".workmux.yaml").read_text()
@@ -344,7 +345,7 @@ def test_legacy_none_manifest_is_not_treated_as_an_agent(bundle: Path, agent_dir
     `.agents/*`. `none` names the absence of an agent, so mirroring it writes a
     pane command literally called `none` into a version-controlled .workmux.yaml.
     """
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     (repo_root / ".wf-skills-manifest.json").write_text(
         json.dumps({"none": {"items": [{"path": ".agents/skills/x", "backup": None}]}})
     )
@@ -371,7 +372,7 @@ _TEMPLATE_WITH_PREFIX = (
 
 def test_window_prefix_gets_the_real_project_name_active(bundle: Path, agent_dir: Path) -> None:
     """Active, not commented — a project name is derivable, unlike `agent:`."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     result = _install(bundle, yaml=_TEMPLATE_WITH_PREFIX)
     assert result.exit_code == 0
     text = (repo_root / ".workmux.yaml").read_text()
@@ -380,7 +381,7 @@ def test_window_prefix_gets_the_real_project_name_active(bundle: Path, agent_dir
 
 
 def test_no_placeholder_survives_a_normal_seed(bundle: Path, agent_dir: Path) -> None:
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     _install(bundle, yaml=_TEMPLATE_WITH_PREFIX)
     assert "<project>" not in (repo_root / ".workmux.yaml").read_text()
 
@@ -397,7 +398,7 @@ def test_placeholder_warning_when_the_template_renames_the_key(bundle: Path, age
     """The template versions independently. A renamed key defeats a key-presence
     check at exactly the moment the placeholder does ship, so the check watches
     for the survivor instead."""
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     renamed = _TEMPLATE_WITH_PREFIX.replace("window_prefix:", "session_prefix:")
     result = _install(bundle, yaml=renamed)
     assert result.exit_code == 0, "a drifted template warns, it does not fail the seed"
