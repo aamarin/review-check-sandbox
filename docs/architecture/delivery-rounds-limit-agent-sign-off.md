@@ -172,9 +172,8 @@ is planned work or a follow-up fix.
 
 Previously, the `review` job decided whether the rounds it found on GitHub
 supported the agent's sign-off, because the agent can edit the state folder and
-the job can't read it. With
-that sign-off removed, the job reads no rounds, and the state folder alone holds
-the count `review start` enforces. If an agent edits the folder, it can get more
+the job can't read it. With that sign-off removed, the job reads no rounds, and
+the state folder alone holds the count `review start` enforces. If an agent edits the folder, it can get more
 review rounds, but no round accepts a commit. The `review` check still fails
 until every group reviews the head or the maintainer signs off.
 

@@ -2989,11 +2989,13 @@ def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
     said = _shared_lines(coverage) or (
-        f"{groups} {used} {coverage.limit or coverage.cap} review rounds, "
-        "and the maintainer decides"
+        f"{groups} {used} {coverage.limit or coverage.cap} review rounds"
     )
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
-    return f"{_review_display(replace(coverage, pending=left))}; then {said}"
+    return (
+        f"{_review_display(replace(coverage, pending=left))}; then {said}, "
+        "and the maintainer decides"
+    )
 
 
 def _shared_lines(coverage: _review.HeadCoverage) -> str:

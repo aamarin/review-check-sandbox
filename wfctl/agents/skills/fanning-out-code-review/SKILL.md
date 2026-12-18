@@ -155,9 +155,8 @@ blocker, since that round reviews your fix. Otherwise the refusal gives the
 choices an attended run sees: more review (`wfctl review authorize rounds`),
 a new delivery (`wfctl review authorize delivery`), or accepting the commits
 unreviewed (`wfctl review sign-off`). A branch with no delivery gets only the
-sign-off. Stop and ask the user to choose
-with `wfctl ask --from <file>`, which holds the run until they reply, as
-`opening-a-change` Step 1 says. The question names a blocker or a security
+sign-off. Stop and ask the user to choose with `wfctl ask --from <file>`,
+which holds the run until they reply, as `opening-a-change` Step 1 says. The question names a blocker or a security
 finding you didn't fix in any round since the user's last sign-off, a
 material finding that wasn't fixed or couldn't be checked in any round since
 the user's last sign-off, a question in the test plan only a person answers,

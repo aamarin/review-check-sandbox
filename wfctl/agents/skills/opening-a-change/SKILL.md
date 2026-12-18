@@ -173,8 +173,8 @@ sees, so stop and ask the user to choose, in these steps:
 4. Write the question to a file and run `wfctl ask --from <file>`, which holds
    the run until the user replies. Start with the choices the refusal gives,
    each with its command, then add the three lists. A branch with no delivery
-   gets only the sign-off. Run the command
-   the user chooses only once they say to, as the paragraphs above say.
+   gets only the sign-off. Run the command the user chooses only once they
+   say to, as the paragraphs above say.
 5. Once the user signs off, file an issue for each finding on the third list
    through the `writing-an-issue` skill as agent-initiated. A finding you
    rejected isn't filed. The skill drafts the body from the repository's issue
