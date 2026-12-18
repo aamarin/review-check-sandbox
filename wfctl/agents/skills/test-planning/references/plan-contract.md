@@ -3,7 +3,17 @@
 Every test plan is one file, `test-plan.md`, in the folder `wfctl
 feature-paths` prints as `FEATURE_DIR`. This page gives its header, its eleven
 sections in order, and what each pipeline step does with it. It's guidance an
-agent follows and a reviewer reads. wfctl's code doesn't parse the plan.
+agent follows and a reviewer reads. wfctl reads three of its tables: `Inputs`,
+`Obligations` for `Source` and `Disposition`, and `Case evidence`. Keep those
+column names and give every row the header's number of cells, since wfctl
+leaves a shorter row out.
+
+Two checks read them, and `wfctl pre-open` runs both.
+`acceptance-coverage`, which `wfctl scope check` also prints, numbers the
+criteria `AC1`, `AC2`, and so on, in the order `agreed-scope.md` lists them, and
+reports each one that no obligation names.
+`stale-walkthrough` reports each `Case evidence` row whose `ran at <commit>` is
+older than a change to code outside `tests/`, `docs/`, and `changes/`.
 
 ## Header
 
@@ -134,7 +144,10 @@ holding the maintainer's exception, since only that record grants it.
    maintainer, as `Open clarifications` says. A source that cites one names
    its id, the person, and where they said it, such as `E1 answered
    (maintainer, issue #42 comment)`, so the reviewed part keeps who answered
-   even if the line below it is edited later.
+   even if the line below it is edited later. An obligation that delivers a
+   criterion in the agreed scope also names its number, such as `AC2`, and a
+   `withdrawn` obligation covers none. A criterion only `escalated` obligations
+   name waits on the maintainer.
 3. **Expected outcome**: what a test observes. A source states it, never the
    agent. An obligation for a private answer says only `the maintainer has the
    outcome`, as "What a security finding puts in the plan files" in the

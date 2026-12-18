@@ -61,6 +61,16 @@ A fix that removes an import, or
 moves a module into its package, leaves its baseline line behind, and a
 deletion needs nobody's approval.
 
+A problem headed by a `✗ acceptance-coverage` line, or one about a test plan,
+is yours. Add the obligation it asks for to `test-plan.md` with `/test-planning`,
+or fix the number it names. If the criterion itself shouldn't be delivered, ask
+the maintainer to amend the issue, since only they can remove it.
+
+A `✗ stale-walkthrough` line means the walkthrough ran on older code. Run it
+again at HEAD and write the new commit in its `Case evidence` row. If you can't
+run it, rewrite the row to say why and who decides, without `ran at`, and name
+it in the PR body.
+
 A commit after the reviews makes them stale too, so the order after a fix that
 commits is `wfctl verify --light` (or `wfctl verify` if the repository
 declares no light list), the review groups, `/full-verify` when the pipeline

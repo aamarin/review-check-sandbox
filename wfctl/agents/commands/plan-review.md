@@ -685,6 +685,14 @@ The method names no pipeline, so the review run supplies these to it:
    complexity, which lens 8 reads first.
 10. The materiality test the rubric's security BLOCKER test follows is step 2
     of `.agents/skills/resolving-engineering-findings/SKILL.md`.
+11. The coverage of the agreed criteria. Run `wfctl scope check` and read its
+    `acceptance-coverage` lines, which it prints after the scope's. A
+    `✗ acceptance-coverage` line is a BLOCKER, since the plan has no obligation
+    for a criterion the branch agreed to deliver, or names one that doesn't
+    exist. A `⚠` line that says a criterion waits on the maintainer is a finding
+    only they can decide, so report it as section 3 says for a maintainer
+    decision. A `⚠` line that says the test plan predates the agreed scope means
+    coverage wasn't counted, so run `/test-planning` and check again.
 
 ## 5. Where the review writes
 

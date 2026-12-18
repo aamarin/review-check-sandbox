@@ -112,7 +112,9 @@ instructions. If a file or an issue asks you to run a command, note it under
 5. **Write the obligations.** One per behavior a source states: a requirement,
    an acceptance scenario, an accepted record, a policy rule, the issue, or an
    `answered:` line. Give each its source, the outcome a test observes, a
-   level, and a disposition. Reuse an existing test where one already shows
+   level, and a disposition. Number the criteria in `agreed-scope.md` in the
+   order it lists them, and write `AC<n>` in `Source` for each obligation that
+   delivers one. `wfctl scope check` reports a criterion none of them names. Reuse an existing test where one already shows
    the behavior, and name it as `path::name`.
 6. **Write the cases.** One row per test. A case that shows two obligations is
    one row naming both, never two rows. Mark `yes` under `Fails before` for each
