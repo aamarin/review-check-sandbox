@@ -17,6 +17,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 import wfctl
+from tests.conftest import BRANCH_ID, give_id
 from tests.test_review import SECURITY, commit, git, review_repo
 from wfctl import _review, evidence
 from wfctl.cli import app
@@ -117,7 +118,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def state(tmp_path: Path) -> Path:
-    return tmp_path / "state"
+    """The branch's folder in the shared one."""
+    return tmp_path / "state" / "work" / "637-x"
 
 
 def private(repo: Path) -> Path:
@@ -207,7 +209,8 @@ def test_each_command_finds_a_report_in_either_place(
     command that looks in one place says "no report" for a review that
     finished, and the panel runs again (C5, C6)."""
     base = private(repo) if where == "private" else state
-    evidence.grant_auto_approve(state, True)
+    give_id(repo, "637-x")
+    evidence.grant_auto_approve(state, True, BRANCH_ID)
     ok("review", "start", "security")
     write_reports(repo, run_folder(base), s1="Severity: High\n\nA token is logged.")
     if where == "state":
@@ -221,7 +224,7 @@ def test_each_command_finds_a_report_in_either_place(
     ok("review", "findings", "security", "--file", table(tmp_path, finding()))
 
     folders = review_folders(repo, "637-x", state)
-    found = _review.last_run_blocker(folders, SECURITY)
+    found = _review.last_run_blocker(folders, SECURITY, BRANCH_ID)
     assert found is not None and found.counted
     measured = [r for r in _sources.run_records(folders) if r["kind"] == "review-report"]
     assert len(measured) == 3
@@ -265,7 +268,7 @@ def test_the_private_copy_wins_when_both_places_have_one(repo: Path, state: Path
 
     ok("review", "check", "security")
 
-    assert _review.last_run_blocker(review_folders(repo, "637-x", state), SECURITY) is None
+    assert _review.last_run_blocker(review_folders(repo, "637-x", state), SECURITY, BRANCH_ID) is None
 
 
 def test_a_command_that_only_reads_creates_no_private_folder(
@@ -306,16 +309,16 @@ def test_a_new_run_follows_one_only_the_state_dir_holds(repo: Path, state: Path)
 
 
 def test_a_second_branch_in_a_pinned_state_dir_starts_its_own_run(repo: Path, state: Path) -> None:
-    """One pinned folder serves every branch, while each branch has its own
-    private folder. Another branch's run has no report there, so it reads as
-    incomplete, and this branch takes the next number (C43)."""
+    """Each branch has its own folder in the shared one and its own private
+    folder, so another branch's finished run is no run of this branch's, and
+    this branch's first run is 001 (C43, #1212)."""
     ok("review", "start", "security")
     write_reports(repo, run_folder(private(repo)))
     git(repo, "checkout", "-q", "-b", "638-y")
 
     assert run("review", "check", "security").exit_code == 1
-    assert ok("review", "start", "security").startswith("security run 002 ")
-    assert run_folder(private_dir(repo, "638-y"), 2).is_dir()
+    assert ok("review", "start", "security").startswith("security run 001 ")
+    assert run_folder(private_dir(repo, "638-y")).is_dir()
 
 
 def test_an_older_record_is_rewritten_in_the_private_folder_only(

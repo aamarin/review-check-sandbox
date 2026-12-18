@@ -123,7 +123,7 @@ def test_unattended_clarify_records_open_questions_before_it_stops() -> None:
 
 
 def test_every_link_opens_the_rules_in_an_installed_project(
-    agent_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    agent_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """C13. Installed from the real bundle, because an agent follows the link in
     its own project. The source tree can hold a file the install leaves out."""
@@ -131,7 +131,7 @@ def test_every_link_opens_the_rules_in_an_installed_project(
     result = CliRunner().invoke(app, ["install-skills", "--agent", "claude", "--yes"])
     assert result.exit_code == 0, result.output
 
-    root = agent_dir.parent
+    root = tmp_path
     broken = []
     linking = set()
     for md in sorted([*(root / ".agents").rglob("*.md"), *(root / ".claude").rglob("*.md")]):

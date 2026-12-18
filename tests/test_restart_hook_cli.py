@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import use_state_folder
 from wfctl.session import _restart
 from wfctl.session._restart import (
     CLEAR_TEXT,
@@ -82,11 +83,9 @@ _STARTED = {"event": "start"}
 
 def _state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[dict] = (),  # type: ignore[assignment]
            started: bool = True) -> Path:
-    state = tmp_path / "state"
-    state.mkdir(exist_ok=True)
+    state = use_state_folder(monkeypatch, tmp_path / "state", tmp_path / "repo", "371-x")
     lines = ([_STARTED] if started else []) + list(events)
     (state / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines))
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
     return state
 
 
@@ -620,4 +619,4 @@ def test_the_hook_reads_the_holder_the_way_end_will_and_holds_once(
     else:
         assert spawned and spawned[0]["texts"] == [END_TEXT]
     assert {e["event"] for e in added} <= {"session-restart"}
-    assert all(argv[:2] == ["git", "-C"] for argv in ran), ran
+    assert all(argv[0] == "git" and "rev-parse" in argv for argv in ran), ran

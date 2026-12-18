@@ -13,7 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from wfctl.arch import _records as _arch
-from tests.conftest import write_record
+from tests.conftest import write_record, repo_of
 from wfctl.cli import app
 
 runner = CliRunner()
@@ -26,7 +26,7 @@ _BOUNDARY = "## Boundary\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
 
 
 def _arch_root(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     return root
 

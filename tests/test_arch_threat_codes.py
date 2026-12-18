@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.arch import _drawing
 from wfctl.arch import _records as _arch
 from wfctl.arch import _threat_codes
@@ -1192,7 +1193,7 @@ def test_a_marker_warning_leaves_doctors_exit_code_unchanged(
 ) -> None:
     """C18. FR-014: every other drawing check in doctor is a warning, and an
     error would exit 1 on every run while a record is being drafted."""
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     monkeypatch.setenv("NO_COLOR", "1")
     write_svg(root, "I1")
@@ -1407,7 +1408,7 @@ def test_check_accept_refuses_a_threat_model_that_names_no_threat(
 ) -> None:
     """#960, through the command a person runs before an accept, so the
     refusal reaches the console and the exit code."""
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     monkeypatch.setenv("NO_COLOR", "1")
     write_record(root, threat_model(let=(item("L1"),)), boundary=_FENCE)

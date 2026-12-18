@@ -472,7 +472,8 @@ wfctl saves each authorization in the branch's event log and in a review note, s
 the `review` check on GitHub counts the same rounds. If wfctl can't save one of
 them, it authorizes nothing, and you can run the command again. `wfctl measure` lists each
 one with its reason. Both commands refuse on a branch that names no issue, and
-while `WFCTL_STATE_DIR` is set.
+while `WFCTL_STATE_DIR` is set. In that folder, wfctl counts an issue's rounds
+without deliveries, so a sign-off is the only way to get more.
 
 wfctl keeps an issue's deliveries in `deliveries.json` in the issue's state
 folder. If that file goes missing or can't be read, `review start` refuses rather
@@ -525,6 +526,8 @@ refuses, exits 1, and writes nothing. It also refuses if a link inside
 To keep them on another disk, make `wfctl-private` itself the link. Link it to an empty
 folder, since wfctl refuses one with a `.gitignore` it didn't write. Reports from
 before this change stay in the state dir, and wfctl still reads them there.
+The exception is a `WFCTL_STATE_DIR` folder, where wfctl no longer reads the old
+reports at the top.
 
 wfctl doesn't write a report through a link at the file's name. A reviewer writes its
 own report with its own tools, though, so don't make a link at that name. If it leads
@@ -1079,12 +1082,17 @@ fails. A failure prints one `⚠` line and doesn't change the command's exit
 code. Removing the label stops these collections, and what was already
 collected stays.
 
-If `WFCTL_STATE_DIR` is set, every branch writes to one event log, and
-measure counts only the events that name the branch it measures. It leaves out
-an event that names no branch, such as an install recorded before wfctl added
-the field, since nothing shows which branch wrote it. Without
-`WFCTL_STATE_DIR`, each branch has its own log, and every event in it counts.
-Review runs don't name a branch, so a shared folder still mixes them.
+Each branch has its own event log and review runs, and all of them count. If
+you set `WFCTL_STATE_DIR` with an older wfctl, every branch wrote to one log at
+the top of that folder. Measure still reads that log, but counts only the events
+that name the branch. An older wfctl may have already measured events or review
+runs that belong to another branch. If the measurement holds one, `wfctl
+measure` ends with this line. `measurement.md` starts with the same line, and
+`uncertain` is `true` in `measurement.json`:
+
+```
+Uncertain: it holds events or review runs that may belong to another branch.
+```
 
 If the branch was never labelled, `--recover START END` adds a range you name,
 as two ISO 8601 times in UTC. On a branch you haven't measured before, that run
@@ -1380,7 +1388,7 @@ other features' folders included.
 
 The state root is the directory holding each branch's state dir, the one
 `wfctl state-dir` prints. It's `$XDG_STATE_HOME/wfctl/<project>`, or
-`WFCTL_STATE_DIR` when that's set. It normally sits outside every worktree and
+`$WFCTL_STATE_DIR/<project>` when that's set. It normally sits outside every worktree and
 needs no exception. When `XDG_STATE_HOME` points inside a checkout, the guard
 allows writes to it for the same reason. The exception covers the whole
 project, because a worktree handoff writes into the child branch's state dir
@@ -1916,6 +1924,10 @@ If the same branch name is removed again, the new bundle also keeps the earlier
 commits. If wfctl can't keep a commit, it prints the reason and the removal goes
 ahead.
 
+In a `WFCTL_STATE_DIR` folder, wfctl doesn't keep the commits from old reviews
+at the top of the folder, since they don't say which branch ran them. If you still
+need one, create a branch on it before Git deletes it.
+
 To restore the commits, run this in any clone of the project. Replace `<bundle>`
 with the path from the `✓ kept` line, which already ends in `heads.bundle`. Keep
 the quotes, since the path can contain a space:
@@ -2249,7 +2261,7 @@ advance the pipeline.
 
 | Variable                | Description                                                  |
 |-------------------------|--------------------------------------------------------------|
-| `WFCTL_STATE_DIR`       | Override XDG state directory for the current session         |
+| `WFCTL_STATE_DIR`       | The folder that holds wfctl's state, instead of `$XDG_STATE_HOME/wfctl`. Each branch gets its own folder in it ([details](#keeping-state-in-your-own-folder)) |
 | `WFCTL_BRANCH`          | Override branch detection                                    |
 | `WFCTL_SPEC_DIR`        | Override spec directory root for one invocation (default: unset — falls through to the repo's `spec_root`, then `<repo>/specs`; see [`spec-root`](#where-your-specs-live-spec-root)) |
 | `WFCTL_ARCH_DIR`        | Override architecture record root for one invocation (default: unset — falls through to the repo's `arch_root`, then `<repo>/docs/architecture`) |
@@ -2258,3 +2270,103 @@ advance the pipeline.
 | `WFCTL_SESSION_ID`      | Opaque identity for the calling conversation, presented to `wfctl start`'s `--session-id`. Recorded verbatim and compared, never parsed; a caller presenting a different identity than the branch's recorded holder takes it over. Overrides the session variable of the agent `WFCTL_AGENT` names; with neither, every gate behaves as it did before session ids existed. See the `WFCTL_AGENT` paragraphs under [Seeding project config](#seeding-project-config-install-config) above |
 | `WFCTL_RESTART_THRESHOLD` | Tokens in the context window at which `hook session-restart` restarts a pane (default `200000`; `0` turns it off). Read from the environment the pane was launched from, because it follows the model's window rather than the repo |
 | `XDG_STATE_HOME`        | Base for XDG state path (default: `~/.local/state`)          |
+
+### Keeping state in your own folder
+
+wfctl keeps each branch's state in `$XDG_STATE_HOME/wfctl/<project>/<branch>`.
+If you set `WFCTL_STATE_DIR`, it uses `$WFCTL_STATE_DIR/<project>/<branch>`
+instead. Branches and projects can share the folder without reading each other's
+approvals, reviews, verify results, or handoffs. `wfctl state-dir` prints the
+current branch's folder.
+
+An older wfctl put every branch's state at the top of the folder you named. This
+wfctl doesn't change those files, and `wfctl start` and `wfctl doctor` tell you
+when they're there. Old approvals and verify results don't count for any branch.
+Old review rounds do count, for every branch that uses the folder, because
+wfctl can't tell which branch ran them. If any of them count toward the round cap,
+the agent can't sign off, so you run `wfctl review sign-off`.
+
+### When an approval stops counting
+
+wfctl counts auto-approve and the extra review rounds from a sign-off only while
+git's history shows that the branch is still the one you approved. Ordinary
+commits, amends, rebases, and adding the worktree again keep the approval. It ends
+in these cases:
+
+1. The branch is deleted and made again.
+2. The branch is renamed, even if you rename it back afterwards.
+3. Another branch is renamed or copied over it, such as with `git branch -M`.
+4. Git no longer has the history from when you approved. By default, git deletes
+   that after 90 days, or after 30 days if the approved commit was amended or
+   rebased away.
+
+Give the approval again if you still want it. The review rounds already used stay
+used, and a sign-off still covers the commits it names.
+
+If you copy a whole repository folder, such as with `cp -r`, the copy keeps its
+approvals when both folders have the same name, since git's settings and history are
+copied too. If the copy shouldn't have them, use `git clone` instead.
+
+### Two repositories with the same folder and branch names
+
+wfctl names a project's state folder after the repository's folder, so
+`~/work/app` and `~/play/app` on `11-aaa` use one folder. This is what carries
+over between them:
+
+| What | Carries over? |
+| --- | --- |
+| Auto-approve, and a sign-off's extra rounds | No. Each repository's git settings hold their own ID for the branch |
+| A sign-off's commits | Only for a repository that has the same commits |
+| Review runs, reports, and used rounds | Yes. Both read and add to one history |
+| A verify result | Only when both are at the commit it names |
+| The handoff and the event log | Yes. Each sees what the other wrote |
+
+To keep them apart, give one folder a different name, or set `WFCTL_STATE_DIR` to
+a different folder for one of them. Two folders inside one shared state folder
+don't help when the repository folders have the same name. A branch that's deleted
+and made again also gets the old handoff and review history (#1279).
+
+If git has no history for a branch, `wfctl auto-approve on` refuses, and a
+sign-off opens no extra rounds. This happens in a bare-repository layout when you
+run `git worktree add -b` from the bare repository's folder, since git keeps no
+history for a branch made there. You can do either of these:
+
+1. Make a commit on the branch, then run `wfctl auto-approve on`.
+2. Run `git config core.logAllRefUpdates true` in the repository before you create
+   the worktree. It doesn't help a branch that already exists, which still needs a
+   commit.
+
+A worktree made with `workmux add`, or from inside another worktree, doesn't need
+this.
+
+wfctl can't detect a command that moves a branch to another branch's commits
+without renaming it, such as `git reset --hard`, `git branch -f`, or `git
+update-ref`, or an edit to the files in `.git`. Git records these as ordinary work
+or not at all, so the approval stays on. The worktree guard doesn't block them
+either. It reads the commands an agent runs as text, and it isn't a complete
+security boundary. The moved commits still need a review before the PR opens, and
+a person still merges it.
+
+### After you upgrade
+
+Auto-approve and your sign-offs now count only for the branch you gave them to.
+[When an approval stops counting](#when-an-approval-stops-counting) says what ends
+one.
+A new branch that reuses the name of a deleted one doesn't inherit them. An older
+wfctl didn't save which branch an approval was for, so redo these on each open
+branch:
+
+1. Run `wfctl auto-approve on` again if you want auto-approve. It reads as off
+   until you do.
+2. Run `wfctl review sign-off` again if you need more review rounds. In the
+   default setup, an old sign-off still covers its commits, but it no longer
+   opens extra rounds.
+
+If you set `WFCTL_STATE_DIR`, old sign-offs and verify results don't count at all,
+so also do these:
+
+1. Run `wfctl review sign-off` again for the commits you had signed off.
+2. Run `wfctl verify` again.
+
+`wfctl status` names an approval in the branch's folder that doesn't count, and
+why.

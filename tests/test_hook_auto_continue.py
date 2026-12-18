@@ -14,13 +14,17 @@ status prints rather than over a hand-made dict.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
+import time
 import types
 from pathlib import Path
 from typing import Callable
 
 import pytest
 
+from tests.conftest import BRANCH_ID
 from wfctl.core import append_event
 from wfctl.evidence import grant_auto_approve, read_events
 from wfctl.session import _auto_continue as hook
@@ -61,7 +65,7 @@ def _no_status(_root: Path) -> dict:
 def repo(storyctl_dir: types.SimpleNamespace) -> types.SimpleNamespace:
     """The fixture repository with auto-approve granted and a pipeline prompt
     recorded for `SESSION`, so every check before the cap passes."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     append_event(storyctl_dir.agent_dir, "prompt", session=SESSION, kind="pipeline")
     return storyctl_dir
 
@@ -181,7 +185,7 @@ def test_a_turn_the_user_started_lets_the_stop_through(
     """C4 [O4]. A question typed mid-run gets an answer and a stop (US3). With
     no prompt recorded, the turn counts as the user's, since a missing event
     must not read as permission to push the agent on."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     for kind in prompts:
         append_event(storyctl_dir.agent_dir, "prompt", session=SESSION, kind=kind)
 
@@ -193,7 +197,7 @@ def test_another_sessions_prompt_and_sends_dont_count(
 ) -> None:
     """C23 [O4, O7]. Two sessions can share one branch's state dir. Session A's
     pipeline prompt must not push B on, and A's sends must not use up B's cap."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     append_event(storyctl_dir.agent_dir, "prompt", session="sess-b", kind="pipeline")
     for _ in range(3):
         append_event(
@@ -515,6 +519,33 @@ def test_a_cwd_outside_any_repository_lets_the_stop_through(tmp_path: Path) -> N
     """[O1]. A session opened outside a git repository has no state dir, so
     auto-approve can't be on there."""
     assert _run(tmp_path, _no_status) is None
+
+
+@pytest.mark.parametrize("lookup", ["wfctl-id", "reflog show"])
+def test_an_id_lookup_that_hangs_lets_the_stop_through_and_says_so(
+    repo: types.SimpleNamespace, tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch, lookup: str,
+) -> None:
+    """C48 of #1212 [O37]. The hook reads the branch's ID at every reply end. Git
+    stuck there would hold the session, and reading that as "off" in silence would
+    leave the run idle with no reason given. Only that lookup hangs, so the test
+    can't pass on another git call's failure."""
+    tools = tmp_path_factory.mktemp("tools")
+    (tools / "git").write_text(
+        f'#!/bin/sh\ncase "$*" in *"{lookup}"*) exec sleep 30;; esac\n'
+        f'exec "{shutil.which("git")}" "$@"\n'
+    )
+    (tools / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    before = time.monotonic()
+
+    out = _run(repo.repo_root, _status(_payload()))
+
+    assert out == {"systemMessage": (
+        "Stopped: the auto-continue hook couldn't read this branch's ID from git "
+        "within 2 seconds."
+    )}
+    assert time.monotonic() - before < 10
 
 
 # --- #1104: a question the agent asked holds the run until the user answers ----

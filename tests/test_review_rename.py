@@ -6,8 +6,7 @@ the cap an empty folder and three more rounds, and nothing recorded that the cap
 was passed (#666). These tests rename a real branch, since a test that never
 renames can't see the failure.
 
-`WFCTL_STATE_DIR` stays unset because it pins one folder for every branch, which
-is the one setup where the bug can't happen.
+`WFCTL_STATE_DIR` stays unset here, so these tests cover the default location.
 """
 from __future__ import annotations
 
@@ -21,6 +20,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
+from tests.conftest import BRANCH_ID, give_id
 from tests.test_key_pattern import _configure_key_pattern
 from tests.test_review import commit, git, push_to_main, review_repo
 from tests.test_review_agent_sign_off import fix, rounds, sign
@@ -41,6 +41,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
     git(repo, "branch", "-m", "626-review-round-cap")
+    # After the rename, since an ID from before one doesn't count.
+    give_id(repo, "626-review-round-cap")
     commit(repo, "a")
     return repo
 
@@ -116,7 +118,7 @@ def test_a_rename_drops_the_branchs_sign_off_and_the_cap_still_holds(repo: Path)
     loses it, which costs the user a second sign-off and opens no way past the cap."""
     start_rounds(4)
     head = git(repo, "rev-parse", "HEAD")
-    _review.sign_off(_paths.resolve_agent_dir(repo, "626-review-round-cap"), head)
+    _review.sign_off(_paths.resolve_agent_dir(repo, "626-review-round-cap"), head, BRANCH_ID)
     git(repo, "branch", "-m", "626-round-cap")
 
     result = run("review", "start", "security")
@@ -169,14 +171,6 @@ def test_the_issue_folder_cannot_collide_with_a_branch_folder(repo: Path) -> Non
         ["git", "check-ref-format", f"refs/heads/{holder.name}"], cwd=repo,
     )
     assert refused.returncode != 0
-
-
-def test_the_state_override_still_pins_one_folder(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
-
-    assert _paths.resolve_round_dir(repo, "626-x") == tmp_path / "pinned"
 
 
 def linked_worktree(repo: Path, branch: str, *, tracker: bool = True) -> Path:
@@ -244,17 +238,6 @@ def test_a_detached_worktree_is_refused_with_a_remedy_that_works(
     assert "detached HEAD" in result.output
     assert "git switch -c <key>-<slug>" in result.output
     assert "git branch -m" not in result.output
-
-
-def test_the_state_override_exempts_a_keyless_worktree_branch(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The override pins one folder for every branch, so a rename can't reset the
-    count there and the refusal has nothing to protect."""
-    monkeypatch.chdir(linked_worktree(repo, "scratch"))
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
-
-    assert run("review", "start", "security").exit_code == 0
 
 
 def test_a_round_that_loses_the_race_for_a_folder_takes_the_next_one(
@@ -475,7 +458,7 @@ def test_a_sign_off_that_records_no_earlier_rounds_ends_none(
     """C71 of #1207. An older wfctl writes no such field. Reading it as none gives
     fewer rounds, never more."""
     head = git(renamed, "rev-parse", "HEAD")
-    _review.sign_off(state(renamed, NEW), head, {})
+    _review.sign_off(state(renamed, NEW), head, BRANCH_ID, {})
     path = state(renamed, NEW) / "reviews" / "sign-off.json"
     path.write_text(json.dumps({"sha": head, "at": "x", "rounds": {}, **fields}))
     commit(renamed, "b")
@@ -595,7 +578,8 @@ def test_a_detached_head_in_the_main_checkout_can_start_a_round(repo: Path) -> N
 
 
 def grant(repo: Path, branch: str) -> None:
-    evidence.grant_auto_approve(state(repo, branch), True)
+    give_id(repo, branch)
+    evidence.grant_auto_approve(state(repo, branch), True, BRANCH_ID)
 
 
 def agent_is_refused(repo: Path, branch: str) -> None:
@@ -769,7 +753,8 @@ def second_signs_off_on_runs_no_tally_counted(
     fix(repo)
     if older:
         _review.sign_off(
-            state(repo, SECOND), git(repo, "rev-parse", "HEAD"), {"security": 4, "code": 4},
+            state(repo, SECOND), git(repo, "rev-parse", "HEAD"), BRANCH_ID,
+            {"security": 4, "code": 4},
         )
     else:
         person_signs_off(repo, monkeypatch)
@@ -919,6 +904,33 @@ def test_another_branchs_reviews_from_before_the_tally_stop_the_agent(
     assert sign(fix(repo)).exit_code == 0
 
 
+def test_the_agent_stops_when_both_branches_have_older_reviews(repo: Path) -> None:
+    """The user upgraded partway through the issue, so each branch has 2 reviews no
+    count holds, and the first one's found a blocker. The message at the cap doesn't
+    name the first branch (#1242), so this checks the refusal and the count alone."""
+    git(repo, "checkout", "-q", "-b", SECOND)
+    rounds(repo, 2)
+    git(repo, "checkout", "-q", OLD)
+    rounds(repo, 2, code={"c1": "BLOCKER: the count is wrong"})
+    shutil.rmtree(_paths.resolve_round_dir(repo, OLD) / "rounds")
+    for p in _paths.project_state_dir(repo).rglob("*.json"):
+        if p.name in ("delivery.json", "deliveries.json"):
+            p.unlink()
+    git(repo, "checkout", "-q", SECOND)
+    git(repo, "merge", "-q", "--no-edit", OLD)
+    grant(repo, SECOND)
+    rounds(repo, 2)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert "security has used 4 of 4 rounds" in result.output
+    assert "so a person has to sign off" in " ".join(result.output.split())
+    found = _review.pending_at_head(repo, SECOND, for_status=True)
+    assert not found.agent_may_sign and not found.agent_sign_off_open
+    assert "agent-sign-off" not in run("review", "start", "code").output
+
+
 def test_a_new_delivery_ends_the_doubt_about_another_branchs_older_reviews(repo: Path) -> None:
     """The usual second PR for an issue. Its first PR merged before the upgrade."""
     older_reviews_found_a_blocker(repo, OLD)
@@ -988,7 +1000,7 @@ def test_a_new_delivery_ends_the_doubt_about_an_older_sign_off(
 def test_an_older_sign_off_that_covered_no_round_does_not_stop_the_agent(repo: Path) -> None:
     """It left no round out of the count, so every round is checked."""
     grant(repo, OLD)
-    _review.sign_off(state(repo, OLD), git(repo, "rev-parse", "HEAD"), {})
+    _review.sign_off(state(repo, OLD), git(repo, "rev-parse", "HEAD"), BRANCH_ID, {})
     fix(repo)
     rounds(repo, 4)
 
@@ -1049,18 +1061,24 @@ def test_a_reflog_that_cannot_be_read_refuses_every_count(
             return real(repo_root, *args, **kwargs)
 
         monkeypatch.setattr(_review, "_git", broken)
-        cause = "git reflog failed: fatal: bad object"
+        cause = unsigned = "git reflog failed: fatal: bad object"
     else:
         log = renamed / ".git" / "logs" / "refs" / "heads" / NEW
         log.unlink()
         log.mkdir()
         cause = str(log)
+        # Auto-approve counts only while the reflog shows which branch it's for,
+        # so the agent is refused before any round is counted (#1212).
+        unsigned = "runs only while auto-approve is on, and it's off"
     head = git(renamed, "rev-parse", "HEAD")
 
-    refusals = [run("review", "start", "security"), run("review", "agent-sign-off", "--head", head)]
-    for refused in refusals:
+    refusals = [
+        (run("review", "start", "security"), cause),
+        (run("review", "agent-sign-off", "--head", head), unsigned),
+    ]
+    for refused, why in refusals:
         assert refused.exit_code == 1, refused.output
-        assert cause in " ".join(refused.output.split())
+        assert why in " ".join(refused.output.split())
     assert cause in (_review.pending_at_head(renamed, NEW, for_status=True).error or "")
     assert not (_paths.resolve_round_dir(renamed, NEW) / "rounds").exists()
 

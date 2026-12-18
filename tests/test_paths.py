@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import repo_of
 from wfctl.core._paths import (
     DECLARATIONS_DIR,
     STEP_CLAIMS_DIR,
@@ -456,12 +457,34 @@ def test_delivery_issue_keys_ignores_cells_that_are_not_the_issue_column(
     assert delivery_issue_keys(tmp_path, r"\d+") == {"575"}
 
 
-def test_resolve_agent_dir_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    override = tmp_path / "custom-state"
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(override))
-    result = resolve_agent_dir(tmp_path, "422-branch")
-    assert result == override
-    assert result.exists()
+@pytest.mark.parametrize("branch", ["422-branch", "release/v0.30.0"])
+@pytest.mark.parametrize("setting", ["set", "unset", "empty"])
+def test_each_lookup_sits_under_the_folder_the_variable_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str, branch: str,
+) -> None:
+    """The variable used to name one folder for every branch, so one branch's
+    approvals and reviews counted on the others (#1212). It now moves the whole
+    layout, and an empty one counts as unset."""
+    from wfctl.core._paths import project_state_dir, resolve_round_dir
+
+    repo = tmp_path / "myrepo"
+    repo.mkdir()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    if setting == "set":
+        monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "shared"))
+        project = tmp_path / "shared" / "myrepo"
+    else:
+        monkeypatch.setenv("WFCTL_STATE_DIR", "")
+        if setting == "unset":
+            monkeypatch.delenv("WFCTL_STATE_DIR")
+        project = tmp_path / "xdg" / "wfctl" / "myrepo"
+
+    assert project_state_dir(repo) == project
+    assert state_root(repo) == project
+    assert resolve_agent_dir(repo, branch) == project / branch
+    assert (project / branch).is_dir()
+    rounds = project / ".issues" / "422" if branch == "422-branch" else project / branch
+    assert resolve_round_dir(repo, branch, create=False) == rounds
 
 
 def test_resolve_agent_dir_creates_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -482,7 +505,7 @@ def test_resolve_agent_dir_without_create_leaves_nothing_behind(
     repo.mkdir()
     if override:
         monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "custom-state"))
-        expected = tmp_path / "custom-state"
+        expected = tmp_path / "custom-state" / "myrepo" / "123-feature"
     else:
         monkeypatch.delenv("WFCTL_STATE_DIR", raising=False)
         monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
@@ -546,7 +569,8 @@ def test_every_state_dir_sits_under_the_state_root(
         assert resolve_agent_dir(repo, branch, create=False).parent == state_root(repo)
 
     monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "override"))
-    assert resolve_agent_dir(repo, "123-feature", create=False) == state_root(repo)
+    for branch in ("123-feature", "124-child-not-yet-created"):
+        assert resolve_agent_dir(repo, branch, create=False).parent == state_root(repo)
 
 
 def test_project_name_from_a_worktree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -901,7 +925,7 @@ def test_worktree_branches_drops_a_worktree_whose_directory_is_gone(
     """
     import subprocess
 
-    repo_root = agent_dir.parent
+    repo_root = repo_of(agent_dir)
     ghost = tmp_path / "ghost-worktree"
     subprocess.run(
         ["git", "-C", str(repo_root), "worktree", "add", "-b", "42-ghost", str(ghost)],

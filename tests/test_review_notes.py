@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_review import CODE, SECURITY, commit, complete, git, push_to_main, review_repo
+from tests.conftest import BRANCH_ID
 from wfctl import _review, _review_config, _review_notes
 from wfctl._review_config import Group, Reviewer
 
@@ -150,7 +151,7 @@ def test_both_readers_give_unreviewed_the_same_coverage(
     complete(repo, state, MONEY)
     note(repo, reviewed, "reviewed by money-rules")
     signed = commit(repo, "b")
-    _review.sign_off(state, signed)
+    _review.sign_off(state, signed, BRANCH_ID)
     note(repo, signed, "signed off by a person")
     head = commit(repo, "c")
 

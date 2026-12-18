@@ -9,11 +9,14 @@ from __future__ import annotations
 import itertools
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.test_review import commit, git, push_to_main, review_repo
-from tests.test_review_cli import RABBIT_FIRST, run
+from tests.test_review_cli import RABBIT_FIRST, run, state_of
+from tests.conftest import BRANCH_ID, MODE_ON
+from tests.test_shared_state_folder import lock_is_held
 from wfctl import _review, _review_notes, evidence
 from wfctl.core import _paths
 from wfctl.evidence import review_folders
@@ -44,11 +47,11 @@ NOTES = "refs/notes/wfctl-review"
 
 
 def state(tmp_path: Path) -> Path:
-    return tmp_path / "state"
+    return state_of(tmp_path)
 
 
 def grant(tmp_path: Path) -> None:
-    evidence.grant_auto_approve(state(tmp_path), True)
+    evidence.grant_auto_approve(state(tmp_path), True, BRANCH_ID)
 
 
 def note(repo: Path, sha: str) -> list[str]:
@@ -129,9 +132,221 @@ def test_at_the_cap_it_signs_off_writes_its_note_and_sends_it(
     assert _review.pending_at_head(repo, "637-x").pending == {}
 
 
+def test_a_deleted_branchs_grant_signs_nothing_off_on_a_new_one(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """C35 of #1212. The old grant is still the newest mode event in the folder the
+    new `637-x` inherits. The new branch has run its rounds, so the grant is the
+    only thing left to refuse on."""
+    assert run("auto-approve", "on").exit_code == 0
+    git(repo, "checkout", "-q", "main")
+    git(repo, "branch", "-D", "637-x")
+    git(repo, "checkout", "-q", "-b", "637-x")
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 1, result.output
+    assert "runs only while auto-approve is on, and it's off" in result.output
+    assert not (state(tmp_path) / "reviews" / "agent-sign-off.json").exists()
+
+
+def old_rounds(tmp_path: Path, *groups: str) -> None:
+    """Four rounds of each group that an older wfctl left at the top of the
+    folder."""
+    for group in groups:
+        for n in range(1, 5):
+            (tmp_path / "state" / "rounds" / group / f"{n:03d}").mkdir(parents=True)
+
+
+@pytest.mark.parametrize("groups", [("security", "code"), ("code",)])
+def test_old_rounds_alone_give_the_agent_no_sign_off(
+    tmp_path: Path, repo: Path, groups: tuple[str, ...],
+) -> None:
+    """C12 of #1212. Nobody reviewed this branch, so a sign-off here would cover
+    commits no reviewer read. With old rounds in `code` alone, `security` still
+    has rounds left, and running them can't lead to a sign-off either."""
+    grant(tmp_path)
+    old_rounds(tmp_path, *groups)
+    tip = fix(repo)
+
+    result = sign(tip)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines() == [
+        f"✗ {groups[0]} reached the cap on rounds from an older wfctl, which name no branch.",
+        STOP.format(tip[:7]),
+    ]
+    assert_nothing_written(tmp_path, repo, tip)
+    coverage = _review.pending_at_head(repo, "637-x", for_status=True)
+    assert coverage.capped == groups
+    assert (coverage.agent_may_sign, coverage.agent_sign_off_open) == (False, False)
+    assert "agent-sign-off" not in run("status").output
+    refused = run("review", "start", "code")
+    assert "agent signs off" not in refused.output
+    assert "agent-sign-off" not in refused.output
+    assert ASK in refused.output.splitlines()
+
+
+def test_rounds_run_after_a_sign_off_past_old_ones_let_the_agent_sign(
+    tmp_path: Path, repo: Path, terminal: None,
+) -> None:
+    """C52 of #1212. The old count never drops, so a check that ignored the user's
+    sign-off would refuse the agent on this issue for good."""
+    grant(tmp_path)
+    old_rounds(tmp_path, "security", "code")
+    head = fix(repo)
+    person = run("review", "sign-off", input=f"{head[:7]}\n")
+    assert person.exit_code == 0, person.output
+    rounds(repo, 4)
+
+    result = sign(fix(repo))
+
+    assert result.exit_code == 0, result.output
+
+
+# --- rounds another branch ran, in a shared `WFCTL_STATE_DIR` ----------------------
+
+SECOND = "637-second"
+BLOCKER = {"c1": "BLOCKER: the count is wrong"}
+
+
+def switch(repo: Path, branch: str, *flags: str) -> None:
+    """Check out `branch` with auto-approve on, as each worktree of an unattended
+    run has it."""
+    git(repo, "checkout", "-q", *flags, branch)
+    assert run("auto-approve", "on").exit_code == 0
+
+
+def at_the_review_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put the pipeline at `review`. Before that step, status never names a
+    sign-off, so a check that it's missing would prove nothing."""
+    monkeypatch.setenv("WFCTL_SPEC_DIR", str(tmp_path / "specs"))
+    assert run("spec", "none", "--reason", "a test of the review step").exit_code == 0
+
+
+def assert_a_person_has_to_sign(repo: Path, branch: str, here: int, since: str = "") -> None:
+    """The command refuses and writes nothing, and nothing sends the agent to it."""
+    tip = fix(repo)
+
+    result = sign(tip)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines() == [
+        f"✗ security has run 4 of 4 rounds{since}, the most review.rounds allows, and this "
+        f"branch has a record of {here} of them, so a person has to sign off",
+        STOP.format(tip[:7]),
+    ]
+    agent_dir = _paths.resolve_agent_dir(repo, branch)
+    assert not (agent_dir / "reviews" / "agent-sign-off.json").exists()
+    assert note(repo, tip) == []
+    found = _review.pending_at_head(repo, branch, for_status=True)
+    assert set(found.capped) == {"security", "code"}
+    assert (found.agent_may_sign, found.agent_sign_off_open) == (False, False)
+    refused = run("review", "start", "code")
+    assert refused.exit_code == 1
+    assert "agent-sign-off" not in refused.output
+    assert ASK in refused.output.splitlines()
+
+
+def test_a_second_branch_cannot_sign_off_past_the_firsts_blocker(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch, terminal: None,
+) -> None:
+    """The first branch finds a blocker in round 4 of 4, and the second one starts
+    from it. Its own folder holds no report, and the issue's count reads 4 of 4, so
+    the agent signed off and sent the note. Once a person signs off and the rounds
+    run here, the agent signs off as before."""
+    switch(repo, "637-x")
+    rounds(repo, 4, code=BLOCKER)
+    switch(repo, SECOND, "-b")
+    at_the_review_step(tmp_path, monkeypatch)
+
+    assert_a_person_has_to_sign(repo, SECOND, 0)
+    shown = " ".join(run("status").output.split())
+    assert "agent-sign-off" not in shown
+    assert "sign off" in shown and "← current" in shown
+
+    head = git(repo, "rev-parse", "HEAD")
+    assert run("review", "sign-off", input=f"{head[:7]}\n").exit_code == 0
+    rounds(repo, 4)
+    fix(repo)
+    assert "agent-sign-off" in run("status").output
+    assert sign(git(repo, "rev-parse", "HEAD")).exit_code == 0
+
+
+def test_a_clean_run_here_does_not_hide_another_branchs_blocker(repo: Path) -> None:
+    """One clean run of its own isn't enough, since the blocker came in a round the
+    first branch ran."""
+    switch(repo, SECOND, "-b")
+    rounds(repo, 1)
+    git(repo, "checkout", "-q", "637-x")
+    rounds(repo, 3, code=BLOCKER)
+    switch(repo, SECOND)
+    git(repo, "merge", "-q", "--no-edit", "637-x")
+
+    assert_a_person_has_to_sign(repo, SECOND, 1)
+
+
+def test_runs_from_before_a_sign_off_do_not_stand_in_for_another_branchs(
+    repo: Path, terminal: None,
+) -> None:
+    """The second branch ran 4 clean rounds, and a person signed off after them. The
+    4 rounds since then ran on the first branch, so counting every run here would
+    read as if this branch had run them."""
+    def person_signs() -> str:
+        tip = fix(repo)
+        assert run("review", "sign-off", input=f"{tip[:7]}\n").exit_code == 0
+        return tip
+
+    switch(repo, SECOND, "-b")
+    rounds(repo, 4)
+    signed = person_signs()
+    git(repo, "checkout", "-q", "637-x")
+    person_signs()
+    rounds(repo, 4, code=BLOCKER)
+    switch(repo, SECOND)
+    git(repo, "merge", "-q", "--no-edit", "637-x")
+
+    assert_a_person_has_to_sign(repo, SECOND, 0, f" since the sign-off at {signed[:7]}")
+
+
+def test_old_rounds_that_name_no_branch_stop_the_agent_below_the_cap_too(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """Two old rounds and two of this branch's own reach the cap together. The old
+    ones may hold another branch's blocker, and nothing shows whose they are."""
+    for group in ("security", "code"):
+        for n in (1, 2):
+            (tmp_path / "state" / "rounds" / group / f"{n:03d}").mkdir(parents=True)
+    grant(tmp_path)
+    rounds(repo, 2)
+
+    assert_a_person_has_to_sign(repo, "637-x", 2)
+
+
+def test_the_agents_sign_off_holds_the_lock_a_start_takes(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It counts the rounds again before it writes. Without the lock, another branch's
+    start could change the count between the two."""
+    grant(tmp_path)
+    rounds(repo, 4)
+    held: list[bool] = []
+    write = _review.agent_sign_off
+
+    def watched(*args: Any, **kwargs: Any) -> None:
+        held.append(lock_is_held(_paths.resolve_round_dir(repo, "637-x")))
+        write(*args, **kwargs)
+
+    monkeypatch.setattr(_review, "agent_sign_off", watched)
+
+    assert sign(fix(repo)).exit_code == 0
+    assert held == [True]
+
+
 def test_the_agents_sign_off_names_its_branch_in_the_log(tmp_path: Path, repo: Path) -> None:
-    """A shared `WFCTL_STATE_DIR` log is split by the branch each event names,
-    so without one the sign-off is missing from the branch's measurement (#1196)."""
+    """`wfctl timings` groups events by the branch each one names, so a sign-off
+    that names none counts for no branch (#1196)."""
     grant(tmp_path)
     rounds(repo, 4)
     assert sign(fix(repo)).exit_code == 0
@@ -197,7 +412,7 @@ def test_with_no_grant_behind_the_mode_it_refuses(tmp_path: Path, repo: Path) ->
     """C2. `mode.json` is one value an edit can set, so the grant event has to
     be there too, as `arch agent-accept` requires."""
     (state(tmp_path)).mkdir(parents=True, exist_ok=True)
-    (state(tmp_path) / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (state(tmp_path) / evidence.MODE_NAME).write_text(MODE_ON)
     rounds(repo, 4)
     tip = fix(repo)
 
@@ -433,7 +648,7 @@ def test_a_new_delivery_keeps_an_earlier_blocker_in_the_agents_way(
     monkeypatch.delenv("WFCTL_STATE_DIR")
     push_to_main(tmp_path, repo, "wfctl.json", RABBIT_FIRST)
     git(repo, "merge", "-q", "--ff-only", "origin/main")
-    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True)
+    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True, BRANCH_ID)
     commit(repo, f"round-{next(_N)}")
     round_of(repo, "rabbit", {"r1": "BLOCKER: the count is wrong"})
     rounds(repo, 4)
@@ -457,7 +672,7 @@ def test_rounds_added_while_the_agent_signs_off_stop_it(
     """C60 of #1207. The user just gave the delivery more rounds, so the review
     isn't over and the agent can't end it."""
     monkeypatch.delenv("WFCTL_STATE_DIR")
-    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True)
+    evidence.grant_auto_approve(_paths.resolve_agent_dir(repo, "637-x"), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     real = _review_notes.agent_sign_off_counts
@@ -717,7 +932,7 @@ def test_review_start_at_the_cap_with_no_grant_asks_the_user_though_a_group_has_
     rounds on a sign-off that refuses (code review c1 and c2 on #905, run
     008)."""
     state(tmp_path).mkdir(parents=True, exist_ok=True)
-    (state(tmp_path) / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (state(tmp_path) / evidence.MODE_NAME).write_text(MODE_ON)
     rounds(repo, 3)
     commit(repo, f"round-{next(_N)}")
     round_of(repo, "security")
@@ -902,7 +1117,7 @@ def test_a_broken_agent_sign_off_record_refuses_a_second_sign_off(
     ]
     assert path.read_text() == "{not json"
     assert "signed off by auto-approve" not in note(repo, tip)
-    assert not _review.agent_sign_off_open(state(tmp_path))
+    assert not _review.agent_sign_off_open(state(tmp_path), BRANCH_ID)
 
 
 def test_a_failed_note_write_exits_one(
@@ -941,7 +1156,7 @@ def test_auto_approve_turned_off_before_the_write_refuses(
     real = _review_notes.agent_sign_off_counts
 
     def revoke_then_count(*args: object, **kwargs: object) -> object:
-        evidence.grant_auto_approve(state(tmp_path), False)
+        evidence.grant_auto_approve(state(tmp_path), False, None)
         return real(*args, **kwargs)
 
     monkeypatch.setattr("wfctl._review_notes.agent_sign_off_counts", revoke_then_count)
@@ -1186,7 +1401,7 @@ def test_a_persons_sign_off_made_while_the_checks_ran_refuses(
     real = _review_notes.agent_sign_off_counts
 
     def person_signs_then_count(*args: object, **kwargs: object) -> object:
-        _review.sign_off(state(tmp_path), earlier)
+        _review.sign_off(state(tmp_path), earlier, BRANCH_ID)
         return real(*args, **kwargs)
 
     monkeypatch.setattr("wfctl._review_notes.agent_sign_off_counts", person_signs_then_count)

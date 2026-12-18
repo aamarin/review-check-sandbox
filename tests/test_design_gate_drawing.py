@@ -466,7 +466,7 @@ def _git(repo: Path, *args: str) -> None:
 def _commit_on_trunk_then_branch(repo: Path) -> None:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "on trunk")
-    _git(repo, "checkout", "-b", "418-storyctl")
+    _git(repo, "checkout", "-B", "418-storyctl")
 
 
 def test_a_failing_record_already_on_trunk_is_not_judged(
@@ -712,7 +712,7 @@ def test_with_a_trunk_a_finished_pass_carries_no_unchecked_line(
     than left to `init.defaultBranch`, which differs between machines."""
     root = _arch_root(storyctl_dir, monkeypatch)
     _git(storyctl_dir.repo_root, "branch", "-m", "main")
-    _git(storyctl_dir.repo_root, "checkout", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-B", "418-storyctl")
     storyctl_dir.make_spec_artifact("brainstorm")
     write_record(root, "a-decision", diagram="component", boundary=_FLOWCHART)
     write_design_record(root)

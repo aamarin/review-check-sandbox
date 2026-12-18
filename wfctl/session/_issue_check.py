@@ -245,11 +245,8 @@ def names_no_issue(repo_root: Path, branch: str) -> bool:
     Review rounds are counted under the branch's issue key, and a branch with no
     key falls back to a folder of its own, which starts empty. This is the same
     test `start` applies, without the tracker call, so a rename to a keyless
-    name can't reset the count (`review-round-issue-key`). A `WFCTL_STATE_DIR`
-    override pins one folder for every branch, so no rename can reset it.
+    name can't reset the count (`review-round-issue-key`).
     """
-    if core.state_dir_pinned():
-        return False
     pattern = tracker.configured_key_pattern(repo_root)
     if pattern is None or not _is_linked(repo_root) or _on_trunk(repo_root, branch):
         return False

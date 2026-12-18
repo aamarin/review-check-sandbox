@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from tests.conftest import BRANCH_ID, use_state_folder
 from tests.test_review import CODE, SECURITY, commit, git, push_to_main, review_repo
 from tests.test_review_agent_sign_off import fix, round_of, rounds, sign
 from tests.test_review_agent_sign_off import note as lines_on
@@ -289,7 +290,7 @@ def test_a_completed_round_and_the_agents_sign_off_carry_what_still_applies(repo
 
     round_of(repo, "code")
     rounds(repo, 4)
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     tip = fix(repo)
     result = sign(tip)
 
@@ -533,7 +534,7 @@ def test_the_agents_sign_off_stops_at_the_first_line_it_cannot_write(
     authorize("delivery", "2")
     authorize("rounds", "1", "--delivery", "2")
     rounds(repo, 5)
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     tip = fix(repo)
     every = [OPENED, added(2, 1, delivery=2), AGENT_HERE, AGENT]
     with monkeypatch.context() as patched:
@@ -558,7 +559,7 @@ def test_an_authorization_whose_note_fails_authorizes_nothing(
     """C36. The rounds used to be added with only a warning. GitHub reads the
     notes alone, so it went on counting the agent's earlier sign-off, and the PR
     could merge without the review the user had just asked for."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     assert sign(tip).exit_code == 0
@@ -588,7 +589,7 @@ def test_rounds_that_cannot_be_saved_leave_a_note_that_asks_for_review(
     too many rather than one too few, and the next run repeats no line."""
     from wfctl.evidence import _deliveries
 
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     assert sign(tip).exit_code == 0
@@ -632,7 +633,7 @@ def test_the_four_checks_agree_at_every_count(repo: Path) -> None:
     rounds(repo, 1)
     authorize("delivery", "2")
     authorize("rounds", "2", "--delivery", "2")
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
 
     for used in range(7):
         tip = fix(repo)
@@ -666,9 +667,8 @@ def test_the_agents_sign_off_refuses_when_only_the_notes_name_an_issue(
     """C58. `WFCTL_STATE_DIR` was set partway through the branch, so this sign-off
     can't name the issue the earlier rounds name, and GitHub wouldn't count it."""
     rounds(repo, 1)
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
-    (tmp_path / "pinned").mkdir()
-    evidence.grant_auto_approve(tmp_path / "pinned", True)
+    shared = use_state_folder(monkeypatch, tmp_path / "shared", repo, "637-x")
+    evidence.grant_auto_approve(shared, True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
 
@@ -686,7 +686,7 @@ def test_a_record_that_breaks_while_the_agent_signs_off_stops_it(
 ) -> None:
     """C60. The count is read again before the write, and one that can't be read
     doesn't show the review is over."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     real = _review_notes.agent_sign_off_counts
@@ -711,7 +711,7 @@ def test_a_lowered_cap_below_the_used_rounds_names_the_delivery(
 ) -> None:
     """The limit here is the cap plus the added rounds, so naming `review.rounds`
     would give a number the user can't find in `wfctl.json`."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 1)
     authorize("rounds", "2", "--delivery", "1")
     rounds(repo, 5)
@@ -727,7 +727,7 @@ def test_a_lowered_cap_below_the_used_rounds_names_the_delivery(
 def test_more_rounds_give_the_agent_no_second_sign_off(repo: Path, form: tuple[str, ...]) -> None:
     """C50. It signs off once between the user's sign-offs, and an authorization
     accepts nothing."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     first = fix(repo)
     assert sign(first).exit_code == 0
@@ -751,7 +751,7 @@ def test_more_review_on_a_commit_the_agent_signed_stops_its_sign_off_counting(
 ) -> None:
     """C66. The user just asked for more review of it, so GitHub waits for that
     review or for the user's own sign-off."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     assert sign(tip).exit_code == 0
@@ -770,7 +770,7 @@ def test_more_review_of_a_commit_the_agent_signed_reopens_it_locally_too(
 ) -> None:
     """The guard let the PR open while GitHub waited for the review the user had
     just asked for, since it read the agent's saved sign-off alone."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     assert sign(tip).exit_code == 0
@@ -789,7 +789,7 @@ def test_a_round_another_branch_runs_while_the_agent_signs_off_stops_it(
 ) -> None:
     """The groups were at their limit again by the time the agent read the rounds
     a second time, so it signed off over a blocker it had never seen."""
-    evidence.grant_auto_approve(state(repo), True)
+    evidence.grant_auto_approve(state(repo), True, BRANCH_ID)
     rounds(repo, 4)
     tip = fix(repo)
     real = _review_notes.agent_sign_off_counts

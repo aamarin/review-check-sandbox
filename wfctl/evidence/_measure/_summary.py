@@ -29,7 +29,7 @@ _AGENT_SIGN_OFFS = {"review-agent-sign-off"}
 _EVIDENCE = ("call", "event", "review-run", "review-report", "review-pass", "commit")
 
 
-def summarize(records: Records, *, records_sha: str = "") -> dict:
+def summarize(records: Records, *, records_sha: str = "", mixed: bool = False) -> dict:
     by_kind: dict[str, list[dict]] = defaultdict(list)
     for (kind, _), record in records.by_id.items():
         by_kind[kind].append(record)
@@ -99,6 +99,8 @@ def summarize(records: Records, *, records_sha: str = "") -> dict:
         "records": {"file": "measurement-records.jsonl", "format": FORMAT, "sha256": records_sha},
         "identity": {**_identity(by_kind, calls, latest),
                      "installs": _installs(events, inside("install"))},
+        # Whether a record may be another branch's (`_sources.may_be_anothers`).
+        "uncertain": mixed,
         "values": values,
         "breakdowns": breakdowns,
         "attribution": _attribution(breakdowns["stage"], values["calls"]["availability"]),

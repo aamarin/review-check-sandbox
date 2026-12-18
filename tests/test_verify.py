@@ -19,7 +19,7 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
-from tests.conftest import pre_opened
+from tests.conftest import pre_opened, use_state_folder
 from wfctl import _verify
 from wfctl.cli import app
 
@@ -375,9 +375,9 @@ def test_a_command_s_own_output_still_reaches_the_terminal(
 def verify_repo(repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A committed repo with a state dir, ready for `perform`."""
     _commit(repo_root)
-    state = repo_root / ".wfctl-state"
-    state.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    state = use_state_folder(
+        monkeypatch, repo_root / ".wfctl-state", repo_root, "69-machine-checked-done",
+    )
     monkeypatch.setenv("WFCTL_BRANCH", "69-machine-checked-done")
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(repo_root))
     return state
@@ -525,9 +525,8 @@ def test_a_failed_command_is_logged_and_printed_with_the_same_text_as_its_durati
 
 
 def test_the_verify_event_names_its_branch(verify_repo: Path, repo_root: Path) -> None:
-    """With `WFCTL_STATE_DIR` set every branch shares one log, and `wfctl timings`
-    splits it by each event's `branch`. A verify event without one was counted
-    under a nameless extra branch."""
+    """`wfctl timings` groups events by the branch each one names. A verify event
+    without one was counted under a nameless extra branch."""
     ok = _script(repo_root, "ok.py", "pass\n")
     _write_config(repo_root, json.dumps({"verify": [ok]}))
     _verify.perform(verify_repo, repo_root, branch="69-machine-checked-done")

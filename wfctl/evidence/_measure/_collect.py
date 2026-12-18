@@ -14,8 +14,8 @@ from wfctl.core import (
     feature_dir,
     is_own_spec_dir,
     resolve_agent_dir,
-    state_dir_pinned,
     trunk_branch,
+    unattributed_state_dir,
     write_atomic,
 )
 
@@ -81,12 +81,12 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
     own = next((where for where, on in worktrees if on == branch), None)
     logged, skipped = _claude.read_logs(_claude.log_folders(_projects(), worktrees, branch), branch)
     trunk = trunk_branch(repo_root)
-    state = resolve_agent_dir(repo_root, branch)
+    state, old = resolve_agent_dir(repo_root, branch), unattributed_state_dir()
     folders = review_folders(repo_root, branch, state)
     found = [
         *logged,
         *_sources.event_records(
-            _sources.branch_events(read_events(state), branch, shared=state_dir_pinned())),
+            _sources.branch_events(read_events(state), read_events(old) if old else [], branch)),
         *_sources.run_records(folders),
         *_sources.finding_records(folders, feature_dir(branch, repo_root)),
         *_sources.section_records(_scan_text(branch, repo_root)),
@@ -125,7 +125,9 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
 
     folder.mkdir(parents=True, exist_ok=True)
     _records.write_records(path, records)
-    summary = summarize(records, records_sha=hashlib.sha256(path.read_bytes()).hexdigest())
+    summary = summarize(
+        records, records_sha=hashlib.sha256(path.read_bytes()).hexdigest(),
+        mixed=_sources.may_be_anothers(records.by_id.values(), state, old, branch))
     write_atomic(folder / SUMMARY_FILE, json.dumps(summary, indent=1, sort_keys=True) + "\n")
     write_atomic(folder / REPORT_FILE, render(summary))
     warnings = records.warnings()

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import BRANCH_ID, MODE_ON
 from wfctl._pipeline import _derive_attention, build_report
 from wfctl.core import append_event
 from wfctl.evidence import grant_auto_approve, read_events, record_blocked, review_folders
@@ -220,7 +221,7 @@ def _on_a_feature_branch(
     storyctl_dir: types.SimpleNamespace, tasks: str = "- [x] T001 done\n",
 ) -> None:
     storyctl_dir.stage_upstream_of("tasks", tasks=tasks)
-    _git(storyctl_dir.repo_root, "checkout", "-q", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-q", "-B", "418-storyctl")
     _commit(storyctl_dir.repo_root, "feature.txt")
 
 
@@ -269,7 +270,7 @@ def test_a_cap_of_zero_under_auto_approve_still_reports_approval(
     doesn't clear the hold."""
     _commit(storyctl_dir.repo_root, "wfctl.json", '{"review": {"rounds": 0}}\n')
     _on_a_feature_branch(storyctl_dir)
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     report = _report(storyctl_dir)
 
@@ -346,7 +347,7 @@ def _arch(storyctl_dir: types.SimpleNamespace) -> Path:
 
 def _no_grant(agent_dir: Path) -> None:
     """The mode on with no `mode` event behind it, as a hand edit leaves it."""
-    (agent_dir / "mode.json").write_text('{"auto_approve": true}')
+    (agent_dir / "mode.json").write_text(MODE_ON)
 
 
 def _amend_trunk_record(storyctl_dir: types.SimpleNamespace) -> None:
@@ -372,7 +373,7 @@ def test_a_record_the_agent_cant_accept_reports_approval(
     pre-open and stops there with no reason a person can read."""
     storyctl_dir.stage_upstream_of("tasks")
     if granted:
-        grant_auto_approve(storyctl_dir.agent_dir, True)
+        grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     else:
         _no_grant(storyctl_dir.agent_dir)
     (_arch(storyctl_dir) / f"{slug}.md").write_text(_record_text(slug, extra, front))
@@ -393,7 +394,7 @@ def test_a_record_from_the_trunk_the_branch_edits_reports_approval(
     _commit(storyctl_dir.repo_root, "docs/architecture/trunk-decision.md",
             _record_text("trunk-decision"))
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     _amend_trunk_record(storyctl_dir)
 
     report = _report(storyctl_dir)
@@ -408,7 +409,7 @@ def test_a_record_the_agent_can_accept_reports_no_approval(
     """C25 [O20]. The agent accepts this record itself, so stopping for a
     person would hold a run that nothing needs to hold."""
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     (_arch(storyctl_dir) / "branch-decision.md").write_text(_record_text("branch-decision"))
 
     assert _report(storyctl_dir).attention is None
@@ -435,7 +436,7 @@ def test_a_refused_record_holds_at_implement_review_and_pre_open(
     _commit(storyctl_dir.repo_root, "docs/architecture/trunk-decision.md",
             _record_text("trunk-decision"))
     _on_a_feature_branch(storyctl_dir, tasks="- [ ] T001 open\n")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     _amend_trunk_record(storyctl_dir)
     _commit(storyctl_dir.repo_root, "docs/architecture/trunk-decision.md",
             (_arch(storyctl_dir) / "trunk-decision.md").read_text())
@@ -464,7 +465,7 @@ def test_blocked_over_a_refused_record_leaves_the_fact_listing_it(
     """C13 [O12]. The record stays readable in the `architecture accepted`
     fact while a refused action outranks it."""
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     (_arch(storyctl_dir) / "testing-policy-cli.md").write_text(
         _record_text("testing-policy-cli")
     )
@@ -485,7 +486,7 @@ def test_brainstorm_held_on_a_missing_record_reports_no_approval(
     declaring that none is needed, so it isn't a person's approval."""
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(storyctl_dir.repo_root / "docs" / "architecture"))
     storyctl_dir.make_spec_artifact("brainstorm")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     report = _report(storyctl_dir)
 
@@ -514,7 +515,7 @@ def test_an_outstanding_clarify_question_reports_approval_at_clarify(
     repository and leaves one it can't answer `Outstanding` for a person.
     Without this, the run goes on past a question nobody answered."""
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     scan = _clarify_scan(
         storyctl_dir, ("2026-12-08", "| Scope | Resolved |\n| Data model | Outstanding |"),
     )
@@ -543,7 +544,7 @@ def test_a_clarify_scan_with_nothing_outstanding_now_reports_none(
     """C27 [O21]. A later session can settle what an earlier one left open,
     and a later step answers a `Deferred` row without a person."""
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     _clarify_scan(storyctl_dir, *sessions)
 
     assert _report(storyctl_dir).attention is None
@@ -560,7 +561,7 @@ def test_records_kept_outside_the_repository_report_no_approval(
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(outside))
     (outside / "testing-policy-cli.md").write_text(_record_text("testing-policy-cli"))
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
 
     assert _report(storyctl_dir).attention is None
 
@@ -579,7 +580,7 @@ WAITING = f'waiting for a reply: "{QUESTION}"'
 @pytest.fixture
 def unattended(storyctl_dir: types.SimpleNamespace) -> types.SimpleNamespace:
     storyctl_dir.stage_upstream_of("tasks")
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     return storyctl_dir
 
 
@@ -680,7 +681,7 @@ def test_turning_auto_approve_off_stops_reporting_the_question(
     _ask(unattended)
     assert _held(unattended) == ("approval", WAITING)
 
-    grant_auto_approve(unattended.agent_dir, False)
+    grant_auto_approve(unattended.agent_dir, False, None)
 
     assert _held(unattended) is None
 
@@ -734,7 +735,7 @@ def test_a_question_holds_a_branch_with_no_spec_folder(
 ) -> None:
     """C26 [O25]. A new branch has no spec folder until brainstorm writes one,
     and an agent can ask before that."""
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     _ask(storyctl_dir)
 
     attention = build_report(None, storyctl_dir.repo_root, storyctl_dir.agent_dir).attention
@@ -748,7 +749,7 @@ def test_a_review_cap_outranks_the_question(storyctl_dir: types.SimpleNamespace)
     the question wouldn't give it."""
     _commit(storyctl_dir.repo_root, "wfctl.json", '{"review": {"rounds": 0}}\n')
     _on_a_feature_branch(storyctl_dir)
-    grant_auto_approve(storyctl_dir.agent_dir, True)
+    grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID)
     _ask(storyctl_dir)
 
     assert _held(storyctl_dir) == ("approval", SIGN_OFF)
