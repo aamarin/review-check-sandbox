@@ -402,3 +402,19 @@ def test_a_capitalized_disposition_covers_nothing(branch: Branch) -> None:
     _, lines = check(branch, rows)
 
     assert "         O6 named it and is withdrawn (merged)" in lines
+
+
+@pytest.mark.parametrize("fence", [
+    "```a``` is inline code\n",
+    "````\n```\n## still code\n````\n",
+    "~~~\n```\n~~~\n",
+], ids=["inline-backticks", "shorter-inner-fence", "other-inner-fence"])
+def test_only_a_real_fence_hides_the_criteria_after_it(branch: Branch, fence: str) -> None:
+    """A criterion skipped as code passes unchecked."""
+    text = f"Title\n\n## Acceptance criteria\n\n- [ ] One\n{fence}- [ ] Two\n"
+
+    _, lines = check(branch, covering(1, 2), text)
+
+    assert lines == [
+        "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
+    ]
