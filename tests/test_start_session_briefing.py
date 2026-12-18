@@ -41,16 +41,22 @@ def _step_seven() -> str:
 def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     """C15, C30. The maintainer rejected the fixed table, with one limit: a
     shorter briefing must not drop a warning. The notices are that limit, the
-    unfilled In Flight section included, so step 7 names no fact itself."""
+    unfilled In Flight section included, so step 7 names no fact itself.
+
+    The second delivery's own session start, 2026-12-18, briefed every line
+    `doctor` printed that wasn't a ✓, as step 7 said to: an optional upgrade,
+    an expected duplicate-folder notice, and drift that needed no action. A
+    warning stays in when it needs action, and related ones are grouped."""
+    assert "wasn't a ✓" not in " ".join(raw.split())
     raw = _step_seven()
     step = " ".join(raw.split())
 
     assert "a few plain sentences" in step
-    for part in ("the issue", "where the work stands", "the next action and why"):
+    for part in ("the issue", "where it stands", "what's next", "what needs the user now",
+                 "with your recommendation"):
         assert part in step
-    assert "every line under `Notices`" in step
-    assert "`doctor --session`" in step and "wasn't a ✓" in step
-    assert "Leave out facts in their ordinary state" in step
+    assert "Keep every notice and every warning that needs action, grouping related ones" in step
+    assert "Leave out what needs no action" in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
     assert "(fill in)" not in step
 
@@ -60,7 +66,11 @@ def test_step_seven_summarizes_in_flight_instead_of_copying_it() -> None:
     eight In Flight entries, 447 words, into one briefing, because step 7 said to
     quote them. The summary still has to carry what the entries bind."""
     step = " ".join(_step_seven().split())
-    assert "Summarize In Flight, keeping its decisions, limits, and questions" in step
+    assert "Summarize In Flight." in step
+    # The same 2026-12-18 start kept every limit In Flight recorded, such as a
+    # byte cap and the review panel's size, which no decision of the user's
+    # turned on. Limits now come when the user asks for more.
+    assert "keeping its decisions, limits" not in step
     assert "word for word" not in step
     assert "quote" not in step.lower()
 
@@ -88,7 +98,8 @@ def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it
     more gets, and that asking for everything gets the whole handoff."""
     step = " ".join(_step_seven().split())
     more = step[step.index("Asked for more"):]
-    assert all(word in more.split("Asked for everything")[0] for word in ("limits", "gaps", "risks"))
+    more = more.split("Asked for everything")[0]
+    assert all(word in more for word in ("left out", "limits", "risks", "what's needed later"))
     assert "Asked for everything, give the whole handoff" in step
 
 
@@ -110,8 +121,13 @@ def test_step_seven_names_routine_facts_to_leave_out() -> None:
     example of an ordinary fact shows what that sentence means."""
     step = " ".join(_step_seven().split())
     assert "what changed" in step
-    assert "such as current skills" in step
+    assert "such as current skills, an expected `ℹ`, or how work is done" in step
     assert "write no table or heading" in step
+    # doctor-repair.md told the briefing to carry the optional upgrade line,
+    # which needs nothing from the user now.
+    repair = " ".join((_SKILL.parent / "references" / "doctor-repair.md").read_text().split())
+    assert "Surface it as a one-line heads-up" not in repair
+    assert "when the user asks for more" in repair
 
 
 def test_the_rationale_gives_the_reason_for_the_detail_on_request() -> None:
@@ -139,6 +155,10 @@ def test_the_record_no_longer_asks_for_in_flight_word_for_word() -> None:
     item_two = decision[decision.index("\n2. "):decision.index("\n3. ")]
     assert "word for word" not in item_two
     assert "in its own words" in item_two
+    # A limit In Flight records is detail for when the user asks, as step 7
+    # says since the 2026-12-18 session start briefed a byte cap.
+    assert "keeping each decision, limit" not in item_two
+    assert "when the user asks" in item_two
     log = [line for line in record.splitlines() if line.startswith("- 20")]
     assert log[-1].split()[2] == "amended"
 
