@@ -331,6 +331,91 @@ def test_a_sign_off_allows_the_head_it_covers_and_not_a_commit_after_it(
     assert "add 604-x.txt" not in err
 
 
+# --- the agent's sign-off covers nothing (#1232) -------------------------------------
+
+AGENT_NOTE = "signed off by auto-approve"
+
+
+def _agent_signed_after_the_cap(repos: Repos) -> str:
+    """Four commits both groups reviewed in the notes, then a fix commit that
+    carries the agent's note, the history an older wfctl's recount counted as
+    covering the fix. The state folder records no run, so every commit is
+    owed there."""
+    for n in range(4):
+        sha = commit(repos.feature, f"round-{n}")
+        for group in ("security", "code"):
+            git(repos.feature, "notes", "--ref=wfctl-review", "append", "-m", f"reviewed by {group}", sha)
+    tip = commit(repos.feature, "fix")
+    git(repos.feature, "notes", "--ref=wfctl-review", "append", "-m", AGENT_NOTE, tip)
+    return tip
+
+
+def _agent_sign_off_file(repos: Repos) -> Path:
+    return resolve_agent_dir(repos.feature, "604-x") / "reviews" / "agent-sign-off.json"
+
+
+@pytest.mark.parametrize("form", ["valid", "malformed", "unreadable"])
+def test_an_agent_sign_off_file_and_note_get_no_pull_request_opened(
+    repos: Repos, guard: Guard, form: str,
+) -> None:
+    """C5 (`maintainer-signs-unreviewed-commits` E2, E4). An older wfctl left the
+    file and its note on the tip, and the agent can write both, so neither may
+    stand in for the maintainer's sign-off. A malformed file and a directory at
+    the path are read the same way, rather than failing the guard."""
+    tip = _agent_signed_after_the_cap(repos)
+    path = _agent_sign_off_file(repos)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if form == "valid":
+        path.write_text(json.dumps({"sha": tip, "at": "2026-12-01T00:00:00Z", "after": None}))
+    elif form == "malformed":
+        path.write_text("{not json")
+    else:
+        path.mkdir()
+
+    code, err = guard("gh pr create --fill", repos.feature)
+
+    assert code == 2, err
+    assert tip[:7] in err
+
+
+def test_an_agent_note_alone_gets_no_pull_request_opened(repos: Repos, guard: Guard) -> None:
+    """C6 (E4). Today's guard reads the agent's note only through its file, so
+    this guards against a later reader that starts counting the note alone, and
+    the guard and the `review` check would then disagree about the same PR."""
+    tip = _agent_signed_after_the_cap(repos)
+
+    code, err = guard("gh pr create --fill", repos.feature)
+
+    assert code == 2, err
+    assert tip[:7] in err
+
+
+def test_an_old_agent_sign_off_file_is_left_alone_and_never_mentioned(
+    repos: Repos, guard: Guard, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C22 (clarification Q2). wfctl ignores the file an older release wrote
+    rather than deleting or reporting it, so a reader that starts cleaning it up
+    or warning about it changes behavior the spec settled."""
+    tip = _agent_signed_after_the_cap(repos)
+    path = _agent_sign_off_file(repos)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"sha": tip, "at": "2026-12-01T00:00:00Z", "after": None}))
+    before = path.read_bytes()
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.chdir(repos.feature)
+
+    said = [
+        CliRunner().invoke(app, ["status"]).output,
+        CliRunner().invoke(app, ["review", "start", "code"]).output,
+        guard("gh pr create --fill", repos.feature)[1],
+    ]
+
+    assert path.read_bytes() == before
+    for output in said:
+        assert "agent-sign-off" not in output
+        assert "agent's sign-off" not in output
+
+
 def test_an_ancestor_test_answering_no_is_an_answer_not_an_error(
     repos: Repos, guard: Guard,
 ) -> None:

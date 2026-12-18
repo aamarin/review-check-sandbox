@@ -1859,6 +1859,26 @@ def test_check_reviews_lists_one_unreviewed_commit_with_its_groups(repo: Path) -
     ]
 
 
+def test_check_reviews_lists_a_commit_only_an_agent_note_covers(repo: Path) -> None:
+    """C7 (`maintainer-signs-unreviewed-commits` E3). An older wfctl's recount
+    counted this note after the cap's four rounds, so the `review` check passed a
+    commit nobody approved. Only the maintainer's sign-off covers it now."""
+    for n in range(4):
+        noted(repo, commit(repo, f"round {n}"), "reviewed by security", "reviewed by code")
+    head = commit(repo, "fix: drop the stale ref")
+    noted(repo, head, "signed off by auto-approve")
+
+    result = run("check", "reviews", "--base", "main")
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines() == [
+        "✗ 1 commit hasn't been reviewed:",
+        f"    {head[:7]} fix: drop the stale ref   (security, code)",
+        CLOSING,
+    ]
+    assert "auto-approve" not in result.output
+
+
 def test_check_reviews_lists_each_commit_once_oldest_first(repo: Path) -> None:
     """A commit two groups owe is one line naming both, so the count matches
     what a person has to review, not the number of group and commit pairs."""
