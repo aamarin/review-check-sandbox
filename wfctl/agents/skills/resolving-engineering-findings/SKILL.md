@@ -211,6 +211,13 @@ commit.
 If the count reaches two, don't make a third correction yet. Read
 `references/reassessment.md` and do what it says first.
 
+This count covers one rule. Before the fix, also count the material defects
+that earlier corrections on this branch caused, across every rule. If that
+count reaches two, or you can't tell, read "When corrections have caused two
+material defects" in `references/delivery-convergence.md` and do what it says
+first. A count of one for each rule doesn't mean the count across the delivery
+is below two.
+
 When a fix covers the reported example and another path still breaks the same
 promise, read "Which assumption failed" in `references/reassessment.md` before
 the next fix, even when the count is below two.
