@@ -69,6 +69,15 @@ def _acceptance_coverage(
     return _scope.acceptance_coverage(session, branch, head, trunk)
 
 
+def _stale_walkthrough(
+    session: _record_gate.GitSession, branch: str, head: str, trunk: str,
+) -> list[Problem]:
+    """Loaded when the check runs, for the reason `_agreed_scope` gives."""
+    from wfctl.evidence import _walkthrough
+
+    return _walkthrough.stale_walkthroughs(session, branch, head, trunk)
+
+
 # Every check the step runs, by the name its result records. Adding a check is
 # one function and one entry here. The guard calls the three record checks
 # itself, so an entry added here never reaches the guard.
@@ -80,6 +89,7 @@ CHECKS: tuple[tuple[str, Check], ...] = (
     ("import-approval", _import_check.import_approval),
     ("agreed-scope", _agreed_scope),
     ("acceptance-coverage", _acceptance_coverage),
+    ("stale-walkthrough", _stale_walkthrough),
 )
 
 RESULT_NAME = "pre-open.json"
