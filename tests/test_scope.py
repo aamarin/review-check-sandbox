@@ -829,7 +829,7 @@ def test_an_outcome_that_stops_partway_is_reported_and_runs_again(
 
 def resume(branch: Branch) -> tuple[int, str, list[dict]]:
     result = CliRunner().invoke(cli.app, ["resume"])
-    log = branch.root.parent / "state" / "events.jsonl"
+    log = branch.root.parent / "state" / branch.root.name / branch.folder.name / "events.jsonl"
     events = [json.loads(line) for line in log.read_text().splitlines()]
     return result.exit_code, result.output, [e for e in events if e["event"] == "resume"]
 
