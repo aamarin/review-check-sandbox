@@ -23,7 +23,7 @@ from typer.testing import CliRunner, Result
 from tests.conftest import BRANCH_ID, give_id
 from tests.test_key_pattern import _configure_key_pattern
 from tests.test_review import commit, git, push_to_main, review_repo
-from tests.test_review_agent_sign_off import fix, rounds, sign
+from tests._review_rounds import fix, rounds, sign
 from wfctl import _review, evidence
 from wfctl.core import _paths
 from wfctl.cli import app

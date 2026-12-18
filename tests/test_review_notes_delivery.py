@@ -17,8 +17,8 @@ import pytest
 
 from tests.conftest import BRANCH_ID, use_state_folder
 from tests.test_review import CODE, SECURITY, commit, git, push_to_main, review_repo
-from tests.test_review_agent_sign_off import fix, round_of, rounds, sign
-from tests.test_review_agent_sign_off import note as lines_on
+from tests._review_rounds import fix, round_of, rounds, sign
+from tests._review_rounds import note as lines_on
 from tests.test_review_cli import run
 from tests.test_review_notes import note
 from wfctl import _review, _review_notes, evidence

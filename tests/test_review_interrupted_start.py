@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.test_review_agent_sign_off import fix, sign, terminal  # noqa: F401
+from tests._review_rounds import fix, sign, terminal  # noqa: F401
 from tests.test_review_rename import NEW, OLD, git, grant, repo, run, start_rounds  # noqa: F401
 from wfctl import _review
 from wfctl.cli import app
