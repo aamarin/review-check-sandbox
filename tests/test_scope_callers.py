@@ -100,6 +100,7 @@ def test_asking_about_a_scope_change_uses_the_shared_rules() -> None:
     [
         *_CALLERS,
         _ORCHESTRATE,
+        "commands/plan-review.md",
         "commands/speckit.orchestrate.md",
         "commands/test-planning.md",
         _CLARIFY,
