@@ -211,8 +211,9 @@ by accepting this record.
   another issue's work carries those commits on purpose, and it would start at the
   cap.
 - Have CI trust a count that wfctl writes in a note. We didn't choose this
-  because CI recounts the rounds today, and a recount shows when the local count
-  is wrong.
+  because CI recounted the rounds when this record was accepted, and a recount
+  shows when the local count is wrong. Since #1232 removed the agent's sign-off,
+  CI no longer counts rounds.
 
 ## Consequences
 
@@ -240,8 +241,8 @@ by accepting this record.
 - For each completed round, wfctl adds a note line naming the group and its
   delivery, beside the line it writes today. An older wfctl ignores the new
   line. A round with no such line belongs to delivery 1.
-- The `review` job runs the trunk's wfctl, so GitHub counts by delivery once
-  this change merges.
+- The `review` job counted rounds by delivery until #1232 removed the agent's
+  sign-off. It no longer reads the delivery lines.
 - Threat T21 in `THREAT_MODEL.md` says counts are kept for each issue. The
   implementation updates it.
 
@@ -251,4 +252,4 @@ by accepting this record.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
 - 2026-12-18  amended     — #1232: the agent no longer signs off on unreviewed commits, so the paragraph and the two consequences about when it can are replaced by a pointer to `maintainer-signs-unreviewed-commits`. E6, E11, and E13 are still caught, since the command they name no longer exists and the `review` check ignores the agent's note.
 - 2026-12-18  accepted    — confirmed with --yes at a terminal · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
-- 2026-12-18  amended     — #1232: the `review` check no longer counts rounds, so the paragraph on review notes and the `review` job's part in Owns truth now say the notes keep the delivery history and no check reads it.
+- 2026-12-18  amended     — #1232: the `review` check no longer counts rounds, so the paragraph on review notes, the `review` job's part in Owns truth, the CI option under Considered, and the consequence about GitHub's count now say the notes keep the delivery history and no check reads it.
