@@ -372,6 +372,16 @@ def scope_lines(scope: Scope) -> list[str]:
     return lines
 
 
+def coverage_report(repo_root: Path, branch: str) -> list[str]:
+    """The `acceptance-coverage` lines `wfctl scope check` adds after its own,
+    read from the same spec folder pre-open reads
+    (`docs/architecture/design/1278-coverage-prints-with-scope-check.md`)."""
+    from wfctl.evidence._coverage import coverage, coverage_lines
+
+    folder, issue, _ = _issue_of(repo_root, branch)
+    return [] if issue is None else coverage_lines(coverage(folder))
+
+
 def agreed_scope(
     session: "GitSession", branch: str, head: str, trunk: str,
 ) -> list["Problem"]:

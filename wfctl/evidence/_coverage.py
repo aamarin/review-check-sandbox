@@ -1,0 +1,206 @@
+"""Whether every agreed criterion has a test plan obligation.
+
+On #1212 and #1181 a criterion went missing from the plan even though every
+planned task had a test. wfctl numbers the criteria the branch agreed to and
+asks that an obligation name each one, so the agent doesn't grade its own plan
+(`docs/architecture/plan-covers-agreed-criteria.md`). Which obligation covers a
+criterion, and whether it does so well, stays the agent's and the testing
+reviewer's call.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import NamedTuple
+
+from wfctl.evidence._plan_tables import plan_table
+
+CHECK = "acceptance-coverage"
+
+# A heading that lists the criteria, and a checkbox item under it.
+_HEADING = re.compile(r"##\s.*acceptance criteria", re.IGNORECASE)
+_ITEM = re.compile(r"\s*-\s\[[ xX]\]\s+(.*)")
+# `AC2` and not `AC20`, and not the middle of a longer word.
+_NAMED = re.compile(r"\bAC(\d+)\b")
+
+# How much of a criterion a line quotes, so one long sentence stays one line.
+_QUOTED = 80
+
+
+class Criterion(NamedTuple):
+    """One agreed criterion and the obligations that name it.
+
+    `withdrawn` holds (obligation, reason), and `escalated` the obligations
+    that wait on the maintainer.
+    """
+
+    number: int
+    text: str
+    covered: bool
+    withdrawn: tuple[tuple[str, str], ...] = ()
+    escalated: tuple[str, ...] = ()
+
+    @property
+    def waiting(self) -> bool:
+        return not self.covered and bool(self.escalated)
+
+
+class Coverage(NamedTuple):
+    """What the check found.
+
+    `state` is `no-scope`, `no-criteria`, `no-plan`, `earlier-scope`, or
+    `counted`. `unknown` holds (obligation, number) for a number the agreed
+    scope doesn't have.
+    """
+
+    state: str
+    criteria: tuple[Criterion, ...] = ()
+    unknown: tuple[tuple[str, int], ...] = ()
+
+
+def agreed_criteria(text: str) -> list[str]:
+    """The checkbox items under the first `##` heading that names acceptance
+    criteria, up to the next `##` heading."""
+    found: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = _HEADING.match(line) is not None
+        elif inside and (item := _ITEM.match(line)):
+            found.append(item[1].strip())
+    return found
+
+
+def _text_id(text: bytes) -> str:
+    from wfctl._plan_review import blob_id
+
+    return blob_id(text)
+
+
+def _read_earlier_scope(plan: str, agreed: bytes) -> bool:
+    """Whether the plan read a different agreed scope than the saved one.
+
+    A plan with an `issue #<n>` row was written before the scope was saved, so
+    it has no scope row to compare. A plan with neither row can't show which
+    text it read, so it isn't counted.
+    """
+    rows = plan_table(plan, "Inputs")
+    read = {row.get("Input", "").lower(): row.get("Identity", "") for row in rows}
+    if "agreed-scope.md" in read:
+        return read["agreed-scope.md"] != _text_id(agreed)
+    return not any(name.startswith("issue #") for name in read)
+
+
+def coverage(folder: Path) -> Coverage:
+    """The coverage of the branch whose spec folder is `folder`."""
+    try:
+        agreed = (folder / "agreed-scope.md").read_bytes()
+    except OSError:
+        return Coverage("no-scope")
+    texts = agreed_criteria(agreed.decode("utf-8", errors="replace"))
+    if not texts:
+        return Coverage("no-criteria")
+    try:
+        plan = (folder / "test-plan.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return Coverage("no-plan")
+    if _read_earlier_scope(plan, agreed):
+        return Coverage("earlier-scope")
+
+    covered: set[int] = set()
+    withdrawn: dict[int, list[tuple[str, str]]] = {}
+    escalated: dict[int, list[str]] = {}
+    unknown: list[tuple[str, int]] = []
+    for row in plan_table(plan, "Obligations"):
+        name, disposition = row.get("ID", ""), row.get("Disposition", "")
+        for number in (int(n) for n in _NAMED.findall(row.get("Source", ""))):
+            if not 1 <= number <= len(texts):
+                unknown.append((name, number))
+            elif disposition.startswith("withdrawn"):
+                reason = disposition.removeprefix("withdrawn").strip().strip("()")
+                withdrawn.setdefault(number, []).append((name, reason))
+            elif disposition.startswith("escalated"):
+                escalated.setdefault(number, []).append(name)
+            else:
+                covered.add(number)
+    return Coverage("counted", tuple(
+        Criterion(
+            n, text, n in covered,
+            tuple(withdrawn.get(n, ())), tuple(escalated.get(n, ())),
+        )
+        for n, text in enumerate(texts, start=1)
+    ), tuple(unknown))
+
+
+def _unknown_line(result: Coverage, obligation: str, number: int) -> str:
+    count = len(result.criteria)
+    noun = "criterion" if count == 1 else "criteria"
+    return (
+        f"✗ {CHECK}: {obligation} names AC{number}, and the agreed scope has {count} {noun}"
+    )
+
+
+def _quoted(criterion: Criterion) -> str:
+    return f"    AC{criterion.number}  {criterion.text[:_QUOTED]}"
+
+
+def _uncovered_block(criterion: Criterion) -> list[str]:
+    name = f"AC{criterion.number}"
+    return [
+        _quoted(criterion),
+        *(f"         {obligation} named it and is withdrawn ({reason})"
+          for obligation, reason in criterion.withdrawn),
+        f"  add an obligation whose Source names {name}, or ask the maintainer to amend the issue",
+    ]
+
+
+def _waiting_block(criterion: Criterion) -> list[str]:
+    return [
+        _quoted(criterion),
+        *(f"         {obligation} is escalated. Decides: maintainer"
+          for obligation in criterion.escalated),
+    ]
+
+
+def coverage_lines(result: Coverage) -> list[str]:
+    """What `wfctl scope check` prints. Print it with markup off, since it
+    quotes the issue."""
+    if result.state == "no-scope":
+        return []
+    if result.state == "no-criteria":
+        return [f"ℹ {CHECK}: the agreed scope lists no acceptance criteria, "
+                "so there is nothing to cover"]
+    if result.state == "no-plan":
+        return [f"ℹ {CHECK}: no test plan yet, so there is nothing to check"]
+    if result.state == "earlier-scope":
+        return [f"⚠ {CHECK}: the test plan was written against an earlier agreed scope, "
+                "so coverage isn't checked", "  run: /test-planning"]
+
+    total = len(result.criteria)
+    uncovered = [c for c in result.criteria if not c.covered and not c.waiting]
+    waiting = [c for c in result.criteria if c.waiting]
+    lines = [_unknown_line(result, *found) for found in result.unknown]
+    if uncovered:
+        has = "has" if len(uncovered) == 1 else "have"
+        lines.append(
+            f"✗ {CHECK}: {len(uncovered)} of {total} agreed criteria {has} "
+            "no obligation in the test plan"
+        )
+        lines += [line for c in uncovered for line in _uncovered_block(c)]
+    if waiting:
+        covered = total - len(uncovered) - len(waiting)
+        has = "has" if covered == 1 else "have"
+        waits = "waits" if len(waiting) == 1 else "wait"
+        lines.append(
+            f"⚠ {CHECK}: {covered} of {total} agreed criteria {has} an obligation; "
+            f"{len(waiting)} {waits} on the maintainer"
+        )
+        lines += [line for c in waiting for line in _waiting_block(c)]
+    if not lines:
+        has = "has" if total == 1 else "have"
+        lines.append(
+            f"✓ {CHECK}: {total} of {total} agreed criteria {has} an obligation in the test plan"
+        )
+    return lines

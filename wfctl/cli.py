@@ -11226,12 +11226,14 @@ def scope_check_cmd() -> None:
     change. It exits 1 on a change nobody has settled, and 2 when there's
     nothing to compare, nothing is saved, or the answer is unknown.
     """
-    from wfctl.evidence import checked_scope, scope_exit_code, scope_lines
+    from wfctl.evidence import checked_scope, coverage_report, scope_exit_code, scope_lines
 
     # Not `_resolve_context`, which creates the branch's state folder.
     repo_root = _get_repo_root_or_exit()
-    found = checked_scope(repo_root, resolve_branch(repo_root))
+    branch = resolve_branch(repo_root)
+    found = checked_scope(repo_root, branch)
     _print_plain(scope_lines(found))
+    _print_plain(coverage_report(repo_root, branch))
     raise typer.Exit(scope_exit_code(found))
 
 

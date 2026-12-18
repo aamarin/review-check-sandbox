@@ -7,6 +7,10 @@ cases run `wfctl scope check`, since that is where a reader sees the answer
 """
 from __future__ import annotations
 
+# The `branch` fixture is imported, so every test that takes it redefines the
+# name.
+# ruff: noqa: F811
+
 import pytest
 
 from tests.test_scope import Branch, blob, branch  # noqa: F401  (fixture)
@@ -74,7 +78,7 @@ ALL_COVERED = "✓ acceptance-coverage: 6 of 6 agreed criteria have an obligatio
 
 
 def test_a_criterion_no_obligation_names_is_reported_and_the_scope_still_matches(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C1. The missing criterion is named with both ways out, and the exit code
     stays the scope's, so a caller doesn't try to record a scope change."""
@@ -89,7 +93,7 @@ def test_a_criterion_no_obligation_names_is_reported_and_the_scope_still_matches
 
 
 def test_a_withdrawn_obligation_covers_nothing_and_is_named_with_its_reason(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C2. A withdrawn row still names the criterion, so counting mentions
     would read it as covered."""
@@ -104,7 +108,7 @@ def test_a_withdrawn_obligation_covers_nothing_and_is_named_with_its_reason(
 
 
 def test_a_criterion_only_an_escalated_obligation_names_waits_on_the_maintainer(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C3. Only the maintainer can settle it, so the agent isn't told to add a
     row."""
@@ -121,7 +125,7 @@ def test_a_criterion_only_an_escalated_obligation_names_waits_on_the_maintainer(
 
 
 def test_a_plan_written_from_an_earlier_scope_is_not_counted(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C4. A plan that never read a later criterion can't be counted against it."""
     agree_to(branch)
@@ -137,7 +141,7 @@ def test_a_plan_written_from_an_earlier_scope_is_not_counted(
 
 
 def test_an_obligation_naming_a_criterion_that_does_not_exist_is_reported(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C5. A typo in a number would otherwise leave a criterion uncovered with
     no hint why."""
@@ -151,7 +155,7 @@ def test_an_obligation_naming_a_criterion_that_does_not_exist_is_reported(
 
 
 def test_a_fully_covered_plan_prints_one_count_line(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C6."""
     _, lines = check(branch, covering(1, 2, 3, 4, 5, 6))
@@ -160,7 +164,7 @@ def test_a_fully_covered_plan_prints_one_count_line(
 
 
 def test_no_test_plan_is_reported_and_leaves_the_exit_code_alone(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C7. A missing plan must not read as covered."""
     agree_to(branch)
@@ -184,7 +188,7 @@ def test_no_test_plan_is_reported_and_leaves_the_exit_code_alone(
     ),
 ], ids=["checked-and-later-heading", "no-heading"])
 def test_the_criteria_are_the_checkboxes_under_the_acceptance_heading(
-    branch: Branch, text: str, expected: str,  # noqa: F811
+    branch: Branch, text: str, expected: str,
 ) -> None:
     """C8. A ticked item is still a criterion, and a later section isn't."""
     _, lines = check(branch, covering(1, 2), text)
@@ -193,7 +197,7 @@ def test_the_criteria_are_the_checkboxes_under_the_acceptance_heading(
 
 
 def test_several_sources_in_one_cell_count_and_a_longer_number_does_not(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C9. `AC20` contains `AC2`, so a text match would cover the wrong one."""
     rows = [*covering(1, 4, 5, 6), row(2, "AC3, FR-003"), row(3, "AC20")]
@@ -211,7 +215,7 @@ def test_several_sources_in_one_cell_count_and_a_longer_number_does_not(
     "| --- | --- | --- | --- | --- | --- |\n| O1 | AC1 |\n",
 ], ids=["no-heading", "short-row"])
 def test_a_plan_with_no_readable_obligation_covers_nothing(
-    branch: Branch, plan: str,  # noqa: F811
+    branch: Branch, plan: str,
 ) -> None:
     """C18. A broken table must not read as covered, and must not crash."""
     agree_to(branch)
@@ -228,7 +232,7 @@ def test_a_plan_with_no_readable_obligation_covers_nothing(
 
 
 def test_a_plan_that_read_the_issue_instead_of_the_saved_scope_is_counted(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C22. Plans written before the scope was saved list `issue #<n>`."""
     agree_to(branch)
@@ -240,7 +244,7 @@ def test_a_plan_that_read_the_issue_instead_of_the_saved_scope_is_counted(
 
 
 def test_uncovered_criteria_print_before_waiting_ones(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C26. The one the agent can fix comes first."""
     rows = [*covering(1, 3, 5), row(7, "AC4", "escalated")]
@@ -255,7 +259,7 @@ def test_uncovered_criteria_print_before_waiting_ones(
 
 
 def test_a_branch_with_no_agreed_scope_prints_no_coverage_line(
-    branch: Branch,  # noqa: F811
+    branch: Branch,
 ) -> None:
     """C27. The scope check already says nothing is saved."""
     write_plan(branch, covering(1))
@@ -271,7 +275,7 @@ def test_a_branch_with_no_agreed_scope_prints_no_coverage_line(
     ("changed", 1), ("unread", 2),
 ])
 def test_coverage_prints_and_the_scope_still_sets_the_exit_code(
-    branch: Branch, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    branch: Branch, monkeypatch: pytest.MonkeyPatch,
     break_scope: str, expected_code: int,
 ) -> None:
     """C31. A changed or unreadable issue keeps its own code, and the reader
@@ -313,7 +317,7 @@ STATES = {
 
 @pytest.mark.parametrize("state", STATES)
 def test_every_coverage_state_prints_its_line_and_exits_0(
-    branch: Branch, state: str,  # noqa: F811
+    branch: Branch, state: str,
 ) -> None:
     """C32. Exit 0 alone is also what the command returns with no coverage
     code, so each state's line is asserted beside it (PR-022)."""
