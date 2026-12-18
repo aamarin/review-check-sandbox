@@ -141,12 +141,13 @@ def _recorded_paths() -> dict[str, str]:
 
 def test_the_five_fixtures_build_and_cover_the_hidden_paths() -> None:
     assert set(CONTRACT_FIXTURES) == {
-        "quiet", "blocked", "manual", "stalled", "nested", "no_spec",
+        "quiet", "blocked", "manual", "stalled", "nested", "no_spec", "uncounted",
     }
 
     merged = merge_type_paths(*(type_paths(p) for p in CONTRACT_FIXTURE_PAYLOADS.values()))
     for path in (
         "no_spec", "no_spec.reason", "no_spec.path",
+        "uncounted_approvals[].approval", "uncounted_approvals[].reason",
         "attention", "attention.kind", "attention.step", "attention.detail",
         "stall", "stall.step", "stall.passes", "stall.unchanged", "stall.unchanged[]",
         "steps[].sub_steps[]", "steps[].sub_steps[].name", "steps[].sub_steps[].manual",
@@ -267,15 +268,15 @@ def test_the_command_emits_the_same_version_with_the_shape_file_absent() -> None
         target.write_bytes(original)
 
 
-# --- #1009: each step's progress number, and the 1.5 bump -------------------
+# --- #1009: each step's progress number --------------------------------------
 
-def test_the_payload_version_is_1_5_for_the_approval_kind_and_progress() -> None:
+def test_the_payload_version_is_1_6_for_the_approvals_that_dont_count() -> None:
     """C15 (#1009). The supervisory screen reads `attention.kind` from outside
     wfctl, and the contract file lists types, not values, so the minor bump is
     the only signal that a fourth kind can appear (FR-016, FR-018)."""
     text = resources.files("wfctl").joinpath("contracts/status-payload.json").read_text()
-    assert STATUS_PAYLOAD_VERSION == "1.5"
-    assert json.loads(text)["version"] == "1.5"
+    assert STATUS_PAYLOAD_VERSION == "1.6"
+    assert json.loads(text)["version"] == "1.6"
     assert _recorded_paths()["steps[].progress"] == "number | null"
 
 

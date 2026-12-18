@@ -67,7 +67,7 @@ class ReviewFolders:
 
     def run_dir(self, group: str, number: int) -> Path:
         """The folder in the state dir that holds the run's `run.json`."""
-        return _runs(self.state, group) / f"{number:03d}"
+        return runs_dir(self.state, group) / f"{number:03d}"
 
     def run_file(self, group: str, number: int) -> Path:
         return run_file_path(self.state, group, number)
@@ -77,7 +77,7 @@ class ReviewFolders:
 
     def report_dir(self, group: str, number: int) -> Path:
         """The folder the run's new reports are written to."""
-        return _runs(self.private, group) / f"{number:03d}"
+        return runs_dir(self.private, group) / f"{number:03d}"
 
     def new_file(self, group: str, number: int, name: str) -> Path:
         """Where a report, or a file built from one, is written."""
@@ -86,7 +86,7 @@ class ReviewFolders:
     def open_runs(self, group: str) -> None:
         """Create the folder `group`'s private runs go in. `PrivateFolderRefused`
         when a repository could commit a report written there."""
-        self._open(_runs(self.private, group))
+        self._open(runs_dir(self.private, group))
 
     def open_reports(self, group: str, number: int) -> None:
         """Create the folder the run's reports go in, or refuse as `open_runs`
@@ -143,7 +143,7 @@ class ReviewFolders:
         """
         taken = [
             int(p.name) for base in (self.state, self.private)
-            for p in _runs(base, group).glob("[0-9][0-9][0-9]*") if p.name.isdigit()
+            for p in runs_dir(base, group).glob("[0-9][0-9][0-9]*") if p.name.isdigit()
         ]
         return max(taken, default=0) + 1
 
@@ -258,10 +258,11 @@ def groups_run(state: Path) -> list[str]:
     groups = reviews_dir(state)
     if not groups.is_dir():
         return []
-    return sorted(p.name for p in groups.iterdir() if _runs(state, p.name).is_dir())
+    return sorted(p.name for p in groups.iterdir() if runs_dir(state, p.name).is_dir())
 
 
-def _runs(base: Path, group: str) -> Path:
+def runs_dir(base: Path, group: str) -> Path:
+    """The folder that holds one folder per run of `group`."""
     return group_dir(base, group) / "runs"
 
 
@@ -273,7 +274,7 @@ def run_numbers(state: Path, group: str) -> list[int]:
     so the count and the next run number can't disagree about how many runs
     there have been.
     """
-    runs = _runs(state, group)
+    runs = runs_dir(state, group)
     if not runs.is_dir():
         return []
     return sorted(
@@ -304,7 +305,7 @@ def readable_runs(state: Path) -> tuple[list[tuple[str, int]], int]:
             return []
 
     for group in names(reviews_dir(state)):
-        for number in names(_runs(state, group)):
+        for number in names(runs_dir(state, group)):
             # `isdigit` alone also accepts `²²²`, which `int` refuses.
             if not (number.isascii() and number.isdigit()) or len(number) < 3:
                 continue
@@ -322,17 +323,17 @@ def readable_runs(state: Path) -> tuple[list[tuple[str, int]], int]:
 
 
 def run_file_path(state: Path, group: str, number: int) -> Path:
-    return _runs(state, group) / f"{number:03d}" / RUN_FILE
+    return runs_dir(state, group) / f"{number:03d}" / RUN_FILE
 
 
 def delivery_file_path(state: Path, group: str, number: int) -> Path:
-    return _runs(state, group) / f"{number:03d}" / DELIVERY_FILE
+    return runs_dir(state, group) / f"{number:03d}" / DELIVERY_FILE
 
 
 def runs_naming_no_delivery(state: Path, group: str) -> int:
     """How many of `group`'s run folders have no `delivery.json`. An interrupted
     start counts, since it used a round too."""
-    runs = _runs(state, group)
+    runs = runs_dir(state, group)
     if not runs.is_dir():
         return 0
     return sum(

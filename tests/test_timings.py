@@ -132,34 +132,39 @@ def test_the_loader_finds_nested_branch_logs_and_skips_issues_and_bad_lines(tmp_
     assert len(loaded["feature-a"]) == 1
 
 
-def test_a_pinned_state_folder_is_one_log_split_by_each_events_branch(tmp_path: Path) -> None:
-    """With `WFCTL_STATE_DIR` set every branch shares one log, so it's read as that one file."""
-    (tmp_path / "events.jsonl").write_text(
-        json.dumps({"ts": _at(1), "event": "start", "branch": "a"}) + "\n"
-        + json.dumps({"ts": _at(1), "event": "start", "branch": "b"}) + "\n"
-    )
-    assert set(load_branch_events(tmp_path, pinned=True)) == {"a", "b"}
-
-
-def test_a_pinned_log_counts_each_branchs_span_and_verify_under_that_branch(tmp_path: Path) -> None:
-    """The span and verify writers now name their branch. Before that, a pinned log
-    reported branch `a` as having no span and added a nameless third branch.
-
-    Many other events still carry no branch, such as `next` and the restart
-    hook's decisions, so a shared log always holds some. They count toward no
-    branch, while a branchless verify run, from a wfctl that predates the
-    field, still counts toward the verify figures."""
-    (tmp_path / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [
+def _events_with_old_log(tmp_path: Path) -> dict[str, list[dict]]:
+    """Branch folders beside the log an older wfctl kept at the top of the folder."""
+    shared, project = tmp_path / "shared", tmp_path / "shared" / "myrepo"
+    _write_log(project, "a", [{**_verify(_at(1), 3.0), "branch": "a"}])
+    _write_log(shared, ".", [
         {"ts": _at(2), "event": "start", "branch": "a"},
         {"ts": _at(2), "event": "start", "branch": "b"},
         {**_span(_at(3), _at(1)), "branch": "a"},
         {**_verify(_at(1), 5.0), "branch": "b"},
         {"ts": _at(1), "event": "next"},
         _verify(_at(1), 7.0),
-    ]))
-    summary = compute_summary(load_branch_events(tmp_path, pinned=True), [], "main", 30, NOW, pinned=True)
+    ])
+    return load_branch_events(project, unattributed=shared)
+
+
+def test_an_old_shared_log_is_split_by_each_events_branch(tmp_path: Path) -> None:
+    """Every branch once shared the log at the top of `WFCTL_STATE_DIR`, and
+    its events still belong to the branches they name."""
+    loaded = _events_with_old_log(tmp_path)
+
+    assert set(loaded) == {"a", "b", ""}
+    assert sorted(e["event"] for e in loaded["a"]) == ["start", "verify", "worktree-span"]
+
+
+def test_an_old_shared_log_counts_each_branchs_span_and_verify_once(tmp_path: Path) -> None:
+    """A branch can have events in its own folder and in the old log, and each
+    counts once. Many old events name no branch, such as `next` and the restart
+    hook's decisions. They count toward no branch, while an old verify run that
+    names none still counts toward the verify figures."""
+    summary = compute_summary(_events_with_old_log(tmp_path), [], "main", 30, NOW)
+
     assert (summary.branch_count, summary.span_branches, summary.no_span_branches) == (2, 1, 1)
-    assert summary.verify_runs == 2
+    assert summary.verify_runs == 3
 
 
 def test_the_loader_skips_saved_work_but_finds_a_branch_nested_under_a_deleted_one(
@@ -249,19 +254,24 @@ def test_main_checkout_and_linked_worktree_read_the_same_logs(
     assert "2 branches" in from_main.output
 
 
-def test_a_pinned_state_folder_says_so_in_the_heading(
+def test_a_shared_state_folder_reports_its_branches_and_its_old_log(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The heading used to say one folder served every branch, and now each
+    branch has its own. The old log's unnamed verify still counts beside the
+    branch's."""
     main, _, _ = _project(tmp_path, monkeypatch)
-    pinned = tmp_path / "pinned"
-    pinned.mkdir()
-    (pinned / "events.jsonl").write_text(json.dumps(_verify(_ago(1), 5.0)) + "\n")
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(pinned))
+    shared = tmp_path / "shared"
+    _write_log(shared / "main", "one", [_verify(_ago(1), 5.0)])
+    _write_log(shared, ".", [_verify(_ago(1), 5.0)])
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(shared))
     monkeypatch.chdir(main)
 
     result = runner.invoke(app, ["timings"])
 
-    assert "one state folder for every branch (WFCTL_STATE_DIR)" in result.output
+    assert result.exit_code == 0, result.output
+    assert "last 30 days, 1 branch\n" in result.output
+    assert "2 runs" in result.output
 
 
 # T025 — the spans line

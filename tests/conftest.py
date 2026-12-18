@@ -8,11 +8,12 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from wfctl._evidence import _REQUIRED_PLAN_SECTIONS, _REQUIRED_SPEC_SECTIONS
+from wfctl.core import resolve_agent_dir, resolve_branch
 from wfctl.core._paths import spec_scan
 from wfctl._plan_review import REPORT_NAME, identity
 from wfctl.core import private_root
@@ -90,6 +91,64 @@ def git_repo(path: Path) -> Path:
     return path
 
 
+# The ID a fixture gives its branch, and a `mode.json` turned on for that branch.
+# An approval counts only when the two match (#1212).
+BRANCH_ID = "a" * 32
+MODE_ON = json.dumps({"auto_approve": True, "branch_id": BRANCH_ID})
+
+
+def give_id(repo: Path, branch: str) -> None:
+    """Save `BRANCH_ID` for `branch`, as its first approval would.
+
+    Makes the branch when the repository has none by that name, since a fixture
+    can name one only through `WFCTL_BRANCH`, and an ID needs a branch with a
+    history.
+    """
+    from wfctl.core import _branch_id
+
+    if not _branch_id._history(repo, branch):
+        subprocess.run(["git", "-C", str(repo), "branch", branch], check=True)
+    entry = _branch_id._history(repo, branch)[0][1]
+    subprocess.run(
+        ["git", "-C", str(repo), "config", f"branch.{branch}.wfctl-id", f"{BRANCH_ID} {entry}"],
+        check=True,
+    )
+
+
+def use_state_folder(
+    monkeypatch: pytest.MonkeyPatch, folder: Path, repo: Path, branch: str,
+) -> Path:
+    """Point `WFCTL_STATE_DIR` at `folder`, and return the state dir `branch`
+    gets inside it.
+
+    It asks `resolve_agent_dir` rather than building the path, so a test that
+    isn't about the layout doesn't depend on it. `test_paths.py` tests the
+    layout."""
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(folder))
+    return resolve_agent_dir(repo, branch)
+
+
+def stub_commands(
+    monkeypatch: pytest.MonkeyPatch, fake: Callable[..., subprocess.CompletedProcess[str]],
+) -> None:
+    """Answer every `subprocess.run` with `fake`, except git's.
+
+    wfctl asks git for the project's name to find the state folder, so a fake
+    that answered that call too would move the state or record an extra call."""
+    real_run = subprocess.run
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return real_run(argv, **kwargs) if argv[0] == "git" else fake(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def repo_of(agent_dir: Path) -> Path:
+    """The repository the `agent_dir` fixture built, which holds its state
+    folder: `<repo>/.wfctl-state/<project>/<branch>`."""
+    return agent_dir.parents[2]
+
+
 def reviewed_branch(path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """`path` as a repository whose feature branch has nothing left to review.
 
@@ -109,15 +168,15 @@ def finished_branch(path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """`path` as a `reviewed_branch` whose pre-open result is recorded too, so
     a story with every task closed reads complete.
 
-    The state dir is pinned to `path` itself, because these tests hand `path`
-    to `build_report` as the state dir, and a walk built without one resolves
-    the state dir from the environment. Left unpinned, that walk would read
-    the developer's XDG state dir, and the result written here would land
-    there.
+    The result is recorded twice. These tests hand `path` to `build_report` as
+    the state dir, while a walk built without one resolves the branch's state
+    dir from the environment. `WFCTL_STATE_DIR` is set so that walk doesn't
+    read the developer's XDG state dir.
     """
     reviewed_branch(path, monkeypatch)
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(path))
+    state = use_state_folder(monkeypatch, path, path, "1-feature")
     pre_opened(path, path)
+    pre_opened(path, state)
     return path
 
 
@@ -456,12 +515,11 @@ def agent_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         ["git", "-C", str(tmp_path), "commit", "-m", "init"],
         check=True, capture_output=True,
     )
-    d = tmp_path / ".wfctl-state"
-    d.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(d))
     monkeypatch.setenv("WFCTL_BRANCH", "342-state-workflow")
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(tmp_path))
-    return d
+    return use_state_folder(
+        monkeypatch, tmp_path / ".wfctl-state", tmp_path, "342-state-workflow",
+    )
 
 
 @pytest.fixture
@@ -731,12 +789,13 @@ def storyctl_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.Simpl
         check=True, capture_output=True,
     )
 
-    agent_dir = tmp_path / ".agent-runs"
-    agent_dir.mkdir()
+    agent_dir = use_state_folder(
+        monkeypatch, tmp_path / ".agent-runs", tmp_path, "418-storyctl",
+    )
+    give_id(tmp_path, "418-storyctl")
     spec_dir = tmp_path / "specs" / "418-storyctl"
     spec_dir.mkdir(parents=True)
 
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(agent_dir))
     monkeypatch.setenv("WFCTL_BRANCH", "418-storyctl")
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(tmp_path / "specs"))
     monkeypatch.setenv("WFCTL_REPO_ROOT", str(tmp_path))
@@ -835,6 +894,7 @@ def payload_of(
             }
         ),
         "no_spec": None if report.no_spec is None else report.no_spec._asdict(),
+        "uncounted_approvals": [u._asdict() for u in report.uncounted_approvals],
     }
 
 
@@ -1007,9 +1067,8 @@ def prompted_repo(
     from wfctl.guard import _hook
 
     repo = git_repo(tmp_path / "repo")
-    state = tmp_path / "state"
-    state.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    state = use_state_folder(monkeypatch, tmp_path / "state", repo, resolve_branch(repo))
+    give_id(repo, resolve_branch(repo))
     settings = repo / ".claude" / "settings.json"
     settings.parent.mkdir()
     rules = [f"Bash({e.text}:*)" for e in PROMPTED]
@@ -1022,7 +1081,7 @@ def prompted_repo(
         write_rules()
 
     def auto_approve(on: bool) -> None:
-        (state / "mode.json").write_text(json.dumps({"auto_approve": on}))
+        (state / "mode.json").write_text(MODE_ON if on else '{"auto_approve": false}')
 
     def run(
         command: str, tool: str | None = "Bash", mode: str | None = "default",
@@ -1038,4 +1097,48 @@ def prompted_repo(
     write_rules()
     return types.SimpleNamespace(
         root=repo, settings=settings, run=run, drop_rule=drop_rule, auto_approve=auto_approve,
+    )
+
+
+@pytest.fixture
+def shared_worktrees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> types.SimpleNamespace:
+    """Two real worktrees, `11-aaa` and `22-bbb`, on one commit, sharing one
+    `WFCTL_STATE_DIR`.
+
+    The shared commit matters. A sign-off or a verify on one branch that reached
+    the other through the folder would cover it there, so a test on two separate
+    commits would pass with the folders still mixed.
+
+    `use(branch)` moves into that branch's worktree, and `run(branch, *args)`
+    runs a command there. Each worktree presents its own session ID, as two
+    agents in two panes do.
+    """
+    from typer.testing import CliRunner
+
+    from tests.test_review import commit, git, review_repo
+    from wfctl.cli import app
+
+    repo = review_repo(tmp_path, monkeypatch)
+    folder = tmp_path / "shared"
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(folder))
+    git(repo, "checkout", "-q", "main")
+    paths = {"11-aaa": tmp_path / "wt-11", "22-bbb": tmp_path / "wt-22"}
+    git(repo, "worktree", "add", "-q", "-b", "11-aaa", str(paths["11-aaa"]), "main")
+    head = commit(paths["11-aaa"], "shared")
+    git(repo, "worktree", "add", "-q", "-b", "22-bbb", str(paths["22-bbb"]), "11-aaa")
+
+    def use(branch: str) -> Path:
+        monkeypatch.chdir(paths[branch])
+        monkeypatch.setenv("WFCTL_SESSION_ID", f"session-{branch}")
+        return paths[branch]
+
+    def run(branch: str, *args: str, input: str | None = None) -> object:
+        use(branch)
+        return CliRunner().invoke(app, list(args), input=input)
+
+    return types.SimpleNamespace(
+        repo=repo, folder=folder, head=head, paths=paths, use=use, run=run,
     )

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import CLEAN_PLAN, CLEAN_SPEC, write_plan_review
+from tests.conftest import CLEAN_PLAN, CLEAN_SPEC, MODE_ON, write_plan_review
 from wfctl import _plan_review, evidence
 from wfctl.cli import app
 
@@ -89,7 +89,7 @@ def test_three_reviews_with_the_pass_outstanding_revoke(planned: types.SimpleNam
     _grant()
     _lap(planned)
     _lap(planned)
-    assert _mode(planned) == {"auto_approve": True}
+    assert _mode(planned) == json.loads(MODE_ON)
 
     _lap(planned)
 
@@ -153,7 +153,7 @@ def test_a_clean_third_review_does_not_revoke_and_the_next_stale_one_does(
     _lap(planned)
     _lap(planned)
     _lap(planned, blockers=0)
-    assert _mode(planned) == {"auto_approve": True}
+    assert _mode(planned) == json.loads(MODE_ON)
 
     _edit(planned)
     runner.invoke(app, ["resume"])
@@ -171,7 +171,7 @@ def test_a_new_grant_resets_the_count(planned: types.SimpleNamespace) -> None:
 
     _grant()
 
-    assert _mode(planned) == {"auto_approve": True}
+    assert _mode(planned) == json.loads(MODE_ON)
     assert _count(planned) == 0
     _lap(planned)
     _lap(planned)
@@ -192,7 +192,7 @@ def test_a_restart_changes_neither_the_count_nor_the_mode(planned: types.SimpleN
                               "branch": "418-storyctl"}) + "\n")
 
     assert _count(planned) == 2
-    assert _mode(planned) == {"auto_approve": True}
+    assert _mode(planned) == json.loads(MODE_ON)
     _lap(planned)
     assert _mode(planned)["auto_approve"] is False
 

@@ -10,12 +10,14 @@ through".
 from __future__ import annotations
 
 import json
+import subprocess
 import types
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import BRANCH_ID, MODE_ON, give_id
 from wfctl import evidence
 from wfctl.cli import app
 
@@ -259,7 +261,7 @@ def test_off_still_turns_the_mode_off_when_the_event_log_fails(
 
     assert result.exit_code == 1
     assert "disk full" in result.output
-    assert not mode.auto_approve(storyctl_dir.agent_dir)
+    assert not mode.auto_approve(storyctl_dir.agent_dir, BRANCH_ID)
 
 
 def test_off_turns_the_mode_off_and_logs_it(
@@ -306,7 +308,7 @@ def test_off_is_never_refused_for_the_issue(
     result = runner.invoke(app, ["auto-approve", "off"])
 
     assert result.exit_code == 0, result.output
-    assert evidence.auto_approve(storyctl_dir.agent_dir) is False
+    assert evidence.auto_approve(storyctl_dir.agent_dir, BRANCH_ID) is False
 
 
 # --- User Story 2: see who turned the mode on ---
@@ -328,8 +330,8 @@ def test_the_bare_command_says_this_session_turned_it_on(
 ) -> None:
     """Scenario 1. The UTC time and the relation, in the spec's own wording."""
     _session(monkeypatch, "me")
-    _write_mode_event(storyctl_dir.agent_dir, auto_approve=True, session="me")
-    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    _write_mode_event(storyctl_dir.agent_dir, auto_approve=True, branch_id=BRANCH_ID, session="me")
+    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text(MODE_ON)
 
     lines = _show()
 
@@ -342,7 +344,7 @@ def test_the_bare_command_says_another_session_turned_it_on(
 ) -> None:
     """Scenario 2. This is how a reviewer spots a grant the run didn't ask for."""
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="them")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="them")
 
     assert _show()[1].endswith("by another session")
 
@@ -361,7 +363,7 @@ def test_the_bare_command_says_an_unknown_session_when_either_side_has_no_identi
         monkeypatch.delenv("WFCTL_SESSION_ID", raising=False)
     else:
         _session(monkeypatch, caller)
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session=event_session)
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session=event_session)
 
     assert _show()[1].endswith("by an unknown session")
 
@@ -371,7 +373,7 @@ def test_after_the_cap_fires_the_bare_command_shows_why_and_who_granted(
 ) -> None:
     """Scenario 4. The person who granted the mode needs both that it stopped and who started it."""
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="me")
     evidence.revoke_auto_approve(storyctl_dir.agent_dir, "wfctl turned it off after 3 plan reviews")
 
     lines = _show()
@@ -397,9 +399,9 @@ def test_a_hand_written_mode_file_has_no_grant_on_record(
     tell a reviewer a session granted a mode nobody granted.
     """
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="me")
     evidence.revoke_auto_approve(storyctl_dir.agent_dir, "cap fired")
-    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text('{"auto_approve": true}')
+    (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text(MODE_ON)
 
     lines = _show()
 
@@ -416,7 +418,7 @@ def test_a_mode_file_turned_off_outside_wfctl_says_so(
     line above it.
     """
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="me")
     (storyctl_dir.agent_dir / evidence.MODE_NAME).write_text('{"auto_approve": false}')
 
     assert _show()[:2] == ["auto-approve off", "  turned off outside wfctl"]
@@ -427,8 +429,8 @@ def test_a_person_turning_it_off_is_shown_with_their_session(
 ) -> None:
     """The second line is the last change a person made, whichever way it went."""
     _session(monkeypatch, "me")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="them")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, False, session="me")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="them")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, False, None, session="me")
 
     lines = _show()
 
@@ -442,7 +444,7 @@ def test_the_bare_command_never_prints_a_session_id(
 ) -> None:
     """Scenario 6. `status` never prints the holder's id, and neither does this."""
     _session(monkeypatch, "sess-7f3a")
-    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, session="sess-other-91c2")
+    evidence.grant_auto_approve(storyctl_dir.agent_dir, True, BRANCH_ID, session="sess-other-91c2")
 
     output = runner.invoke(app, ["auto-approve"]).output
 
@@ -468,6 +470,87 @@ def test_the_bare_command_reads_on_a_branch_that_names_no_issue(
     _refuse_the_issue(monkeypatch, *_NO_KEY)
 
     assert _show()[0] == "auto-approve off"
+
+
+# --- an approval that doesn't count for this branch (#1212) ---
+
+_AGAIN = "  Run wfctl auto-approve on to turn it on for this branch."
+
+
+def _save_approvals(storyctl_dir: types.SimpleNamespace, reason: str) -> None:
+    """Save an auto-approve and a sign-off that don't count, for `reason`."""
+    repo, own = storyctl_dir.repo_root, storyctl_dir.agent_dir
+    fields = {"branch_id": "b" * 32} if reason == "earlier-branch" else {}
+    give_id(repo, "418-storyctl")
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    _write_mode_event(own, auto_approve=True, session="me", **fields)
+    (own / evidence.MODE_NAME).write_text(json.dumps({"auto_approve": True, **fields}))
+    (own / "reviews").mkdir()
+    (own / "reviews" / "sign-off.json").write_text(
+        json.dumps({"sha": head, "rounds": {"code": 4}, **fields}))
+
+
+@pytest.mark.parametrize("reason, why", [
+    ("earlier-branch", "git doesn't show that this is the branch it was turned on for"),
+    ("no-branch-id", "it was turned on before wfctl recorded which branch it was for"),
+])
+def test_the_bare_command_says_why_a_saved_grant_doesnt_count(
+    storyctl_dir: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reason: str, why: str,
+) -> None:
+    """C41 and C60. Without the reason, the mode looks like it turned itself off.
+    `turned off outside wfctl` and `no grant on record` are both untrue here, so
+    neither prints."""
+    _session(monkeypatch, "me")
+    _save_approvals(storyctl_dir, reason)
+
+    assert _show() == [f"auto-approve off — {why}", _AGAIN]
+
+
+@pytest.mark.parametrize("reason, grant, sign_off", [
+    ("earlier-branch", "git doesn't show that this is the branch it was turned on for",
+     "git doesn't show that this is the branch it was for"),
+    ("no-branch-id", "it was turned on before wfctl recorded which branch it was for",
+     "it doesn't record which branch it was for"),
+])
+def test_status_says_why_each_saved_approval_doesnt_count(
+    storyctl_dir: types.SimpleNamespace, reason: str, grant: str, sign_off: str,
+) -> None:
+    """C41."""
+    _save_approvals(storyctl_dir, reason)
+
+    lines = runner.invoke(app, ["status"]).output.splitlines()
+
+    assert f"auto-approve off — {grant}" in lines
+    assert lines[lines.index(f"auto-approve off — {grant}") + 1] == _AGAIN
+    assert (
+        "The last sign-off covers its commits but opens no more review rounds, since "
+        f"{sign_off}."
+    ) in lines
+
+
+@pytest.mark.parametrize("reason", ["earlier-branch", "no-branch-id"])
+def test_the_status_payload_lists_each_approval_that_doesnt_count(
+    storyctl_dir: types.SimpleNamespace, reason: str,
+) -> None:
+    """C58. An agent reads the payload and not the screen, and has to be able to
+    tell the user why the run stopped being unattended."""
+    _save_approvals(storyctl_dir, reason)
+
+    assert _payload().get("uncounted_approvals") == [
+        {"approval": "auto-approve", "reason": reason},
+        {"approval": "sign-off", "reason": reason},
+    ]
+
+
+def test_the_status_payload_lists_nothing_when_every_approval_counts(
+    storyctl_dir: types.SimpleNamespace,
+) -> None:
+    """C58. An empty list, so a reader can tell it from a wfctl too old to say."""
+    runner.invoke(app, ["auto-approve", "on"])
+
+    assert _payload().get("uncounted_approvals") == []
 
 
 # --- User Story 4: find out an existing repo is missing the grant line ---

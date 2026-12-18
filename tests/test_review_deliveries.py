@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
+from tests.conftest import BRANCH_ID, give_id
 from tests.test_review import SECURITY, commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST
 from wfctl import _evidence, _review, _review_notes, evidence
@@ -38,6 +39,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.chdir(repo)
     git(repo, "branch", "-m", BRANCH)
+    # After the rename, since an ID from before one doesn't count.
+    give_id(repo, BRANCH)
     commit(repo, "a")
     return repo
 
@@ -70,7 +73,7 @@ def tally_folder(repo: Path, number: int, group: str = "security") -> Path:
 
 def sign_off(repo: Path, branch: str = BRANCH) -> None:
     _review.sign_off(
-        agent_dir(repo, branch), git(repo, "rev-parse", "HEAD"),
+        agent_dir(repo, branch), git(repo, "rev-parse", "HEAD"), BRANCH_ID,
         _review.round_counts(agent_dir(repo, branch), issue_dir(repo, branch)),
     )
 
@@ -250,7 +253,7 @@ RESTORE = "Ask the user to restore it from the review-authorize events in this i
 def _refusals(repo: Path) -> dict[str, str]:
     """What each command that counts rounds says, with auto-approve on so the
     agent's sign-off gets as far as counting them."""
-    evidence.grant_auto_approve(agent_dir(repo), True)
+    evidence.grant_auto_approve(agent_dir(repo), True, BRANCH_ID)
     head = git(repo, "rev-parse", "HEAD")
     start = run("review", "start", "security")
     signed = run("review", "agent-sign-off", "--head", head)
@@ -867,7 +870,7 @@ def test_an_older_wfctl_still_finds_the_names_and_fields_it_reads(repo: Path) ->
     assert signed["rounds"] == {"security": 1}
     assert set(ran) == {
         "group", "skill", "run", "base", "head", "commits", "reviewers", "started_at",
-        "completed_at", "method",
+        "completed_at", "method", "round",
     }
 
 
@@ -891,4 +894,8 @@ def test_a_branch_with_no_issue_folder_of_its_own_counts_as_before(
     assert _review.pending_at_head(repo, branch, for_status=True).error is None
     assert record.read_text() == "{"
     state = issue_dir(repo, branch)
-    assert not [*state.rglob("round.json"), *state.rglob("delivery.json")]
+    # A round names its branch and no delivery.
+    assert [json.loads(p.read_text()).get("delivery") for p in state.rglob("round.json")] == [None]
+    assert not [*state.rglob("delivery.json")]
+    # A branch with no issue shares its count with no other branch.
+    assert (state / "deliveries.lock").exists() == pinned

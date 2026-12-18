@@ -332,9 +332,10 @@ def test_missing_trunk_warns_by_name_and_passes(
 @pytest.fixture
 def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The branch's state dir, pointed outside the worktree being removed."""
-    d = tmp_path / "state"
-    d.mkdir()
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(d))
+    # `make_repo` builds the repository after this, so the path is spelled out.
+    d = tmp_path / "state" / "main" / "40-feature"
+    d.mkdir(parents=True)
+    monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("NO_COLOR", "1")
     return d
 

@@ -16,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.conftest import (
+    BRANCH_ID,
     ACCEPTABLE_RECORD,
     CLEAN_PLAN,
     CLEAN_SPEC,
@@ -2150,7 +2151,7 @@ def _commit(repo: Path, name: str, text: str = "x\n") -> str:
 def _implemented_on_a_feature_branch(storyctl_dir: types.SimpleNamespace) -> str:
     """Implement reads done, and the branch has one commit past the trunk."""
     storyctl_dir.stage_upstream_of("tasks", tasks="- [x] T001 done\n")
-    _git(storyctl_dir.repo_root, "checkout", "-q", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-q", "-B", "418-storyctl")
     return _commit(storyctl_dir.repo_root, "feature.txt")
 
 
@@ -2217,7 +2218,7 @@ def test_review_reads_done_when_a_person_approved_head(
     from wfctl import _review
 
     head = _implemented_on_a_feature_branch(storyctl_dir)
-    _review.sign_off(storyctl_dir.agent_dir, head)
+    _review.sign_off(storyctl_dir.agent_dir, head, BRANCH_ID)
 
     assert _review_row(_payload())["state"] == "done"
 
@@ -2250,7 +2251,7 @@ def test_the_review_row_reads_done_exactly_when_the_guard_finds_nothing_unreview
 
     head = _implemented_on_a_feature_branch(storyctl_dir)
     if approved:
-        _review.sign_off(storyctl_dir.agent_dir, head)
+        _review.sign_off(storyctl_dir.agent_dir, head, BRANCH_ID)
 
     guard = _review.pending_at_head(storyctl_dir.repo_root, "418-storyctl", head=head)
     row = _review_row(_payload())
@@ -2290,7 +2291,7 @@ def test_pre_open_waits_for_the_review(storyctl_dir: types.SimpleNamespace) -> N
 def test_a_no_spec_branch_does_not_skip_pre_open(storyctl_dir: types.SimpleNamespace) -> None:
     """FR-001. A recorded "no spec" skips the spec rows, and a branch that
     skipped the spec still changes records the checks have to read."""
-    _git(storyctl_dir.repo_root, "checkout", "-q", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-q", "-B", "418-storyctl")
     head = _commit(storyctl_dir.repo_root, "fix.txt")
     _spec_none(NO_SPEC)
     _review_every_group(storyctl_dir)
@@ -2426,7 +2427,7 @@ def test_a_no_spec_branch_reaches_review_once_verified(
     """User Story 2, scenario 3 and SC-003. With no definition of done the
     answer alone finishes `implement`, and the branch's own commit leaves
     `review` current."""
-    _git(storyctl_dir.repo_root, "checkout", "-q", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-q", "-B", "418-storyctl")
     _commit(storyctl_dir.repo_root, "fix.txt")
     _spec_none(NO_SPEC)
 
@@ -2459,7 +2460,7 @@ def test_a_no_spec_branch_with_no_commit_of_its_own_is_not_complete(
     the review groups to review, and with no definition of done `implement`
     had nothing to check, so the story read complete the moment the "no" was
     recorded and an unattended run stopped with the work undone."""
-    _git(storyctl_dir.repo_root, "checkout", "-q", "-b", "418-storyctl")
+    _git(storyctl_dir.repo_root, "checkout", "-q", "-B", "418-storyctl")
     _spec_none(NO_SPEC)
 
     payload = _payload()
@@ -2479,7 +2480,7 @@ def test_a_clean_merge_of_the_trunk_does_not_start_a_no_spec_branch(
     the story read complete with no change written."""
     repo = storyctl_dir.repo_root
     trunk = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-    _git(repo, "checkout", "-q", "-b", "418-storyctl")
+    _git(repo, "checkout", "-q", "-B", "418-storyctl")
     _git(repo, "checkout", "-q", trunk)
     _commit(repo, "upstream.txt")
     _git(repo, "checkout", "-q", "418-storyctl")

@@ -20,6 +20,7 @@ from ._paths import (
     boolean_setting_problems,
     main_checkout,
     project_name,
+    unattributed_state_dir,
     without_git_location,
 )
 
@@ -87,7 +88,11 @@ def open_private_folder(folder: Path, state_dir: Path, timeout: float) -> None:
     since the answer that would allow the write never came.
     """
     real, root = folder.resolve(), private_root().resolve()
-    for state in (state_dir.resolve(), (_state_home() / "wfctl").resolve()):
+    # The top of `WFCTL_STATE_DIR` as well as the branch's folder in it, since the
+    # top is the state repository and the private folder can be beside the branch's.
+    shared = unattributed_state_dir()
+    states = (state_dir, _state_home() / "wfctl", *([shared] if shared else []))
+    for state in (path.resolve() for path in states):
         if any(_inside(path, state) for path in (real, root)):
             raise PrivateFolderRefused(
                 f"the private folder for review reports is inside the state repository: {real}",

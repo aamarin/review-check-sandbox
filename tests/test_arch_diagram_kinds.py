@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.arch import _records as _arch
 from wfctl.cli import app
 
@@ -85,7 +86,7 @@ def _read(root: Path, slug: str = "a-decision") -> _arch.Record:
 
 
 def _arch_root(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     return root
 

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
+from tests.conftest import BRANCH_ID, give_id
 from tests.test_review import SECURITY, commit, git, review_repo
 from tests.test_review_deliveries import (
     BRANCH,
@@ -48,6 +49,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.chdir(repo)
     git(repo, "branch", "-m", BRANCH)
+    # After the rename, since an ID from before one doesn't count.
+    give_id(repo, BRANCH)
     commit(repo, "a")
     return repo
 
@@ -269,7 +272,7 @@ def test_with_no_prompt_and_no_terminal_it_refuses(
 ) -> None:
     """C13. Auto-approve answers wfctl's own stops, and this isn't one of them."""
     start_rounds(2)
-    evidence.grant_auto_approve(agent_dir(repo), auto_approve)
+    evidence.grant_auto_approve(agent_dir(repo), auto_approve, BRANCH_ID)
     monkeypatch.delenv("CLAUDECODE")
 
     said = refused(repo, *form, *WHY)

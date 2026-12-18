@@ -1,7 +1,7 @@
 """The shared core: the repo, branch, and trunk lookups every context needs.
 
-This package holds the lookups for the repo, the branch, the trunk, the spec
-and state dirs, and the arch root, along with atomic writes, the event log's
+This package holds the lookups for the repo, the branch and its ID, the trunk,
+the spec and state dirs, and the arch root, along with atomic writes, the event log's
 append helper, the install manifest, and the markdown fence walker. It belongs
 to no context, so any context may import it, and it imports no context
 (`docs/architecture/contexts-are-packages.md`). It may import `wfctl.tracker`,
@@ -23,6 +23,10 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ._branch_id import (
+        EARLIER_BRANCH, NO_BRANCH_ID, RENAME_ENTRY, BranchIdError, branch_id, ensure_branch_id,
+        uncounted,
+    )
     from ._io import append_event, write_atomic
     from ._manifest import BASE_SKILL_ROOT, MANIFEST_PATH, load_manifest, save_manifest
     from ._md import Line as MarkdownLine
@@ -71,21 +75,21 @@ if TYPE_CHECKING:
         names_in_tree,
         on_trunk_at_base,
         project_name,
+        project_state_dir,
         records_on_this_branch,
         resolve_agent_dir,
         resolve_branch,
         resolve_declared,
-        project_state_dir,
         resolve_round_dir,
         resolve_spec_dir,
         spec_root,
         spec_root_declaration,
         spec_scan,
-        state_dir_pinned,
         state_root,
         touched_on_this_branch,
         trunk_branch,
         trunk_merge_base,
+        unattributed_state_dir,
         uncommitted_records,
         worktree_branches,
     )
@@ -104,6 +108,13 @@ if TYPE_CHECKING:
 
 # Each public name, and the module and attribute it comes from.
 _LAZY = {
+    "EARLIER_BRANCH": ("._branch_id", "EARLIER_BRANCH"),
+    "NO_BRANCH_ID": ("._branch_id", "NO_BRANCH_ID"),
+    "RENAME_ENTRY": ("._branch_id", "RENAME_ENTRY"),
+    "BranchIdError": ("._branch_id", "BranchIdError"),
+    "branch_id": ("._branch_id", "branch_id"),
+    "ensure_branch_id": ("._branch_id", "ensure_branch_id"),
+    "uncounted": ("._branch_id", "uncounted"),
     "append_event": ("._io", "append_event"),
     "write_atomic": ("._io", "write_atomic"),
     "BASE_SKILL_ROOT": ("._manifest", "BASE_SKILL_ROOT"),
@@ -151,6 +162,7 @@ _LAZY = {
     "non_record_subtrees": ("._paths", "non_record_subtrees"),
     "offline_git": ("._paths", "offline_git"),
     "project_name": ("._paths", "project_name"),
+    "project_state_dir": ("._paths", "project_state_dir"),
     "base_copy_of": ("._paths", "base_copy_of"),
     "inherited_git_location": ("._paths", "inherited_git_location"),
     "without_git_location": ("._paths", "without_git_location"),
@@ -160,17 +172,16 @@ _LAZY = {
     "resolve_agent_dir": ("._paths", "resolve_agent_dir"),
     "resolve_branch": ("._paths", "resolve_branch"),
     "resolve_declared": ("._paths", "resolve_declared"),
-    "project_state_dir": ("._paths", "project_state_dir"),
     "resolve_round_dir": ("._paths", "resolve_round_dir"),
     "resolve_spec_dir": ("._paths", "resolve_spec_dir"),
     "spec_root": ("._paths", "spec_root"),
     "spec_root_declaration": ("._paths", "spec_root_declaration"),
     "spec_scan": ("._paths", "spec_scan"),
-    "state_dir_pinned": ("._paths", "state_dir_pinned"),
     "state_root": ("._paths", "state_root"),
     "touched_on_this_branch": ("._paths", "touched_on_this_branch"),
     "trunk_branch": ("._paths", "trunk_branch"),
     "trunk_merge_base": ("._paths", "trunk_merge_base"),
+    "unattributed_state_dir": ("._paths", "unattributed_state_dir"),
     "uncommitted_records": ("._paths", "uncommitted_records"),
     "worktree_branches": ("._paths", "worktree_branches"),
     "PrivateFolderRefused": ("._private", "PrivateFolderRefused"),
@@ -186,6 +197,13 @@ _LAZY = {
 }
 
 __all__ = [
+    "EARLIER_BRANCH",
+    "NO_BRANCH_ID",
+    "RENAME_ENTRY",
+    "BranchIdError",
+    "branch_id",
+    "ensure_branch_id",
+    "uncounted",
     "append_event",
     "write_atomic",
     "BASE_SKILL_ROOT",
@@ -233,6 +251,7 @@ __all__ = [
     "non_record_subtrees",
     "offline_git",
     "project_name",
+    "project_state_dir",
     "base_copy_of",
     "inherited_git_location",
     "without_git_location",
@@ -242,17 +261,16 @@ __all__ = [
     "resolve_agent_dir",
     "resolve_branch",
     "resolve_declared",
-    "project_state_dir",
     "resolve_round_dir",
     "resolve_spec_dir",
     "spec_root",
     "spec_root_declaration",
     "spec_scan",
-    "state_dir_pinned",
     "state_root",
     "touched_on_this_branch",
     "trunk_branch",
     "trunk_merge_base",
+    "unattributed_state_dir",
     "uncommitted_records",
     "worktree_branches",
     "PrivateFolderRefused",

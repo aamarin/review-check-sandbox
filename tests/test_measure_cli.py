@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import types
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import git_repo
+from tests.conftest import git_repo, use_state_folder
 from tests.fixtures.measure import builders as b
 from wfctl.cli import app
 from wfctl.evidence._measure import _sources
@@ -27,6 +28,12 @@ class Measured:
     def folder(self) -> Path:
         return self.specs / b.BRANCH
 
+    @property
+    def shared(self) -> Path:
+        """The folder `WFCTL_STATE_DIR` names, where an older wfctl put every
+        branch's log."""
+        return self.state.parents[1]
+
     def session(self, *entries: dict, name: str = "s1") -> None:
         b.write_session(self.logs, name, list(entries))
 
@@ -43,11 +50,11 @@ class Measured:
 def measured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Measured:
     repo = git_repo(tmp_path / "other-project")
     subprocess.run(["git", "-C", str(repo), "checkout", "-b", b.BRANCH], check=True, capture_output=True)
-    specs, state = tmp_path / "specs", tmp_path / "state"
+    specs = tmp_path / "specs"
     (specs / b.BRANCH).mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("WFCTL_SPEC_DIR", str(specs))
-    monkeypatch.setenv("WFCTL_STATE_DIR", str(state))
+    state = use_state_folder(monkeypatch, tmp_path / "state", repo, b.BRANCH)
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.chdir(repo)
     logs = b.log_folder(tmp_path / "home" / ".claude" / "projects", repo.resolve())
@@ -212,10 +219,11 @@ def _event(minute: int, name: str, branch: object, **fields: object) -> dict:
 
 def test_a_shared_state_folder_counts_only_the_measured_branchs_installs_and_verifies(
         measured: Measured) -> None:
-    """With `WFCTL_STATE_DIR` set, every branch appends to one log, so a
-    measurement named another branch's skill bundle and counted its verify
-    runs (#1196)."""
-    b.write_events(measured.state, [
+    """Every branch once appended to the log at the top of `WFCTL_STATE_DIR`, so
+    a measurement named another branch's skill bundle and counted its verify
+    runs (#1196). wfctl still reads that old log for the events that name the
+    branch."""
+    b.write_events(measured.shared, [
         _event(2, "install", b.BRANCH, layer="base", wfctl_version="1.0", content_hash="own"),
         _event(3, "install", "8-other", layer="base", wfctl_version="1.0", content_hash="other"),
         _event(4, "verify", b.BRANCH, kind="full", exit=0, sha="a" * 40),
@@ -237,7 +245,8 @@ def test_a_shared_state_folder_keeps_every_kind_of_event_the_summary_reads(
     no log does."""
     own = ("start", "resume", "end", "sign-off", "review-start", "review-sign-off",
            "review-first-sign-off", "review-agent-sign-off", "session-restart-send")
-    b.write_events(measured.state, [_event(i + 2, name, b.BRANCH) for i, name in enumerate(own)])
+    (measured.state / "events.jsonl").unlink()
+    b.write_events(measured.shared, [_event(i + 2, name, b.BRANCH) for i, name in enumerate(own)])
     monkeypatch.setattr(_sources, "read_text", lambda *args: ("#41 title", 0))
 
     measured.run()
@@ -254,7 +263,7 @@ def test_a_shared_folder_leaves_out_an_event_that_names_no_branch(unnamed: dict)
     own = _event(1, "install", b.BRANCH)
     event = {"ts": T.format(2), "event": "install", **unnamed}
 
-    assert _sources.branch_events([own, event], b.BRANCH, shared=True) == [own]
+    assert _sources.branch_events([], [own, event], b.BRANCH) == [own]
 
 
 def test_a_per_branch_folder_counts_every_event() -> None:
@@ -262,7 +271,7 @@ def test_a_per_branch_folder_counts_every_event() -> None:
     has its earlier name on the events it wrote before the rename."""
     events = [{"ts": T.format(1), "event": "install"}, _event(2, "verify", "7-earlier-name")]
 
-    assert _sources.branch_events(events, b.BRANCH, shared=False) == events
+    assert _sources.branch_events(events, [], b.BRANCH) == events
 
 
 def test_naming_the_branch_on_an_event_keeps_its_record_id() -> None:
@@ -271,3 +280,93 @@ def test_naming_the_branch_on_an_event_keeps_its_record_id() -> None:
     event = {"ts": T.format(1), "event": "verify", "kind": "full", "exit": 0}
 
     assert _sources.event_records([{**event, "branch": b.BRANCH}]) == _sources.event_records([event])
+
+
+UNCERTAIN = "Uncertain: it holds events or review runs that may belong to another branch."
+
+
+def _run_record(folder: Path, head: str, minute: int) -> None:
+    run = folder / "reviews" / "code" / "runs" / "001"
+    run.mkdir(parents=True)
+    (run / "run.json").write_text(json.dumps({
+        "run": 1, "group": "code", "head": head, "base": "b" * 40, "commits": [head],
+        "started_at": T.format(minute), "completed_at": T.format(minute + 1),
+        "reason": "first", "reviewers": []}))
+
+
+@pytest.mark.parametrize("named", [{"branch": None}, {"branch": "8-other"}], ids=["no branch", "another branch"])
+def test_a_measurement_holding_an_old_event_of_no_known_branch_is_uncertain(
+        measured: Measured, named: dict) -> None:
+    """C20 of #1212. An older wfctl measured the log every branch shared. The
+    records file keeps every event it read, so the figures still count them."""
+    b.write_events(measured.state, [{"ts": T.format(3), "event": "verify", "exit": 0, **named}])
+    assert UNCERTAIN not in measured.run()
+    (measured.state / "events.jsonl").rename(measured.shared / "events.jsonl")
+
+    out = measured.run()
+
+    assert UNCERTAIN in out.splitlines()
+    assert measured.summary().get("uncertain") is True
+
+
+def test_a_measurement_holding_an_old_review_run_is_uncertain(measured: Measured) -> None:
+    """C21 of #1212. A run record names no branch, so only its folder shows
+    which branch it belongs to."""
+    _run_record(measured.state, "a" * 40, 2)
+    assert UNCERTAIN not in measured.run()
+    (measured.state / "reviews").rename(measured.shared / "reviews")
+
+    assert UNCERTAIN in measured.run().splitlines()
+    assert measured.summary().get("uncertain") is True
+
+
+def test_the_saved_report_says_when_a_measurement_is_uncertain(measured: Measured) -> None:
+    """`wfctl store specs` pushes `measurement.md`, and its reader never sees what
+    the command printed, so the figures looked certain there."""
+    _run_record(measured.state, "a" * 40, 2)
+    measured.run()
+    assert UNCERTAIN not in (measured.folder / "measurement.md").read_text()
+    (measured.state / "reviews").rename(measured.shared / "reviews")
+
+    measured.run()
+
+    assert UNCERTAIN in (measured.folder / "measurement.md").read_text().splitlines()
+
+
+@pytest.mark.parametrize("head, minute", [("a" * 40, 5), ("c" * 40, 2)], ids=["start", "head"])
+def test_the_branchs_own_run_is_certain_beside_an_old_one_of_the_same_number(
+        measured: Measured, head: str, minute: int) -> None:
+    """C21 of #1212. Every branch has a `code/1`, so matching on the number alone
+    would mark every measurement made after the upgrade."""
+    _run_record(measured.shared, "a" * 40, 2)
+    _run_record(measured.state, head, minute)
+
+    assert UNCERTAIN not in measured.run()
+    assert measured.summary().get("uncertain") is False
+
+
+def test_an_old_event_the_measurement_never_held_leaves_it_certain(measured: Measured) -> None:
+    """C20 of #1212. wfctl never removes the old files, so marking a measurement
+    because they exist would mark every one."""
+    b.write_events(measured.shared, [_event(3, "verify", None, exit=0)])
+
+    assert UNCERTAIN not in measured.run()
+    assert measured.summary().get("uncertain") is False
+
+
+def test_an_old_event_counts_only_for_the_branch_it_names(
+        shared_worktrees: types.SimpleNamespace) -> None:
+    """C24 of #1212. If wfctl ignored the old log, every branch open during the
+    upgrade would lose its history."""
+    shared = shared_worktrees
+    shared.folder.mkdir()
+    b.write_events(shared.folder, [
+        _event(2, "verify", "11-aaa", kind="full", exit=0, sha="a" * 40)])
+    held = {}
+    for branch in ("11-aaa", "22-bbb"):
+        result = shared.run(branch, "measure")
+        assert result.exit_code == 0, result.output
+        records = next((shared.paths[branch] / "specs").rglob("measurement-records.jsonl"))
+        held[branch] = "a" * 40 in records.read_text()
+
+    assert held == {"11-aaa": True, "22-bbb": False}

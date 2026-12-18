@@ -1203,6 +1203,29 @@ def test_a_head_kept_on_another_machine_isnt_listed_as_missing(
     assert co.states() == {head: "kept"}
 
 
+def test_a_failed_removal_on_a_second_machine_remembers_the_first_ones_bundle(
+    co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failed removal's reason replaces `bundle-elsewhere` in the synced list.
+    Without the mark it leaves, the next removal calls the commit missing while
+    the first machine's bundle still holds it."""
+    head = co.dropped("a")
+    co.remove()
+    other = _checkout(tmp_path / "laptop" / "api", remote=co.remote)
+    first_state = co.state
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "there"))
+    other.state.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(first_state, other.state, dirs_exist_ok=True)
+
+    with monkeypatch.context() as m:
+        m.setattr(_kept_heads, "_GIT_TIMEOUT", 0.0)
+        other.remove()
+    assert other.states() == {head: "timed-out"}
+
+    other.remove()
+    assert other.states() == {head: "bundle-elsewhere"}
+
+
 @pytest.mark.parametrize("content", [
     b"{", b"[]", b'{"heads": [1]}', pytest.param(TOO_DEEP.encode(), id="nested too deep"), b"\xff\xfe",
 ])
@@ -1224,8 +1247,8 @@ def test_a_damaged_list_is_replaced_and_costs_nothing(content: bytes, co: Checko
 def test_branches_that_share_a_pinned_state_folder_keep_their_own_bundles(
     co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With `WFCTL_STATE_DIR` set, every branch shares one list, so the second
-    removal reads the first branch's records (C60)."""
+    """With `WFCTL_STATE_DIR` set, each branch keeps its own list in the shared
+    folder, so the second removal reads none of the first's records (C60, #1212)."""
     monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
     first = co.dropped("a")
     co.remove()
@@ -1237,17 +1260,18 @@ def test_branches_that_share_a_pinned_state_folder_keep_their_own_bundles(
 
     two.remove()
 
-    assert two.states() == {first: "bundle-elsewhere", second: "kept"}
+    assert two.states() == {second: "kept"}
+    assert co.states() == {first: "kept"}
     _restores(co.bundle, co.remote, tmp_path / "fresh-1", first)
     _restores(two.bundle, co.remote, tmp_path / "fresh-2", second)
 
 
 @pytest.mark.parametrize("failure", ["out of time", "unreadable bundle"])
-def test_a_failed_removal_never_hides_an_earlier_bundle(
+def test_a_failed_removal_never_touches_another_branchs_list(
     failure: str, co: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The failed removal's reason replaced `kept` in the shared list. The next
-    one then called a commit missing while the first branch's bundle held it."""
+    """A removal that fails on one branch of a shared folder leaves the `kept` entry
+    of another branch as it was."""
     monkeypatch.setenv("WFCTL_STATE_DIR", str(tmp_path / "pinned"))
     first = co.dropped("a")
     co.remove()
@@ -1258,6 +1282,8 @@ def test_a_failed_removal_never_hides_an_earlier_bundle(
         others.append(Checkout(co.remote, co.main, wt, branch))
     co.prune(first)
     failed, last = others
+    # Its own commit, so the failing removal has something to keep.
+    failed.dropped("c")
     with monkeypatch.context() as m:
         if failure == "out of time":
             m.setattr(_kept_heads, "_GIT_TIMEOUT", 0.0)
@@ -1265,11 +1291,12 @@ def test_a_failed_removal_never_hides_an_earlier_bundle(
             failed.folder.mkdir(parents=True)
             failed.bundle.write_text("not a bundle\n")
         failed.remove()
-    assert failed.states()[first] in ("timed-out", "old-bundle-unreadable")
 
     last.remove()
 
-    assert last.states() == {first: "bundle-elsewhere"}
+    assert co.states() == {first: "kept"}
+    assert first not in failed.states() and first not in last.states()
+    _restores(co.bundle, co.remote, tmp_path / "fresh", first)
 
 
 def test_a_lock_the_disk_cant_give_still_leaves_a_list(

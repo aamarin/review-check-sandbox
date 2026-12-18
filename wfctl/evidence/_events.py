@@ -61,9 +61,9 @@ def session_started(agent_dir: Path, branch: str | None = None) -> bool:
 
     `branch` filters the same way `_holder_since_last_boundary` does: a line
     naming a different branch is skipped, and one naming none — every line
-    predating branch-scoping — matches every branch. Without it, a shared
-    `WFCTL_STATE_DIR` let a branch that never ran `start` inherit another
-    branch's line here, while the holder scan two calls later was already
+    predating branch-scoping — matches every branch. Without it, a log
+    several branches once shared let a branch that never ran `start` inherit
+    another branch's line here, while the holder scan two calls later was already
     scoped — so `session_open_for` fell through to `"unknown"` instead of
     `"none"`, and `"unknown"` passes the gates `"none"` is meant to stop.
     """
@@ -111,8 +111,8 @@ def _holder_since_last_boundary(
     the way `opens_a_new_sitting` filters (`_stall.py:174`): a line naming a
     different branch is skipped, and one naming none — every line predating
     branch-scoping — matches every branch, so it still counts. Without that
-    filter a shared `WFCTL_STATE_DIR` (`_paths.py:672-676`) would let one
-    branch's `start` answer for another's, which
+    filter, a log several branches once shared would let one branch's `start`
+    answer for another's, which
     `session-identity-comes-from-the-caller` names as the exact risk.
 
     `ended` resets on every `start` for the same reason `opens_a_new_sitting`
@@ -462,8 +462,8 @@ def record_worktree_span(agent_dir: Path, worktree_root: Path, branch: str) -> b
     removal would describe a worktree that is still there.
 
     `removed` and `ts` come from one clock read, so the two never disagree by the
-    second that passes between two reads. `branch` is what splits a shared
-    `WFCTL_STATE_DIR` log back into branches for `wfctl timings`.
+    second that passes between two reads. `branch` says whose the span is
+    wherever the log ends up.
     """
     git = subprocess.run(
         ["git", "rev-parse", "--absolute-git-dir"],

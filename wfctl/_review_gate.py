@@ -2848,11 +2848,6 @@ def _judge(target: Target, session: _Session) -> str | None:
                 f"✗ run this from the checkout on {trunk}; a worktree opens and merges only "
                 "its own branch's pull request"
             )
-        if os.environ.get("WFCTL_STATE_DIR"):
-            return (
-                f"✗ WFCTL_STATE_DIR names one branch's state directory, so the check can't "
-                f"read {branch}'s reviews; unset it"
-            )
 
     if not _review.is_commit(session.root, head, TIMEOUT):
         raise _Failed(f"{head[:7]} isn't in this repository; run git fetch")

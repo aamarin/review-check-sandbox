@@ -400,8 +400,8 @@ def _run_and_record(
         "at": _now(),
     }
     (write_light_record if kind == "light" else write_record)(agent_dir, record)
-    # `branch` is what splits a shared `WFCTL_STATE_DIR` log back into branches
-    # for `wfctl timings`, as it does for every other event that carries one.
+    # `branch` says whose the event is wherever the log ends up, as it does for
+    # every other event that carries one.
     append_event(
         agent_dir, "verify", branch=branch, kind=kind, exit=exit_code, sha=sha_before,
         failed=[shlex.join(c) for c in failed], inconclusive=inconclusive,

@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from tests.conftest import repo_of
 from wfctl.arch._records import DOMAIN_MODEL_SECTION, LEVEL_2_SECTION, LEVEL_3_SECTION
 from wfctl.core._paths import DESIGN_DIR, DOMAIN_DIR
 from wfctl.cli import _check_record_placement, app
@@ -32,7 +33,7 @@ _SKILLS = Path(str(files("wfctl"))) / "agents" / "skills"
 
 
 def _arch_root(agent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = agent_dir.parent / "docs" / "architecture"
+    root = repo_of(agent_dir) / "docs" / "architecture"
     monkeypatch.setenv("WFCTL_ARCH_DIR", str(root))
     return root
 
