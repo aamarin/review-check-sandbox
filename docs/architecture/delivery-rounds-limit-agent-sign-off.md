@@ -244,3 +244,4 @@ by accepting this record.
 - 2026-12-15  proposed    — #1207: the security and code reviews found that a new branch on the same issue let the agent sign off past a blocker. The maintainer chose to add that case, which changes the threat model, so this record replaces `delivery-rounds-follow-branch`.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
 - 2026-12-18  amended     — #1232: the agent no longer signs off on unreviewed commits, so the paragraph and the two consequences about when it can are replaced by a pointer to `maintainer-signs-unreviewed-commits`. E6, E11, and E13 are still caught, since the command they name no longer exists and the `review` check ignores the agent's note.
+- 2026-12-18  accepted    — confirmed with --yes at a terminal · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312

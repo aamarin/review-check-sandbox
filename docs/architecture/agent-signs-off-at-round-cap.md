@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 diagram: data-flow
 governs: evidence-and-derivation, worktree-guard, consumer-repo, trackers
 supersedes: review-round-cap
@@ -342,3 +342,4 @@ lists, since it would be grading its own change.
 - 2026-12-13  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
 - 2026-12-15  amended     — #1207: rounds are counted in the current delivery, and added rounds raise the number each group uses before the agent can sign off.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/agent-signs-off-at-round-cap-data-flow.svg sha256:98eecdb38790
+- 2026-12-18  superseded  — by maintainer-signs-unreviewed-commits
