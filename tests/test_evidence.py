@@ -453,7 +453,7 @@ def test_review_at_the_cap_under_auto_approve_runs_the_groups_with_rounds_left_f
     assert reading.reason is None
     assert reading.display == (
         f"code: 2 commits unreviewed since {REVIEWED[:7]}; then security has used its "
-        "4 review rounds"
+        "4 review rounds, and the maintainer decides"
     )
 
 

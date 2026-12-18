@@ -61,7 +61,8 @@ branch, unless the fix doesn't belong here, and then you ask the maintainer.
 ## 3. What you can't decide
 
 A material finding, an unverified material finding, and any security finding
-can't be deferred or accepted as a risk. Apply it, or ask the maintainer. An unverified finding is open, not rejected.
+can't be deferred or accepted as a risk. Apply it, or ask the maintainer. An
+unverified finding is open, not rejected.
 
 A nonmaterial finding can be deferred with a follow-up issue, filed through
 the `writing-an-issue` skill. During implementation, file it at review.

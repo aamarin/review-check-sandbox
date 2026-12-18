@@ -152,15 +152,17 @@ and ask the user, who decides whether to fix it first in a separate worktree.
 If the refusal's second line names `wfctl review start <group>`, run that
 group's next round and file nothing yet, even when its last round had a
 blocker, since that round reviews your fix. Otherwise the refusal gives the
-three choices an attended run sees: more review (`wfctl review authorize
-rounds`), a new delivery (`wfctl review authorize delivery`), or accepting the
-commits unreviewed (`wfctl review sign-off`). Stop and ask the user to choose
+choices an attended run sees: more review (`wfctl review authorize rounds`),
+a new delivery (`wfctl review authorize delivery`), or accepting the commits
+unreviewed (`wfctl review sign-off`). A branch with no delivery gets only the
+sign-off. Stop and ask the user to choose
 with `wfctl ask --from <file>`, which holds the run until they reply, as
 `opening-a-change` Step 1 says. The question names a blocker or a security
 finding you didn't fix in any round since the user's last sign-off, a
 material finding that wasn't fixed or couldn't be checked in any round since
-the user's last sign-off, and a question in the test plan only a person
-answers, as `opening-a-change` Step 1 lists them. Ask about these without
+the user's last sign-off, a question in the test plan only a person answers,
+and a finding that the change departs from the testing policy, as
+`opening-a-change` Step 1 lists them. Ask about these without
 filing anything, since an issue on a public tracker can describe an exploit
 before its fix ships. The question also lists each nonmaterial finding you
 didn't fix.
