@@ -429,7 +429,7 @@ def _decision_problem(given: dict[str, str | None]) -> Result | None:
         return _refused(
             DECISION_INCOMPLETE,
             f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} missing or empty",
-            f"give {', '.join(given)}, since the PR body repeats them to the reviewer",
+            f"give {', '.join(given)}, since the record needs each one",
         )
     for option, value in given.items():
         if value is not None and _PLACEHOLDER.fullmatch(value.strip()):
@@ -546,7 +546,7 @@ def record_scope(
                 "if the maintainer decided it, record it as amended or declined",
             )
         decided = {}
-    problem = _decision_problem({**decided, "--reason": reason})
+    problem = _decision_problem({"--issue-text": issue_text, **decided, "--reason": reason})
     if problem is not None:
         return problem
 
