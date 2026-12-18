@@ -1,0 +1,254 @@
+"""`acceptance-coverage`: every agreed criterion has a test plan obligation.
+
+On #1212 and #1181 a criterion went missing from the plan even though every
+planned task had a test, and nothing compared the issue with the plan. These
+cases run `wfctl scope check`, since that is where a reader sees the answer
+(`docs/architecture/plan-covers-agreed-criteria.md`).
+"""
+from __future__ import annotations
+
+import pytest
+
+from tests.test_scope import Branch, blob, branch  # noqa: F401  (fixture)
+
+CRITERIA = (
+    "A removal keeps discarded commits",
+    "A restore works offline",
+    "The bundle is listed",
+    "A second removal adds nothing",
+    "The hook reports a failure",
+    "Old bundles are kept",
+)
+
+
+def scope_text(*criteria: str, heading: str = "## Acceptance criteria") -> str:
+    items = "".join(f"- [ ] {c}\n" for c in criteria)
+    return f"Keep discarded commits\n\n{heading}\n\n{items}"
+
+
+SCOPE = scope_text(*CRITERIA)
+
+
+def row(number: int, source: str, disposition: str = "planned") -> str:
+    return f"| O{number} | {source} | outcome | unit | {disposition} | C{number} |"
+
+
+def covering(*numbers: int) -> list[str]:
+    return [row(n, f"AC{n}") for n in numbers]
+
+
+def write_plan(
+    branch: Branch, rows: list[str], *, inputs: str | None = None, agreed: str = SCOPE,
+) -> None:
+    identity = inputs if inputs is not None else f"| agreed-scope.md | {blob(agreed)} |"
+    (branch.folder / "test-plan.md").write_text(
+        "# Test plan\n\n## Inputs\n\n| Input | Identity |\n| --- | --- |\n"
+        f"{identity}\n\n## Obligations\n\n"
+        "| ID | Source | Expected outcome | Level | Disposition | Cases |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        + "".join(f"{r}\n" for r in rows)
+    )
+
+
+def agree_to(branch: Branch, text: str = SCOPE) -> None:
+    branch.issue(text)
+    branch.recorded(agreed=text)
+    branch.rows(("2026-12-18", text, "agreed"))
+
+
+def coverage(branch: Branch) -> tuple[int, list[str]]:
+    """The exit code and every line the check prints after the scope's."""
+    code, out = branch.run("check")
+    lines = out.splitlines()
+    start = next((i for i, line in enumerate(lines) if "acceptance-coverage" in line), len(lines))
+    return code, lines[start:]
+
+
+def check(branch: Branch, rows: list[str], text: str = SCOPE) -> tuple[int, list[str]]:
+    agree_to(branch, text)
+    write_plan(branch, rows, agreed=text)
+    return coverage(branch)
+
+
+ALL_COVERED = "✓ acceptance-coverage: 6 of 6 agreed criteria have an obligation in the test plan"
+
+
+def test_a_criterion_no_obligation_names_is_reported_and_the_scope_still_matches(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C1. The missing criterion is named with both ways out, and the exit code
+    stays the scope's, so a caller doesn't try to record a scope change."""
+    code, lines = check(branch, covering(1, 3, 4, 5, 6))
+
+    assert code == 0
+    assert lines == [
+        "✗ acceptance-coverage: 1 of 6 agreed criteria has no obligation in the test plan",
+        "    AC2  A restore works offline",
+        "  add an obligation whose Source names AC2, or ask the maintainer to amend the issue",
+    ]
+
+
+def test_a_withdrawn_obligation_covers_nothing_and_is_named_with_its_reason(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C2. A withdrawn row still names the criterion, so counting mentions
+    would read it as covered."""
+    rows = [*covering(1, 3, 4, 5, 6), row(5, "AC2", "withdrawn (merged into O2)")]
+
+    _, lines = check(branch, rows)
+
+    assert lines[1:3] == [
+        "    AC2  A restore works offline",
+        "         O5 named it and is withdrawn (merged into O2)",
+    ]
+
+
+def test_a_criterion_only_an_escalated_obligation_names_waits_on_the_maintainer(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C3. Only the maintainer can settle it, so the agent isn't told to add a
+    row."""
+    rows = [*covering(1, 2, 3, 5, 6), row(7, "AC4", "escalated")]
+
+    _, lines = check(branch, rows)
+
+    assert lines == [
+        "⚠ acceptance-coverage: 5 of 6 agreed criteria have an obligation; "
+        "1 waits on the maintainer",
+        "    AC4  A second removal adds nothing",
+        "         O7 is escalated. Decides: maintainer",
+    ]
+
+
+def test_a_plan_written_from_an_earlier_scope_is_not_counted(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C4. A plan that never read a later criterion can't be counted against it."""
+    agree_to(branch)
+    write_plan(branch, covering(1), inputs=f"| agreed-scope.md | {blob('older')} |")
+
+    _, lines = coverage(branch)
+
+    assert lines == [
+        "⚠ acceptance-coverage: the test plan was written against an earlier agreed scope, "
+        "so coverage isn't checked",
+        "  run: /test-planning",
+    ]
+
+
+def test_an_obligation_naming_a_criterion_that_does_not_exist_is_reported(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C5. A typo in a number would otherwise leave a criterion uncovered with
+    no hint why."""
+    rows = [*covering(1, 2, 3, 5, 6), row(4, "AC4, AC9")]
+
+    _, lines = check(branch, rows)
+
+    assert lines == [
+        "✗ acceptance-coverage: O4 names AC9, and the agreed scope has 6 criteria",
+    ]
+
+
+def test_a_fully_covered_plan_prints_one_count_line(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C6."""
+    _, lines = check(branch, covering(1, 2, 3, 4, 5, 6))
+
+    assert lines == [ALL_COVERED]
+
+
+def test_no_test_plan_is_reported_and_leaves_the_exit_code_alone(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C7. A missing plan must not read as covered."""
+    agree_to(branch)
+
+    code, lines = coverage(branch)
+
+    assert code == 0
+    assert lines == ["ℹ acceptance-coverage: no test plan yet, so there is nothing to check"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    (
+        "Title\n\n## acceptance criteria\n\n- [x] Done one\n- [ ] Two\n\n"
+        "## Notes\n\n- [ ] Not a criterion\n",
+        "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
+    ),
+    (
+        "Title\n\n## Tasks\n\n- [ ] One\n",
+        "ℹ acceptance-coverage: the agreed scope lists no acceptance criteria, "
+        "so there is nothing to cover",
+    ),
+], ids=["checked-and-later-heading", "no-heading"])
+def test_the_criteria_are_the_checkboxes_under_the_acceptance_heading(
+    branch: Branch, text: str, expected: str,  # noqa: F811
+) -> None:
+    """C8. A ticked item is still a criterion, and a later section isn't."""
+    _, lines = check(branch, covering(1, 2), text)
+
+    assert lines == [expected]
+
+
+def test_several_sources_in_one_cell_count_and_a_longer_number_does_not(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C9. `AC20` contains `AC2`, so a text match would cover the wrong one."""
+    rows = [*covering(1, 4, 5, 6), row(2, "AC3, FR-003"), row(3, "AC20")]
+
+    _, lines = check(branch, rows)
+
+    assert "    AC2  A restore works offline" in lines
+    assert "    AC3  The bundle is listed" not in lines
+
+
+@pytest.mark.parametrize("plan", [
+    "# Test plan\n\n## Inputs\n\n| Input | Identity |\n| --- | --- |\n{inputs}\n",
+    "# Test plan\n\n## Inputs\n\n| Input | Identity |\n| --- | --- |\n{inputs}\n\n"
+    "## Obligations\n\n| ID | Source | Expected outcome | Level | Disposition | Cases |\n"
+    "| --- | --- | --- | --- | --- | --- |\n| O1 | AC1 |\n",
+], ids=["no-heading", "short-row"])
+def test_a_plan_with_no_readable_obligation_covers_nothing(
+    branch: Branch, plan: str,  # noqa: F811
+) -> None:
+    """C18. A broken table must not read as covered, and must not crash."""
+    agree_to(branch)
+    (branch.folder / "test-plan.md").write_text(
+        plan.format(inputs=f"| agreed-scope.md | {blob(SCOPE)} |")
+    )
+
+    code, lines = coverage(branch)
+
+    assert code == 0
+    assert lines[:1] == [
+        "✗ acceptance-coverage: 6 of 6 agreed criteria have no obligation in the test plan",
+    ]
+
+
+def test_a_plan_that_read_the_issue_instead_of_the_saved_scope_is_counted(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C22. Plans written before the scope was saved list `issue #<n>`."""
+    agree_to(branch)
+    write_plan(branch, covering(1, 2, 3, 4, 5, 6), inputs=f"| issue #42 | {blob('other')} |")
+
+    _, lines = coverage(branch)
+
+    assert lines == [ALL_COVERED]
+
+
+def test_uncovered_criteria_print_before_waiting_ones(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C26. The one the agent can fix comes first."""
+    rows = [*covering(1, 3, 5), row(7, "AC4", "escalated")]
+
+    _, lines = check(branch, rows)
+
+    assert [line for line in lines if not line.startswith(" ")] == [
+        "✗ acceptance-coverage: 2 of 6 agreed criteria have no obligation in the test plan",
+        "⚠ acceptance-coverage: 3 of 6 agreed criteria have an obligation; "
+        "1 waits on the maintainer",
+    ]
