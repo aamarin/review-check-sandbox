@@ -364,3 +364,41 @@ def test_an_escaped_pipe_stays_inside_its_cell(branch: Branch) -> None:
     _, lines = check(branch, rows)
 
     assert "         O6 named it and is withdrawn (merged into O1)" in lines
+
+
+@pytest.mark.parametrize("text", [
+    "Title\n\n### Acceptance criteria\n\n* [ ] One\n+ [ ] Two\n\n### Notes\n\n- [ ] No\n",
+    "Title\n\n## Acceptance criteria\n\n1. [ ] One\n```\n## not a heading\n- [ ] not one\n```\n"
+    "- [ ] Two\n",
+], ids=["deeper-heading-other-markers", "numbered-and-fenced"])
+def test_the_criteria_are_read_in_the_other_ways_markdown_writes_them(
+    branch: Branch, text: str,
+) -> None:
+    """A list this reader misses passes unchecked, and GitHub's issue forms
+    write `###` headings."""
+    _, lines = check(branch, covering(1, 2), text)
+
+    assert lines == [
+        "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
+    ]
+
+
+def test_a_withdrawn_obligation_may_name_a_criterion_that_was_removed(
+    branch: Branch,
+) -> None:
+    """The maintainer removes a criterion and the agent withdraws its row, so
+    nothing is left to fix."""
+    rows = [*covering(1, 2, 3, 4, 5, 6), row(9, "AC9", "withdrawn (removed)")]
+
+    _, lines = check(branch, rows)
+
+    assert lines == [ALL_COVERED]
+
+
+def test_a_capitalized_disposition_covers_nothing(branch: Branch) -> None:
+    """`Withdrawn` must not read as covered."""
+    rows = [*covering(1, 2, 3, 4, 5), row(6, "AC6", "Withdrawn (merged)")]
+
+    _, lines = check(branch, rows)
+
+    assert "         O6 named it and is withdrawn (merged)" in lines

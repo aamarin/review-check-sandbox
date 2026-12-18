@@ -1293,3 +1293,19 @@ def test_the_recorded_coverage_problem_holds_no_criterion_text(
         "AC1 has no obligation", "AC2 waits on the maintainer",
     ]
     assert "hunter2" not in written and "Other" not in written
+
+
+def test_a_coverage_problem_prints_its_check_and_subject(
+    scoped: test_scope.Branch,
+) -> None:
+    """Pre-open prints only a problem's own lines, and `check-body` asks for the
+    subject, so the first line has to carry both."""
+    test_coverage.agree_to(scoped)
+    test_coverage.write_plan(
+        scoped, [*test_coverage.covering(1, 3, 5, 6),
+                 test_coverage.row(7, "AC4", "escalated")],
+    )
+
+    for problem in coverage_problems_of(scoped):
+        assert "acceptance-coverage" in problem.lines[0]
+        assert problem.subject in problem.lines[0]
