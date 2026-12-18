@@ -74,9 +74,11 @@ def test_an_open_question_is_asked_once_on_every_route() -> None:
     for opening in ("**From the handoff**", "**Check the handoff**"):
         assert "Quote its first action" in _item(opening)
         assert "unless it's an open question" in _item(opening), opening
-    asking = _item("Before you ask")
-    assert "End the briefing on it, `waiting for a reply` too" in asking
-    assert asking.index("wfctl ask --from <file>") < asking.index("End the briefing on it")
+    # Step 7 is the one place that says where the question goes. The "Before
+    # you ask" bullet said it again until the 2026-12-18 walkthrough's fix, and
+    # two copies of one rule drift apart.
+    assert "End the briefing on it" not in _item("Before you ask")
+    assert "`wfctl ask --from <file>`" in _item("Before you ask")
 
 
 def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it_all() -> None:
@@ -92,11 +94,13 @@ def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it
 
 def test_a_request_for_detail_neither_answers_the_question_nor_repeats_it() -> None:
     """C15. In the same walkthrough, the reply to "what's in flight?" ended on
-    the approval question again. A request for detail is neither an answer nor
-    a reason to ask again, and step 7 says so beside the rule to ask once."""
-    step = " ".join(_step_seven().split())
-    assert "A request for detail neither answers it nor asks it again" in step
-    assert step.index("End on an open question, once") < step.index("A request for detail")
+    the approval question again, as `asking-the-user.md` said to: give the
+    detail, "and then restate the decision in one line". A request for detail
+    is neither an answer nor a reason to ask again."""
+    asking = " ".join((_SKILL.parent / "references" / "asking-the-user.md").read_text().split())
+    assert "restate the decision" not in asking
+    assert "give it without asking the question again" in asking
+    assert "A request for detail isn't an answer" in asking
 
 
 def test_step_seven_names_routine_facts_to_leave_out() -> None:
