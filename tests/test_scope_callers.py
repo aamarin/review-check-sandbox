@@ -129,3 +129,36 @@ def test_the_contract_still_reads_a_plan_that_lists_the_issue() -> None:
     contract = _prose(_text(_CONTRACT))
     assert "`issue #<n>`" in contract
     assert "`wfctl issue content <n> | git hash-object --stdin`" in contract
+
+
+def test_the_settling_page_says_the_saved_issue_text_is_pushed() -> None:
+    """`wfctl store specs` pushes the saved copy. An issue can describe an unfixed
+    weakness in a tracker fewer people can read than the spec store, and nothing
+    told the agent to look before saving it."""
+    page = _text(f"skills/resolving-engineering-findings/{_SETTLING}")
+    heading = "## Before you save the issue's text"
+    assert heading in page
+    section = _prose(page.split(heading)[1].split("\n## ")[0])
+    assert "`wfctl store specs` pushes" in section
+    assert "security weakness that isn't fixed yet" in section
+    assert "`file_security_findings`" in section
+    assert "ask the maintainer before you save it" in section
+    # An editorial record keeps the old agreed copy, so it would keep the secret.
+    assert "never as editorial" in section
+
+
+@pytest.mark.parametrize("path", [_TEST_PLANNING, "skills/pre-open/SKILL.md"])
+def test_each_step_that_saves_the_scope_looks_at_the_issue_first(path: str) -> None:
+    """The settling page opens only for a change, so a step that saves has to
+    name the section itself."""
+    text = _prose(_text(path))
+    heading = '"Before you save the issue\'s text"'
+    assert heading in text
+    assert text.index(heading) < text.index("run `wfctl scope save`")
+
+
+def test_step_six_covers_the_saved_issue_text() -> None:
+    """Step 6 names the only files that may hold an unfixed security case. Saving
+    an issue writes one without going through that step."""
+    step = _prose(_text(_CORE).split("\n## 6. ")[1].split("\n## ")[0])
+    assert "`agreed-scope.md`" in step
