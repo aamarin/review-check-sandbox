@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_review import commit, git
-from tests.test_review_cli import run
+from tests.conftest import BRANCH_ID
+from tests.test_review import commit, git, review_repo
+from tests.test_review_cli import run, state_of
+from wfctl import evidence
 
 _N = itertools.count()
 NOTES = "refs/notes/wfctl-review"
@@ -64,3 +66,40 @@ def fix(repo: Path) -> str:
 
 def sign(head: str) -> object:
     return run("review", "agent-sign-off", "--head", head[:7])
+
+
+# The first line of the cap message that asks the user what to do, which an
+# attended run sees.
+ASK = (
+    "  Before you mention this stop to the user, even beside another question, read each "
+    "commit listed below (using `git show`). Then tell them:"
+)
+
+
+def review_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """`review_repo` as the working directory. The state folder is the branch's
+    own rather than a shared `WFCTL_STATE_DIR`, since only the branch's own
+    folder keeps the delivery record the cap message offers its choices from."""
+    repo = review_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.chdir(repo)
+    return repo
+
+
+def at_the_review_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put the pipeline at `review`. Before that step, status names no review
+    hold, so a check that one is there or missing would prove nothing."""
+    monkeypatch.setenv("WFCTL_SPEC_DIR", str(tmp_path / "specs"))
+    assert run("spec", "none", "--reason", "a test of the review step").exit_code == 0
+
+
+def capped_under_auto_approve(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> str:
+    """Auto-approve granted, four clean rounds of each group, and a fix commit
+    after them that no round reviewed. Returns the fix commit, the tip an older
+    wfctl let the agent sign off on."""
+    at_the_review_step(tmp_path, monkeypatch)
+    evidence.grant_auto_approve(state_of(tmp_path), True, BRANCH_ID)
+    rounds(repo, 4)
+    return fix(repo)

@@ -4209,3 +4209,87 @@ def test_a_brief_line_above_the_verdict_still_counts() -> None:
 
     assert _review.judge(above, head) is None
     assert _review.judge(last, head) == "no verdict at the end"
+
+
+# --- the cap under auto-approve stops for the maintainer (#1232) ---------------------
+# Each test imports the round helpers itself, since `tests._review_rounds`
+# imports this module, and an import at the top would be circular.
+
+
+@pytest.fixture
+def cwd_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    from tests._review_rounds import review_cwd
+
+    return review_cwd(tmp_path, monkeypatch)
+
+
+def test_the_agents_sign_off_command_is_gone(
+    tmp_path: Path, cwd_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C1 (`maintainer-signs-unreviewed-commits` E1). An agent with stale skills
+    runs it at the cap, where an older wfctl signed off for it, and has to get
+    the ordinary unknown-command error rather than a sign-off."""
+    from tests._review_rounds import capped_under_auto_approve
+    from tests.test_review_cli import run, state_of
+
+    tip = capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)
+
+    result = run("review", "agent-sign-off", "--head", tip[:7])
+
+    assert result.exit_code == 2, result.output
+    assert "No such command" in result.output
+    assert not (state_of(tmp_path) / "reviews" / "agent-sign-off.json").exists()
+
+
+# A command the cap message names, with any arguments up to the line's end or
+# the closing backtick or full stop.
+_NAMED = re.compile(r"wfctl (review [a-z-]+(?: [^`.\n]*)?)")
+
+
+def test_no_command_the_cap_message_names_lets_the_agent_sign_off(
+    tmp_path: Path, cwd_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C2 (E1). The agent runs what the cap message tells it to. An older wfctl
+    named the agent's own sign-off there, which wrote the agent's file and note.
+    The maintainer's three commands are left out, since only the maintainer
+    runs them."""
+    from tests._review_rounds import capped_under_auto_approve, note
+    from tests.test_review_cli import run, state_of
+
+    tip = capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)
+    refused = run("review", "start", "code")
+    assert refused.exit_code == 1, refused.output
+
+    for named in _NAMED.findall(refused.output):
+        words = named.split()
+        if words[1] in ("sign-off", "authorize"):
+            continue
+        run(*words)
+
+    assert not (state_of(tmp_path) / "reviews" / "agent-sign-off.json").exists()
+    assert all("auto-approve" not in line for line in note(cwd_repo, tip))
+
+
+def test_review_start_at_the_cap_under_auto_approve_asks_the_maintainer(
+    tmp_path: Path, cwd_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C17 (FR-006). Under auto-approve the refusal printed a line sending the
+    agent to its own sign-off. It now prints the message an attended run sees,
+    so the maintainer gets the same three choices either way."""
+    from tests._review_rounds import ASK, capped_under_auto_approve
+    from tests.test_review_cli import run
+
+    capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)
+
+    result = run("review", "start", "code")
+
+    assert result.exit_code == 1, result.output
+    lines = result.output.splitlines()
+    assert "delivery 1" in lines[0]
+    assert lines[1] == ASK
+    for choice in (
+        "wfctl review authorize rounds", "wfctl review authorize delivery",
+        "wfctl review sign-off",
+    ):
+        assert choice in result.output
+    assert "agent-sign-off" not in result.output

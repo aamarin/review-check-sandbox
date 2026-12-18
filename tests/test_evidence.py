@@ -738,3 +738,29 @@ def test_build_evidence_leaves_the_approval_mode_off(tmp_path: Path) -> None:
     """`build_evidence` never reads `mode.json`, so a caller that never asked
     about the mode reads as attended (research R2)."""
     assert _evidence_for(tmp_path).auto_approve is False
+
+
+# --- the cap under auto-approve stops for the maintainer (#1232) ---------------------
+
+
+def test_status_at_the_cap_under_auto_approve_asks_the_maintainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C3 (`maintainer-signs-unreviewed-commits` E7). With every round used and
+    clean last reports, status left `attention` unset so the agent could sign
+    off, and an unattended run went on without the maintainer."""
+    import json
+
+    from tests._review_rounds import capped_under_auto_approve, review_cwd
+    from tests.test_review_cli import run
+
+    repo = review_cwd(tmp_path, monkeypatch)
+    capped_under_auto_approve(tmp_path, repo, monkeypatch)
+
+    result = run("status", "--json")
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["attention"] is not None, payload
+    assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
+    assert "agent-sign-off" not in result.output
