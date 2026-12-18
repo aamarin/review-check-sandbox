@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from wfctl.evidence._plan_tables import plan_table
+
 if TYPE_CHECKING:
     from wfctl._record_gate import GitSession
     from wfctl.evidence._pre_open import Problem
@@ -472,15 +474,10 @@ def _plan_inputs(folder: Path) -> list[tuple[str, str]]:
         text = (folder / "test-plan.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    found, inside = [], False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            inside = line.strip() == "## Inputs"
-        elif inside and line.startswith("|"):
-            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
-            if len(cells) >= 2:
-                found.append((cells[0], cells[1]))
-    return found
+    return [
+        (row["Input"], row["Identity"]) for row in plan_table(text, "Inputs")
+        if "Input" in row and "Identity" in row
+    ]
 
 
 def save_scope(
