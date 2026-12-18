@@ -61,8 +61,13 @@ Take the count from what wfctl saved, where a command or file gives it:
 1. The `From fixes` line of each plan review in `scans/plan-review.md`, which
    `wfctl measure` also reads. It counts findings that came from fixes and
    doesn't say which were material, so check each one.
-2. The finding records, where they exist. Cite them as evidence, and go on
-   without them when they don't.
+2. The finding records. A plan review or a testing review keeps them in the
+   spec folder, as `findings/<review>/<round>.json`. A code review group keeps
+   them in `findings.json` beside each run's reports, under
+   `$XDG_STATE_HOME/wfctl-private/<project>/<branch>/reviews/<group>/runs/`,
+   or `~/.local/state/wfctl-private/` when `XDG_STATE_HOME` isn't set. Look in
+   both places and cite what you find. If neither has a record, go on without
+   them.
 3. The commits and the review reports.
 
 Missing or incomplete history is unknown, not zero. If you can't recover it,
