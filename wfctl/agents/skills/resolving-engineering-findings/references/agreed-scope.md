@@ -66,7 +66,8 @@ Record an editorial edit yourself and continue. The check prints the id:
 wfctl scope record editorial --issue-text <id> --reason "<what changed, and why no requirement did>"
 ```
 
-An editorial edit can't replace one the maintainer declined.
+An editorial edit can't replace a text the maintainer already decided, whether they
+amended, declined, or agreed to it.
 
 ## Ask about anything else
 
