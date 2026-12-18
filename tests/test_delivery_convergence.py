@@ -234,3 +234,15 @@ def test_step_four_points_to_the_count_across_the_delivery() -> None:
     step = _step(4)
     assert "When corrections have caused two material defects" in step
     assert "A count of one for each rule doesn't mean the count across the delivery is below two" in step
+
+
+def test_the_convergence_page_says_where_the_finding_records_are() -> None:
+    """C67's agent read that the finding records are a source for the count,
+    never looked for them, and traced the causes from the commits instead. The
+    page named the records but not where they are, and no command prints the
+    code review folder, so an agent couldn't tell missing records from
+    records it hadn't found."""
+    page = _prose(_CONVERGENCE)
+    assert "`findings/<review>/<round>.json`" in page
+    assert "`$XDG_STATE_HOME/wfctl-private/<project>/<branch>/reviews/<group>/runs/`" in page
+    assert "Look in both places and cite what you find" in page
