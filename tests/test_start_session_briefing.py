@@ -11,6 +11,7 @@ recorded in the feature's test plan.
 from __future__ import annotations
 
 import types
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -19,6 +20,8 @@ from tests.test_start_session_asks_conditionally import _SKILL, _item
 from wfctl.cli import app
 
 runner = CliRunner()
+
+_ARCH_ROOT = Path(__file__).resolve().parent.parent / "docs" / "architecture"
 
 
 def _steps_seven_and_eight() -> str:
@@ -52,10 +55,49 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     assert "(fill in)" not in step
 
 
-def test_step_seven_quotes_in_flight_word_for_word() -> None:
-    """C37. A request that was cut off has to reach the user as they asked it."""
+def test_step_seven_summarizes_in_flight_instead_of_copying_it() -> None:
+    """C1 of the second delivery, replacing C37. On 2026-12-16 the agent copied
+    eight In Flight entries, 447 words, into one briefing, because step 7 said to
+    quote them. The summary still has to carry what the entries bind."""
     step = " ".join(_step_seven().split())
-    assert "In Flight has entries, quote them word for word" in step
+    assert "Summarize In Flight, keeping its decisions, limits, and questions" in step
+    assert "word for word" not in step
+    assert "quote" not in step.lower()
+
+
+def test_an_open_question_is_asked_once_on_every_route() -> None:
+    """C3. The same question reached the user three times on 2026-12-16: quoted
+    as the first action, inside the copied entries, and as the closing question.
+    Each route that quotes a first action has to say where a question goes
+    instead, found in its own item so a rule can't drift to another route."""
+    assert "End on an open question, once" in " ".join(_step_seven().split())
+    for opening in ("**From the handoff**", "**Check the handoff**"):
+        assert "Quote its first action" in _item(opening)
+        assert "unless it's an open question" in _item(opening), opening
+    asking = _item("Before you ask")
+    assert "End the briefing on it, `waiting for a reply` too" in asking
+    assert asking.index("wfctl ask --from <file>") < asking.index("End the briefing on it")
+
+
+def test_the_rationale_gives_the_reason_for_the_summary() -> None:
+    """C4. The reference is where a maintainer reads why step 7 says what it
+    says, and it still argued for quoting In Flight word for word."""
+    rationale = " ".join((_SKILL.parent / "references" / "rationale.md").read_text().split())
+    assert "In Flight is quoted word for word" not in rationale
+    assert "**In Flight is summarized, not copied.**" in rationale
+    assert "2026-12-16" in rationale
+
+
+def test_the_record_no_longer_asks_for_in_flight_word_for_word() -> None:
+    """C5. The record is the third copy of the rule, and a skill that summarizes
+    beside a record that says quote leaves the next reader two answers."""
+    record = (_ARCH_ROOT / "session-briefing-covers-notices.md").read_text()
+    decision = record[record.index("## Decision"):record.index("## Boundary")]
+    item_two = decision[decision.index("\n2. "):decision.index("\n3. ")]
+    assert "word for word" not in item_two
+    assert "in its own words" in item_two
+    log = [line for line in record.splitlines() if line.startswith("- 20")]
+    assert log[-1].split()[2] == "amended"
 
 
 def test_steps_seven_and_eight_are_shorter_than_they_were() -> None:

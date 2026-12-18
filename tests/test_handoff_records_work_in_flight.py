@@ -134,9 +134,11 @@ def test_step_8_takes_its_quote_from_the_next_action_section_alone() -> None:
 
 def test_start_session_reports_what_was_in_flight() -> None:
     """A section written and never read is the same loss one level along: the user
-    re-asks their question because the session that could see it said nothing."""
-    step_7 = _step(START_SESSION, 7)
-    assert "In Flight has entries, quote them word for word" in step_7
+    re-asks their question because the session that could see it said nothing.
+    Since #434's second delivery it says so as a summary, since a copy of every
+    entry buried the one that needed the user."""
+    step_7 = " ".join(_step(START_SESSION, 7).split())
+    assert "Summarize In Flight, keeping its decisions, limits, and questions" in step_7
 
 
 def test_the_placeholder_reaches_the_briefing_as_a_notice_not_as_a_request() -> None:

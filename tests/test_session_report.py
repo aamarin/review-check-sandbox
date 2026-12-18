@@ -814,7 +814,7 @@ _UNREAD = {
     (dict(stale_since=lambda: _STOP), "stale-handoff",
      f"the handoff hasn't changed since the last stop at {_STOP}"),
     (dict(handoff=lambda: _handoff("- asked: run the review?\n- waiting on a push")), "in-flight",
-     "In Flight has 2 entries from the last session, quoted in the handoff below"),
+     "In Flight has 2 entries from the last session, in the handoff below"),
     (dict(handoff=lambda: _handoff("- (fill in)")), "in-flight-unfilled",
      "the last handoff left In Flight unfilled"),
     *[(dict(answers={read: (None, "timeout")}), "tracker",
