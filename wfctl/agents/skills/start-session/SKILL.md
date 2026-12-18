@@ -91,14 +91,14 @@ session, so leave it unopened unless you are changing this skill.
    the issue yourself.
 
 7. **Brief the user in a few plain sentences.** Send it as its own message,
-   before step 8 starts any work. Name the issue, where the work stands, what
-   changed, and the next action and why. Include every line under `Notices`, and
-   everything `wfctl start` or `doctor --session` printed that wasn't a ✓. Leave
-   out facts in their ordinary state, such as current skills, and write no table
-   or heading. Summarize In Flight, keeping its decisions, limits, and
-   questions. Asked for more, explain the open work with its limits, gaps, and
-   risks. Asked for everything, give the whole handoff. End on an open question,
-   once.
+   before step 8 starts any work. Name the issue, where it stands, what
+   changed, what's next, and what needs the user now, with your
+   recommendation. Summarize In Flight. Keep every notice and every warning
+   that needs action, grouping related ones. Leave out what needs no action,
+   such as current skills, an expected `ℹ`, or how work is done, and write no
+   table or heading. Asked for more, add what the briefing left out, such as
+   limits, risks, and what's needed later. Asked for everything, give the
+   whole handoff. End on an open question, once.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the
    `Handoff` heading, never one inside the handoff:

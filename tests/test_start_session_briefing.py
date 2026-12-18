@@ -47,7 +47,6 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     `doctor` printed that wasn't a ✓, as step 7 said to: an optional upgrade,
     an expected duplicate-folder notice, and drift that needed no action. A
     warning stays in when it needs action, and related ones are grouped."""
-    assert "wasn't a ✓" not in " ".join(raw.split())
     raw = _step_seven()
     step = " ".join(raw.split())
 
@@ -57,6 +56,7 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
         assert part in step
     assert "Keep every notice and every warning that needs action, grouping related ones" in step
     assert "Leave out what needs no action" in step
+    assert "wasn't a ✓" not in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
     assert "(fill in)" not in step
 

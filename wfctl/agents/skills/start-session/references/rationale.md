@@ -167,15 +167,21 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    **`doctor`'s lines are separate,** because it's a separate command. What it
    exited with doesn't matter: a run with every layer ✓ and exit 0 can still tell
    the user to set `WFCTL_AGENT`. A silent refresh is how a mirror goes stale
-   again with nobody noticing it had been wrong.
+   again with nobody noticing it had been wrong. Only a line that needs action
+   goes in the briefing, though. Step 7 used to ask for every line that wasn't a
+   ✓, and on 2026-12-18 this branch's own session start briefed an optional
+   upgrade, an expected duplicate-folder notice, and drift that needed nothing
+   from the user, ahead of the decision that did.
 
    **In Flight is summarized, not copied.** A session picked up partway through a
    request has to hand the request back, and reading it without saying it leaves
    the user asking again. Step 7 used to say to quote In Flight word for word. On
    2026-12-16, that put eight entries, 447 words, into one briefing, and the one
    question that needed the user was lost among them. The agent still reads every
-   entry, and the summary keeps each decision, limit, and open question they
-   record.
+   entry. The summary keeps each decision and open question, and says what
+   needs the user now. Limits on the agent, such as a byte cap or a review
+   panel's size, wait for a request for more, since the same 2026-12-18 start
+   put both in the briefing although no decision depended on them.
 
    **More detail when asked, and all of it when asked for all of it.** The
    briefing is the shortest version, so the user needs a way to get more. In
@@ -183,8 +189,9 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    flight?" and got a shorter summary than the briefing, with both limits on
    the agent and a risk left out. The reply also ended on the approval question
    again, because `asking-the-user.md` said to restate the decision after giving
-   detail. Now a request for more covers the open work with its limits, gaps,
-   and risks, and a request for everything gets the whole handoff. Neither one
+   detail. Now a request for more adds what the briefing left out, such as
+   limits, risks, and what's needed later, and a request for everything gets
+   the whole handoff. Neither one
    repeats the question. Every briefing in those walkthroughs also said the
    skills were current, so step 7 names that as an ordinary fact to leave out.
 
