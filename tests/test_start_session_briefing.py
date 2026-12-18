@@ -46,15 +46,20 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     The second delivery's own session start, 2026-12-18, briefed every line
     `doctor` printed that wasn't a ✓, as step 7 said to: an optional upgrade,
     an expected duplicate-folder notice, and drift that needed no action. A
-    warning stays in when it needs action, and related ones are grouped."""
+    warning stays in when it needs action, and related ones are grouped.
+
+    The rerun of the #1207 scenario then said the paid runs were the only
+    thing waiting on the user, and held a second approval, saving the files,
+    with no question. A shorter briefing still names every decision needed
+    now."""
     raw = _step_seven()
     step = " ".join(raw.split())
 
     assert "a few plain sentences" in step
-    for part in ("the issue", "where it stands", "what's next", "what needs the user now",
+    for part in ("the issue", "where it stands", "what's next", "every decision needed now",
                  "with your recommendation"):
         assert part in step
-    assert "Keep every notice and every warning that needs action, grouping related ones" in step
+    assert "Keep every notice, blocker, and material risk, grouping related ones" in step
     assert "Leave out what needs no action" in step
     assert "wasn't a ✓" not in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
@@ -80,7 +85,9 @@ def test_an_open_question_is_asked_once_on_every_route() -> None:
     as the first action, inside the copied entries, and as the closing question.
     Each route that quotes a first action has to say where a question goes
     instead, found in its own item so a rule can't drift to another route."""
-    assert "End on an open question, once" in " ".join(_step_seven().split())
+    # "each", since one question per briefing hid a second approval in the
+    # 2026-12-18 rerun.
+    assert "End on each open question, once" in " ".join(_step_seven().split())
     for opening in ("**From the handoff**", "**Check the handoff**"):
         assert "Quote its first action" in _item(opening)
         assert "unless it's an open question" in _item(opening), opening
@@ -99,7 +106,7 @@ def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it
     step = " ".join(_step_seven().split())
     more = step[step.index("Asked for more"):]
     more = more.split("Asked for everything")[0]
-    assert all(word in more for word in ("left out", "limits", "risks", "what's needed later"))
+    assert all(word in more for word in ("left out", "limits", "dependencies", "later decisions"))
     assert "Asked for everything, give the whole handoff" in step
 
 
