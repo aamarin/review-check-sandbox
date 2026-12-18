@@ -79,6 +79,45 @@ def test_an_open_question_is_asked_once_on_every_route() -> None:
     assert asking.index("wfctl ask --from <file>") < asking.index("End the briefing on it")
 
 
+def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it_all() -> None:
+    """C14. In the 2026-12-18 walkthrough, the user asked "what's in flight?" and
+    got a shorter summary than the briefing, with both limits and a risk left
+    out. The summary is the default, so step 7 has to say what a request for
+    more gets, and that asking for everything gets the whole handoff."""
+    step = " ".join(_step_seven().split())
+    more = step[step.index("Asked for more"):]
+    assert all(word in more.split("Asked for everything")[0] for word in ("limits", "gaps", "risks"))
+    assert "Asked for everything, give the whole handoff" in step
+
+
+def test_a_request_for_detail_neither_answers_the_question_nor_repeats_it() -> None:
+    """C15. In the same walkthrough, the reply to "what's in flight?" ended on
+    the approval question again. A request for detail is neither an answer nor
+    a reason to ask again, and step 7 says so beside the rule to ask once."""
+    step = " ".join(_step_seven().split())
+    assert "A request for detail neither answers it nor asks it again" in step
+    assert step.index("End on an open question, once") < step.index("A request for detail")
+
+
+def test_step_seven_names_routine_facts_to_leave_out() -> None:
+    """C16. In the 2026-12-18 walkthroughs, every briefing said the skills were
+    current and the repository had no records, and two used bold headings,
+    although step 7 already said to leave out facts in their ordinary state. An
+    example of an ordinary fact shows what that sentence means."""
+    step = " ".join(_step_seven().split())
+    assert "what changed" in step
+    assert "such as current skills" in step
+    assert "write no table or heading" in step
+
+
+def test_the_rationale_gives_the_reason_for_the_detail_on_request() -> None:
+    """C17. The rationale is where a maintainer reads why step 7 says what it
+    says, so the 2026-12-18 walkthrough's two failures are recorded there."""
+    rationale = " ".join((_SKILL.parent / "references" / "rationale.md").read_text().split())
+    assert "**More detail when asked, and all of it when asked for all of it.**" in rationale
+    assert "2026-12-18" in rationale
+
+
 def test_the_rationale_gives_the_reason_for_the_summary() -> None:
     """C4. The reference is where a maintainer reads why step 7 says what it
     says, and it still argued for quoting In Flight word for word."""
