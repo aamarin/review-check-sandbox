@@ -1128,10 +1128,13 @@ that's already saved stays as it is.
 
 The file holds the issue word for word, and `wfctl store specs` pushes it with the
 rest of the spec. If more people can read your spec store than your issues, check
-the issue for private details before you save it. To remove a credential that was
-saved, take it out of the issue and record the edit as `amended`, since
-`editorial` keeps the old copy. Replace the credential too, because the spec
-store's history still has it.
+the issue for private details before you save it. `scope record` also copies the
+issue, into `judged-scope.md`, so check each edit before you record it.
+
+To remove a credential that was saved, take it out of the issue and record the edit
+as `amended`, since `editorial` keeps the old copy. If the issue matches the agreed
+scope again, delete `judged-scope.md` instead, since there's no change to record.
+Replace the credential too, because the spec store's history still has it.
 
 `scope check` compares the live issue with that file and writes nothing. If the
 issue changed, it prints the lines added and removed, and the id of the new
