@@ -786,6 +786,38 @@ def test_an_outcome_can_be_recorded_without_the_last_judged_text(edited: Branch)
     assert edited.saved().get(_scope.JUDGED) == LIVE.encode()
 
 
+@pytest.mark.parametrize("cleaned", [ISSUE, LIVE])
+def test_deleting_the_judged_text_removes_private_data_and_keeps_the_scope(
+    edited: Branch, cleaned: str,
+) -> None:
+    """The settling page's removal steps, when only `judged-scope.md` holds the
+    data. An amendment would either refuse or take in the declined criterion."""
+    assert record(edited, "declined").exit_code == 0
+    leaked = LIVE + "\ntoken: hunter2\n"
+    edited.issue(leaked)
+    assert record(edited, "editorial", leaked).exit_code == 0
+    edited.issue(cleaned)
+    (edited.folder / _scope.JUDGED).unlink()
+
+    assert edited.run("check")[0] == 0
+    assert not any(b"hunter2" in text for text in edited.saved().values())
+    assert edited.saved()[_scope.AGREED] == ISSUE.encode()
+
+
+def test_an_amendment_removes_private_data_from_the_agreed_text(branch: Branch) -> None:
+    """The last removal step. The agreed text holds the data, so the cleaned
+    issue always differs from it and the amendment is never refused."""
+    leaked = ISSUE + "\ntoken: hunter2\n"
+    branch.issue(leaked)
+    assert branch.run("save")[0] == 0
+    branch.issue(ISSUE)
+    (branch.folder / _scope.JUDGED).unlink()
+
+    assert record(branch, "amended", ISSUE).exit_code == 0
+    assert not any(b"hunter2" in text for text in branch.saved().values())
+    assert branch.run("check")[0] == 0
+
+
 @pytest.mark.parametrize("how", ["timeout", "failed", "none"])
 @pytest.mark.parametrize("outcome", ["editorial", "amended", "declined"])
 def test_an_outcome_for_an_unread_issue_writes_nothing(

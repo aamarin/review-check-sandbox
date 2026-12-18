@@ -161,14 +161,24 @@ def test_recording_a_decision_looks_at_the_issue_first_too() -> None:
 
 
 @pytest.mark.parametrize("text", ["settling page", "docs/reference.md"])
-def test_private_data_can_be_removed_when_the_issue_matches_again(text: str) -> None:
-    """Taking the data out can bring back the agreed text. `record amended` then
-    refuses, since nothing changed, and `judged-scope.md` keeps the data."""
+def test_private_data_is_removed_from_the_file_that_holds_it(text: str) -> None:
+    """Choosing by the issue's state failed twice. `record amended` refuses once
+    the issue matches again, and after a decline it takes the declined
+    requirement into the scope. `tests/test_scope.py` runs these steps."""
     if text == "settling page":
         prose = _prose(_text(f"skills/resolving-engineering-findings/{_SETTLING}"))
     else:
         prose = _prose((Path(__file__).parent.parent / text).read_text())
-    assert "If the issue matches the agreed scope again, delete `judged-scope.md`" in prose
+    assert "Delete `judged-scope.md`" in prose
+    assert "Only if `agreed-scope.md` also holds" in prose
+    assert prose.index("Delete `judged-scope.md`") < prose.index("Only if `agreed-scope.md`")
+
+
+def test_the_page_says_every_decided_text_stays_with_the_maintainer() -> None:
+    """`scope record editorial` refuses a text the maintainer amended or agreed
+    to as well as one they declined, and the page named only the last."""
+    page = _prose(_text(f"skills/resolving-engineering-findings/{_SETTLING}"))
+    assert "An editorial edit can't replace a text the maintainer already decided" in page
 
 
 @pytest.mark.parametrize("path", [_TEST_PLANNING, "skills/pre-open/SKILL.md"])
