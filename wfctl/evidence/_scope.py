@@ -572,15 +572,20 @@ def record_scope(
         return _refused(NOTHING_CHANGED, f"issue #{issue} matches the agreed scope")
     if found.state == "unknown" and outcome != "amended":
         return _refused(SCOPE_MISMATCHED, found.detail, found.decide)
-    if outcome == "editorial" and found.row is not None and found.state == "settled" and (
-        found.row.outcome == "declined"
-    ):
-        return _refused(
-            ALREADY_DECLINED, f"the maintainer declined this text on {found.row.date}",
-            "only the maintainer can change that, as amended",
-        )
-
     folder, _, _ = _issue_of(repo_root, branch)
+    if outcome == "editorial":
+        # `found.row` covers only the rows since the last amendment, and the
+        # maintainer's decision about a text holds after one too.
+        record = _record(folder)
+        rows = record.rows if record is not None else ()
+        last = next((row for row in reversed(rows) if row.text_id == found.text_id), None)
+        if last is not None and last.by != _AGENT:
+            return _refused(
+                ALREADY_DECLINED,
+                f"the maintainer recorded this text as {last.outcome} on {last.date}",
+                "only the maintainer can decide it again, as amended or declined",
+            )
+
     row = Row(
         _today(), found.text_id, outcome, by or _AGENT, where or "session", reason,
     )
