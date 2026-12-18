@@ -69,9 +69,11 @@ names it, and then this step. `wfctl status` names each one in turn.
 ## 4. Leave each problem that needs a person
 
 You can settle one problem here yourself. `agreed scope not recorded` means the
-branch never saved the issue's text, so run `wfctl scope save`, and then run
-`wfctl pre-open` again. If the save refuses, the maintainer decides, so leave
-the problem for them. For `agreed scope not checked`, do what
+branch never saved the issue's text. Read "Before you save the issue's text" in
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md`, run
+`wfctl scope save`, and then run `wfctl pre-open` again. If the save refuses, the
+maintainer decides, so leave the problem for them. For `agreed scope not
+checked`, do what
 `.agents/skills/resolving-engineering-findings/references/agreed-scope.md` says
 for the state the lines name.
 
