@@ -382,6 +382,17 @@ def coverage_report(repo_root: Path, branch: str) -> list[str]:
     return [] if issue is None else coverage_lines(coverage(folder))
 
 
+def acceptance_coverage(
+    session: "GitSession", branch: str, head: str, trunk: str,
+) -> list["Problem"]:
+    """The pre-open `acceptance-coverage` check, on the spec folder the scope
+    check reads."""
+    from wfctl.evidence._coverage import coverage, coverage_problems
+
+    folder, issue, _ = _issue_of(session.root, branch)
+    return [] if issue is None else coverage_problems(coverage(folder))
+
+
 def agreed_scope(
     session: "GitSession", branch: str, head: str, trunk: str,
 ) -> list["Problem"]:

@@ -207,7 +207,7 @@ def test_a_proposed_record_under_auto_approve_goes_in_the_pr_body(branch: Repos)
     assert result is not None
     assert result["checks"] == [
         "record-contradiction", "record-unlogged-edit", "record-unaccepted",
-        "import-rules", "import-approval", "agreed-scope",
+        "import-rules", "import-approval", "agreed-scope", "acceptance-coverage",
     ]
     assert result["sha"] == _head(branch)
     assert [p["subject"] for p in result["problems"]] == ["owns-a-thing"]
@@ -904,7 +904,7 @@ def test_a_trunk_with_no_import_check_finds_nothing_and_records_both_checks(
     assert _pre_open() == (0, f"✓ pre-open: nothing found at {_head(branch)[:7]}, recorded\n")
     result = load_result(_state(branch))
     assert result is not None
-    assert result["checks"][-3:-1] == list(_IMPORT_CHECKS)
+    assert [c for c in result["checks"] if c in _IMPORT_CHECKS] == list(_IMPORT_CHECKS)
 
 
 def test_a_record_and_a_widening_share_one_trailer(trunk_check: Repos) -> None:
@@ -1213,6 +1213,9 @@ def test_check_body_asks_the_pr_body_to_name_a_waiting_criterion(
 ) -> None:
     """C24. Under auto-approve the PR body is where the maintainer learns that a
     criterion waits on them."""
+    (branch.feature / ".wf-skills-manifest.json").write_text('{"tracker": "github"}')
+    with (branch.main / ".git" / "info" / "exclude").open("a") as exclude:
+        exclude.write(".wf-skills-manifest.json\n")
     folder = branch.tmp / "specs" / "604-x"
     folder.mkdir(parents=True, exist_ok=True)
     text = test_coverage.SCOPE

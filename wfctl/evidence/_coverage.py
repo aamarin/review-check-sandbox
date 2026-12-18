@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from wfctl.evidence._plan_tables import plan_table
+
+if TYPE_CHECKING:
+    from wfctl.evidence._pre_open import Problem
 
 CHECK = "acceptance-coverage"
 
@@ -204,3 +207,27 @@ def coverage_lines(result: Coverage) -> list[str]:
             f"✓ {CHECK}: {total} of {total} agreed criteria {has} an obligation in the test plan"
         )
     return lines
+
+
+def coverage_problems(result: Coverage) -> list["Problem"]:
+    """The pre-open view of the same result. A criterion only the maintainer can
+    settle is a `person` problem, so `check-body` asks the PR body to name it."""
+    from wfctl.evidence._pre_open import Problem
+
+    def problem(kind: Literal["fix", "person"], subject: str, lines: list[str]) -> Problem:
+        return Problem(CHECK, kind, subject, tuple(lines))
+
+    if result.state == "no-plan":
+        return [problem("fix", "no test plan", coverage_lines(result))]
+    if result.state == "earlier-scope":
+        return [problem("fix", "test plan predates the agreed scope", coverage_lines(result))]
+    found = [
+        problem("fix", f"{obligation} names AC{number}", [_unknown_line(result, obligation, number)])
+        for obligation, number in result.unknown
+    ]
+    for c in result.criteria:
+        if c.waiting:
+            found.append(problem("person", f"AC{c.number} waits on the maintainer", _waiting_block(c)))
+        elif not c.covered:
+            found.append(problem("fix", f"AC{c.number} has no obligation", _uncovered_block(c)))
+    return found
