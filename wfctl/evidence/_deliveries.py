@@ -535,7 +535,10 @@ def _note(repo_root: Path, issue: Issue, delivery: Delivery) -> None:
     """Write the authorization just given to `delivery` on HEAD's note.
 
     It runs before the rounds are saved, so the notes on origin never miss an
-    authorization the state folder holds.
+    authorization the state folder holds. No wfctl check reads these lines
+    since the agent's sign-off was removed. They keep each issue's delivery
+    history on origin for a later check that counts rounds
+    (`delivery-rounds-limit-agent-sign-off`).
     """
     from wfctl import _review, _review_notes
 

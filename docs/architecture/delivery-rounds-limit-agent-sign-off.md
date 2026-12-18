@@ -36,8 +36,11 @@ rounds, the maintainer adds rounds, opens a delivery, or signs off
 (`maintainer-signs-unreviewed-commits.md`). Previously, the agent could sign off
 only if its own branch ran every round it counted.
 
-Each review note wfctl sends to `origin` also names its delivery, so the
-`review` check on GitHub counts the same rounds as the local check.
+Each review note wfctl sends to `origin` still names its delivery and each
+authorization. The `review` check on GitHub no longer reads those lines, since
+it counted rounds only to decide the agent's sign-off. wfctl keeps writing them,
+so the notes on `origin` hold each issue's delivery history if a later check
+needs to count rounds.
 `review-round-window.md` says what a new delivery, added rounds, and a sign-off
 each allow.
 
@@ -167,10 +170,13 @@ The maintainer decides when an issue gets another delivery. wfctl can't work
 that out from a merged PR, because a merge doesn't show whether the next branch
 is planned work or a follow-up fix.
 
-The `review` job decides whether the rounds it finds on GitHub support the
-agent's sign-off. The local machine shouldn't settle this alone, since the agent
-can edit the state folder. The job can't read that folder, so wfctl writes the
-delivery into the review notes, which the job already trusts.
+Previously, the `review` job decided whether the rounds it found on GitHub
+supported the agent's sign-off, because the agent can edit the state folder and
+the job can't read it. With
+that sign-off removed, the job reads no rounds, and the state folder alone holds
+the count `review start` enforces. If an agent edits the folder, it can get more
+review rounds, but no round accepts a commit. The `review` check still fails
+until every group reviews the head or the maintainer signs off.
 
 The maintainer also decides what this control has to catch and what it accepts,
 by accepting this record.
@@ -245,3 +251,4 @@ by accepting this record.
 - 2026-12-15  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
 - 2026-12-18  amended     — #1232: the agent no longer signs off on unreviewed commits, so the paragraph and the two consequences about when it can are replaced by a pointer to `maintainer-signs-unreviewed-commits`. E6, E11, and E13 are still caught, since the command they name no longer exists and the `review` check ignores the agent's note.
 - 2026-12-18  accepted    — confirmed with --yes at a terminal · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
+- 2026-12-18  amended     — #1232: the `review` check no longer counts rounds, so the paragraph on review notes and the `review` job's part in Owns truth now say the notes keep the delivery history and no check reads it.
