@@ -91,12 +91,14 @@ session, so leave it unopened unless you are changing this skill.
    the issue yourself.
 
 7. **Brief the user in a few plain sentences.** Send it as its own message,
-   before step 8 starts any work. Name the issue, where the work stands, and
-   the next action and why. Include every line under `Notices`, and everything
-   `wfctl start` or `doctor --session` printed that wasn't a ✓, with what you
-   refreshed. Leave out facts in their ordinary state, and write no table.
-   Summarize In Flight, keeping its decisions, limits, and questions. End on an
-   open question, once.
+   before step 8 starts any work. Name the issue, where the work stands, what
+   changed, and the next action and why. Include every line under `Notices`, and
+   everything `wfctl start` or `doctor --session` printed that wasn't a ✓. Leave
+   out facts in their ordinary state, such as current skills, and write no table
+   or heading. Summarize In Flight, keeping its decisions, limits, and
+   questions. Asked for more, explain the open work with its limits, gaps, and
+   risks. Asked for everything, give the whole handoff. End on an open question,
+   once.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the
    `Handoff` heading, never one inside the handoff:
@@ -132,10 +134,9 @@ session, so leave it unopened unless you are changing this skill.
       that matters, ask. A commit or an entry that puts the action in doubt
       counts, even when it isn't done. A hook's nudge and the user's silence
       aren't answers.
-   6. Sync a branch that's behind or diverged only for a reason: something
-      upstream the work needs, a merge conflict, or a change that invalidates
-      the work or its checks. A rebase, a pull, or any other git operation still
-      needs its usual approval.
+   6. Sync a branch that's behind or diverged only for a reason: upstream work it
+      needs, a merge conflict, or a change that invalidates it or its checks. A
+      rebase, a pull, or any other git operation still needs its usual approval.
 
    On every route:
 
@@ -146,7 +147,6 @@ session, so leave it unopened unless you are changing this skill.
      state-dir` prints.
    - Before you ask, read `references/asking-the-user.md`, write the question
      with your file tool, never the shell, and run `wfctl ask --from <file>`.
-     End the briefing on it, `waiting for a reply` too.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted, run `wfctl status --session` again before
@@ -158,7 +158,6 @@ session, so leave it unopened unless you are changing this skill.
      --session` again.
    - On an issue branch whose pipeline block prints `(no spec dir found)`,
      answer step 1 of `.agents/skills/design-passes` before the first action,
-     even when the handoff names a route. A yes goes to `/speckit.brainstorm`. A
-     no is recorded with `wfctl spec none --reason "…"`, then `design-passes`.
-     Under `auto_approve` answer it alone. Attended, brief the answer and
-     its question and go on unless the user objects.
+     even when the handoff names a route. A yes goes to `/speckit.brainstorm`,
+     and a no to `wfctl spec none --reason "…"`, then `design-passes`. Answer
+     it yourself and go on, briefing it when attended.

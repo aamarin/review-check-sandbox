@@ -177,6 +177,17 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    entry, and the summary keeps each decision, limit, and open question they
    record.
 
+   **More detail when asked, and all of it when asked for all of it.** The
+   briefing is the shortest version, so the user needs a way to get more. In
+   the 2026-12-18 walkthrough of the #1207 scenario, the user asked "what's in
+   flight?" and got a shorter summary than the briefing, with both limits on
+   the agent and a risk left out. The reply also ended on the approval question
+   again, because `asking-the-user.md` said to restate the decision after giving
+   detail. Now a request for more covers the open work with its limits, gaps,
+   and risks, and a request for everything gets the whole handoff. Neither one
+   repeats the question. Every briefing in those walkthroughs also said the
+   skills were current, so step 7 names that as an ordinary fact to leave out.
+
 8. **Answer the question, or ask it.**
 
    **wfctl picks the route, and the agent follows it.** Step 8 used to hold a
