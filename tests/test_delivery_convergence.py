@@ -224,3 +224,13 @@ def test_the_reassessment_page_opens_for_both_ways_in() -> None:
     opening = " ".join(text[: text.index("\n## ")].split())
     assert "If the count is below two, answer only" in opening
     assert "Don't write the five answers or add a `Reassessed` trailer" in opening
+
+
+def test_step_four_points_to_the_count_across_the_delivery() -> None:
+    """C64's agent counted one correction for each of four rules and fixed
+    them all, although two of its findings came from earlier corrections.
+    Step 4 named only the count for one rule, and the delivery-wide count
+    lived only in the reference page, which it never opened."""
+    step = _step(4)
+    assert "When corrections have caused two material defects" in step
+    assert "A count of one for each rule doesn't mean the count across the delivery is below two" in step
