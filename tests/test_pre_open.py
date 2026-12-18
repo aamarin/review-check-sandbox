@@ -1068,7 +1068,22 @@ def test_a_change_nobody_settled_is_a_problem_to_fix(scoped: test_scope.Branch) 
     scoped.issue(test_scope.LIVE)
     problem = scope_problem(scoped)
     assert problem[:3] == ("agreed-scope", "fix", "agreed scope changed")
-    assert "    + - [ ] The bundle is encrypted" in problem.lines
+    assert any("wfctl scope check" in line for line in problem.lines)
+
+
+def test_the_recorded_scope_problem_holds_no_text_from_the_issue(
+    scoped: test_scope.Branch,
+) -> None:
+    """`pre-open.json` is in the state folder, which `wfctl store state` pushes.
+    The changed lines can hold a credential that nobody has looked at yet."""
+    agree(scoped)
+    scoped.issue(test_scope.LIVE)
+    scoped.run("record", "declined", "--issue-text", test_scope.blob(test_scope.LIVE),
+               *test_scope.DECISION)
+    scoped.issue(test_scope.LIVE + "token: hunter2\n")
+    written = "\n".join(scope_problem(scoped).lines)
+    assert "hunter2" not in written
+    assert "encrypted" not in written
 
 
 def test_a_scope_that_was_not_compared_waits_for_a_person(

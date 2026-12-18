@@ -25,6 +25,9 @@ _GRANTS = (
     "Bash(wfctl scope save*)",
     "Bash(wfctl scope record*)",
     "Bash(wfctl ask*)",
+    # The settling page has the agent read the whole issue before it saves one.
+    "Bash(wfctl issue view*)",
+    "Bash(wfctl issue content*)",
 )
 
 _CORE = "skills/resolving-engineering-findings/SKILL.md"
@@ -84,7 +87,33 @@ def test_clarify_records_an_answer_that_changes_a_requirement() -> None:
         "as a scope amendment (using `wfctl scope record amended`)."
     ) in text
     assert "The issue has to hold the change first" in text
-    assert _SETTLING_PATH in text
+    # An amendment takes in the whole issue, so the page's checks come first.
+    assert "Before you record it, follow `" + _SETTLING_PATH in text
+
+
+def test_design_passes_settles_a_branch_with_no_saved_scope() -> None:
+    """It left the save to step 4, which skips `/test-planning` when the plan is
+    already reviewed, so the branch reached its code with nothing saved."""
+    text = _prose(_text("skills/design-passes/SKILL.md"))
+    assert "when no scope is recorded" in text
+    assert "which saves it" not in text
+
+
+def test_a_revise_run_may_write_the_scope_files() -> None:
+    """The findings skill it reads can save or record a scope, and the list of
+    what the run may write forbade it."""
+    text = _prose(_text("commands/plan-review.md"))
+    allowed = text.split("This run may write these, and nothing else:")[1].split("Reading an input")[0]
+    assert "`wfctl scope`" in allowed
+
+
+def test_the_page_ties_a_save_to_the_text_that_was_read() -> None:
+    """The id has to come before the read. Taken after it, the id could belong to
+    a text nobody looked at."""
+    page = _text(f"skills/resolving-engineering-findings/{_SETTLING}")
+    section = _prose(page.split("## Before you save the issue's text")[1].split("\n## ")[0])
+    assert "run `wfctl scope check` first" in section
+    assert "`wfctl scope save --issue-text <id>`" in section
 
 
 def test_asking_about_a_scope_change_uses_the_shared_rules() -> None:
@@ -101,6 +130,7 @@ def test_asking_about_a_scope_change_uses_the_shared_rules() -> None:
         *_CALLERS,
         _ORCHESTRATE,
         "commands/plan-review.md",
+        "commands/pre-open.md",
         "commands/speckit.orchestrate.md",
         "commands/test-planning.md",
         _CLARIFY,

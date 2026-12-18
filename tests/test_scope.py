@@ -176,12 +176,34 @@ def test_the_check_tells_a_match_a_change_and_a_settled_edit_apart(branch: Branc
 
 
 def test_nothing_saved_says_how_to_save_and_is_not_a_success(branch: Branch) -> None:
-    """C5."""
+    """C5. The id ties the save to this text, so an edit made while the agent
+    reads the issue isn't saved as agreed."""
+    code, out = branch.run("check")
+    assert code == 2
+    assert out.splitlines() == [
+        "⚠ scope: no agreed scope is recorded for this branch",
+        f"  run: wfctl scope save --issue-text {blob(ISSUE)}",
+    ]
+
+
+def test_nothing_saved_and_an_unread_issue_still_says_how_to_save(
+    branch: Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C5. With no text there's no id to print."""
+    branch.unread("failed", monkeypatch)
     code, out = branch.run("check")
     assert code == 2
     assert out.splitlines() == [
         "⚠ scope: no agreed scope is recorded for this branch", "  run: wfctl scope save",
     ]
+
+
+def test_the_check_writes_nothing(branch: Branch) -> None:
+    """The command says so, and it used to create the branch's state folder and
+    delete old session files before it compared anything."""
+    state = branch.root.parent / "state"
+    branch.run("check")
+    assert list(state.rglob("*")) == []
 
 
 @pytest.mark.parametrize("how", ["timeout", "failed", "unsupported", "bad-config", "none"])
@@ -249,6 +271,18 @@ def test_a_sub_feature_reads_its_parents_scope_and_issue(
 
     assert branch.run("check") == (0, "✓ scope: issue #42 matches the agreed scope\n")
     assert branch.asked.read_text().split() == ["42"]
+
+
+def test_a_branch_name_with_a_slash_still_names_its_issue(
+    branch: Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The key was read from the folder's last part, `part`, so the save wrote
+    nothing, exited 0, and the check was off for the whole branch."""
+    monkeypatch.setenv("WFCTL_BRANCH", "43-feature/part")
+
+    assert branch.run("save")[0] == 0
+    assert (branch.specs / "43-feature" / "part" / _scope.AGREED).exists()
+    assert branch.run("check") == (0, "✓ scope: issue #43 matches the agreed scope\n")
 
 
 @pytest.mark.parametrize("missing", [_scope.AGREED, _scope.CHANGES])
@@ -375,12 +409,32 @@ def test_issue_text_prints_inert(branch: Branch) -> None:
 SAVE_REFUSALS = {
     "plan-read-another-text", "plan-lists-a-scope", "record-damaged",
     "decision-incomplete", "decision-placeholder", "decided-by-agent",
+    "issue-text-changed",
 }
 
 
 def test_every_refusal_of_save_has_a_case() -> None:
     """C14."""
     assert set(_scope.SAVE_REFUSALS) == SAVE_REFUSALS
+
+
+@pytest.mark.parametrize("options", [[], DECISION], ids=["first", "decided"])
+def test_a_save_refuses_a_text_that_changed_since_it_was_read(
+    branch: Branch, options: list[str],
+) -> None:
+    """An edit between the agent's read and the save was saved as agreed, with a
+    requirement or a credential nobody had looked at."""
+    read = blob(ISSUE)
+    branch.issue(LIVE)
+    code, out = branch.run("save", "--issue-text", read, *options)
+    assert code == 1
+    assert "wfctl scope check" in out
+    assert branch.saved() == {}
+    direct = _scope.save_scope(branch.root, "42-keep-commits", issue_text=read)
+    assert (direct.exit_code, direct.refusal) == (1, "issue-text-changed")
+
+    assert branch.run("save", "--issue-text", blob(LIVE), *options)[0] == 0
+    assert (branch.folder / _scope.AGREED).read_text() == LIVE
 
 
 @pytest.mark.parametrize(("row", "name"), [
@@ -988,6 +1042,21 @@ def test_the_body_gives_the_reason_for_each_scope_decision(edited: Branch) -> No
     assert body_findings(edited, (
         "because\n\nencryption belongs\n  in its own issue, only a\nhyphen, "
         "the third one is\nwanted\n")) == []
+
+
+def test_the_body_gives_an_amendment_that_a_later_decision_replaced(edited: Branch) -> None:
+    """The amendment changed what the branch delivered until the next one, so the
+    reviewer hears about it even when its text is declined later."""
+    third = LIVE + "- [ ] Third\n"
+    record(edited, "amended", reason="encryption is wanted")
+    edited.issue(third)
+    record(edited, "amended", third, reason="so is the third one")
+    edited.issue(LIVE)
+    record(edited, "declined", reason="the third one stays")
+
+    found = "\n".join(body_findings(edited, "Nothing about it.\n"))
+    for reason in ("encryption is wanted", "so is the third one", "the third one stays"):
+        assert reason in found
 
 
 def test_a_first_save_is_in_the_body_only_when_the_maintainer_decided_it(branch: Branch) -> None:
