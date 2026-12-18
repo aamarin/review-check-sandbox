@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from tests import test_review_gate, test_scope
+from tests import test_coverage, test_review_gate, test_scope
 from tests.test_record_gate import governed_record, own_context_exception, record
 from tests.test_review_gate import Guard, Repos, git
 from tests.conftest import BRANCH_ID
@@ -1152,3 +1152,96 @@ def test_loading_pre_open_loads_no_tracker_and_no_difflib() -> None:
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+# --- acceptance coverage ---
+
+
+def coverage_problems_of(branch: test_scope.Branch) -> list[Problem]:
+    check = dict(CHECKS).get("acceptance-coverage")
+    if check is None:
+        return []
+    return check(SimpleNamespace(root=branch.root), "42-keep-commits", "HEAD", "main")
+
+
+@pytest.mark.parametrize("rows, inputs, expected", [
+    (test_coverage.covering(1, 3, 4, 5, 6), None, [("fix", "AC2 has no obligation")]),
+    (
+        [*test_coverage.covering(1, 2, 3, 4, 5, 6), test_coverage.row(9, "AC9")], None,
+        [("fix", "O9 names AC9")],
+    ),
+    (
+        test_coverage.covering(1), "| agreed-scope.md | " + "0" * 40 + " |",
+        [("fix", "test plan predates the agreed scope")],
+    ),
+    (None, None, [("fix", "no test plan")]),
+    (
+        [*test_coverage.covering(1, 2, 3, 5, 6), test_coverage.row(7, "AC4", "escalated")],
+        None, [("person", "AC4 waits on the maintainer")],
+    ),
+    (test_coverage.covering(1, 2, 3, 4, 5, 6), None, []),
+], ids=["uncovered", "unknown-number", "earlier-scope", "no-plan", "escalated", "covered"])
+def test_pre_open_reports_what_scope_check_prints(
+    scoped: test_scope.Branch, rows: list[str] | None, inputs: str | None,
+    expected: list[tuple[str, str]],
+) -> None:
+    """C10. The two views compute one fact, so each problem's lines are lines
+    the scope check prints."""
+    test_coverage.agree_to(scoped)
+    if rows is not None:
+        test_coverage.write_plan(scoped, rows, inputs=inputs)
+    assert "acceptance-coverage" in dict(CHECKS)
+
+    problems = coverage_problems_of(scoped)
+
+    assert [(p.kind, p.subject) for p in problems] == expected
+    printed = test_coverage.coverage(scoped)[1]
+    for problem in problems:
+        assert all(line in printed for line in problem.lines), (problem, printed)
+
+
+def test_pre_open_has_no_coverage_problem_without_a_saved_scope(
+    scoped: test_scope.Branch,
+) -> None:
+    """C27. The agreed-scope check already reports the missing scope."""
+    assert "acceptance-coverage" in dict(CHECKS)
+    assert coverage_problems_of(scoped) == []
+
+
+def test_check_body_asks_the_pr_body_to_name_a_waiting_criterion(
+    branch: Repos,
+) -> None:
+    """C24. Under auto-approve the PR body is where the maintainer learns that a
+    criterion waits on them."""
+    folder = branch.tmp / "specs" / "604-x"
+    folder.mkdir(parents=True, exist_ok=True)
+    text = test_coverage.SCOPE
+    (folder / "agreed-scope.md").write_text(text)
+    (folder / "test-plan.md").write_text(
+        "## Inputs\n\n| Input | Identity |\n| --- | --- |\n"
+        f"| agreed-scope.md | {test_scope.blob(text)} |\n\n## Obligations\n\n"
+        "| ID | Source | Expected outcome | Level | Disposition | Cases |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        + "\n".join([*test_coverage.covering(1, 2, 3, 5, 6),
+                     test_coverage.row(7, "AC4", "escalated")]) + "\n"
+    )
+    grant_auto_approve(_state(branch), True, BRANCH_ID)
+    _pre_open()
+    subject = "AC4 waits on the maintainer"
+
+    missing = f"⚠ pre-open: the body doesn't mention {subject}, which needs a person"
+    assert missing in _check_body(branch.tmp, "## Summary\n\nA change.\n")
+    assert missing not in _check_body(branch.tmp, f"## Summary\n\n{subject}.\n")
+
+
+def test_importing_the_pre_open_module_loads_no_check_module() -> None:
+    """C28. The worktree guard imports it before every shell command."""
+    code = (
+        "import sys, wfctl.evidence._pre_open\n"
+        "print(sorted(m for m in ('wfctl.evidence._coverage', 'wfctl.evidence._walkthrough', "
+        "'wfctl.evidence._scope', 'typer', 'rich') if m in sys.modules))"
+    )
+
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+
+    assert ran.stdout.strip() == "[]"
