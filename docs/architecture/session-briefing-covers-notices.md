@@ -22,7 +22,7 @@ briefing includes every one of them:
    tasks", or still holds the template's placeholder. The agent reads every
    entry and says in its own words what they need from the user now, keeping
    each decision and open question they record. It gives the rest, such as
-   limits and risks, when the user asks.
+   limits and dependencies, when the user asks.
 3. Another conversation holds the branch, no conversation holds it, or wfctl
    can't tell which conversation this is.
 4. A tracker read for the issue, its parent, or its PR has no answer, such as
@@ -129,4 +129,4 @@ template, which is what any text wfctl renders would become.
 
 - 2026-12-14  proposed    — #434 level 2: the agent writes the briefing in plain words, and wfctl decides which facts it has to include
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
-- 2026-12-18  amended     — #434 second delivery: item 2 no longer asks for In Flight word for word, since the maintainer confirmed on 2026-12-16 that the briefing summarizes the handoff and asks an open question once, and on 2026-12-18 that limits and risks wait for a request for more
+- 2026-12-18  amended     — #434 second delivery: item 2 no longer asks for In Flight word for word, since the maintainer confirmed on 2026-12-16 that the briefing summarizes the handoff and asks an open question once, and on 2026-12-18 that limits and dependencies wait for a request for more

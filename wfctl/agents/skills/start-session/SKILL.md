@@ -92,13 +92,13 @@ session, so leave it unopened unless you are changing this skill.
 
 7. **Brief the user in a few plain sentences.** Send it as its own message,
    before step 8 starts any work. Name the issue, where it stands, what
-   changed, what's next, and what needs the user now, with your
-   recommendation. Summarize In Flight. Keep every notice and every warning
-   that needs action, grouping related ones. Leave out what needs no action,
-   such as current skills, an expected `ℹ`, or how work is done, and write no
-   table or heading. Asked for more, add what the briefing left out, such as
-   limits, risks, and what's needed later. Asked for everything, give the
-   whole handoff. End on an open question, once.
+   changed, what's next, and every decision needed now, with your
+   recommendation. Summarize In Flight. Keep every notice, blocker, and
+   material risk, grouping related ones. Leave out what needs no action, such
+   as current skills, an expected `ℹ`, or how work is done, and write no table
+   or heading. Asked for more, add what the briefing left out, such as limits,
+   dependencies, and later decisions. Asked for everything, give the whole handoff. End on
+   each open question, once.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the
    `Handoff` heading, never one inside the handoff:
