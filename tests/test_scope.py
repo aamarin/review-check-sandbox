@@ -1108,3 +1108,14 @@ def test_a_judged_text_that_cannot_be_read_only_shortens_the_difference(edited: 
     code, out = edited.run("check")
     assert code == 1
     assert "+ - [ ] The bundle is encrypted" in out
+
+
+def test_an_inputs_row_after_a_blank_line_still_counts(branch: Branch) -> None:
+    """A plan read another issue text, so saving this one needs the maintainer.
+    A reader that stops at the blank line would save it as the agent."""
+    branch.plan("| design.md | 1111111 |", "", f"| issue #42 | {blob('older text')} |")
+
+    code, out = branch.run("save")
+
+    assert code == 1
+    assert "changed since the test plan was written" in flat(out)

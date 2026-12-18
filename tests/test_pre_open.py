@@ -1270,3 +1270,23 @@ def test_a_covered_plan_with_a_current_walkthrough_reports_neither_problem(
 
     for name in ("acceptance-coverage", "stale-walkthrough"):
         assert checks[name](session, "42-keep-commits", head, "main") == []
+
+
+def test_the_recorded_coverage_problem_holds_no_criterion_text(
+    scoped: test_scope.Branch,
+) -> None:
+    """`pre-open.json` is in the state folder, which can be pushed, and nobody
+    has checked the issue's lines for private data."""
+    test_coverage.agree_to(scoped, test_coverage.scope_text("token hunter2", "Other"))
+    test_coverage.write_plan(
+        scoped, [test_coverage.row(2, "AC2", "escalated")],
+        agreed=test_coverage.scope_text("token hunter2", "Other"),
+    )
+
+    problems = coverage_problems_of(scoped)
+
+    written = "\n".join(line for p in problems for line in p.lines)
+    assert [p.subject for p in problems] == [
+        "AC1 has no obligation", "AC2 waits on the maintainer",
+    ]
+    assert "hunter2" not in written and "Other" not in written

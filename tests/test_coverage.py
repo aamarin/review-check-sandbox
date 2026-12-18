@@ -343,3 +343,24 @@ def test_only_the_first_table_under_a_heading_is_read(branch: Branch) -> None:
         "✗ acceptance-coverage: 1 of 6 agreed criteria has no obligation in the test plan",
         "    AC6  Old bundles are kept",
     ]
+
+
+def test_a_criterion_with_a_terminal_escape_prints_it_as_text(
+    branch: Branch,
+) -> None:
+    """Anyone who can edit the issue reaches this terminal."""
+    text = scope_text("Hide \x1b[2K this")
+
+    _, lines = check(branch, [row(1, "FR-1")], text)
+
+    assert "    AC1  Hide \\x1b[2K this" in lines
+
+
+def test_an_escaped_pipe_stays_inside_its_cell(branch: Branch) -> None:
+    """A shifted column would read a withdrawn obligation as covering."""
+    rows = [*covering(1, 2, 3, 4, 5),
+            r"| O6 | AC6 | a \| b | unit | withdrawn (merged into O1) | C6 |"]
+
+    _, lines = check(branch, rows)
+
+    assert "         O6 named it and is withdrawn (merged into O1)" in lines
