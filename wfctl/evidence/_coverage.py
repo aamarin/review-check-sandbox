@@ -20,11 +20,9 @@ if TYPE_CHECKING:
 
 CHECK = "acceptance-coverage"
 
-# A heading, the one that lists the criteria, and a checkbox item under it.
-# Every level from `##` down, since GitHub's issue forms write `###`.
-_HEADING = re.compile(r"(#{2,6})\s+(.*)")
-_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+(.*)")
-_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+# A list item's text when it starts with a task box, which CommonMark reads as
+# plain text.
+_ITEM = re.compile(r"\[[ xX]\]\s+(.*)")
 # `AC2` and not `AC20`, and not the middle of a longer word.
 _NAMED = re.compile(r"\bAC(\d+)\b")
 
@@ -65,26 +63,32 @@ class Coverage(NamedTuple):
 
 def agreed_criteria(text: str) -> list[str]:
     """The checkbox items under the first heading that names acceptance
-    criteria, up to the next heading at its level or above. Fenced code is
-    skipped."""
+    criteria and has any, up to the next heading at its level or above.
+
+    Read with a Markdown parser, so headings, fences, indented code, and list
+    markers mean what they mean on the issue's page. Line patterns missed one of
+    these after each fix.
+    """
+    from markdown_it import MarkdownIt
+
     found: list[str] = []
     level = 0
-    fence = ""
-    for line in text.splitlines():
-        marker = _FENCE.match(line)
-        if fence:
-            # Only the same character, at least as long, with nothing after it.
-            if marker and marker[1].startswith(fence) and not marker[2].strip():
-                fence = ""
-        elif marker and not (marker[1][0] == "`" and "`" in marker[2]):
-            fence = marker[1]
-        elif heading := _HEADING.match(line):
-            if level and len(heading[1]) <= level:
-                break
-            if not level and "acceptance criteria" in heading[2].lower():
-                level = len(heading[1])
-        elif level and (item := _ITEM.match(line)):
-            found.append(item[1].strip())
+    tokens = MarkdownIt("commonmark").parse(text)
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open":
+            depth = int(token.tag[1:])
+            if level and depth <= level:
+                if found:
+                    break
+                level = 0
+            title = tokens[index + 1].content.lower()
+            if not level and depth >= 2 and "acceptance criteria" in title:
+                level = depth
+        elif level and token.type == "list_item_open":
+            # The item's first block, which holds its own text and no sub-item's.
+            inline = tokens[index + 2] if index + 2 < len(tokens) else token
+            if inline.type == "inline" and (item := _ITEM.match(inline.content)):
+                found.append(item[1].strip())
     return found
 
 
