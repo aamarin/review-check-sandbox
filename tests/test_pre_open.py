@@ -1126,13 +1126,20 @@ def test_a_branch_with_no_issue_or_tracker_has_no_scope_problem(
     assert scope_problems(scoped) == []
 
 
-def test_pre_open_prints_the_issue_text_inert(scoped: test_scope.Branch) -> None:
-    """C21."""
+def test_pre_open_neither_prints_nor_saves_the_issue_text(
+    scoped: test_scope.Branch, tmp_path: Path,
+) -> None:
+    """C21. `wfctl scope check` prints the changed lines, and nothing saves what
+    it prints. `pre-open` saves its result, so it only names that command."""
     agree(scoped)
-    scoped.issue(test_scope.ISSUE + "[red]x[/red] [/red] \x1b[2J\n")
+    scoped.issue(test_scope.ISSUE + "hunter2 \x1b[2J\n")
     result = runner.invoke(app, ["pre-open"])
-    assert "+ [red]x[/red] [/red] \\x1b[2J" in result.output
+    assert "see what changed: wfctl scope check" in result.output
+    assert "hunter2" not in result.output
     assert "\x1b" not in result.output
+    saved = list((tmp_path / "state").rglob("pre-open.json"))
+    assert len(saved) == 1
+    assert "hunter2" not in saved[0].read_text()
 
 
 def test_loading_pre_open_loads_no_tracker_and_no_difflib() -> None:

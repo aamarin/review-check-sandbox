@@ -1118,13 +1118,15 @@ without anyone deciding it should. wfctl finds the change and records the
 decision. It never decides whether an edit changed a requirement.
 
 ```bash
-wfctl scope save
 wfctl scope check
+wfctl scope save --issue-text <id>
 ```
 
 `scope save` writes the issue's title and body to `agreed-scope.md` in the
 branch's spec folder. `/test-planning` runs it, so you rarely need to. A scope
-that's already saved stays as it is.
+that's already saved stays as it is. `scope check` prints the id of the issue's
+text. Run it before you read the issue, and `scope save` refuses if someone
+edited the issue in the meantime.
 
 The file holds the issue word for word, and `wfctl store specs` pushes it with the
 rest of the spec. If more people can read your spec store than your issues, check

@@ -11226,10 +11226,11 @@ def scope_check_cmd() -> None:
     change. It exits 1 on a change nobody has settled, and 2 when there's
     nothing to compare, nothing is saved, or the answer is unknown.
     """
-    from wfctl.evidence import scope_exit_code, scope_lines, scope_state
+    from wfctl.evidence import checked_scope, scope_exit_code, scope_lines
 
-    _, repo_root, branch, _ = _resolve_context()
-    found = scope_state(repo_root, branch)
+    # Not `_resolve_context`, which creates the branch's state folder.
+    repo_root = _get_repo_root_or_exit()
+    found = checked_scope(repo_root, resolve_branch(repo_root))
     _print_plain(scope_lines(found))
     raise typer.Exit(scope_exit_code(found))
 
@@ -11239,17 +11240,23 @@ def scope_save_cmd(
     by: str | None = typer.Option(None, "--by", help="Who decided, when the save needs a decision."),
     where: str | None = typer.Option(None, "--where", help="Where they said it."),
     reason: str | None = typer.Option(None, "--reason", help="What they decided, and why."),
+    issue_text: str | None = typer.Option(
+        None, "--issue-text", help="The id `wfctl scope check` printed before you read the issue.",
+    ),
 ) -> None:
     """Save the issue's title and body as the branch's agreed scope.
 
     A scope that's already saved stays as it is. When the test plan was written
     from another issue text, or part of an earlier record is missing, the save
-    needs the maintainer's decision in --by, --where, and --reason.
+    needs the maintainer's decision in --by, --where, and --reason. With
+    --issue-text, it refuses when the issue changed since that id was printed.
     """
     from wfctl.evidence import save_scope
 
     _, repo_root, branch, _ = _resolve_context()
-    result = save_scope(repo_root, branch, by=by, where=where, reason=reason)
+    result = save_scope(
+        repo_root, branch, by=by, where=where, reason=reason, issue_text=issue_text,
+    )
     _print_plain(result.lines)
     raise typer.Exit(result.exit_code)
 

@@ -21,9 +21,8 @@ the test plan read unchanged
 wfctl detects a change and records what someone decided. It never decides
 whether an edit changed a requirement.
 
-The worktree guard loads this package before every shell command an agent runs,
-so only the standard library is imported at the top, and `difflib` and the
-tracker load where they're used.
+Only the standard library is imported at the top. `difflib` and the tracker load
+where they're used, so a command that compares nothing doesn't load them.
 """
 from __future__ import annotations
 
@@ -55,9 +54,10 @@ RECORD_DAMAGED = "record-damaged"
 DECISION_INCOMPLETE = "decision-incomplete"
 DECISION_PLACEHOLDER = "decision-placeholder"
 DECIDED_BY_AGENT = "decided-by-agent"
+ISSUE_TEXT_CHANGED = "issue-text-changed"
 SAVE_REFUSALS = (
     PLAN_READ_ANOTHER_TEXT, PLAN_LISTS_A_SCOPE, RECORD_DAMAGED,
-    DECISION_INCOMPLETE, DECISION_PLACEHOLDER, DECIDED_BY_AGENT,
+    DECISION_INCOMPLETE, DECISION_PLACEHOLDER, DECIDED_BY_AGENT, ISSUE_TEXT_CHANGED,
 )
 
 _HEADER = (
@@ -72,7 +72,6 @@ _REPLACE = 'wfctl scope save --by <name> --where "<place>" --reason "<what was l
 # The same for `record`.
 UNKNOWN_OUTCOME = "unknown-outcome"
 EDITORIAL_NAMES_A_DECISION = "editorial-names-a-decision"
-ISSUE_TEXT_CHANGED = "issue-text-changed"
 NOTHING_CHANGED = "nothing-changed"
 NOTHING_RECORDED = "nothing-recorded"
 SCOPE_MISMATCHED = "scope-mismatched"
@@ -236,14 +235,18 @@ def _issue_of(repo_root: Path, branch: str) -> tuple[Path, str | None, str]:
     """The branch's spec folder, its issue's key, and why there's no key.
 
     The key comes from the folder rather than the branch, because a sub-feature
-    branch shares its parent's folder, and the scope in it is the parent's.
+    branch shares its parent's folder, and the scope in it is the parent's. It's
+    read from the folder's path under the spec root, since a branch such as
+    `42-feature/part` has a folder of two levels and the key is in the first.
     """
     from wfctl import core, tracker
 
     folder = core.feature_dir(branch, repo_root)
     if not core.load_manifest(repo_root).get("tracker"):
         return folder, None, "this repository has no tracker"
-    key = core.extract_issue_key(folder.name, tracker.load_key_pattern(repo_root))
+    root = core.spec_root(repo_root)
+    name = folder.relative_to(root).as_posix() if folder.is_relative_to(root) else folder.name
+    key = core.extract_issue_key(name, tracker.load_key_pattern(repo_root))
     if key == "unknown":
         return folder, None, "this branch names no issue"
     return folder, key, ""
@@ -311,6 +314,20 @@ def scope_state(repo_root: Path, branch: str) -> Scope:
     )
 
 
+def checked_scope(repo_root: Path, branch: str) -> Scope:
+    """`scope_state`, with the issue's id on a branch that saved nothing.
+
+    Only `wfctl scope check` needs that id, to tie the save to the text the agent
+    reads next. `resume` and the session report call `scope_state`, so a branch
+    with no saved scope doesn't wait on the tracker at every step.
+    """
+    found = scope_state(repo_root, branch)
+    if found.state != "unrecorded" or found.issue is None:
+        return found
+    text, _ = _live(repo_root, found.issue)
+    return found if text is None else found._replace(text_id=_text_id(text))
+
+
 def scope_exit_code(scope: Scope) -> int:
     """0 only when the issue matches or the change is settled, so nothing that
     wasn't compared reads as a success."""
@@ -325,7 +342,11 @@ def scope_lines(scope: Scope) -> list[str]:
     if scope.state == "not-applicable":
         return [f"ℹ scope: {scope.detail}, so there is nothing to compare"]
     if scope.state == "unrecorded":
-        return ["⚠ scope: no agreed scope is recorded for this branch", "  run: wfctl scope save"]
+        read = f" --issue-text {scope.text_id}" if scope.text_id else ""
+        return [
+            "⚠ scope: no agreed scope is recorded for this branch",
+            f"  run: wfctl scope save{read}",
+        ]
 
     lines = []
     if scope.state == "unknown":
@@ -359,12 +380,16 @@ def agreed_scope(
     Each subject is a phrase of its own, because `check-body` looks for it in
     the PR body, and a body that only mentions the agreed scope shouldn't count
     as naming the problem.
+
+    The changed lines are left out. The result is saved in the state folder,
+    which can be pushed, and nobody has checked those lines for private data.
     """
     from wfctl.evidence._pre_open import Problem
 
     found = scope_state(session.root, branch)
-    lines = tuple(scope_lines(found))
+    lines = tuple(scope_lines(found._replace(new=(), takes_in=())))
     if found.state == "changed":
+        lines += ("  see what changed: wfctl scope check",)
         return [Problem("agreed-scope", "fix", "agreed scope changed", lines)]
     if found.state == "unrecorded":
         return [Problem("agreed-scope", "person", "agreed scope not recorded", lines)]
@@ -377,9 +402,10 @@ def scope_reasons(spec_dir: Path) -> list[tuple[str, str]]:
     """(outcome, reason) for each decision the PR body has to repeat.
 
     An ordinary first save has nothing to disagree with, so an `agreed` row
-    counts only when a person decided it. Only the newest row for a text
-    applies. A record that can't be read gives none, since pre-open already
-    reports it.
+    counts only when a person decided it. A newer row for the same text replaces
+    an older one, except an amendment, which changed what the branch delivered
+    until the next one. A record that can't be read gives none, since pre-open
+    already reports it.
     """
     try:
         text = _read(spec_dir / CHANGES)
@@ -388,8 +414,9 @@ def scope_reasons(spec_dir: Path) -> list[tuple[str, str]]:
         return []
     newest = {row.text_id: row for row in rows}
     return [
-        (row.outcome, row.reason) for row in newest.values()
-        if row.outcome != "agreed" or row.by.lower() != _AGENT
+        (row.outcome, row.reason) for row in rows
+        if (row is newest[row.text_id] or row.outcome == "amended")
+        and (row.outcome != "agreed" or row.by.lower() != _AGENT)
     ]
 
 
@@ -458,7 +485,7 @@ def _plan_inputs(folder: Path) -> list[tuple[str, str]]:
 
 def save_scope(
     repo_root: Path, branch: str, *, by: str | None = None,
-    where: str | None = None, reason: str | None = None,
+    where: str | None = None, reason: str | None = None, issue_text: str | None = None,
 ) -> Result:
     """Save the live issue as the agreed scope, unless one is already saved.
 
@@ -466,6 +493,9 @@ def save_scope(
     the test plan was written from another text, or an earlier record is
     damaged or lost, saving the live issue could agree to a requirement nobody
     was asked about, so it needs the maintainer's name, place, and reason.
+
+    `issue_text` is the id of the text the agent read. An edit made since then
+    would be saved with nobody having read it, so a different id is refused.
     """
     folder, issue, why = _issue_of(repo_root, branch)
     if issue is None:
@@ -498,6 +528,11 @@ def save_scope(
     if text is None:
         return _unread(issue, code)
     text_id = _text_id(text)
+    if issue_text is not None and issue_text.strip() != text_id:
+        return _refused(
+            ISSUE_TEXT_CHANGED, f"issue #{issue} no longer has the text you read",
+            "run `wfctl scope check` again, and read the issue before you save it",
+        )
     if not decided and any(
         name.lower() == f"issue #{issue}".lower() and plan_id != text_id
         for name, plan_id in inputs
