@@ -169,9 +169,13 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    the user to set `WFCTL_AGENT`. A silent refresh is how a mirror goes stale
    again with nobody noticing it had been wrong.
 
-   **In Flight is quoted word for word.** A session picked up partway through a
+   **In Flight is summarized, not copied.** A session picked up partway through a
    request has to hand the request back, and reading it without saying it leaves
-   the user asking again.
+   the user asking again. Step 7 used to say to quote In Flight word for word. On
+   2026-12-16, that put eight entries, 447 words, into one briefing, and the one
+   question that needed the user was lost among them. The agent still reads every
+   entry, and the summary keeps each decision, limit, and open question they
+   record.
 
 8. **Answer the question, or ask it.**
 
@@ -214,6 +218,15 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    named one. The hook now holds on a question it finds or one recorded with
    `wfctl ask` (#1104). It can still miss a request the agent didn't record, and
    then it gives up after three tries, so one line each time is enough.
+
+   **An open question is asked once, at the end of the briefing.** In the same
+   2026-12-16 run, one question reached the user three times: as the quoted first
+   action, inside the copied In Flight entries, and as the closing question. So the
+   routes that quote a first action skip it when it's an open question, and the
+   briefing ends on it instead. Running `wfctl ask` is part of asking, not work
+   step 7 has to come before, so the agent records the question and then ends the
+   briefing on it. A question the report already shows as `waiting for a reply`
+   ends the briefing the same way, once.
 
    **The quote comes from `## Next Session TODO` alone.** `## In Flight` records a
    request the last session didn't finish, and a request quoted there keeps its

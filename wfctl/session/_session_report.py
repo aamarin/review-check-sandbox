@@ -586,7 +586,7 @@ def notices(
         count = "1 entry" if entries == 1 else f"{entries} entries"
         found.append(Notice(
             "in-flight",
-            f"In Flight has {count} from the last session, quoted in the handoff below",
+            f"In Flight has {count} from the last session, in the handoff below",
         ))
     holder = _HOLDER_NOTICES.get(payload.get("session_holder") or "")
     if holder:
