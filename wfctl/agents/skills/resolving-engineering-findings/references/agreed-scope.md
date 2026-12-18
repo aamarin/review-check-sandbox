@@ -22,13 +22,21 @@ spec store than the issue, so read the issue before you run either command.
 2. **It holds a credential or other private data.** Ask the maintainer to take it
    out of the issue, and save the text after they do.
 
-If private data was already saved, ask the maintainer to take it out of the
-issue and to agree to the new text. Record that as `amended`, never as editorial,
-since an editorial record keeps the old copy. If the issue matches the agreed
-scope again, delete `judged-scope.md` instead, since wfctl has no change to record
-and the check works without that file. If the spec was already stored, the old copy
-is still in the spec store's history. Tell the maintainer, so they can replace the
-credential.
+If private data was already saved, remove it in this order:
+
+1. Ask the maintainer to take it out of the issue.
+2. Delete `judged-scope.md`. The check works without that file, and the next
+   outcome you record writes it again.
+3. Only if `agreed-scope.md` also holds the data, ask the maintainer to agree to
+   the new text. Record that as `amended`, never as editorial, since an editorial
+   record keeps the old copy. If that file doesn't hold it, don't record an
+   amendment to remove it, since that would also take in anything in the issue
+   the maintainer declined.
+4. Search the spec folder for the data, to confirm no copy is left. Then run
+   `wfctl scope check`, and settle any change it still reports.
+
+If the spec was already stored, the old copy is still in the spec store's
+history. Tell the maintainer, so they can replace the credential.
 
 ## What to do in each state
 

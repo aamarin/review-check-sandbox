@@ -1131,10 +1131,13 @@ rest of the spec. If more people can read your spec store than your issues, chec
 the issue for private details before you save it. `scope record` also copies the
 issue, into `judged-scope.md`, so check each edit before you record it.
 
-To remove a credential that was saved, take it out of the issue and record the edit
-as `amended`, since `editorial` keeps the old copy. If the issue matches the agreed
-scope again, delete `judged-scope.md` instead, since there's no change to record.
-Replace the credential too, because the spec store's history still has it.
+To remove a credential that was saved:
+
+1. Take it out of the issue.
+2. Delete `judged-scope.md`. The check works without it.
+3. Only if `agreed-scope.md` also holds the credential, record the edit as
+   `amended`, since `editorial` keeps the old copy.
+4. Replace the credential, because the spec store's history still has it.
 
 `scope check` compares the live issue with that file and writes nothing. If the
 issue changed, it prints the lines added and removed, and the id of the new
