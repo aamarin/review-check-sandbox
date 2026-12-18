@@ -1,7 +1,7 @@
 ---
 name: resolving-engineering-findings
 description: 'How to act on a finding about a change: check it against the code, decide whether it''s material, give it a disposition with its evidence, fix it so it doesn''t come back, and reassess when one rule keeps needing fixes. Use for review feedback from a panel or a person, a PR comment, a failing check during implementation, and a plan-review finding. Not for finding defects, which the review rubrics do.'
-allowed-tools: Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*)
+allowed-tools: Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*)
 # No `disable-model-invocation`: a failing check or a comment arrives with
 # nobody typing a command, so the model has to reach this on its own.
 ---

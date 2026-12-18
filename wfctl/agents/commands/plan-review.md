@@ -355,6 +355,8 @@ Then take these steps:
       `## In Flight`.
    4. The follow-up issues a deferral files.
    5. The round records, through `wfctl review findings`.
+   6. The agreed scope's three files, through `wfctl scope`, when the findings
+      skill has you save the scope or record a decision about it.
 
    Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan

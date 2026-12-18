@@ -34,8 +34,9 @@ If the maintainer's answer adds or changes a requirement in the issue, record it
 as a scope amendment (using `wfctl scope record amended`). The issue has to hold
 the change first, since the command refuses while the issue still matches the
 agreed scope. Ask the maintainer to update the issue, and edit it yourself only if
-they ask you to. Then follow
-`.agents/skills/resolving-engineering-findings/references/agreed-scope.md`.
+they ask you to. Before you record it, follow
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md`, since
+an amendment takes in the whole issue, including anything they declined earlier.
 
 ## When nobody answers
 

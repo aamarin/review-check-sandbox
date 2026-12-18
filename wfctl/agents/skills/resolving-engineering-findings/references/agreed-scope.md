@@ -16,6 +16,12 @@ Every outcome you record writes that copy to `judged-scope.md`, and `wfctl store
 specs` pushes it with the rest of the spec. More people may be able to read the
 spec store than the issue, so read the issue before you run either command.
 
+To tie the copy to the text you read, run `wfctl scope check` first and read the
+issue after it. The check prints the id of the issue's text. Give that id to the
+command, using `wfctl scope save --issue-text <id>` for a save. If someone edits the
+issue while you read it, the command refuses, so run the check again and read the
+new text.
+
 1. **It describes a security weakness that isn't fixed yet.** If the trunk's
    `wfctl.json` sets `file_security_findings` to `true`, save it. Otherwise, ask
    the maintainer before you save it.
@@ -48,7 +54,7 @@ nobody has settled, and 2 for the rest.
 | The issue matches, or the change is already settled | Continue |
 | Nothing to compare, since the branch names no issue or the repository has no tracker | Continue |
 | The issue changed | Read "Before you save the issue's text" above, then settle it as the next sections say, before any work the change affects |
-| No scope is recorded | Read "Before you save the issue's text" above, then run `wfctl scope save`. If it refuses, ask the maintainer. If it can't read the issue, `/test-planning` stops and reports that, and any other step continues and tells the user |
+| No scope is recorded | Read "Before you save the issue's text" above, then run `wfctl scope save` with the id the check printed. If it refuses because the issue changed, start this row again. If it refuses for another reason, ask the maintainer. If it can't read the issue, `/test-planning` stops and reports that, and any other step continues and tells the user |
 | Unknown, because the tracker didn't answer or can't print an issue's text | Continue and tell the user. The next step and `wfctl pre-open` check again |
 | Unknown, because the saved scope doesn't match its record | Ask the maintainer, since only an amendment clears it |
 | Unknown, because a saved file is missing or a row can't be read | Ask the maintainer whether to restore the files from the spec store or replace them with `wfctl scope save`. Delete nothing |
