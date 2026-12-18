@@ -22,6 +22,7 @@ from tests.test_review_gate import Guard, Repos, git
 from tests.conftest import BRANCH_ID
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
+from wfctl.evidence._pre_open import _Git
 from wfctl.evidence import CHECKS, Problem, assess, grant_auto_approve, load_result, write_result
 
 
@@ -208,6 +209,7 @@ def test_a_proposed_record_under_auto_approve_goes_in_the_pr_body(branch: Repos)
     assert result["checks"] == [
         "record-contradiction", "record-unlogged-edit", "record-unaccepted",
         "import-rules", "import-approval", "agreed-scope", "acceptance-coverage",
+        "stale-walkthrough",
     ]
     assert result["sha"] == _head(branch)
     assert [p["subject"] for p in result["problems"]] == ["owns-a-thing"]
@@ -1248,3 +1250,23 @@ def test_importing_the_pre_open_module_loads_no_check_module() -> None:
     ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
 
     assert ran.stdout.strip() == "[]"
+
+
+def test_a_covered_plan_with_a_current_walkthrough_reports_neither_problem(
+    scoped: test_scope.Branch,
+) -> None:
+    """A clean pass for both checks."""
+    test_coverage.agree_to(scoped)
+    test_coverage.write_plan(scoped, test_coverage.covering(1, 2, 3, 4, 5, 6))
+    head = git(scoped.root, "rev-parse", "HEAD")
+    with (scoped.folder / "test-plan.md").open("a") as plan:
+        plan.write(
+            "\n## Implementation\n\n### Case evidence\n\n| Case | Test | Evidence |\n"
+            f"| --- | --- | --- |\n| C1 | walkthrough | ran at {head} |\n"
+        )
+    checks = dict(CHECKS)
+    assert "stale-walkthrough" in checks
+    session = _Git(scoped.root, 30)
+
+    for name in ("acceptance-coverage", "stale-walkthrough"):
+        assert checks[name](session, "42-keep-commits", head, "main") == []
