@@ -64,10 +64,6 @@ def fix(repo: Path) -> str:
     return commit(repo, f"fix-{next(_N)}")
 
 
-def sign(head: str) -> object:
-    return run("review", "agent-sign-off", "--head", head[:7])
-
-
 # The first line of the cap message that asks the user what to do, which an
 # attended run sees.
 ASK = (

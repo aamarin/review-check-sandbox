@@ -239,17 +239,11 @@ def test_each_command_finds_a_report_in_either_place(
             assert "findings unrecorded" not in out
         write_reports(repo, run_folder(base, n), s1="Severity: High\n\nA token is logged.")
         ok("review", "check", "security")
-    head = commit(repo, "last")
+    commit(repo, "last")
     capped = run("review", "start", "security")
     assert "Before you mention this stop to the user" in capped.output
-    for n in range(4):
-        commit(repo, f"code-{n}")
-        ok("review", "start", "code")
-        code_reports(repo, run_folder(base, n + 1, "code"))
-        ok("review", "check", "code")
-    head = commit(repo, "tip")
-    refused = run("review", "agent-sign-off", "--head", head[:7])
-    assert "security run 004: s1 reports a blocker: Severity: High" in refused.output
+    found = _review.last_run_blocker(folders, SECURITY, BRANCH_ID)
+    assert found is not None and (found.run, found.line) == (4, "Severity: High")
 
 
 def code_reports(repo: Path, folder: Path) -> None:

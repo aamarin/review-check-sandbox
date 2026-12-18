@@ -534,9 +534,8 @@ def _next_authorization(deliveries: Sequence[Delivery]) -> int:
 def _note(repo_root: Path, issue: Issue, delivery: Delivery) -> None:
     """Write the authorization just given to `delivery` on HEAD's note.
 
-    It runs before the rounds are saved. GitHub reads the notes alone, so rounds
-    added without one would leave it counting an agent's sign-off the user just
-    reopened.
+    It runs before the rounds are saved, so the notes on origin never miss an
+    authorization the state folder holds.
     """
     from wfctl import _review, _review_notes
 

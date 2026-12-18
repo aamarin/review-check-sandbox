@@ -3292,26 +3292,9 @@ def test_the_agents_accept_passes_the_guard_in_every_mode(
     assert prompted_repo.run(command, mode=mode) == (0, "")
 
 
-@pytest.mark.parametrize("mode", ["auto", "default", "acceptEdits", None])
-@pytest.mark.parametrize("command", [
-    "wfctl review agent-sign-off --head 1234567",
-    "uv run wfctl review agent-sign-off --head 1234567",
-    'git commit -m "add wfctl review agent-sign-off"',
-])
-def test_the_agents_sign_off_passes_the_guard_in_every_mode(
-    prompted_repo, command: str, mode: str | None,
-) -> None:
-    """C18. The agent's sign-off makes its own checks and no `ask` rule names
-    it, so the guard leaves it alone, as it does `arch agent-accept`. A
-    refusal in auto mode would bring back the stop the command removes (#905)."""
-    prompted_repo.auto_approve(True)
-
-    assert prompted_repo.run(command, mode=mode) == (0, "")
-
-
 def test_the_persons_sign_off_is_still_refused_in_auto_mode(prompted_repo) -> None:
-    """C18. Only the agent's command passes. The person's sign-off still
-    needs Claude Code to ask the user, which auto mode doesn't."""
+    """C18. The person's sign-off still needs Claude Code to ask the user,
+    which auto mode doesn't."""
     prompted_repo.auto_approve(True)
 
     code, _ = prompted_repo.run("wfctl review sign-off --head 1234567", mode="auto")

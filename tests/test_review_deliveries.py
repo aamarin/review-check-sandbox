@@ -251,18 +251,12 @@ RESTORE = "Ask the user to restore it from the review-authorize events in this i
 
 
 def _refusals(repo: Path) -> dict[str, str]:
-    """What each command that counts rounds says, with auto-approve on so the
-    agent's sign-off gets as far as counting them."""
+    """What each command that counts rounds says, with auto-approve on."""
     evidence.grant_auto_approve(agent_dir(repo), True, BRANCH_ID)
-    head = git(repo, "rev-parse", "HEAD")
     start = run("review", "start", "security")
-    signed = run("review", "agent-sign-off", "--head", head)
-    assert (start.exit_code, signed.exit_code) == (1, 1), start.output + signed.output
+    assert start.exit_code == 1, start.output
     status = _review.pending_at_head(repo, BRANCH, for_status=True)
-    return {
-        "start": start.output, "agent": signed.output,
-        "status": f"{status.error}\n{status.remedy}",
-    }
+    return {"start": start.output, "status": f"{status.error}\n{status.remedy}"}
 
 
 @pytest.mark.parametrize("text", BROKEN.values(), ids=BROKEN.keys())

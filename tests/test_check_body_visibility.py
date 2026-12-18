@@ -28,7 +28,6 @@ FINDERS = (
     "_section_findings",
     "_exception_findings",
     "_agent_accept_findings",
-    "_agent_sign_off_findings",
     "_pre_open_findings",
 )
 
