@@ -26,8 +26,8 @@ _COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
 # How many commits a line lists before it counts the rest.
 _LISTED = 2
 _RERUN = (
-    "  rerun the walkthrough and update its row, or say in the row why it wasn't rerun "
-    "and who decides"
+    "  rerun the walkthrough and update its row, or say in the row, without `ran at`, "
+    "why it wasn't rerun and who decides"
 )
 
 
@@ -93,6 +93,6 @@ def stale_walkthroughs(
         lines = _stale_lines(session, case, ran[1].rstrip(".,;:)"), head)
         if lines:
             found.append(Problem(
-                CHECK, "fix", f"{case} walkthrough is stale", (*lines, _RERUN),
+                CHECK, "fix", f"{_printable(case)} walkthrough is stale", (*lines, _RERUN),
             ))
     return found

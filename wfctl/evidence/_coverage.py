@@ -20,9 +20,11 @@ if TYPE_CHECKING:
 
 CHECK = "acceptance-coverage"
 
-# A heading that lists the criteria, and a checkbox item under it.
-_HEADING = re.compile(r"##\s.*acceptance criteria", re.IGNORECASE)
-_ITEM = re.compile(r"\s*-\s\[[ xX]\]\s+(.*)")
+# A heading, the one that lists the criteria, and a checkbox item under it.
+# Every level from `##` down, since GitHub's issue forms write `###`.
+_HEADING = re.compile(r"(#{2,6})\s+(.*)")
+_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+(.*)")
+_FENCE = re.compile(r"\s*(```|~~~)")
 # `AC2` and not `AC20`, and not the middle of a longer word.
 _NAMED = re.compile(r"\bAC(\d+)\b")
 
@@ -62,16 +64,23 @@ class Coverage(NamedTuple):
 
 
 def agreed_criteria(text: str) -> list[str]:
-    """The checkbox items under the first `##` heading that names acceptance
-    criteria, up to the next `##` heading."""
+    """The checkbox items under the first heading that names acceptance
+    criteria, up to the next heading at its level or above. Fenced code is
+    skipped."""
     found: list[str] = []
-    inside = False
+    level = 0
+    fenced = False
     for line in text.splitlines():
-        if line.startswith("## "):
-            if inside:
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif fenced:
+            continue
+        elif heading := _HEADING.match(line):
+            if level and len(heading[1]) <= level:
                 break
-            inside = _HEADING.match(line) is not None
-        elif inside and (item := _ITEM.match(line)):
+            if not level and "acceptance criteria" in heading[2].lower():
+                level = len(heading[1])
+        elif level and (item := _ITEM.match(line)):
             found.append(item[1].strip())
     return found
 
@@ -119,12 +128,16 @@ def coverage(folder: Path) -> Coverage:
     for row in plan_table(plan, "Obligations"):
         name, disposition = row.get("ID", ""), row.get("Disposition", "")
         for number in (int(n) for n in _NAMED.findall(row.get("Source", ""))):
+            word = disposition.lower()
             if not 1 <= number <= len(texts):
-                unknown.append((name, number))
-            elif disposition.startswith("withdrawn"):
-                reason = disposition.removeprefix("withdrawn").strip().strip("()")
+                # A withdrawn row keeps naming a criterion the maintainer
+                # removed, and nothing about it is left to fix.
+                if not word.startswith("withdrawn"):
+                    unknown.append((name, number))
+            elif word.startswith("withdrawn"):
+                reason = disposition[len("withdrawn"):].strip().strip("()")
                 withdrawn.setdefault(number, []).append((name, reason))
-            elif disposition.startswith("escalated"):
+            elif word.startswith("escalated"):
                 escalated.setdefault(number, []).append(name)
             else:
                 covered.add(number)
@@ -175,9 +188,10 @@ def _waiting_block(criterion: Criterion) -> list[str]:
     ]
 
 
-def _unquoted(criterion: Criterion, block: list[str]) -> list[str]:
-    """`block` with the criterion's own line replaced by where to read it."""
-    return [f"    AC{criterion.number}, shown by: wfctl scope check", *block[1:]]
+def _unquoted(mark: str, subject: str, block: list[str]) -> list[str]:
+    """`block` with the criterion's own line replaced by the check, the subject
+    `check-body` asks the PR body for, and where to read the criterion."""
+    return [f"{mark} {CHECK}: {subject}, shown by: wfctl scope check", *block[1:]]
 
 
 def coverage_lines(result: Coverage) -> list[str]:
@@ -239,12 +253,17 @@ def coverage_problems(result: Coverage) -> list["Problem"]:
     if result.state == "earlier-scope":
         return [problem("fix", "test plan predates the agreed scope", coverage_lines(result))]
     found = [
-        problem("fix", f"{obligation} names AC{number}", [_unknown_line(result, obligation, number)])
+        problem(
+            "fix", f"{_printable(obligation)} names AC{number}",
+            [_unknown_line(result, obligation, number)],
+        )
         for obligation, number in result.unknown
     ]
     for c in result.criteria:
         if c.waiting:
-            found.append(problem("person", f"AC{c.number} waits on the maintainer", _unquoted(c, _waiting_block(c))))
+            subject = f"AC{c.number} waits on the maintainer"
+            found.append(problem("person", subject, _unquoted("⚠", subject, _waiting_block(c))))
         elif not c.covered:
-            found.append(problem("fix", f"AC{c.number} has no obligation", _unquoted(c, _uncovered_block(c))))
+            subject = f"AC{c.number} has no obligation"
+            found.append(problem("fix", subject, _unquoted("✗", subject, _uncovered_block(c))))
     return found

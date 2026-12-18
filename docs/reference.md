@@ -972,7 +972,7 @@ it and only the implementation ships.
 | `review start` | Start the next run of a review group, listing its reviewers and where their reports go. `--reason` says why the run started (`first`, `correction`, `changed-input`, `asked`, or `other`), and `--from-fixes N` says how many of the previous run's findings earlier fixes caused. Both are saved with the run |
 | `measure` | Measure what a branch's delivery cost and how each review ran, and write the results to its spec folder (see [Measuring a delivery](#measuring-a-delivery-measure)) |
 | `scope save` | Save the issue's title and body as the text this branch agreed to deliver (see [The agreed scope](#the-agreed-scope-scope)) |
-| `scope check` | Compare the issue with the agreed scope, and print each line that changed |
+| `scope check` | Compare the issue with the agreed scope, print each line that changed, and list each acceptance criterion no test plan obligation names |
 | `scope record` | Record what was decided about a change to the issue: `editorial`, `amended`, or `declined` |
 | `review check` | Check the latest run's reports, and complete the run once every expected reviewer has reported |
 | `review groups` | List the review groups in the order they run, with each one's skill and reviewers |

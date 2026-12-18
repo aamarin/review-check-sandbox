@@ -17,8 +17,8 @@ from wfctl.evidence import _pre_open, _walkthrough
 
 BRANCH = "42-keep-commits"
 RERUN = (
-    "  rerun the walkthrough and update its row, or say in the row why it wasn't rerun "
-    "and who decides"
+    "  rerun the walkthrough and update its row, or say in the row, without `ran at`, "
+    "why it wasn't rerun and who decides"
 )
 
 
