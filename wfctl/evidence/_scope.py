@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from wfctl.evidence._plan_tables import plan_table
+from wfctl.evidence._plan_tables import table_lines
 
 if TYPE_CHECKING:
     from wfctl._record_gate import GitSession
@@ -501,10 +501,7 @@ def _plan_inputs(folder: Path) -> list[tuple[str, str]]:
         text = (folder / "test-plan.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return [
-        (row["Input"], row["Identity"]) for row in plan_table(text, "Inputs")
-        if "Input" in row and "Identity" in row
-    ]
+    return [(cells[0], cells[1]) for cells in table_lines(text, "Inputs") if len(cells) >= 2]
 
 
 def save_scope(

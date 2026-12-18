@@ -6,9 +6,31 @@ parse, so they share this rather than disagree about what a row is.
 """
 from __future__ import annotations
 
+import re
+
 
 def _cells(line: str) -> list[str]:
-    return [cell.strip().replace("`", "") for cell in line.strip().strip("|").split("|")]
+    inner = line.strip().removeprefix("|").removesuffix("|")
+    return [
+        cell.strip().replace("`", "").replace(r"\|", "|")
+        for cell in re.split(r"(?<!\\)\|", inner)
+    ]
+
+
+def table_lines(text: str, heading: str) -> list[list[str]]:
+    """The cells of every `|` line under `## <heading>`, up to the next `##`.
+
+    For the scope check's save refusals, which must not miss a row because a
+    blank line or a second table came before it.
+    """
+    inside = False
+    found: list[list[str]] = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == f"## {heading}"
+        elif inside and line.startswith("|"):
+            found.append(_cells(line))
+    return found
 
 
 def plan_table(text: str, heading: str) -> list[dict[str, str]]:

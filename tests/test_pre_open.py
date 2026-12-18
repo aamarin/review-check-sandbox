@@ -1198,8 +1198,11 @@ def test_pre_open_reports_what_scope_check_prints(
 
     assert [(p.kind, p.subject) for p in problems] == expected
     printed = test_coverage.coverage(scoped)[1]
+    # A criterion's own line is replaced, since the saved result can be pushed.
     for problem in problems:
-        assert all(line in printed for line in problem.lines), (problem, printed)
+        assert all(
+            line in printed for line in problem.lines if "shown by" not in line
+        ), (problem, printed)
 
 
 def test_pre_open_has_no_coverage_problem_without_a_saved_scope(

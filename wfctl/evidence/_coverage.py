@@ -141,19 +141,27 @@ def _unknown_line(result: Coverage, obligation: str, number: int) -> str:
     count = len(result.criteria)
     noun = "criterion" if count == 1 else "criteria"
     return (
-        f"✗ {CHECK}: {obligation} names AC{number}, and the agreed scope has {count} {noun}"
+        f"✗ {CHECK}: {_printable(obligation)} names AC{number}, "
+        f"and the agreed scope has {count} {noun}"
     )
 
 
+def _printable(text: str) -> str:
+    """Anyone who can edit the issue reaches this terminal."""
+    from wfctl.evidence._scope import _escaped
+
+    return _escaped(text)
+
+
 def _quoted(criterion: Criterion) -> str:
-    return f"    AC{criterion.number}  {criterion.text[:_QUOTED]}"
+    return f"    AC{criterion.number}  {_printable(criterion.text[:_QUOTED])}"
 
 
 def _uncovered_block(criterion: Criterion) -> list[str]:
     name = f"AC{criterion.number}"
     return [
         _quoted(criterion),
-        *(f"         {obligation} named it and is withdrawn ({reason})"
+        *(f"         {_printable(obligation)} named it and is withdrawn ({_printable(reason)})"
           for obligation, reason in criterion.withdrawn),
         f"  add an obligation whose Source names {name}, or ask the maintainer to amend the issue",
     ]
@@ -162,9 +170,14 @@ def _uncovered_block(criterion: Criterion) -> list[str]:
 def _waiting_block(criterion: Criterion) -> list[str]:
     return [
         _quoted(criterion),
-        *(f"         {obligation} is escalated. Decides: maintainer"
+        *(f"         {_printable(obligation)} is escalated. Decides: maintainer"
           for obligation in criterion.escalated),
     ]
+
+
+def _unquoted(criterion: Criterion, block: list[str]) -> list[str]:
+    """`block` with the criterion's own line replaced by where to read it."""
+    return [f"    AC{criterion.number}, shown by: wfctl scope check", *block[1:]]
 
 
 def coverage_lines(result: Coverage) -> list[str]:
@@ -211,7 +224,11 @@ def coverage_lines(result: Coverage) -> list[str]:
 
 def coverage_problems(result: Coverage) -> list["Problem"]:
     """The pre-open view of the same result. A criterion only the maintainer can
-    settle is a `person` problem, so `check-body` asks the PR body to name it."""
+    settle is a `person` problem, so `check-body` asks the PR body to name it.
+
+    The criterion's text is left out, as `agreed_scope` leaves out the issue's
+    lines, since the result is saved in the state folder, which can be pushed.
+    """
     from wfctl.evidence._pre_open import Problem
 
     def problem(kind: Literal["fix", "person"], subject: str, lines: list[str]) -> Problem:
@@ -227,7 +244,7 @@ def coverage_problems(result: Coverage) -> list["Problem"]:
     ]
     for c in result.criteria:
         if c.waiting:
-            found.append(problem("person", f"AC{c.number} waits on the maintainer", _waiting_block(c)))
+            found.append(problem("person", f"AC{c.number} waits on the maintainer", _unquoted(c, _waiting_block(c))))
         elif not c.covered:
-            found.append(problem("fix", f"AC{c.number} has no obligation", _uncovered_block(c)))
+            found.append(problem("fix", f"AC{c.number} has no obligation", _unquoted(c, _uncovered_block(c))))
     return found

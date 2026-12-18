@@ -31,6 +31,17 @@ _RERUN = (
 )
 
 
+def _printable(text: str) -> str:
+    """A plan row and a commit subject are both text someone else can write."""
+    from wfctl.evidence._scope import _escaped
+
+    return _escaped(text)
+
+
+def _stale(case: str, value: str, what: str) -> str:
+    return f"✗ {CHECK}: {_printable(case)} ran at {_printable(value)}, {what}"
+
+
 def _resolve(session: "GitSession", value: str) -> str:
     """The full id of the commit `value` names, or "" when it names none.
 
@@ -46,7 +57,7 @@ def _stale_lines(session: "GitSession", case: str, value: str, head: str) -> lis
     """What to report for one row, or nothing when it's still current."""
     full = _resolve(session, value)
     if not full or session.run("git", "rev-list", full, "--not", head).strip():
-        return [f"✗ {CHECK}: {case} ran at {value}, which isn't in this branch's history"]
+        return [_stale(case, value, "which isn't in this branch's history")]
     if not session.run("git", "diff", "--name-only", full, head, "--", *_NOT_CODE).strip():
         return []
     # `--full-history`, so a merge that brought code onto the branch is listed.
@@ -54,8 +65,8 @@ def _stale_lines(session: "GitSession", case: str, value: str, head: str) -> lis
         "git", "log", "--full-history", "--format=%h %s", f"{full}..{head}", "--", *_NOT_CODE,
     ).splitlines()
     noun = "commit changes" if len(commits) == 1 else "commits change"
-    lines = [f"✗ {CHECK}: {case} ran at {value}, and {len(commits)} later {noun} code"]
-    lines += [f"    {commit}" for commit in commits[:_LISTED]]
+    lines = [_stale(case, value, f"and {len(commits)} later {noun} code")]
+    lines += [f"    {_printable(commit)}" for commit in commits[:_LISTED]]
     if len(commits) > _LISTED:
         lines.append(f"    …and {len(commits) - _LISTED} more")
     return lines
