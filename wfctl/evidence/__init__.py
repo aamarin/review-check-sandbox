@@ -103,6 +103,16 @@ if TYPE_CHECKING:
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
+    from ._scope import (
+        Scope,
+        record_scope,
+        save_scope,
+        checked_scope,
+        scope_exit_code,
+        scope_lines,
+        scope_reasons,
+        scope_state,
+    )
     from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
     from ._plan_corrections import PLAN_FINDING, PlanCount, PlanNotRecorded, count_plan_corrections
 
@@ -203,6 +213,14 @@ _LAZY = {
     "BadJudgment": "._corrections",
     "CountNotRun": "._corrections",
     "count_corrections": "._corrections",
+    "Scope": "._scope",
+    "record_scope": "._scope",
+    "save_scope": "._scope",
+    "checked_scope": "._scope",
+    "scope_exit_code": "._scope",
+    "scope_lines": "._scope",
+    "scope_reasons": "._scope",
+    "scope_state": "._scope",
     "KeptHeads": "._kept_heads",
     "keep_review_heads": "._kept_heads",
     "kept_heads_lines": "._kept_heads",
@@ -309,6 +327,14 @@ __all__ = [
     "BadJudgment",
     "CountNotRun",
     "count_corrections",
+    "Scope",
+    "record_scope",
+    "save_scope",
+    "checked_scope",
+    "scope_exit_code",
+    "scope_lines",
+    "scope_reasons",
+    "scope_state",
     "KeptHeads",
     "keep_review_heads",
     "kept_heads_lines",

@@ -1,7 +1,7 @@
 ---
 name: 'speckit-orchestrate'
 description: 'Read pipeline state after a speckit step completes, then auto-advance or surface the next command based on the step auto flag.'
-allowed-tools: Read Write Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bash(gh pr list*)
+allowed-tools: Read Write Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(gh pr list*)
 ---
 
 ## Steps
@@ -128,6 +128,13 @@ allowed-tools: Read Write Bash(wfctl status*) Bash(wfctl ask*) Bash(wfctl resume
 
    **If it exits non-zero, display its output and stop.** A read that follows a
    command which failed is a read of a state nobody established.
+
+   **If it prints a `scope:` line, settle that before step 4.** The issue
+   changed since the branch agreed to it, or wfctl couldn't tell. Do what
+   `.agents/skills/resolving-engineering-findings/references/agreed-scope.md`
+   says for that state, and confirm it with `wfctl scope check`. Then go on to
+   step 4, unless that page says to wait. Don't run `wfctl resume` again, since
+   wfctl counts each run that changes nothing toward a stall.
 
    You are not compensating for a gate here. A step whose evidence does not
    satisfy it reports that in the payload step 4 reads — the reason lands on the

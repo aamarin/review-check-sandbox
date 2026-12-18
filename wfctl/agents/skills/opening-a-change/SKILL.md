@@ -431,6 +431,21 @@ block on it.
   mermaid, it is `flowchart LR` with the chain as edges and **no `subgraph`** —
   grouping the levels reads as the obvious translation of the nesting, and an
   edge leaving a grouped box drags its members out of the group.
+- **Give every agreed criterion as met or open.** Read `agreed-scope.md` in the
+  `FEATURE_DIR` that `wfctl feature-paths` prints, or the issue when nothing is
+  saved. Name each acceptance criterion in it. For one that's met, name the
+  evidence, such as a test or a walkthrough, in the template's section for
+  validation. For one that's open, say what's missing in the section for
+  limitations and decisions. A clean review or a passing suite isn't evidence
+  for a criterion it didn't look at. End with why the delivery is enough and
+  what would justify more work.
+- **List each scope decision.** `scope-changes.md` in the same folder has a row
+  for each change to the issue that somebody settled. Put each `editorial`,
+  `amended`, and `declined` reason in the section for limitations and
+  decisions, word for word, and say who decided the last two and where. Do the
+  same for an `agreed` row that the maintainer decided. The body is the only
+  place they'd see an amendment nobody made. `check-body` reports any reason
+  the body is missing.
 - **Copy the branch's design exceptions into the body.** `wfctl arch none` and
   `wfctl step none` write each exception to `exceptions/` in the spec folder,
   which a reviewer can't see. Run `wfctl feature-paths`, read every file under

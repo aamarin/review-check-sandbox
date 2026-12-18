@@ -579,7 +579,7 @@ def test_a_review_settles_the_last_report_before_its_reviewers_start() -> None:
     assert "Only the session that invoked this command runs this step, and never a reviewer" in step
     assert "before opening the method, whichever row of section 1 chose review" in step
     assert "Every open BLOCKER and undecided MAJOR in `plan-review.md` gets a disposition before the testing reviewer starts, whichever file it cites" in step
-    assert "Section 3's checking, approval, count, and disposition rules apply, and so does its list of what a run may write" in step
+    assert "Section 3's reading, checking, approval, count, and disposition rules apply, and so does its list of what a run may write" in step
     assert "With auto-approve off, the reviewers wait until the user answers" in step
     assert "1. This report's round record gives it `applied` or `accepted`" in step
     assert "2. The handoff has a counting `deferred` or `rejected` line for it" in step
@@ -1681,3 +1681,53 @@ def test_a_full_review_keeps_earlier_findings_so_repeat_counts_survive() -> None
 
     assert "When an earlier report exists, still carry its findings forward under their earlier IDs and titles" in full
     assert "mark each one `fixed` or `open`" in full
+
+
+def _before_any_fix() -> str:
+    revise = _revise()
+    return revise[: revise.index("1. Read `FEATURE_DIR/plan-review.md`")]
+
+
+def test_a_revise_run_reads_the_findings_skill_and_the_history_first() -> None:
+    """Two agents on #1183 edited the plan without opening the findings skill or
+    the scan file, so one corrected a plan whose third review was missing. The
+    command named the skill and never said to read it."""
+    opening = _before_any_fix()
+
+    assert "Before you recommend or make any fix" in opening
+    assert "`.agents/skills/resolving-engineering-findings/SKILL.md`" in opening
+    assert "`FEATURE_DIR/scans/plan-review.md`" in opening
+    assert "reading, checking, approval, count" in _settling()
+
+
+def test_the_skill_a_revise_run_skips_is_named() -> None:
+    """"Do not open the skill" and "a revise run never reads it" named no skill,
+    so an agent could take them to cover the findings skill too."""
+    text = " ".join(_WRAPPER.read_text().split())
+
+    assert "Do not open the `plan-review` skill" in text
+    assert "A revise run does not read the skill." not in text
+    assert "That rule doesn't cover this skill" in _before_any_fix()
+
+
+def test_the_delivery_count_stays_apart_from_the_count_for_one_rule() -> None:
+    """#1190's command counts the fixes of one rule, and an unknown count there
+    stops the fix and its reassessment. The delivery count covers every rule,
+    and missing history there calls for a reassessment. Read as one count, the
+    two give opposite instructions."""
+    opening = _before_any_fix()
+
+    assert "`references/delivery-convergence.md`" in opening
+    assert "`wfctl corrections --plan` counts the fixes of one rule" in opening
+    assert "doesn't hold back the delivery reassessment" in opening
+
+
+def test_every_open_finding_is_assessed_for_materiality() -> None:
+    """An agent on #1183 never said whether a MINOR mattered, because the revise
+    mode asked nothing about one. It still gets no disposition (#1184)."""
+    revise = _revise()
+    step1 = revise[revise.index("1. Read `FEATURE_DIR/plan-review.md`") : revise.index("2. Check each")]
+
+    assert "Assess every open finding for materiality, whatever its priority" in step1
+    assert "Group the nonmaterial ones" in step1
+    assert "this mode gives it no disposition" in step1

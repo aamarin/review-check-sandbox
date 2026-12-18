@@ -1,6 +1,6 @@
 ---
 description: Execute the implementation plan by processing and executing all tasks defined in tasks.md
-allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(git rev-parse*) Bash(git branch --show-current) Bash(git diff*) Bash(git status*) Bash(git merge-base*) Bash(git log*) Bash(git interpret-trailers --parse) Bash(wfctl corrections*) Bash(git fetch --unshallow) Bash(git remote set-head origin --auto) Bash(wfctl feature-paths*) Bash(wfctl arch context*) Bash(wfctl arch-root*) Bash(wfctl verify*) Bash(wfctl step complete*) Bash(wfctl report-block*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(git rev-parse*) Bash(git branch --show-current) Bash(git diff*) Bash(git status*) Bash(git merge-base*) Bash(git log*) Bash(git interpret-trailers --parse) Bash(wfctl corrections*) Bash(git fetch --unshallow) Bash(git remote set-head origin --auto) Bash(wfctl feature-paths*) Bash(wfctl arch context*) Bash(wfctl arch-root*) Bash(wfctl verify*) Bash(wfctl step complete*) Bash(wfctl report-block*) Bash(wfctl state-dir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d') Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*) Bash(wfctl fault run*)
 ---
 
 ## User Input
@@ -12,6 +12,29 @@ $ARGUMENTS
 You **MUST** consider the user input before proceeding (if not empty).
 
 Read `.agents/skills/speckit-implement/SKILL.md` (or `../skills/speckit-implement/SKILL.md` relative to this file, if `.agents/skills` isn't present) for the complete implementation workflow.
+
+## Check the agreed scope first
+
+Run `wfctl scope check` before the first task, on every run. It compares the
+issue with what this branch agreed to deliver. If the issue changed, settle the
+change before you edit any code, as
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md` (or
+`../skills/resolving-engineering-findings/references/agreed-scope.md` relative to
+this file, if `.agents/skills` isn't present)
+says. That page also says what to do when the check can't tell.
+
+## Find the work that has to wait
+
+Before the first task, on every run, check whether a finding, an approval, or a
+dependency is still unresolved. Look in the `## In Flight` section of the
+handoff, the test plan's `Assessment`, the scan files in `FEATURE_DIR/scans`,
+and `tasks.md`. If you find one, read "When something is unresolved" in
+`.agents/skills/resolving-engineering-findings/references/delivery-convergence.md`
+(or
+`../skills/resolving-engineering-findings/references/delivery-convergence.md`
+relative to this file, if `.agents/skills` isn't present). Then name the tasks
+that wait and the tasks that can go on before you start one. A request to
+continue or to open the PR doesn't resolve a finding.
 
 ## Read this feature's design records
 
@@ -119,10 +142,13 @@ case to the maintainer, written in the row's evidence as
 `Escalations` entry, which would change the planned part:
 
 1. If the replay fails on a missing import, name, file, or fixture instead of
-   an assertion, the row records
-   `no failure about the behavior before <commit>: <error>` instead.
+   an assertion, try `wfctl fault run` before you escalate. If it shows the
+   assertion failing, that failure goes in the row. Only if it can't, the row
+   records `no failure about the behavior before <commit>: <error>` instead, and
+   says why neither way worked.
 2. If the plan's policy asks for a separate failing commit and grants no
-   exemption for a late case, the case can't meet it.
+   exemption for a late case, the case can't meet it, even after `wfctl fault
+   run` shows the failure.
 
 In either situation, name the case in the PR body so the maintainer sees it
 before the merge. A case in both situations gets one escalation that says both.

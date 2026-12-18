@@ -1,6 +1,6 @@
 ---
 description: Perform a cross-artifact consistency and quality analysis across spec.md, plan.md, and tasks.md after task generation, then write a scan file into the spec folder recording what it covered.
-allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl issue create*) Bash(wfctl report-block*) Bash(mkdir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl issue search*) Bash(wfctl auto-approve) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(wfctl arch-root*) Bash(wfctl arch context*)
+allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl issue create*) Bash(wfctl report-block*) Bash(mkdir*) Bash(cat *) Bash(git hash-object*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl issue search*) Bash(wfctl auto-approve) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(wfctl arch-root*) Bash(wfctl arch context*) Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*)
 ---
 
 ## User Input
@@ -12,6 +12,17 @@ $ARGUMENTS
 You **MUST** consider the user input before proceeding (if not empty).
 
 Read `.agents/skills/speckit-analyze/SKILL.md` (or `../skills/speckit-analyze/SKILL.md` relative to this file, if `.agents/skills` isn't present) for the complete analysis workflow.
+
+## Check the agreed scope first
+
+Run `wfctl scope check` before anything else here. It compares the issue with
+what this branch agreed to deliver. If the issue changed, settle the change
+before you analyze, as
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md` (or
+`../skills/resolving-engineering-findings/references/agreed-scope.md` relative to
+this file, if `.agents/skills` isn't present)
+says. That page also says what to do when the check can't tell. Analyzing a
+spec that's missing a new requirement would report full coverage.
 
 ## When only the scan file is missing
 

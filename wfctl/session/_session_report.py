@@ -21,10 +21,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 
 from wfctl import _review
+
+if TYPE_CHECKING:
+    from wfctl.evidence import Scope
 
 from ._session import (
     in_flight_entries,
@@ -338,6 +342,10 @@ class Readers:
     # this is an issue branch, which decides the range of commits. Only the
     # `check` route calls it, so no other session start pays for its git calls.
     window: Callable[[bool], Window] = lambda on_issue: Window()
+    # The agreed scope against the live issue, or None where nobody looked. Its
+    # own reader because `tracker` strips the trailing newlines, and with them
+    # the id the scope is compared by.
+    scope: Callable[[], "Scope | None"] = lambda: None
 
 
 def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
@@ -373,6 +381,7 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         records=records,
         stale_since=lambda: stale_handoff_since(agent_dir, branch),
         window=window,
+        scope=lambda: evidence.scope_state(repo_root, branch),
     )
 
 
@@ -383,12 +392,12 @@ def trunk_label(repo_root: Path) -> str | None:
 
 
 def build_session_report(base: dict, readers: Readers) -> dict:
-    """The `status --json` payload in `base`, plus the thirteen session keys.
+    """The `status --json` payload in `base`, plus the session keys.
 
     On a branch whose issue is `unknown`, no tracker read runs and every tracker
-    line is `not-applicable`. On an issue branch the three reads run at once, so
-    a tracker that hangs holds the report for one 15-second bound rather than
-    three.
+    line is `not-applicable`. On an issue branch the three reads and the
+    agreed scope's run at once, so a tracker that hangs holds the report for one
+    15-second bound rather than four.
     """
     issue = base.get("issue")
     branch = base.get("branch")
@@ -397,14 +406,17 @@ def build_session_report(base: dict, readers: Readers) -> dict:
     answers: dict[str, tuple[str | None, str]] = {
         key: (None, "not-applicable") for key, _, _, _ in _TRACKER_READS
     }
+    scope = None
     if on_issue:
         values = {"id": issue, "branch": branch}
-        with ThreadPoolExecutor(max_workers=len(_TRACKER_READS)) as pool:
+        with ThreadPoolExecutor(max_workers=len(_TRACKER_READS) + 1) as pool:
+            comparing = pool.submit(readers.scope)
             futures = {
                 key: pool.submit(readers.tracker, section, verb, {param: values[param]})
                 for key, section, verb, param in _TRACKER_READS
             }
             answers = {key: future.result() for key, future in futures.items()}
+            scope = comparing.result()
 
     ahead, commits = readers.commits(issue if on_issue else None)
     accepted, applying = readers.records()
@@ -422,9 +434,10 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         "applying_records": applying,
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
+        "scope": None if scope is None else {"state": scope.state, "text_id": scope.text_id},
     })
     stale_since = readers.stale_since()
-    payload["notices"] = [asdict(n) for n in notices(payload, stale_since)]
+    payload["notices"] = [asdict(n) for n in notices(payload, stale_since, scope)]
     start = start_route(
         on_issue=on_issue,
         handoff=payload["handoff"],
@@ -548,7 +561,9 @@ def _commits_unread(payload: dict) -> bool:
     return payload["commits_ahead"] is None and not payload["commits"]
 
 
-def notices(payload: dict, stale_since: str | None) -> list[Notice]:
+def notices(
+    payload: dict, stale_since: str | None, scope: "Scope | None" = None,
+) -> list[Notice]:
     """Every fact in the report that isn't in its ordinary state, in the order
     the contract gives. The agent's briefing includes each one, so what counts
     as routine is decided here and not by whoever writes the shorter text
@@ -582,6 +597,14 @@ def notices(payload: dict, stale_since: str | None) -> list[Notice]:
         code = payload["tracker_status"][key]
         if code not in _ANSWERED:
             found.append(Notice("tracker", f"{label}: {code}, so the {name}'s state is unknown"))
+    if scope is not None and scope.state == "changed" and scope.row is not None:
+        found.append(Notice(
+            "scope",
+            f"issue #{scope.issue} changed since {scope.row.date} and nobody has settled it, "
+            "so run `wfctl scope check`",
+        ))
+    elif scope is not None and scope.state == "unknown":
+        found.append(Notice("scope", f"{scope.detail}, so a change is unknown"))
     untracked = sum(1 for c in payload["commits"] if c["mentions_issue"] is False)
     if untracked:
         verb = "doesn't" if untracked == 1 else "don't"

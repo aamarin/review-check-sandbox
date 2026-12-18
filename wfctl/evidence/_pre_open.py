@@ -9,8 +9,8 @@ own work (`docs/architecture/pre-open-is-pipeline-step.md`).
 The worktree guard imports `_record_gate` before every shell command an agent
 runs, and `_record_gate` imports `Problem` from here. That's why this module's
 top level loads only the standard library, `_record_gate`, and `_import_check`,
-whose own top levels are standard library too. Everything heavier loads inside
-the function that needs it.
+whose own top levels are standard library too. Everything else loads inside the
+function that needs it.
 """
 from __future__ import annotations
 
@@ -49,6 +49,17 @@ class Problem(NamedTuple):
 # one call (`docs/architecture/design/809-check-returns-every-result.md`).
 Check = Callable[[_record_gate.GitSession, str, str, str], list[Problem]]
 
+
+def _agreed_scope(
+    session: _record_gate.GitSession, branch: str, head: str, trunk: str,
+) -> list[Problem]:
+    """Load `_scope` when the check runs, since the guard imports this module and
+    never calls this check."""
+    from wfctl.evidence import _scope
+
+    return _scope.agreed_scope(session, branch, head, trunk)
+
+
 # Every check the step runs, by the name its result records. Adding a check is
 # one function and one entry here. The guard calls the three record checks
 # itself, so an entry added here never reaches the guard.
@@ -58,6 +69,7 @@ CHECKS: tuple[tuple[str, Check], ...] = (
     (_record_gate.UNACCEPTED, _record_gate.unaccepted),
     ("import-rules", _import_check.import_rules),
     ("import-approval", _import_check.import_approval),
+    ("agreed-scope", _agreed_scope),
 )
 
 RESULT_NAME = "pre-open.json"

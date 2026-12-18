@@ -971,6 +971,9 @@ it and only the implementation ships.
 | `arch approve-imports` | Approve what a branch adds to the import check, as a person at a terminal; the guard refuses it from an agent |
 | `review start` | Start the next run of a review group, listing its reviewers and where their reports go. `--reason` says why the run started (`first`, `correction`, `changed-input`, `asked`, or `other`), and `--from-fixes N` says how many of the previous run's findings earlier fixes caused. Both are saved with the run |
 | `measure` | Measure what a branch's delivery cost and how each review ran, and write the results to its spec folder (see [Measuring a delivery](#measuring-a-delivery-measure)) |
+| `scope save` | Save the issue's title and body as the text this branch agreed to deliver (see [The agreed scope](#the-agreed-scope-scope)) |
+| `scope check` | Compare the issue with the agreed scope, and print each line that changed |
+| `scope record` | Record what was decided about a change to the issue: `editorial`, `amended`, or `declined` |
 | `review check` | Check the latest run's reports, and complete the run once every expected reviewer has reported |
 | `review groups` | List the review groups in the order they run, with each one's skill and reviewers |
 | `review sign-off` | Sign off on the commits no review covered, as a person at a terminal; the guard refuses it from an agent. `--group <name>` signs off on the first review group alone |
@@ -1106,6 +1109,77 @@ wfctl measure --recover 2026-12-10T01:00:00Z 2026-12-10T05:00:00Z
 The report marks that interval `recovery`, so a reader can tell it from a
 labelled one. A later run without the option measures the whole branch again,
 and counts each model call once.
+
+## The agreed scope (`scope`)
+
+An issue can change while a branch is being built. `wfctl scope` keeps the text
+the branch agreed to deliver, so a new requirement doesn't join the work
+without anyone deciding it should. wfctl finds the change and records the
+decision. It never decides whether an edit changed a requirement.
+
+```bash
+wfctl scope check
+wfctl scope save --issue-text <id>
+```
+
+`scope save` writes the issue's title and body to `agreed-scope.md` in the
+branch's spec folder. `/test-planning` runs it, so you rarely need to. A scope
+that's already saved stays as it is. `scope check` prints the id of the issue's
+text. Run it before you read the issue, and `scope save` refuses if someone
+edited the issue in the meantime.
+
+The file holds the issue word for word, and `wfctl store specs` pushes it with the
+rest of the spec. If more people can read your spec store than your issues, check
+the issue for private details before you save it. `scope record` also copies the
+issue, into `judged-scope.md`, so check each edit before you record it.
+
+To remove a credential that was saved:
+
+1. Take it out of the issue.
+2. Delete `judged-scope.md`. The check works without it.
+3. Only if `agreed-scope.md` also holds the credential, record the edit as
+   `amended`, since `editorial` keeps the old copy.
+4. Replace the credential, because the spec store's history still has it.
+
+`scope check` compares the live issue with that file and writes nothing. If the
+issue changed, it prints the lines added and removed, and the id of the new
+text:
+
+```text
+✗ scope: issue #42 changed since 2026-12-15
+    + - [ ] Export the report as CSV.
+  issue text: 7c1e0f5b2a94d8836e1f4c07b95a2d6e8f03b1c4
+  settle it: resolving-engineering-findings, references/agreed-scope.md
+```
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The issue matches, or someone already settled the change |
+| 1 | The issue changed, and nobody has settled it |
+| 2 | Nothing is saved, there's nothing to compare, or wfctl can't tell |
+
+Record each decision with the id the check printed:
+
+```bash
+wfctl scope record editorial --issue-text <id> --reason "fixed a typo in the goal"
+wfctl scope record amended --issue-text <id> --reason "the export is needed now" --by <name> --where "<place>"
+wfctl scope record declined --issue-text <id> --reason "the export gets its own issue" --by <name> --where "<place>"
+```
+
+1. `editorial` is an edit that changes no requirement. The agent records it
+   without asking.
+2. `amended` takes the whole issue text into the branch's scope. The maintainer
+   decides it, even under auto-approve.
+3. `declined` leaves the scope as it was. The maintainer decides this one too.
+
+If the issue changed again after you read it, `scope record` refuses the old id,
+so run the check again. `--by` and `--where` say who decided and where they said
+it. wfctl can't verify either one, so `wfctl check-body` asks the PR body for
+the reason behind each decision, where a reviewer can disagree.
+
+Once a scope is saved, `wfctl resume` and `wfctl status --session` also report a
+change nobody has settled. `wfctl pre-open` lists that change before the PR
+opens, and it lists a branch that never saved a scope.
 
 ## Installing skills
 

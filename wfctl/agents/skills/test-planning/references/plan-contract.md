@@ -41,7 +41,7 @@ the heading.
 | Input | Identity |
 | --- | --- |
 | spec.md | 3f1c9e… |
-| issue #42 | 691d84… |
+| agreed-scope.md | 691d84… |
 | docs/architecture/testing-policy.md | a07e51… |
 ```
 
@@ -50,7 +50,15 @@ relative to the spec folder when it's there, such as `spec.md` or
 `contracts/cli.md`, and relative to the repository root otherwise, such as
 `README.md` or `docs/architecture/testing-policy.md`. Every file row is looked
 up in the spec folder first and then under the repository root, as
-`/plan-review` does for its own inputs. An issue is written `issue #<n>`.
+`/plan-review` does for its own inputs.
+
+The issue's row is `agreed-scope.md`, the copy of its title and body that
+`wfctl scope save` writes. It changes only when the maintainer amends the
+scope, so fixing a typo in the issue doesn't make a reviewed plan out of date.
+A plan written before that file existed lists the live issue instead, as
+`issue #<n>`. That row still counts and is checked the way item 2 below says.
+Don't replace it or add a second row for the same issue, since either edit
+would send a reviewed plan back to review.
 
 A file the change will edit gets no row, since the plan states what that file
 must do and isn't derived from it. Implement recomputes the rows once the code
@@ -343,11 +351,13 @@ Coverage: branch, `pytest --cov --cov-branch` on the tests below, read against t
    maintainer sees it before the merge. A case in both gets one escalation
    that says both.
    1. If the replay fails on a missing import, name, file, or fixture instead
-      of an assertion, the row records
-      `no failure about the behavior before <commit>: <error>`, since that
-      error isn't evidence.
+      of an assertion, that error isn't evidence. The row records the failure
+      `wfctl fault run` shows. Only if that shows none, it records
+      `no failure about the behavior before <commit>: <error>` and why neither
+      way worked.
    2. If the plan's policy asks for a separate failing commit and grants no
-      exemption for a late case, the case can't meet it.
+      exemption for a late case, the case can't meet it, even after `wfctl fault
+      run` shows the failure.
 4. A reused test is `reused, unchanged` or `changed for <obligation>`, with the
    old and new expectation.
 5. Every test row names the commit the test last passed at (`passes at`). A

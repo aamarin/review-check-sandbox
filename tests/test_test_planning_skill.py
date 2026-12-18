@@ -1368,3 +1368,23 @@ def test_the_contract_points_to_the_security_rule(heading: str) -> None:
 
     assert f'"{rule}" in the `/plan-review` command' in section
     assert f"### {rule}\n" in command
+
+
+@pytest.mark.parametrize("path", _LATE_CASE_FILES, ids=lambda p: p.name)
+def test_a_late_replay_tries_a_fault_run_before_it_escalates(path: Path) -> None:
+    """On #1183, an agent whose replay stopped on a missing import escalated at
+    once, though the repository had a fault command that would have shown the
+    failure. Each file said to escalate before any of them named the command."""
+    text = _flat(path)
+    start = text.index("If the replay fails on a missing import")
+    fault = text.find("`wfctl fault run`", start)
+    assert 0 <= fault < text.index("no failure about the behavior before <commit>", start)
+    assert "why neither way worked" in text[fault:]
+
+
+@pytest.mark.parametrize("path", _LATE_CASE_FILES, ids=lambda p: p.name)
+def test_showing_a_late_failure_does_not_grant_the_test_order_exception(path: Path) -> None:
+    """A fault run shows that the test can fail. It doesn't make the test come
+    first, so a policy that asks for a failing commit still needs the
+    maintainer's exception."""
+    assert "even after `wfctl fault run` shows the failure" in _flat(path)

@@ -83,10 +83,15 @@ def identity(path: Path) -> str:
     all, since the feature directory resolves outside the working tree in this
     repo. A file restored byte for byte gets its old identity back (FR-005).
     """
-    return _blob(path.read_bytes())
+    return blob_id(path.read_bytes())
 
 
-def _blob(data: bytes) -> str:
+def blob_id(data: bytes) -> str:
+    """The git blob hash of `data`, which `identity` gives for a file.
+
+    Split out for the agreed scope, which has the issue's text and no file to
+    read yet, and whose id has to equal the one a test plan's issue row holds.
+    """
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
@@ -104,7 +109,7 @@ def planned_part_identity(path: Path) -> str:
         if line.rstrip(b"\n") in _PLANNED_PART_ENDS:
             break
         kept.append(line)
-    return _blob(b"".join(kept))
+    return blob_id(b"".join(kept))
 
 
 _INPUT_ROW = re.compile(r"^\s*\|\s*(.+?)\s*\|\s*([0-9a-f]{40}|absent)\s*\|")

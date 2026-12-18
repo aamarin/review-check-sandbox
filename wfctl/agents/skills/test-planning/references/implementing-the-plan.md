@@ -75,15 +75,30 @@ code is committed. Its test can't come first, so replay it instead:
 If the replay fails on a missing import, an undefined name, a missing file, or
 a broken fixture instead of an assertion, it isn't evidence, for the same
 reason as when you write a failing test first. A stub can't help here, because
-it would have to be committed before the code. Record the error you saw as
-`no failure about the behavior before <commit>: <error>`, and escalate the
-case to the maintainer in its row, saying it has no failure to show.
+it would have to be committed before the code. Try `wfctl fault run` next, as
+"Show the failure before you escalate the order" says below. If it shows the
+assertion failing, put that failure line in the row, with the commit the run
+used. Only if it can't, record the error you saw as `no failure about the
+behavior before <commit>: <error>`, and escalate the case to the maintainer in
+its row, saying it has no failure to show and why neither way worked, such as a
+repository that declares no fault command.
 
 If the plan's policy asks for a separate failing commit and grants no
 exemption for a late case, the case can't meet it. Its row says the case came
 after the code and why, and escalates the case to the maintainer, who decides
 whether the evidence is enough. Don't claim an exemption the policy doesn't
-grant.
+grant. The case still needs that decision even after `wfctl fault run` shows the
+failure, since the run shows that the test can fail and not that it came first.
+
+**Show the failure before you escalate the order.** The maintainer needs to see
+that the test can fail, so show its assertion failing without the behavior. Use
+the replay above, or commit your work and remove the behavior with `wfctl fault
+run`, which applies a patch to a copy of `HEAD` and runs the tests there. Put
+the result in the row, and then ask the maintainer for the exception. If
+neither way works, such as a replay that stops on a missing import in a
+repository that declares no fault command, say why in the row and ask without
+it. Don't rewrite commits or ask for a full review because of the test's order.
+The exception isn't granted until the maintainer answers.
 
 In either situation, write the escalation in the row's evidence as
 `escalated: <why>. Decides: maintainer`, before `passes at`, and name the case

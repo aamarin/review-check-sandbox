@@ -4,7 +4,7 @@ handoffs:
   - label: Build Technical Plan
     agent: speckit.plan
     prompt: Create a plan for the spec. I am building with...
-allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl status*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl feature-paths*) Bash(mkdir*) Bash(cat *) Bash(git hash-object*)
+allowed-tools: Read Glob Write Edit Bash(.specify/scripts/bash/check-prerequisites.sh*) Bash(wfctl status*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl feature-paths*) Bash(wfctl ask*) Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(mkdir*) Bash(cat *) Bash(git hash-object*)
 ---
 
 ## User Input
@@ -29,6 +29,14 @@ Under auto-approve, no answer arrives while this step runs. Don't run `wfctl ask
 or end your turn on a question until the step is finished. Handle each question as
 the next section says, and record every one it leaves open as `Outstanding` in the
 scan file. wfctl then holds the run on those rows, and that's when you ask the user.
+
+If the maintainer's answer adds or changes a requirement in the issue, record it
+as a scope amendment (using `wfctl scope record amended`). The issue has to hold
+the change first, since the command refuses while the issue still matches the
+agreed scope. Ask the maintainer to update the issue, and edit it yourself only if
+they ask you to. Before you record it, follow
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md`, since
+an amendment takes in the whole issue, including anything they declined earlier.
 
 ## When nobody answers
 

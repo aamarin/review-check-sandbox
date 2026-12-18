@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import test_scope
 from wfctl.tracker import _tracker
 from wfctl.session import _session, _session_report
 
@@ -973,3 +974,87 @@ def test_a_failed_git_log_is_not_a_branch_whose_commits_all_mention_the_issue(
     out = _render(payload).splitlines()
     assert "Commits: unknown, git didn't answer" in out
     assert "Commits: trunk not found" not in out
+
+
+# --- the agreed scope (#1183) ---
+
+scoped = test_scope.branch
+
+
+def _scope_report(branch: test_scope.Branch) -> dict:
+    """A report that compares a real branch's scope, with every other read canned."""
+    real = _session_report.default_readers(branch.root, branch.root.parent, "42-keep-commits")
+    return _session_report.build_session_report(
+        {**_BASE, "issue": "42"}, _readers(scope=real.scope, commits=lambda key: (0, [])))
+
+
+def _agree(branch: test_scope.Branch) -> None:
+    branch.recorded()
+    branch.rows(("2026-12-14", test_scope.ISSUE, "agreed"))
+
+
+def test_a_scope_nobody_settled_is_a_notice_and_a_match_is_not(
+    scoped: test_scope.Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C8, C36. A session that starts after someone edited the issue would
+    otherwise keep building the older scope."""
+    _agree(scoped)
+    assert _notices(_scope_report(scoped)) == []
+
+    scoped.issue(test_scope.LIVE)
+    payload = _scope_report(scoped)
+    assert _notices(payload) == [("scope", (
+        "issue #42 changed since 2026-12-14 and nobody has settled it, so run "
+        "`wfctl scope check`"))]
+    assert payload["scope"] == {"state": "changed", "text_id": test_scope.blob(test_scope.LIVE)}
+
+    (scoped.folder / "agreed-scope.md").write_text("by hand\n")
+    assert [k for k, _ in _notices(_scope_report(scoped))] == ["scope"]
+    assert "doesn't match its record" in _notices(_scope_report(scoped))[0][1]
+
+    _agree(scoped)
+    scoped.unread("timeout", monkeypatch)
+    assert _notices(_scope_report(scoped)) == [
+        ("scope", "couldn't read issue #42 (timeout), so a change is unknown")]
+
+
+@pytest.mark.parametrize("missing", ["agreed-scope.md", "scope-changes.md"])
+def test_a_lost_scope_file_is_a_notice(scoped: test_scope.Branch, missing: str) -> None:
+    """C36. Either file alone shows that a scope was saved here."""
+    _agree(scoped)
+    (scoped.folder / missing).unlink()
+    found = _notices(_scope_report(scoped))
+    assert [k for k, _ in found] == ["scope"]
+    assert f"{missing} is missing" in found[0][1]
+
+
+def test_the_issue_is_compared_while_the_other_reads_wait() -> None:
+    """C9. A fourth 15-second timeout after the other three would double the
+    longest session start."""
+    import threading
+
+    barrier = threading.Barrier(4, timeout=5)
+    calls = []
+
+    def tracker(section, verb, params):
+        barrier.wait()
+        return (None, "none")
+
+    def scope():
+        calls.append(1)
+        barrier.wait()
+
+    try:
+        _session_report.build_session_report(_BASE, _readers(tracker=tracker, scope=scope))
+    except threading.BrokenBarrierError:
+        pass
+    assert (calls, barrier.broken) == ([1], False)
+
+
+def test_no_saved_scope_asks_the_tracker_nothing(scoped: test_scope.Branch) -> None:
+    """C9. A branch that saved no scope has nothing to compare the issue with."""
+    scoped.asked.unlink(missing_ok=True)
+    payload = _scope_report(scoped)
+    assert not scoped.asked.exists()
+    assert _notices(payload) == []
+    assert payload.get("scope") == {"state": "unrecorded", "text_id": None}

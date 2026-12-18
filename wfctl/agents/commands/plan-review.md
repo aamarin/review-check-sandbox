@@ -1,6 +1,6 @@
 ---
 description: Review the feature's plan.md against its spec and design records before tasks, or revise plan.md against the BLOCKER and undecided MAJOR findings the last review left open, either in a run of its own or as the continuation of a review that left no BLOCKER open, and record each review in a scan file in the spec folder.
-allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl report-block issue-comment*) Bash(wfctl report-block issue-edit*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(wfctl check security-findings*) Bash(wfctl corrections --plan*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(wfctl review findings*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
+allowed-tools: Read Glob Write Edit Bash(wfctl status*) Bash(wfctl feature-paths*) Bash(wfctl state-dir*) Bash(wfctl issue create*) Bash(wfctl report-block issue-create*) Bash(wfctl report-block issue-comment*) Bash(wfctl report-block issue-edit*) Bash(wfctl issue search*) Bash(wfctl issue comment*) Bash(wfctl issue edit*) Bash(wfctl issue label*) Bash(git hash-object*) Bash(git diff --no-index*) Bash(wfctl check security-findings*) Bash(wfctl corrections --plan*) Bash(cp*) Bash(mkdir*) Bash(date -u*) Bash(cat *) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl arch context*) Bash(wfctl review findings*) Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d')
 ---
 
 ## User Input
@@ -33,9 +33,9 @@ The method lives in the `plan-review` skill and names no pipeline. Everything
 below is what this pipeline adds to it: which mode a run is in, where the files
 go, and the scan file. The split is `plan-review-boundaries`.
 
-**Finish section 1 before reading anything else.** Do not open the skill, even
-alongside this file, until section 1 has chosen the review mode. A revise run
-never reads it.
+**Finish section 1 before reading anything else.** Do not open the
+`plan-review` skill, even alongside this file, until section 1 has chosen the
+review mode. A revise run never reads that skill.
 
 ## 1. Which run this is
 
@@ -255,7 +255,7 @@ Read `.agents/skills/plan-review/SKILL.md` (or `../skills/plan-review/SKILL.md`
 relative to this file, if `.agents/skills` isn't present) for the complete
 review method, and follow it with the names and paths sections 4 and 5 give.
 
-A revise run does not read the skill. The method never edits what it reviews,
+A revise run does not read the `plan-review` skill. The method never edits what it reviews,
 never iterates until its findings clear, and never hands control on, and a
 revision does all three. Keeping the revision out of the method is what keeps
 those three rules true.
@@ -265,11 +265,37 @@ those three rules true.
 Reached when section 1 chooses a `revise` row, or through the continuation in
 section 8 after a review run.
 
+Before you recommend or make any fix, read these two:
+
+1. `.agents/skills/resolving-engineering-findings/SKILL.md`. A revise run skips
+   the `plan-review` skill. That rule doesn't cover this skill, which says how to
+   judge and settle each finding.
+2. `FEATURE_DIR/scans/plan-review.md`, for the correction history. Check that
+   every earlier review has a section, and that each one after the first has a
+   `From fixes` line.
+
+Say in your reply how many material defects earlier corrections caused, or that
+the history is incomplete. At two, or when you can't recover missing history,
+reassess the delivery before any fix, as "When corrections have caused two material
+defects" in that skill's `references/delivery-convergence.md` says.
+
+That count covers every rule. `wfctl corrections --plan` counts the fixes of one
+rule, and "A defect that keeps coming back" below decides what its count means.
+If its count is unknown, that stops the fix and the reassessment of that rule. It
+doesn't hold back the delivery reassessment.
+
+Then take these steps:
+
 1. Read `FEATURE_DIR/plan-review.md`, and take each finding under `## Findings`
    whose priority is BLOCKER and whose status is `open`, and each undecided
    MAJOR (section 1). This mode takes BLOCKER and MAJOR findings only. A MINOR
    finding stays recorded in the report, and this mode gives it no
-   disposition.
+   disposition (#1184).
+
+   Assess every open finding for materiality, whatever its priority, by step 2
+   of the findings skill, and say the result in your reply. Group the nonmaterial
+   ones in one line when they share a reason. Name each material MINOR on its
+   own, with what it breaks, so the user can decide about it.
 2. Check each such finding before editing, by
    `.agents/skills/resolving-engineering-findings/SKILL.md`. Its checking,
    materiality, and disposition steps apply to BLOCKERs and MAJORs alike, and
@@ -329,6 +355,8 @@ section 8 after a review run.
       `## In Flight`.
    4. The follow-up issues a deferral files.
    5. The round records, through `wfctl review findings`.
+   6. The agreed scope's three files, through `wfctl scope`, when the findings
+      skill has you save the scope or record a decision about it.
 
    Reading an input a finding cites, such as
    the requirement in `spec.md`, is fine. Leave the report, the plan copy, the scan
@@ -726,8 +754,8 @@ it when there's no earlier report.
 
 Every open BLOCKER and undecided MAJOR in `plan-review.md` gets a disposition
 before the testing reviewer starts, whichever file it cites. Section 3's
-checking, approval, count, and disposition rules apply, and so does its list of
-what a run may write. With auto-approve off, the reviewers wait until the user
+reading, checking, approval, count, and disposition rules apply, and so does its
+list of what a run may write. With auto-approve off, the reviewers wait until the user
 answers the approval table. A finding is settled when one of these is true:
 
 1. This report's round record gives it `applied` or `accepted`.
