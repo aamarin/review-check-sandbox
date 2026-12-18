@@ -418,3 +418,20 @@ def test_only_a_real_fence_hides_the_criteria_after_it(branch: Branch, fence: st
     assert lines == [
         "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
     ]
+
+
+@pytest.mark.parametrize("text", [
+    "Title\n\n### Why acceptance criteria get lost\n\nProse.\n\n## Acceptance criteria\n\n"
+    "- [ ] One\n- [ ] Two\n",
+    "Title\n\n## Acceptance criteria\n\n- [ ] One\n\n    ```\n\n- [ ] Two\n",
+    "Title\n\n## Acceptance criteria\n\n- [ ] One\n- [ ] Two\n\n# Notes\n\n- [ ] Not one\n",
+], ids=["heading-that-only-mentions", "indented-code", "top-level-heading-ends"])
+def test_the_criteria_are_read_the_way_github_renders_them(
+    branch: Branch, text: str,
+) -> None:
+    """A real list hidden from the check passes unchecked."""
+    _, lines = check(branch, covering(1, 2), text)
+
+    assert lines == [
+        "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
+    ]
