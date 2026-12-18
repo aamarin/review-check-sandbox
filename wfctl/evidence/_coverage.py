@@ -82,7 +82,7 @@ def _text_id(text: bytes) -> str:
     return blob_id(text)
 
 
-def _read_earlier_scope(plan: str, agreed: bytes) -> bool:
+def _predates_scope(plan: str, agreed: bytes) -> bool:
     """Whether the plan read a different agreed scope than the saved one.
 
     A plan with an `issue #<n>` row was written before the scope was saved, so
@@ -109,7 +109,7 @@ def coverage(folder: Path) -> Coverage:
         plan = (folder / "test-plan.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return Coverage("no-plan")
-    if _read_earlier_scope(plan, agreed):
+    if _predates_scope(plan, agreed):
         return Coverage("earlier-scope")
 
     covered: set[int] = set()

@@ -331,3 +331,15 @@ def test_every_coverage_state_prints_its_line_and_exits_0(
 
     assert code == 0
     assert lines and lines[0].startswith(starts), lines
+
+
+def test_only_the_first_table_under_a_heading_is_read(branch: Branch) -> None:
+    """C33. A second table, such as a note's, must not add coverage."""
+    rows = [*covering(1, 2, 3, 4, 5), "", "A note.", "", row(6, "AC6")]
+
+    _, lines = check(branch, rows)
+
+    assert lines[:2] == [
+        "✗ acceptance-coverage: 1 of 6 agreed criteria has no obligation in the test plan",
+        "    AC6  Old bundles are kept",
+    ]

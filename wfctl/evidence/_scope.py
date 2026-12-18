@@ -35,6 +35,7 @@ from wfctl.evidence._plan_tables import plan_table
 
 if TYPE_CHECKING:
     from wfctl._record_gate import GitSession
+    from wfctl.evidence._coverage import Coverage
     from wfctl.evidence._pre_open import Problem
 
 AGREED = "agreed-scope.md"
@@ -372,25 +373,30 @@ def scope_lines(scope: Scope) -> list[str]:
     return lines
 
 
-def coverage_report(repo_root: Path, branch: str) -> list[str]:
-    """The `acceptance-coverage` lines `wfctl scope check` adds after its own,
-    read from the same spec folder pre-open reads
+def _coverage_of(repo_root: Path, branch: str) -> "Coverage":
+    """Coverage for the branch, read from the spec folder the scope is read
+    from, so both commands count the same plan
     (`docs/architecture/design/1278-coverage-prints-with-scope-check.md`)."""
-    from wfctl.evidence._coverage import coverage, coverage_lines
+    from wfctl.evidence._coverage import Coverage, coverage
 
     folder, issue, _ = _issue_of(repo_root, branch)
-    return [] if issue is None else coverage_lines(coverage(folder))
+    return Coverage("no-scope") if issue is None else coverage(folder)
+
+
+def coverage_report(repo_root: Path, branch: str) -> list[str]:
+    """The `acceptance-coverage` lines `wfctl scope check` adds after its own."""
+    from wfctl.evidence._coverage import coverage_lines
+
+    return coverage_lines(_coverage_of(repo_root, branch))
 
 
 def acceptance_coverage(
     session: "GitSession", branch: str, head: str, trunk: str,
 ) -> list["Problem"]:
-    """The pre-open `acceptance-coverage` check, on the spec folder the scope
-    check reads."""
-    from wfctl.evidence._coverage import coverage, coverage_problems
+    """The pre-open `acceptance-coverage` check."""
+    from wfctl.evidence._coverage import coverage_problems
 
-    folder, issue, _ = _issue_of(session.root, branch)
-    return [] if issue is None else coverage_problems(coverage(folder))
+    return coverage_problems(_coverage_of(session.root, branch))
 
 
 def agreed_scope(
