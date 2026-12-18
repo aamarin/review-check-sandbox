@@ -435,3 +435,23 @@ def test_the_criteria_are_read_the_way_github_renders_them(
     assert lines == [
         "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
     ]
+
+
+@pytest.mark.parametrize("quoted", [
+    "> ## Example\n",
+    "> - [ ] not one of ours\n",
+], ids=["quoted-heading", "quoted-item"])
+def test_a_quoted_block_neither_ends_the_list_nor_adds_to_it(
+    branch: Branch, quoted: str,
+) -> None:
+    """A quoted example is someone else's list, not the agreed one."""
+    text = (
+        "Title\n\n> ## Acceptance criteria\n> - [ ] old\n\n## Acceptance criteria\n\n"
+        f"- [ ] One\n\n{quoted}\n- [ ] Two\n"
+    )
+
+    _, lines = check(branch, covering(1, 2), text)
+
+    assert lines == [
+        "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
+    ]
