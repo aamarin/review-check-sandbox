@@ -252,3 +252,78 @@ def test_uncovered_criteria_print_before_waiting_ones(
         "⚠ acceptance-coverage: 3 of 6 agreed criteria have an obligation; "
         "1 waits on the maintainer",
     ]
+
+
+def test_a_branch_with_no_agreed_scope_prints_no_coverage_line(
+    branch: Branch,  # noqa: F811
+) -> None:
+    """C27. The scope check already says nothing is saved."""
+    write_plan(branch, covering(1))
+
+    code, out = branch.run("check")
+
+    assert code == 2
+    assert "no agreed scope is recorded" in out
+    assert "acceptance-coverage" not in out
+
+
+@pytest.mark.parametrize("break_scope, expected_code", [
+    ("changed", 1), ("unread", 2),
+])
+def test_coverage_prints_and_the_scope_still_sets_the_exit_code(
+    branch: Branch, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    break_scope: str, expected_code: int,
+) -> None:
+    """C31. A changed or unreadable issue keeps its own code, and the reader
+    still learns about the missing criterion."""
+    agree_to(branch)
+    write_plan(branch, covering(1, 3, 4, 5, 6))
+    if break_scope == "changed":
+        branch.issue(SCOPE + "- [ ] One more\n")
+    else:
+        branch.unread("failed", monkeypatch)
+
+    code, lines = coverage(branch)
+
+    assert code == expected_code
+    assert lines[:2] == [
+        "✗ acceptance-coverage: 1 of 6 agreed criteria has no obligation in the test plan",
+        "    AC2  A restore works offline",
+    ]
+
+
+NO_PLAN: list[str] = []
+STATES = {
+    "covered": (SCOPE, covering(1, 2, 3, 4, 5, 6), "✓ acceptance-coverage: 6 of 6"),
+    "uncovered": (SCOPE, covering(1), "✗ acceptance-coverage: 5 of 6"),
+    "waiting": (
+        SCOPE, [*covering(1, 2, 3, 4, 5), row(6, "AC6", "escalated")],
+        "⚠ acceptance-coverage: 5 of 6",
+    ),
+    "unknown-number": (
+        SCOPE, [*covering(1, 2, 3, 4, 5, 6), row(9, "AC9")], "✗ acceptance-coverage: O9 names AC9",
+    ),
+    "earlier-scope": (SCOPE, covering(1), "⚠ acceptance-coverage: the test plan was written"),
+    "no-plan": (SCOPE, NO_PLAN, "ℹ acceptance-coverage: no test plan yet"),
+    "no-criteria": (
+        "Title\n\nSome prose.\n", covering(1), "ℹ acceptance-coverage: the agreed scope lists no",
+    ),
+}
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_every_coverage_state_prints_its_line_and_exits_0(
+    branch: Branch, state: str,  # noqa: F811
+) -> None:
+    """C32. Exit 0 alone is also what the command returns with no coverage
+    code, so each state's line is asserted beside it (PR-022)."""
+    text, rows, starts = STATES[state]
+    agree_to(branch, text)
+    if rows:
+        inputs = f"| agreed-scope.md | {blob('older')} |" if state == "earlier-scope" else None
+        write_plan(branch, rows, inputs=inputs, agreed=text)
+
+    code, lines = coverage(branch)
+
+    assert code == 0
+    assert lines and lines[0].startswith(starts), lines
