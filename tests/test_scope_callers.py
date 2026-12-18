@@ -148,6 +148,29 @@ def test_the_settling_page_says_the_saved_issue_text_is_pushed() -> None:
     assert "never as editorial" in section
 
 
+def test_recording_a_decision_looks_at_the_issue_first_too() -> None:
+    """`wfctl scope record` copies the issue into `judged-scope.md` for every
+    outcome. The page warned only about `scope save`, so a token pasted into the
+    issue later was still pushed."""
+    page = _text(f"skills/resolving-engineering-findings/{_SETTLING}")
+    section = _prose(page.split("## Before you save the issue's text")[1].split("\n## ")[0])
+    assert "`wfctl scope record`" in section
+    assert "`judged-scope.md`" in section
+    changed = next(line for line in page.splitlines() if line.startswith("| The issue changed |"))
+    assert "\"Before you save the issue's text\"" in changed
+
+
+@pytest.mark.parametrize("text", ["settling page", "docs/reference.md"])
+def test_private_data_can_be_removed_when_the_issue_matches_again(text: str) -> None:
+    """Taking the data out can bring back the agreed text. `record amended` then
+    refuses, since nothing changed, and `judged-scope.md` keeps the data."""
+    if text == "settling page":
+        prose = _prose(_text(f"skills/resolving-engineering-findings/{_SETTLING}"))
+    else:
+        prose = _prose((Path(__file__).parent.parent / text).read_text())
+    assert "If the issue matches the agreed scope again, delete `judged-scope.md`" in prose
+
+
 @pytest.mark.parametrize("path", [_TEST_PLANNING, "skills/pre-open/SKILL.md"])
 def test_each_step_that_saves_the_scope_looks_at_the_issue_first(path: str) -> None:
     """The settling page opens only for a change, so a step that saves has to
