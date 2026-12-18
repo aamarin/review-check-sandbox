@@ -19,7 +19,7 @@ from typing import get_args
 import pytest
 from typer.testing import CliRunner
 
-from tests.conftest import init_git
+from tests.conftest import init_git, repo_of
 from tests.state_repo import BRANCH, OLD, PROJECT, Env, files_at, make_env
 from tests.test_review import git
 from wfctl.arch import _records as _arch
@@ -69,7 +69,7 @@ def test_an_install_gives_both_hosts_a_command_that_only_stores(
     result = CliRunner().invoke(app, ["install-skills", "--agent", "claude", "--yes"])
     assert result.exit_code == 0, result.output
 
-    installed = agent_dir.parent / folder / "store-state.md"
+    installed = repo_of(agent_dir) / folder / "store-state.md"
     assert _bash_lines(installed.read_text()) == ["wfctl store state"]
 
 
