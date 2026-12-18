@@ -72,10 +72,14 @@ def agreed_criteria(text: str) -> list[str]:
     from markdown_it import MarkdownIt
 
     found: list[str] = []
-    level = 0
+    level = quoted = 0
     tokens = MarkdownIt("commonmark").parse(text)
     for index, token in enumerate(tokens):
-        if token.type == "heading_open":
+        if token.type in ("blockquote_open", "blockquote_close"):
+            quoted += token.nesting
+        elif quoted:
+            continue
+        elif token.type == "heading_open" and token.level == 0:
             depth = int(token.tag[1:])
             if level and depth <= level:
                 if found:
