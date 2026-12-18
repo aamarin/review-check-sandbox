@@ -483,23 +483,28 @@ refuses if one of those logs can't be read, or holds a damaged authorization tha
 could be for this issue, and names the log. If a branch is renamed after a
 review ran, its rounds go with it, and only you can sign off on it the next time.
 
-Under auto-approve, the agent signs off itself once every group that owes
-commits has used its rounds (using `wfctl review agent-sign-off --head
-<sha>`). It refuses on a blocker or any security finding in a group's last
-completed run, and a second agent sign-off waits for a person's. It also refuses
-if another branch for the issue ran any of a group's rounds, or if this branch ran
-reviews under an earlier name, since this branch's reports don't hold what those
-rounds found.
+Under auto-approve, the cap still stops for you. While another group that owes
+commits has rounds left, the agent runs that group first, unless a capped
+group's last completed run reports a blocker, or its rounds ran on another
+branch or under an earlier name. No other group's round can clear those, so
+the run stops right away. When the run stops, `wfctl status` reports that the
+review step needs you, and the agent asks which of the three choices you
+want. The question names a blocker or a security finding it didn't fix, a
+material finding that wasn't fixed or couldn't be checked, and each
+nonmaterial finding it didn't fix. The agent files the nonmaterial ones as
+issues only after you sign off. Auto-approve stays on whichever you choose.
 
 wfctl 0.33.0 and older didn't record which branch ran a round, and 0.24.1 and
-older didn't count rounds for the issue. After you upgrade, the agent's sign-off
-refuses when the rounds at the cap include one of those, when your last sign-off
-came from one of those versions, or when another branch for the issue was
-reviewed with one. Your next sign-off or a new delivery clears all three. Before it
-runs the command, the agent stops for you on a material finding that wasn't
-fixed or couldn't be checked, which wfctl can't detect. The agent's
-sign-off resets no rounds, and the review check on GitHub counts it only
-after recounting the rounds from the review notes.
+older didn't count rounds for the issue. After you upgrade, the agent stops
+for you at the cap instead of running another group first when the rounds at
+the cap include one of those, when your last sign-off came from one of those
+versions, or when another branch for the issue was reviewed with one. Your
+next sign-off or a new delivery clears all three.
+
+An older wfctl let the agent sign off itself at the cap. If it left a
+`reviews/agent-sign-off.json` file or a `signed off by auto-approve` review
+note, wfctl ignores both, so the commits they named need your sign-off or a
+review.
 
 While any group has commits it hasn't reviewed, the worktree guard refuses `gh
 pr create` and `gh pr merge` and lists those commits under each group. It also

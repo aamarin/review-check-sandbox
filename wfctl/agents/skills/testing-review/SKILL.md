@@ -496,12 +496,3 @@ recorded there each report carries a `WARNING` that costs a round.
    change nothing else. That section sits below the planned part, so it
    needs no pre-code rerun, and `opening-a-change` names the item in the PR
    body.
-
-An agent sign-off at the round cap doesn't resolve a testing obligation.
-Under auto-approve, once the round cap is reached, don't run
-`wfctl review agent-sign-off` while any obligation reads `unresolved` or
-is one the plan marks `escalated` with no `answered:` line, or any testing
-finding ends ` · Decides: <who>`. Stop and ask the user to sign off with `wfctl review sign-off --head <sha>`, the same
-stop `opening-a-change` makes for an open question in the test plan or its
-pre-code review. Filing an issue doesn't answer the question, and the
-agent's sign-off would let the change merge with the question still open.

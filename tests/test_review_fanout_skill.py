@@ -276,16 +276,19 @@ _FILES_AN_ISSUE = "through the `writing-an-issue` skill"
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])
-def test_the_skills_end_an_auto_approved_review_at_the_cap(skill: Path) -> None:
-    """C19, FR-015. Under auto-approve the cap ends the review rather than the
-    run. The agent files what it didn't fix before it signs off, and stops
-    for the user on a blocker or any security finding, since the command
-    refuses both (`agent-signs-off-at-round-cap`, #905)."""
+def test_the_skills_stop_an_auto_approved_review_at_the_cap(skill: Path) -> None:
+    """Under auto-approve the cap stops the run for the user, as it does an
+    attended one (`maintainer-signs-unreviewed-commits`). The agent asks
+    through `wfctl ask`, which holds the run until they reply, and files the
+    nonmaterial findings it didn't fix only once they sign off. A blocker or a
+    security finding goes to the user unfiled. Before #1232 the agent filed
+    them and signed off itself (`agent-signs-off-at-round-cap`, #905)."""
     prose = " ".join(skill.read_text().split())
 
-    assert "wfctl review agent-sign-off --head <sha>" in prose
+    assert "wfctl ask --from <file>" in prose
     assert _FILES_AN_ISSUE in prose
     assert "blocker" in prose and "security finding" in prose
+    assert "agent-sign-off" not in prose
     assert "3 by default" not in prose
 
 
