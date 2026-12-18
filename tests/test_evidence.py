@@ -18,6 +18,7 @@ import dataclasses
 import inspect
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import get_args
 
@@ -688,3 +689,118 @@ def test_status_at_the_cap_under_auto_approve_asks_the_maintainer(
     assert payload["attention"] is not None, payload
     assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
     assert "agent-sign-off" not in result.output
+
+
+def _status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[Path], None]) -> dict:
+    """`wfctl status --json` under auto-approve at the review step, after `build`
+    runs the rounds."""
+    import json
+
+    from tests._review_rounds import at_the_review_step, review_cwd
+    from tests.conftest import BRANCH_ID
+    from tests.test_review_cli import run, state_of
+    from wfctl import evidence
+
+    repo = review_cwd(tmp_path, monkeypatch)
+    at_the_review_step(tmp_path, monkeypatch)
+    evidence.grant_auto_approve(state_of(tmp_path), True, BRANCH_ID)
+    build(repo)
+    result = run("status", "--json")
+    assert result.exit_code == 0, result.output
+    return json.loads(result.output)
+
+
+def _security_capped(repo: Path, last: dict[str, str] | None = None) -> None:
+    """One round of each group, then three more of security alone, so security
+    is at 4 of 4 and code at 1 of 4, with a fix commit after them. `last` holds
+    the findings of security's last round."""
+    from tests._review_rounds import fix, round_of, rounds
+    from tests.test_review import commit
+
+    rounds(repo, 1)
+    for n in range(3):
+        commit(repo, f"security-{n}")
+        round_of(repo, "security", last if n == 2 else None)
+    fix(repo)
+
+
+def _review_step(payload: dict) -> dict:
+    return next(s for s in payload["steps"] if s["name"] == "review")
+
+
+_CHOICES = (
+    "wfctl review authorize rounds", "wfctl review authorize delivery", "wfctl review sign-off",
+)
+
+
+def test_status_under_auto_approve_needs_nobody_once_every_group_reviewed_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C9 (`maintainer-signs-unreviewed-commits` L2). The stop at the cap must not
+    reach a branch whose every commit is reviewed, or an unattended run would
+    wait for the maintainer with nothing to decide."""
+    from tests._review_rounds import rounds
+
+    payload = _status(tmp_path, monkeypatch, lambda repo: rounds(repo, 2))
+
+    assert payload["attention"] is None, payload
+    assert _review_step(payload)["state"] == "done"
+
+
+def test_status_under_auto_approve_runs_a_group_with_rounds_left_before_the_cap_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C23 (FR-009). Security is capped on a clean round while code still has
+    rounds. Code's next round may change what the maintainer sees, so the run
+    goes on with it first, and stops only once every group that owes commits
+    is capped."""
+    from tests.test_review_cli import run
+
+    payload = _status(tmp_path, monkeypatch, _security_capped)
+
+    assert payload["attention"] is None, payload
+    assert payload["next_command"] == "/fanning-out-code-review"
+    started = run("review", "start", "code")
+    assert started.exit_code == 0, started.output
+    assert "round 2 of 4" in started.output.splitlines()[0]
+
+
+def test_status_under_auto_approve_stops_on_a_blocker_once_every_group_is_capped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C24 (FR-004). A capped group never reviews the fix for its blocker, so the
+    maintainer decides, and `review start` gives them the same three choices an
+    attended run gets."""
+    from tests._review_rounds import fix, rounds
+    from tests.test_review_cli import run
+
+    def build(repo: Path) -> None:
+        rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+        fix(repo)
+
+    payload = _status(tmp_path, monkeypatch, build)
+
+    assert payload["attention"] is not None, payload
+    assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
+    refused = run("review", "start", "code")
+    assert refused.exit_code == 1, refused.output
+    for choice in _CHOICES:
+        assert choice in refused.output
+
+
+def test_status_under_auto_approve_stops_on_a_capped_blocker_before_other_rounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C25 (FR-004). Code still has rounds, but none of them can clear security's
+    blocker, since security never runs again. Running code first would spend its
+    round before the run stops for the maintainer anyway, so status stops the
+    run now. `review start code` still starts a round for a person who asks
+    for one, as it does in an attended run."""
+    payload = _status(
+        tmp_path, monkeypatch,
+        lambda repo: _security_capped(repo, {"s1": "BLOCKER: anyone can sign off"}),
+    )
+
+    assert payload["attention"] is not None, payload
+    assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
+    assert _review_step(payload)["state"] == "in_progress"

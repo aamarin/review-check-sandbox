@@ -416,6 +416,31 @@ def test_an_old_agent_sign_off_file_is_left_alone_and_never_mentioned(
         assert "agent's sign-off" not in output
 
 
+def test_the_maintainers_sign_off_at_the_cap_opens_the_pull_request_under_auto_approve(
+    repos: Repos, guard: Guard,
+) -> None:
+    """C8 (`maintainer-signs-unreviewed-commits` L1). The stop at the cap ends with
+    the maintainer's sign-off. Auto-approve stays on, and the guard has to pass
+    the PR it covers, or the unattended run could never finish."""
+    from wfctl import evidence
+
+    on_main(repos, json.dumps({"review": {"rounds": 1}}))
+    agent_dir = resolve_agent_dir(repos.feature, "604-x")
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
+    repos.complete(repos.feature, "604-x")
+    tip = commit(repos.feature, "fix.txt")
+    assert set(_review.pending_at_head(repos.feature, "604-x", for_status=True).capped) == {
+        "security", "code",
+    }
+    assert guard("gh pr create --fill", repos.feature)[0] == 2
+
+    _review.sign_off(agent_dir, tip, BRANCH_ID)
+
+    assert _review.pending_at_head(repos.feature, "604-x").pending == {}
+    assert guard("gh pr create --fill", repos.feature) == (0, "")
+    assert evidence.auto_approve(agent_dir, BRANCH_ID)
+
+
 def test_an_ancestor_test_answering_no_is_an_answer_not_an_error(
     repos: Repos, guard: Guard,
 ) -> None:
