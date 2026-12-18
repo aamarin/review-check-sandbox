@@ -494,8 +494,8 @@ def edited(branch: Branch) -> Branch:
 def record(branch: Branch, outcome: str, text: str = LIVE, **given: str) -> _scope.Result:
     """Record `outcome` the way an agent following the check would."""
     options = {**({} if outcome == "editorial" else DECIDED), "reason": "because", **given}
-    return _scope.record_scope(
-        branch.root, "42-keep-commits", outcome, issue_text=blob(text), **options)
+    options.setdefault("issue_text", blob(text))
+    return _scope.record_scope(branch.root, "42-keep-commits", outcome, **options)
 
 
 def test_a_row_holds_every_field_and_survives_a_pipe_and_a_newline(edited: Branch) -> None:
@@ -595,6 +595,39 @@ def test_a_declined_edit_cannot_be_called_editorial(edited: Branch) -> None:
     assert (edited.folder / _scope.AGREED).read_text() == LIVE
 
 
+@pytest.mark.parametrize("decided", ["declined", "amended"])
+def test_a_later_amendment_does_not_open_a_decided_text_to_the_agent(
+    edited: Branch, decided: str,
+) -> None:
+    """C53. An amendment makes every earlier text count as changed again. If the
+    issue then goes back to one the maintainer decided, an editorial row would
+    overrule them, and `check-body` would stop asking for their reason."""
+    assert record(edited, decided).exit_code == 0
+    edited.issue(TYPO)
+    assert record(edited, "amended", TYPO).exit_code == 0
+    edited.issue(LIVE)
+    before = edited.saved()
+
+    result = record(edited, "editorial")
+
+    assert (result.exit_code, result.refusal) == (1, "already-declined")
+    assert f"recorded this text as {decided}" in " ".join(result.lines)
+    assert edited.saved() == before
+    assert record(edited, "declined").exit_code == 0
+
+
+def test_a_text_the_agent_judged_can_be_judged_again_after_an_amendment(edited: Branch) -> None:
+    """C53. Only the maintainer's decisions are protected, so a wording the agent
+    called editorial earlier doesn't need them now."""
+    assert record(edited, "editorial").exit_code == 0
+    edited.issue(TYPO)
+    assert record(edited, "amended", TYPO).exit_code == 0
+    edited.issue(LIVE)
+
+    assert record(edited, "editorial").exit_code == 0
+    assert edited.run("check")[0] == 0
+
+
 @pytest.mark.parametrize("outcome", ["declined", "editorial"])
 def test_a_later_edit_shows_whats_new_and_what_an_amendment_takes_in(
     edited: Branch, outcome: str,
@@ -688,6 +721,17 @@ def test_leaving_an_option_out_is_refused_like_an_empty_one(edited: Branch) -> N
     code, out = edited.run("record", "amended", "--issue-text", blob(LIVE), "--reason", "wanted")
     assert code == 1
     assert "--by, --where are missing" in flat(out)
+    assert edited.saved() == before
+
+
+@pytest.mark.parametrize("outcome", ["editorial", "amended", "declined"])
+def test_leaving_out_the_issue_text_says_so(edited: Branch, outcome: str) -> None:
+    """C14. It used to say the issue changed, which sent the agent to read an
+    edit nobody made."""
+    before = edited.saved()
+    result = record(edited, outcome, issue_text="")
+    assert (result.exit_code, result.refusal) == (1, "decision-incomplete")
+    assert "--issue-text is missing" in " ".join(result.lines)
     assert edited.saved() == before
 
 
