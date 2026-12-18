@@ -34,7 +34,7 @@ A new command, `wfctl scope coverage`, prints the coverage and exits 1 when a cr
 
 `wfctl scope check` prints the coverage after its scope lines. The code goes in a new module, `wfctl/evidence/_coverage.py`, and `_scope.py` calls it. The exit code stays the scope's, so a caller that reads it sees no new meaning. Pre-open runs coverage as its own `acceptance-coverage` check, where an uncovered criterion is a problem the agent fixes.
 
-The test plan's tables get one reader, `plan_table(text, heading)`, in a new module, `wfctl/evidence/_plan_tables.py`. The `Inputs` reader in `_scope.py`, the coverage check, and the stale walkthrough check all use it. The stale walkthrough check goes in `wfctl/evidence/_walkthrough.py` and runs only in pre-open, since it compares the evidence with HEAD.
+The test plan's tables get one reader, `plan_table(text, heading)`, in a new module, `wfctl/evidence/_plan_tables.py`. The coverage check and the stale walkthrough check use it. The `Inputs` reader in `_scope.py` uses `table_lines` from the same module, which reads every row under the heading, since its save refusals must not miss a row that follows a blank line. The stale walkthrough check goes in `wfctl/evidence/_walkthrough.py` and runs only in pre-open, since it compares the evidence with HEAD.
 
 ## Diagram
 

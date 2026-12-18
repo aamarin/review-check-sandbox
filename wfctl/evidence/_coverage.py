@@ -24,7 +24,7 @@ CHECK = "acceptance-coverage"
 # Every level from `##` down, since GitHub's issue forms write `###`.
 _HEADING = re.compile(r"(#{2,6})\s+(.*)")
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+(.*)")
-_FENCE = re.compile(r"\s*(```|~~~)")
+_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 # `AC2` and not `AC20`, and not the middle of a longer word.
 _NAMED = re.compile(r"\bAC(\d+)\b")
 
@@ -69,12 +69,15 @@ def agreed_criteria(text: str) -> list[str]:
     skipped."""
     found: list[str] = []
     level = 0
-    fenced = False
+    fence = ""
     for line in text.splitlines():
-        if _FENCE.match(line):
-            fenced = not fenced
-        elif fenced:
-            continue
+        marker = _FENCE.match(line)
+        if fence:
+            # Only the same character, at least as long, with nothing after it.
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        elif marker and not (marker[1][0] == "`" and "`" in marker[2]):
+            fence = marker[1]
         elif heading := _HEADING.match(line):
             if level and len(heading[1]) <= level:
                 break
