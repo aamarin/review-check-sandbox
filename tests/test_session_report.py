@@ -827,6 +827,12 @@ _UNREAD = {
      "untracked-commits", "2 commits don't mention #432"),
     (dict(uncommitted=lambda: [" M a.py"]), "uncommitted", "1 uncommitted change"),
     (dict(uncommitted=lambda: [" M a.py", "?? b", "?? c"]), "uncommitted", "3 uncommitted changes"),
+    (dict(spec_store=lambda: ("unstored", "uncommitted: 3 files")), "spec-store",
+     "the spec folder isn't saved to the spec store (uncommitted: 3 files)"),
+    (dict(spec_store=lambda: ("unstored", "committed, not pushed")), "spec-store",
+     "the spec folder isn't saved to the spec store (committed, not pushed)"),
+    (dict(spec_store=lambda: ("unknown", "git could not read the spec store")), "spec-store",
+     "git could not read the spec store, so whether the spec folder is saved is unknown"),
 ])
 def test_each_fact_out_of_its_ordinary_state_gives_one_notice(
     over: dict, kind: str, words: str,
@@ -876,6 +882,30 @@ def test_several_notices_print_in_the_contracts_order() -> None:
         "untracked-commits", "uncommitted",
     ]
     assert len(_notice_block(payload)) == 8
+
+
+@pytest.mark.parametrize("reading", [
+    None, ("stored", ""), ("not-applicable", "inside the code repository; not backed up"),
+])
+def test_a_saved_spec_folder_or_one_with_no_store_gives_no_notice(reading: object) -> None:
+    """A spec root the repository chose not to back up, such as the default
+    `<repo>/specs`, is that repository's ordinary state, and a session before
+    any spec folder exists has nothing to save. A notice there would repeat on
+    every session and teach the agent to skip it."""
+    payload = _session_report.build_session_report(_BASE, _readers(spec_store=lambda: reading))
+
+    assert [k for k, _ in _notices(payload)] == []
+
+
+def test_the_unsaved_spec_folder_notice_follows_the_uncommitted_one() -> None:
+    """Both are unsaved work, so they print side by side for the briefing to
+    group, the code tree's first."""
+    payload = _session_report.build_session_report(_BASE, _readers(
+        uncommitted=lambda: [" M a.py"],
+        spec_store=lambda: ("unstored", "uncommitted: 3 files"),
+    ))
+
+    assert [k for k, _ in _notices(payload)] == ["uncommitted", "spec-store"]
 
 
 @pytest.mark.parametrize("base", [_BASE, {**_BASE, "issue": "unknown", "branch": "main"}])
