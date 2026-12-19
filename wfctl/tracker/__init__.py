@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     )
     from ._tracker import (
         SearchResult,
+        change_state,
         config_path,
         configured_key_pattern,
         dispatch,
@@ -54,6 +55,7 @@ _LAZY = {
     "preflight": ("._attach", "preflight"),
     "prepare": ("._attach", "prepare"),
     "SearchResult": ("._tracker", "SearchResult"),
+    "change_state": ("._tracker", "change_state"),
     "config_path": ("._tracker", "config_path"),
     "configured_key_pattern": ("._tracker", "configured_key_pattern"),
     "dispatch": ("._tracker", "dispatch"),
@@ -74,6 +76,7 @@ __all__ = [
     "SearchResult",
     "attach",
     "attach_to",
+    "change_state",
     "check_drawing",
     "config_path",
     "configured_key_pattern",

@@ -1922,12 +1922,14 @@ def _branch_change(repo_root: Path, branch: str) -> tuple[str | None, str]:
 def open_pr(repo_root: Path) -> bool:
     """Whether the tracker reports an open PR for this branch.
 
-    Only an `ok` answer with text counts. Every other code, `timeout` and
-    `failed` included, reads as no PR, so a failed lookup costs a test run and
+    Only an open PR counts, since only an open PR runs CI on the branch's head.
+    Every other answer, a merged or closed PR, `timeout`, and `failed`
+    included, reads as no open PR, so a failed lookup costs a test run and
     never lets a branch skip one (`open-pr-ends-local-full-verify`).
     """
-    text, code = _branch_change(repo_root, resolve_branch(repo_root))
-    return code == "ok" and text is not None
+    from wfctl import tracker
+
+    return tracker.change_state(*_branch_change(repo_root, resolve_branch(repo_root))) == "open"
 
 
 def full_readings(

@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
-# Print a branch's open pull request as one line, or nothing when it has none:
+# Print a branch's pull request as one line, or nothing when it has none:
 #
 #   #712 Session report · checks: failing · 2 unresolved review threads
+#   merged #1243 Count review rounds per delivery · 2 commits since
+#   closed #900 An abandoned attempt
 #
-# `wfctl status --session` prints this line under `PR:` and never parses it.
+# `wfctl status --session` prints this line under `PR:`. wfctl reads only the
+# leading `merged` or `closed`, which are wfctl's words rather than GitHub's, so
+# a line without one is an open PR, as it was before either word existed.
+#
+# An open PR wins. With none open, the most recently updated merged or closed
+# PR is printed, but only when its head commit is in this branch's history.
+# GitHub matches a head branch by name, so a branch name reused after an old PR
+# merged would otherwise report that PR as this delivery's. Commits after the
+# PR's head are work it doesn't carry, and the line counts them.
 #
 # One GraphQL query reads everything the line needs for a PR with up to 100
 # review threads. `gh pr list` would take a second call for review threads,
@@ -32,11 +42,13 @@ fi
 
 query='query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
-    pullRequests(headRefName: $branch, states: OPEN, first: 20,
+    pullRequests(headRefName: $branch, states: [OPEN, MERGED, CLOSED], first: 20,
                  orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes {
         number
         title
+        state
+        headRefOid
         isCrossRepository
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } }
@@ -57,25 +69,51 @@ threads_query='query($owner: String!, $name: String!, $number: Int!, $endCursor:
 }'
 
 # The checks word is mapped here rather than in wfctl, which reads no tracker's
-# vocabulary (`tracker-reads-report-failure`). The first line carries what the
-# shell needs to decide on a second call, and the second line is the PR's part
-# of the output. A title is one line, so the two can't run together.
+# vocabulary (`tracker-reads-report-failure`). An open PR prints two lines: the
+# first carries what the shell needs to decide on a second call, and the second
+# is the PR's part of the output. With no open PR, each merged or closed PR
+# prints one line, `past <state> <number> <head>`, a tab, and its title, newest
+# first. A title is one line, so lines can't run together.
 jq_pick='
-  [.data.repository.pullRequests.nodes[] | select(.isCrossRepository | not)] | first
-  | if . == null then empty else
-      (.commits.nodes[0].commit.statusCheckRollup.state // "NONE") as $s
+  [.data.repository.pullRequests.nodes[] | select(.isCrossRepository | not)] as $prs
+  | ([$prs[] | select(.state == "OPEN")] | first) as $pr
+  | if $pr != null then
+      $pr
+      | (.commits.nodes[0].commit.statusCheckRollup.state // "NONE") as $s
       | ({SUCCESS: "passing", FAILURE: "failing", ERROR: "failing",
           PENDING: "pending", EXPECTED: "pending", NONE: "none"}[$s] // ($s | ascii_downcase)) as $checks
       | ([.reviewThreads.nodes[] | select(.isResolved | not)] | length) as $open
-      | "\(.number) \($open) \(.reviewThreads.pageInfo.hasNextPage // false)",
+      | "open \(.number) \($open) \(.reviewThreads.pageInfo.hasNextPage // false)",
         "#\(.number) \(.title) · checks: \($checks)"
+    else
+      $prs[] | select(.state == "MERGED" or .state == "CLOSED")
+      | "past \(.state | ascii_downcase) \(.number) \(.headRefOid)\t\(.title)"
     end'
 
 picked=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f branch="$branch" \
   -f query="$query" --jq "$jq_pick") || exit 1
 [[ -z "$picked" ]] && exit 0
 
-{ read -r number open more; read -r line; } <<<"$picked"
+if [[ "$picked" == past\ * ]]; then
+  while IFS=$'\t' read -r head_line title; do
+    read -r _ state number head <<<"$head_line"
+    # `--is-ancestor` fails on a commit this clone doesn't have, which is what
+    # a PR from a reused branch name looks like, so that PR is skipped.
+    git merge-base --is-ancestor "$head" HEAD 2>/dev/null || continue
+    since=$(git rev-list --count "$head..HEAD") || exit 1
+    line="$state #$number $title"
+    if [[ "$since" != 0 ]]; then
+      word=commits
+      [[ "$since" == 1 ]] && word=commit
+      line="$line · $since $word since"
+    fi
+    echo "$line"
+    exit 0
+  done <<<"$picked"
+  exit 0
+fi
+
+{ read -r _ number open more; read -r line; } <<<"$picked"
 
 if [[ "$more" == true ]]; then
   # `--paginate` prints one count per page, and awk adds them up.

@@ -445,6 +445,7 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         "applying_records": applying,
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
+        "change_state": _change_state(answers["change"]),
         "scope": None if scope is None else {"state": scope.state, "text_id": scope.text_id},
         "spec_store": None if store is None else {"state": store[0], "detail": store[1]},
     })
@@ -462,6 +463,14 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         start = _with_window(start, readers.window(on_issue))
     payload["start"] = asdict(start)
     return payload
+
+
+def _change_state(answer: tuple[str | None, str]) -> str | None:
+    """The PR's state, so a merged PR is a fact in the payload rather than
+    something an agent has to find in a handoff that says so (#434)."""
+    from wfctl import tracker
+
+    return tracker.change_state(*answer)
 
 
 def _with_window(start: StartRoute, window: Window) -> StartRoute:

@@ -746,6 +746,23 @@ def search(repo_root: Path, query: str, limit: int) -> SearchResult:
     return SearchResult("matches", lines, tracker=name)
 
 
+def change_state(text: str | None, code: str) -> str | None:
+    """The branch's PR as `open`, `merged`, `closed`, or `none`, from the
+    `changes.branch` answer, or None when the lookup gave no answer.
+
+    `merged` and `closed` are wfctl's words, which a backend prints first on
+    the line for a change that is no longer open. Any other line is an open
+    change, since that is all the verb printed before either word existed, and
+    a custom backend that never learned them keeps meaning the same thing.
+    """
+    if code == "none":
+        return "none"
+    if code != "ok" or text is None:
+        return None
+    first = text.split(maxsplit=1)[0] if text.strip() else ""
+    return first if first in ("merged", "closed") else "open"
+
+
 def read_text(
     repo_root: Path, section: str, verb: str, params: dict,
 ) -> tuple[str | None, str]:
