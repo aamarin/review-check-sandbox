@@ -142,7 +142,7 @@ def test_start_session_reports_what_was_in_flight() -> None:
     step_7 = " ".join(_step(START_SESSION, 7).split())
     assert "Summarize In Flight." in step_7
     assert "every decision needed now" in step_7
-    assert "any risk, limit, dependency, or later decision that affects a decision" in step_7
+    assert "Condense, but never drop one as off-topic." in step_7
     assert "End on each open question, once." in step_7
 
 
@@ -156,7 +156,7 @@ def test_the_placeholder_reaches_the_briefing_as_a_notice_not_as_a_request() -> 
     the placeholder a notice of its own, and step 7 includes every notice.
     """
     step_7 = " ".join(_step(START_SESSION, 7).split())
-    assert "Keep every notice and blocker" in step_7
+    assert "each blocker, notice, obligation, and unsaved file" in step_7
     assert "(fill in)" not in step_7
 
     payload = _session_report.build_session_report(_BASE, _readers(handoff=_scaffold))

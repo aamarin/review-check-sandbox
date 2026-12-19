@@ -61,12 +61,35 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     for part in ("the issue", "where it stands", "what's next", "every decision needed now",
                  "with your recommendation"):
         assert part in step
-    assert ("Keep every notice and blocker, and any risk, limit, dependency, or later decision"
-            " that affects a decision or next step, grouping related ones") in step
-    assert "Leave out what needs no action" in step
     assert "wasn't a ✓" not in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
     assert "(fill in)" not in step
+
+
+def test_step_seven_keeps_every_required_fact_whatever_the_open_question() -> None:
+    """The two paid #1207 runs at 18f6aa8e, 2026-12-19. Step 7 kept a risk,
+    limit, or dependency only when it "affects a decision or next step", and
+    left out "what needs no action". Both runs dropped the rate limit that can
+    void a paid run, and one also dropped the merged PR and the blocked check,
+    then said everything waited on the paid runs. The agent read "a decision"
+    as the open question, so a fact unrelated to it read as needing no action.
+
+    Progressive disclosure governs supporting detail and never the facts the
+    user needs, as the maintainer said on 2026-12-19. Step 7 names those facts
+    as kinds, not as the fixture's, and says they may be condensed but not
+    dropped."""
+    step = " ".join(_step_seven().split())
+
+    for part in ("where it stands", "what changed or merged",
+                 "each blocker, notice, obligation, and unsaved file",
+                 "any risk that could void work or add cost",
+                 "what's blocked and what isn't", "every decision needed now",
+                 "what's next", "your recommendation",
+                 "Condense, but never drop one as off-topic"):
+        assert part in step, part
+    assert "affects a decision" not in step
+    assert "needs no action" not in step
+    assert "1207" not in step and "rate limit" not in step
 
 
 def test_step_seven_summarizes_in_flight_instead_of_copying_it() -> None:
@@ -107,11 +130,11 @@ def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it
     out. The summary is the default, so step 7 has to say what a request for
     more gets, and that asking for everything gets the whole handoff."""
     step = " ".join(_step_seven().split())
-    more = step[step.index("Asked for more"):]
+    more = step[step.index("Save the rest"):]
     more = more.split("Asked for everything")[0]
-    assert "add what it left out" in more
+    assert "for a request" in more
     # A request for more isn't where limits go by category, since one that
-    # affects the decision belongs in the briefing (2026-12-19).
+    # could void work or add cost belongs in the briefing (2026-12-19).
     assert "limits" not in more and "dependencies" not in more
     assert "Asked for everything, give the whole handoff" in step
 
@@ -134,7 +157,7 @@ def test_step_seven_names_routine_facts_to_leave_out() -> None:
     example of an ordinary fact shows what that sentence means."""
     step = " ".join(_step_seven().split())
     assert "what changed" in step
-    assert "such as current skills, an expected `ℹ`, or mechanics" in step
+    assert "such as mechanics, current skills, or an expected `ℹ`" in step
     assert "with no table or heading" in step
     # doctor-repair.md told the briefing to carry the optional upgrade line,
     # which needs nothing from the user now.
@@ -173,7 +196,10 @@ def test_the_record_no_longer_asks_for_in_flight_word_for_word() -> None:
     assert "keeping each decision, limit" not in item_two
     assert "when the user asks" in item_two
     assert "such as limits and dependencies, when" not in item_two
-    assert "affects a decision" in item_two
+    # The 2026-12-19 #1207 runs dropped facts that seemed unrelated to the
+    # open question, which "affects a decision" let them do.
+    assert "affects a decision" not in item_two
+    assert "unrelated to the question" in item_two
     log = [line for line in record.splitlines() if line.startswith("- 20")]
     assert log[-1].split()[2] == "amended"
 
