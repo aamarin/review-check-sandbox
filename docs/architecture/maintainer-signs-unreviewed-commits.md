@@ -25,8 +25,8 @@ its next round without asking, as it does today. Once every group that owes
 commits has used its rounds, the run stops. It stops sooner, with rounds left
 in another group, when that group's round couldn't change what you're asked:
 
-1. A capped group's last completed run reports a blocker, or has a report wfctl
-   can't read.
+1. A capped group's last completed run reports a blocker, has a report that's
+   missing, unreadable, or doesn't count, or is a security run with any finding.
 2. A capped group's rounds ran on another branch, under an earlier name, or on
    an older wfctl that didn't record the branch.
 3. The first group is out of rounds and hasn't reviewed the branch.
@@ -40,9 +40,10 @@ are the ones in `review-round-window.md`:
 3. Accept the unreviewed commits (using `wfctl review sign-off`).
 
 Only the sign-off is open on a branch with no delivery, when `review.rounds`
-is 0, or when `WFCTL_STATE_DIR` is set. When only the first group owes
-commits, the narrower `wfctl review sign-off --group <name>` accepts them
-without that group's review, and security and code still review them.
+is 0, or when `WFCTL_STATE_DIR` is set. When the first group owes
+commits, or is the only group out of rounds, `wfctl status` and `wfctl review
+start` name only the narrower `wfctl review sign-off --group <name>`. It
+accepts the commits without that group's review and no other group's.
 
 The first two choices accept no commit. After either one, the agent runs the next
 round and the run goes on with auto-approve still on. After a sign-off, the

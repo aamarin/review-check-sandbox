@@ -488,9 +488,10 @@ review ran, its rounds go with it, and only you can sign off on it the next time
 Under auto-approve, the cap still stops for you. While another group that owes
 commits has rounds left, the agent runs that group first, unless a capped
 group's last completed run reports a blocker, or its rounds ran on another
-branch or under an earlier name. No other group's round can clear those, so
-the run stops right away. It also stops when a capped group has a report wfctl
-can't read, or when the first group is out of rounds and hasn't reviewed the
+branch, under an earlier name, or on an older wfctl that didn't record the
+branch. No other group's round can clear those, so
+the run stops right away. It also stops when a capped group has a report that's missing, unreadable, or
+doesn't count, or a security run with any finding, or when the first group is out of rounds and hasn't reviewed the
 branch, in which case you're asked to sign off on that group alone. When the run stops, `wfctl status` reports that the
 review step needs you, and the agent asks which of the choices you want. A
 branch with no delivery gets only the sign-off, and so does one whose
@@ -511,6 +512,15 @@ An older wfctl let the agent sign off itself at the cap. If it left a
 note, wfctl ignores both, so the commits they named need your sign-off or a
 review.
 
+While any group has commits it hasn't reviewed, the worktree guard refuses `gh
+pr create` and `gh pr merge` and lists those commits under each group. It also
+refuses `wfctl review sign-off` and `wfctl review authorize` from an agent
+wherever Claude Code wouldn't ask you first. It refuses any hand-written
+`git notes` write or push of a notes ref too, because a note the agent writes
+would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
+the unreviewed commits from the git notes and exits 1 while any remain, so a CI
+job can fail the PR on it. wfctl's own `review` CI job does that.
+
 #### PRs that were already open
 
 A `review` check that passed before you upgraded keeps its result until
@@ -520,10 +530,11 @@ the upgrade merges into your base branch:
 
 1. If your CI installs wfctl from somewhere other than the base branch, point it
    at a release with this change.
-2. List the open PRs (using `gh pr list --state open --base main`).
+2. List the open PRs (using `gh pr list --state open --base main --limit 1000`).
 3. Close and reopen each one (using `gh pr close <n>` then `gh pr reopen <n>`).
    This starts a new run against the current base.
-4. Check that the new run used the new rules (using `gh run view <run> --log`).
+4. If your CI runs the base branch's wfctl, check that the new run used the
+   new rules (using `gh run view <run> --log`).
    The first `git log -1 --format=%H` line is the base commit it ran, which has
    to be your upgrade or a later commit.
 5. Don't re-run a `review` run from before the upgrade. It can post the old
@@ -535,16 +546,6 @@ branch starts one.
 
 Each machine also needs the new wfctl, or its worktree guard still counts the
 agent's note.
-
-While any group has commits it hasn't reviewed, the worktree guard refuses `gh
-pr create` and `gh pr merge` and lists those commits under each group. It also
-refuses `wfctl review sign-off` and `wfctl review authorize` from an agent
-wherever Claude Code wouldn't ask you first. It refuses any hand-written
-`git notes` write or push of a notes ref too, because a note the agent writes
-would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
-the unreviewed commits from the git notes and exits 1 while any remain, so a CI
-job can fail the PR on it. wfctl's own `review` CI job does that.
-
 ### Where review reports are kept
 
 A review report can describe a security problem before it's fixed, so wfctl

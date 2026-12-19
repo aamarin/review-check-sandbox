@@ -239,7 +239,7 @@ def test_an_unreviewed_branch_is_refused_with_its_commits_under_each_group(
         "  Run the review groups (wfctl review start <group>), or ask the user to sign off\n"
         "  and run `wfctl review sign-off` once they say to.\n"
         "  A sign-off accepts every commit above without the reviews listed beside it.\n"
-        "  At the round cap, wfctl review start <group> says how to get more rounds instead.\n"
+        "  At the round cap, wfctl review start <group> says what you can do instead.\n"
     )
 
 
@@ -274,7 +274,7 @@ def test_a_pending_first_group_names_its_own_sign_off_beside_the_ordinary_one(
         "  Run the review groups (wfctl review start <group>), or ask the user to sign off\n"
         "  and run `wfctl review sign-off` once they say to.\n"
         "  A sign-off accepts every commit above without the reviews listed beside it.\n"
-        "  At the round cap, wfctl review start <group> says how to get more rounds instead.\n"
+        "  At the round cap, wfctl review start <group> says what you can do instead.\n"
         "  If rabbit can't run, ask the user to sign off on rabbit alone: "
         "wfctl review sign-off --group rabbit --head <sha>\n"
     )
@@ -299,8 +299,7 @@ def test_only_the_first_group_pending_names_only_its_own_sign_off(
         f"  rabbit  {head} add 604-x.txt\n"
         "  Run wfctl review start rabbit, or if rabbit can't run, ask the user to sign off "
         "on rabbit alone: wfctl review sign-off --group rabbit --head <sha>\n"
-        "  That sign-off accepts the commits above without rabbit's review. security and code "
-        "still review them.\n"
+        "  That sign-off accepts the commits above without rabbit's review.\n"
     )
 
 

@@ -73,8 +73,8 @@ the number of rounds, the reason, and each group's count at the time. `wfctl
 measure` reports them, so the maintainer can see later how often a delivery
 needed more rounds and why.
 
-The `review` check on GitHub follows the same rules. wfctl writes each
-authorization as a review note, and the check never counts that note as a review.
+wfctl writes each authorization as a review note, and the check never counts
+that note as a review.
 The check counts no rounds, since the agent's sign-off it counted them for was
 removed (`maintainer-signs-unreviewed-commits.md`). wfctl writes the note
 locally first, and origin has it only once the push succeeds.
@@ -196,10 +196,8 @@ matches today's count.
   unchanged: one run per group per round, a run that's started and abandoned
   still counts, rounds count across the whole branch before and after the PR
   opens, and the count is tamper-evident rather than unforgeable.
-- Adding rounds doesn't let the agent sign off a second time under auto-approve.
-  It never signs off, as
-  `maintainer-signs-unreviewed-commits.md` says. If rounds were added, every group that
-  still owes a review uses them first.
+- The agent never signs off, as `maintainer-signs-unreviewed-commits.md` says.
+  If rounds were added, every group that still owes a review uses them first.
 - If the cap is 0, both authorize commands refuse. The repository has turned
   review off, and changing `review.rounds` on the trunk is how to turn it on.
 - A measurement is stored with the specs, so a public spec store publishes each
