@@ -1039,6 +1039,13 @@ second way into section 3, since the pipeline would otherwise send the plan
 straight to tasks. If the report has an open BLOCKER, hand back as usual, and
 the revise row then takes the BLOCKERs and the undecided MAJORs together.
 
+Every review-mode reply also reports the coverage of the agreed criteria, from
+`wfctl scope check`, in one or two lines: "4 of 4 agreed criteria have planned
+verification. No gaps found.", or the count and then each exception with what
+it needs next. Planned isn't delivered, so don't say a criterion is met. Name
+any criterion covered only by an accepted risk or an exemption, since nothing
+is planned to verify it.
+
 Invoke `speckit-orchestrate` once the scan file section is written and any
 continuation is done, or, in the revise mode or the continuation, once its
 dispositions are done. A revise run that rejected every open

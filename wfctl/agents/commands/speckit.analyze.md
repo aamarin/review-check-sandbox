@@ -31,6 +31,12 @@ deliver has no obligation at all. Record a `⚠` line that says a criterion
 waits on the maintainer as a finding only they can decide, naming the criterion
 and the obligation, even when the same criterion also has planned coverage.
 
+Your reply reports that coverage in one or two lines: "4 of 4 agreed criteria
+have planned verification. No gaps found.", or the count and then each
+exception with what it needs next. Planned isn't delivered, so don't say a
+criterion is met. Name any criterion covered only by an accepted risk or an
+exemption, since nothing is planned to verify it.
+
 ## When only the scan file is missing
 
 Run `wfctl feature-paths` and read `FEATURE_DIR` from its output, then run
