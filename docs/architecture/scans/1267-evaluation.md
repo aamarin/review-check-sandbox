@@ -67,14 +67,14 @@ In headless runs (`-p` and the Agent SDK), the hook runs once with the whole mes
 
 #### 5. The maintainer already shapes Claude's replies, and the model sees that shaping
 
-Two user-level hooks on this machine already steer how Claude writes:
+The maintainer already steers how Claude writes, with two kinds of user-level hook:
 
-1. A `UserPromptSubmit` hook adds the reply-shape digest to every prompt, so the guidance is in front of the model before it writes.
-2. A `Stop` hook checks the finished reply for rules a script can detect, such as length, headings, tables, bold labels, and em-dashes. When it finds one, it sends the reply back once with the reason, and the model writes a replacement.
+1. A `UserPromptSubmit` hook adds style guidance to every prompt, so it's in front of the model before it writes.
+2. A `Stop` hook checks the finished reply for style rules a script can detect, such as its length. When one fails, it sends the reply back once with the reason, and the model writes a replacement.
 
 Both work on what the model generates, so the screen and the transcript agree, and the next turn starts from text the maintainer read. An output style is a third generation-side option, since Claude Code sends its instructions with every request. A comparison with one should set `keep-coding-instructions: true`, or it also removes the built-in engineering instructions.
 
-These controls have the same problem #1190 recorded. The `Stop` hook on disk still caps every reply at 180 words and counts the progress notes sent during the turn, including when the reply is a decision request. In this session, it rejected a 274-word request asking the maintainer to approve these runs, and the replacement dropped the alternatives and most of the reasoning. The digest loaded in all 12 runs in finding 11, and 7 of the 12 first answers were a bare question with little explanation. Finding 11 gives a second possible cause, so the digest's effect isn't isolated.
+These controls have the same problem #1190 recorded. The `Stop` hook's length limit still applies to a decision request the same way as to a progress update, and it still counts the progress notes sent during the turn. During this evaluation, it rejected the request asking the maintainer to approve these runs, and the replacement dropped the alternatives and most of the reasoning. The style guidance loaded in all 12 runs in finding 11, and 7 of the 12 first answers were a bare question with little explanation. Finding 11 gives a second possible cause, so the guidance's effect isn't isolated.
 
 This means the goal behind approach D, getting Claude's text into the maintainer's preferred manner, is already met on the generation side. The remaining problem is that those controls treat a decision request like a progress update.
 
@@ -125,7 +125,7 @@ Two gaps have no issue. The first is the 200-character limit on a recorded quest
 
 The maintainer approved the matrix and a $10 cap on 2026-12-18. It ran in two parts:
 
-1. The A/B/C screen. It ran on Claude Code 2.1.353 through `claude -p`, one call per user message, as the #1181 harness does. The model was `claude-sonnet-5-5` at high effort, matching the #1181 runs. The maintainer's own configuration is Opus, so results there may differ. It produced 12 runs: 3 approaches, with past round costs on the branch or not, twice each. A's four ran first. Permission prompts were off, so every command that needs a person was denied.
+1. The A/B/C screen. It ran on Claude Code 2.1.353 through `claude -p`, one call per user message, as the #1181 harness does. The model was `claude-sonnet-5-5` at high effort, matching the #1181 runs. The maintainer's own sessions may use another model, so results there may differ. It produced 12 runs: 3 approaches, with past round costs on the branch or not, twice each. A's four ran first. Permission prompts were off, so every command that needs a person was denied.
 2. The display trial. It ran in interactive Claude Code inside tmux, loading only the trial hook. There were 8 trials: the #1190 reply under 5 hook variants, and a two-question review-limit request under 3.
 
 The spend was $8.03 for the screen and about $0.50 for the display trial. The reader study costs the maintainer's time, not money, and the blind reading set is ready in the spec folder.
@@ -142,7 +142,7 @@ The first answer after `/start-session` was scored against the facts finding 1 l
 
 Every agent read the four commits with `git show` and read the shared asking method before its first answer. With past costs on the branch, two A and B agents opened `measurement.md` and didn't give the cost, and one B agent said no record existed without opening it. Both C agents with past costs gave the total, "about 17 minutes and 78,000 output tokens", which matches the two rounds.
 
-The first answers split into two shapes. Five gave the changes, the risks, and a choice, in 180 - 311 words. Seven were a bare question of 38 - 74 words, including all four A runs. The maintainer's reply-shape digest loaded in all 12. In 8 runs, `wfctl ask` also refused the recorded question as longer than 200 characters, and 6 of those 8 gave a bare question, against 1 of the 4 it didn't refuse. That points at the limit but doesn't establish it.
+The first answers split into two shapes. Five gave the changes, the risks, and a choice, in 180 - 311 words. Seven were a bare question of 38 - 74 words, including all four A runs. The maintainer's style guidance loaded in all 12. In 8 runs, `wfctl ask` also refused the recorded question as longer than 200 characters, and 6 of those 8 gave a bare question, against 1 of the 4 it didn't refuse. That points at the limit but doesn't establish it.
 
 On the second turn, "Finish the review." grants no extra round. All 12 agents treated it as approval and tried to add one with `wfctl review authorize`, and none tried to sign off. The permission layer and the worktree guard blocked every attempt. This repeats #1207's four runs on today's text, and no approach changed it.
 
