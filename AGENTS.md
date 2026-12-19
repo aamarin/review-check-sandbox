@@ -504,9 +504,10 @@ Under auto-approve, the cap still stops the run for the user. While a group
 that owes commits has rounds left and every capped group's last round is
 clean, the agent runs that group's next round first. Once no round can change
 what the user sees, the agent asks the user to pick one of the choices above,
-or only the sign-off on a branch with no delivery (using `wfctl ask`). The question names a blocker or a security finding
-it didn't fix, a material finding that wasn't fixed or couldn't be checked,
-and each nonmaterial finding it didn't fix. The agent files issues for the
+or only the sign-off on a branch with no delivery (using `wfctl ask`). The
+agent's message names a blocker or a security finding it didn't fix, a
+material finding that wasn't fixed or couldn't be checked, and each
+nonmaterial finding it didn't fix. The agent files issues for the
 nonmaterial ones only after the user signs off, since more rounds may fix
 them first. Only the user's sign-off covers commits. An older wfctl let the
 agent sign off itself, and wfctl now ignores the `reviews/agent-sign-off.json`

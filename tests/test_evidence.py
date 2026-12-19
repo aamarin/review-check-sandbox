@@ -29,7 +29,7 @@ from wfctl import _pipeline, _evidence
 from wfctl.arch import _contexts
 from wfctl._pipeline import _STEP_NAMES, _STEPS
 from wfctl._evidence import Evidence, Assessment, State, build_evidence
-from wfctl._review import HeadCoverage
+from wfctl._review import CountPlace, HeadCoverage
 
 STATES = set(get_args(State))
 
@@ -455,6 +455,25 @@ def test_review_at_the_cap_under_auto_approve_runs_the_groups_with_rounds_left_f
         f"code: 2 commits unreviewed since {REVIEWED[:7]}; then security has used its "
         "4 review rounds, and the maintainer decides"
     )
+
+
+def test_a_shared_folders_cap_line_says_the_maintainer_decides(tmp_path: Path) -> None:
+    """In a shared `WFCTL_STATE_DIR` the line comes from the folder's count, and
+    it once left out who decides (#1232)."""
+    ev = _implemented(tmp_path, dataclasses.replace(
+        _coverage(
+            pending={"security": (C1,), "code": (C1, C2)},
+            since={"security": REVIEWED, "code": REVIEWED},
+            capped=("security",), cap=4, rounds_left_first=True,
+        ),
+        shared={"security": CountPlace(4, 4, 4, None)},
+    ))
+    ev = dataclasses.replace(ev, auto_approve=True)
+
+    reading = _evidence.review(ev)
+
+    assert reading.display is not None
+    assert reading.display.endswith(", and the maintainer decides")
 
 
 def test_review_at_the_cap_under_auto_approve_runs_a_group_with_rounds_left_whatever_its_last_round_said(

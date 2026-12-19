@@ -489,9 +489,9 @@ group's last completed run reports a blocker, or its rounds ran on another
 branch or under an earlier name. No other group's round can clear those, so
 the run stops right away. When the run stops, `wfctl status` reports that the
 review step needs you, and the agent asks which of the choices you want. A
-branch with no delivery gets only the sign-off. The question names a blocker or a security finding it didn't fix, a
-material finding that wasn't fixed or couldn't be checked, and each
-nonmaterial finding it didn't fix. The agent files the nonmaterial ones as
+branch with no delivery gets only the sign-off. The agent's message names a
+blocker or a security finding it didn't fix, a material finding that wasn't
+fixed or couldn't be checked, and each nonmaterial finding it didn't fix. The agent files the nonmaterial ones as
 issues only after you sign off. Auto-approve stays on whichever you choose.
 
 wfctl 0.33.0 and older didn't record which branch ran a round, and 0.24.1 and
