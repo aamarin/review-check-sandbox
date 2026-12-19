@@ -10,7 +10,9 @@ governs: evidence-and-derivation
 
 `wfctl pre-open` reports a walkthrough as stale when the code changed after the walkthrough ran. It reads each `Case evidence` row in the test plan that names the commit it ran at (`ran at <commit>`). The row is stale when the code at that commit differs from the code at HEAD in any file outside `tests/`, `docs/`, and `changes/`, merges from `main` included. It's also stale when that commit isn't in the branch's history, such as after a rebase.
 
-The check is named `stale-walkthrough`, and the agent fixes what it finds. It reruns the walkthrough and updates the row. If it can't rerun it, it rewrites the row to say why and who decides, and the PR body names it, as the test plan contract already asks for a walkthrough that wasn't run.
+It also reports each walkthrough case in the plan that no row says `ran at`. The report stays until the walkthrough runs, or until the obligations it shows are `accepted risk` or `withdrawn`. A row that names `Decides: <who>` needs that person, so under auto-approve it goes in the PR body. Any other is the agent's to fix.
+
+The check is named `stale-walkthrough`. The agent runs or reruns each walkthrough it can. If it can't, it rewrites the row to say what stays unverified, why, what follows from that, and who decides, and the PR body names it.
 
 Unit test rows (`passes at`) and review rows (`read at`) aren't checked. The full verify reruns every test at HEAD, and the review check already covers every commit after a review.
 
@@ -72,3 +74,5 @@ A merge from `main` that changes code makes every walkthrough stale, even when t
 
 - 2026-12-18  proposed    — #1278 narrowed to a plan-time coverage check and a stale walkthrough check (maintainer, chat)
 - 2026-12-18  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-19  amended     — #1278: a walkthrough nobody ran stays listed until it runs or a person accepts the risk (maintainer, independent acceptance review)
+- 2026-12-19  accepted    — by the agent under auto-approve, with no person asked

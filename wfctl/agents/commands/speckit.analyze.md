@@ -27,7 +27,9 @@ spec that's missing a new requirement would report full coverage.
 The same command prints `acceptance-coverage` lines after the scope's. Record a
 `✗ acceptance-coverage` line as a CRITICAL finding, since `tasks.md` can be
 consistent with the spec and plan while a criterion the branch agreed to
-deliver has no obligation at all.
+deliver has no obligation at all. Record a `⚠` line that says a criterion
+waits on the maintainer as a finding only they can decide, naming the criterion
+and the obligation, even when the same criterion also has planned coverage.
 
 ## When only the scan file is missing
 

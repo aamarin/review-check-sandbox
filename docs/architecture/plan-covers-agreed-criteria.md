@@ -8,15 +8,16 @@ governs: evidence-and-derivation, design-method
 
 ## Decision
 
-wfctl checks that every acceptance criterion in the agreed scope has at least one test plan obligation that names it. It numbers the criteria `AC1`, `AC2`, and so on, in the order `agreed-scope.md` lists them under its acceptance criteria heading. An obligation names a criterion by writing its number in the `Source` column, and a `withdrawn` obligation doesn't count.
+wfctl checks that every acceptance criterion in the agreed scope has at least one test plan obligation that covers it. It numbers the criteria `AC1`, `AC2`, and so on, in the order `agreed-scope.md` lists them under the heading titled "Acceptance criteria", or, with no such heading, the first one that mentions them. An obligation names a criterion by writing its number in the `Source` column.
 
 The check is named `acceptance-coverage`. `wfctl scope check` prints it, and plan review and analyze already run that command. `wfctl pre-open` runs it as one of its checks. There is no review group for it, since the check needs no reviewer's judgment.
 
-Each criterion ends in one of three states:
+wfctl answers two questions about each criterion, and one answer doesn't hide the other:
 
-1. **Covered**: an obligation names it with a disposition other than `withdrawn` or `escalated`.
-2. **Waiting on the maintainer**: only `escalated` obligations name it.
-3. **Uncovered**: no obligation names it, or only `withdrawn` ones do. The agent adds an obligation, or asks the maintainer to remove the criterion by amending the issue.
+1. **Is it covered?** It is when an obligation naming it is `planned` or `reused` and lists a case, or is `exemption claimed` or `accepted risk`. Any other disposition covers nothing, and wfctl reports it for the agent to fix.
+2. **Is it waiting on the maintainer?** It is when any obligation naming it is `escalated`.
+
+A criterion that is neither is **uncovered**. The agent adds an obligation, or asks the maintainer to remove the criterion by amending the issue.
 
 ## Boundary
 
@@ -64,7 +65,7 @@ Plan review's deterministic checks gain one item. The reviewer reads `agreed-sco
 
 wfctl checks whether every agreed criterion has an obligation. The agent shouldn't answer, since it wrote the plan and would be grading its own work. A violation shows in two files the work already produces, so the rule becomes a check (`a-rule-is-expressed-as-a-check.md`).
 
-The agent decides which obligation covers a criterion, and the testing reviewer judges whether it does so well. wfctl checks only that some obligation names the criterion.
+The agent decides which obligation covers a criterion, and the testing reviewer judges whether it does so well. wfctl checks only that some obligation covers it, and the testing reviewer answers for each criterion whether its cases would show the agreed behavior.
 
 The maintainer decides whether a criterion leaves the scope, by amending the issue (`agreed-scope-kept-with-specs.md`).
 
@@ -77,7 +78,7 @@ The maintainer decides whether a criterion leaves the scope, by amending the iss
 
 ## Consequences
 
-The test plan contract no longer says wfctl's code doesn't parse the plan. wfctl reads the `Source` and `Disposition` columns of `Obligations`, as it already reads `Inputs`. The `test-planning` skill writes `AC<n>` in `Source` for each obligation that delivers a criterion.
+The test plan contract no longer says wfctl's code doesn't parse the plan. wfctl reads the `Source`, `Disposition`, and `Cases` columns of `Obligations`, as it already reads `Inputs`. The `test-planning` skill writes `AC<n>` in `Source` for each obligation that delivers a criterion.
 
 A criterion the maintainer adds later gets the next number and shows as uncovered. Inserting a criterion between two others renumbers the ones after it. In both cases `agreed-scope.md` changes, the plan's `Inputs` row no longer matches, and the check sends the agent to `/test-planning` before it reports coverage again.
 
@@ -88,4 +89,6 @@ The whole-delivery assessment stays with #1147, which can read this check's resu
 - 2026-12-18  proposed    — #1278 narrowed to a plan-time coverage check and a stale walkthrough check (maintainer, chat)
 - 2026-12-18  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-19  amended     — #1278: an older `issue #<n>` row is compared too (maintainer, chat)
+- 2026-12-19  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-19  amended     — #1278: an escalated obligation shows beside a covering one, only listed dispositions cover, a planned one needs a case, and the titled heading wins (maintainer, independent acceptance review)
 - 2026-12-19  accepted    — by the agent under auto-approve, with no person asked

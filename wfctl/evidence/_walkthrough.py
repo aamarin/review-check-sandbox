@@ -1,4 +1,4 @@
-"""Whether a walkthrough ran before the code last changed.
+"""Whether a walkthrough ran, and ran on the code as it is now.
 
 A test plan's `Case evidence` row records the commit a walkthrough ran at, and
 nothing compared it with later commits, so a PR could claim to close an issue on
@@ -27,9 +27,14 @@ _RAN_AT = re.compile(r"\bran at\s+(\S+)", re.IGNORECASE)
 _COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
 # How many commits a line lists before it counts the rest.
 _LISTED = 2
+_CASE = re.compile(r"\bC\d+\b")
+_CASE_RANGE = re.compile(r"\bC(\d+)\s*-\s*C(\d+)\b")
+_DECIDES = re.compile(r"\bDecides:\s*\S", re.IGNORECASE)
+# The dispositions only a person, or a recorded withdrawal, gives a row.
+_CLOSED = re.compile(r"(accepted risk|withdrawn)\b")
 _RERUN = (
     "  rerun the walkthrough and update its row, or say in the row, without `ran at`, "
-    "why it wasn't rerun and who decides"
+    "why it can't be and `Decides: <who>`. It stays listed until it runs"
 )
 
 
@@ -74,6 +79,66 @@ def _stale_lines(session: "GitSession", case: str, value: str, head: str) -> lis
     return lines
 
 
+def _cases_in(cell: str) -> set[str]:
+    """The case ids a `Case` cell names, with `C1 - C9` read as all nine."""
+    found = set(_CASE.findall(cell))
+    for first, last in _CASE_RANGE.findall(cell):
+        found |= {f"C{n}" for n in range(int(first), int(last) + 1)}
+    return found
+
+
+def _unrun(plan: str) -> list["Problem"]:
+    """One problem for each walkthrough case that no row says has run.
+
+    The cases come from the plan's reviewed part rather than from the evidence,
+    so rewording or deleting a row can't drop the requirement.
+    """
+    from wfctl.evidence._pre_open import Problem
+
+    evidence = plan_table(plan, "Case evidence")
+    shows = {
+        row.get("ID", ""): row.get("Shows", "")
+        for row in [*plan_table(plan, "Cases"), *evidence]
+        if row.get("Test", "").lower().startswith("walkthrough")
+    }
+    obligations = {row.get("ID", ""): row for row in plan_table(plan, "Obligations")}
+    found = []
+    for case in sorted(shows, key=lambda name: (len(name), name)):
+        if not _CASE.fullmatch(case):
+            continue
+        said = [r.get("Evidence", "") for r in evidence if case in _cases_in(r.get("Case", ""))]
+        if any(_RAN_AT.search(text) for text in said):
+            continue
+        held = [
+            obligations[name] for name in re.findall(r"\bO\d+\b", shows[case])
+            if name in obligations
+        ]
+        if held and all(
+            _CLOSED.match(row.get("Disposition", "").replace("*", "").strip().lower())
+            for row in held
+        ):
+            continue
+        subject = f"{_printable(case)} walkthrough not run"
+        blocked = any(_DECIDES.search(text) for text in said)
+        lines = [f"{'⚠' if blocked else '✗'} {CHECK}: {subject}"]
+        lines += [
+            f"    unverified: {_printable(row.get('ID', ''))} "
+            f"{_printable(row.get('Expected outcome', ''))}"
+            for row in held
+        ]
+        lines += [f"    {_printable(text)}" for text in said if text]
+        names = ", ".join(_printable(row.get("ID", "")) for row in held) or "its obligation"
+        lines.append(
+            "  next: run it and write `ran at <commit>`, "
+            f"or the maintainer accepts the risk on {names}"
+            if blocked else
+            "  next: run it and write `ran at <commit>`, or say in its row why it "
+            "can't run and `Decides: <who>`"
+        )
+        found.append(Problem(CHECK, "person" if blocked else "fix", subject, tuple(lines)))
+    return found
+
+
 def stale_walkthroughs(
     session: "GitSession", branch: str, head: str, trunk: str,
 ) -> list["Problem"]:
@@ -97,4 +162,4 @@ def stale_walkthroughs(
             found.append(Problem(
                 CHECK, "fix", f"{_printable(case)} walkthrough is stale", (*lines, _RERUN),
             ))
-    return found
+    return [*found, *_unrun(plan)]

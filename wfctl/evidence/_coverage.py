@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Callable, Literal, NamedTuple
 
 from wfctl.evidence._plan_tables import plan_table
 
@@ -25,6 +25,14 @@ CHECK = "acceptance-coverage"
 _ITEM = re.compile(r"\[[ xX]\]\s+(.*)")
 # `AC2` and not `AC20`, and not the middle of a longer word.
 _NAMED = re.compile(r"\bAC(\d+)\b")
+# A heading whose title is the criteria, rather than one that mentions them.
+_TITLED = re.compile(r"acceptance criteria\s*($|[:(\[\u2013\u2014-])")
+# The plan contract's dispositions that cover a criterion. `escalated` and
+# `withdrawn` are read on their own, and any other word covers nothing.
+_COVERS = re.compile(r"(planned|reused|exemption claimed|accepted risk)\b")
+# The two of those that need a case. The others say why no test runs.
+_TESTED = re.compile(r"(planned|reused)\b")
+_CASE = re.compile(r"\bC\d+\b")
 
 # How much of a criterion a line quotes, so one long sentence stays one line.
 _QUOTED = 80
@@ -45,7 +53,9 @@ class Criterion(NamedTuple):
 
     @property
     def waiting(self) -> bool:
-        return not self.covered and bool(self.escalated)
+        """True beside `covered` too, since one planned obligation doesn't
+        settle another that's held."""
+        return bool(self.escalated)
 
 
 class Coverage(NamedTuple):
@@ -53,22 +63,32 @@ class Coverage(NamedTuple):
 
     `state` is `no-scope`, `no-criteria`, `no-plan`, `earlier-scope`, or
     `counted`. `unknown` holds (obligation, number) for a number the agreed
-    scope doesn't have.
+    scope doesn't have, and `unreadable` holds (obligation, why) for a row that
+    names a criterion and can't cover it.
     """
 
     state: str
     criteria: tuple[Criterion, ...] = ()
     unknown: tuple[tuple[str, int], ...] = ()
+    unreadable: tuple[tuple[str, str], ...] = ()
 
 
 def agreed_criteria(text: str) -> list[str]:
-    """The checkbox items under the first heading that names acceptance
-    criteria and has any, up to the next heading at its level or above.
+    """The checkbox items under the first heading titled acceptance criteria
+    that has any, up to the next heading at its level or above. With no such
+    heading, the first one that mentions them.
 
     Read with a Markdown parser, so headings, fences, indented code, and list
     markers mean what they mean on the issue's page. Line patterns missed one of
     these after each fix.
     """
+    return (
+        _items_under(text, lambda title: bool(_TITLED.match(title)))
+        or _items_under(text, lambda title: "acceptance criteria" in title)
+    )
+
+
+def _items_under(text: str, opens: Callable[[str], bool]) -> list[str]:
     from markdown_it import MarkdownIt
 
     found: list[str] = []
@@ -85,8 +105,8 @@ def agreed_criteria(text: str) -> list[str]:
                 if found:
                     break
                 level = 0
-            title = tokens[index + 1].content.lower()
-            if not level and "acceptance criteria" in title:
+            title = tokens[index + 1].content.lower().strip("*_ ")
+            if not level and opens(title):
                 level = depth
         elif level and token.type == "list_item_open":
             # The item's first block, which holds its own text and no sub-item's.
@@ -138,10 +158,11 @@ def coverage(folder: Path) -> Coverage:
     withdrawn: dict[int, list[tuple[str, str]]] = {}
     escalated: dict[int, list[str]] = {}
     unknown: list[tuple[str, int]] = []
+    unreadable: list[tuple[str, str]] = []
     for row in plan_table(plan, "Obligations"):
         name, disposition = row.get("ID", ""), row.get("Disposition", "")
+        word = disposition.replace("*", "").strip().lower()
         for number in (int(n) for n in _NAMED.findall(row.get("Source", ""))):
-            word = disposition.lower()
             if not 1 <= number <= len(texts):
                 # A withdrawn row keeps naming a criterion the maintainer
                 # removed, and nothing about it is left to fix.
@@ -152,6 +173,10 @@ def coverage(folder: Path) -> Coverage:
                 withdrawn.setdefault(number, []).append((name, reason))
             elif word.startswith("escalated"):
                 escalated.setdefault(number, []).append(name)
+            elif not _COVERS.match(word):
+                unreadable.append((name, f"has the disposition '{disposition}', which covers nothing"))
+            elif _TESTED.match(word) and not _CASE.search(row.get("Cases", "")):
+                unreadable.append((name, "names a criterion and lists no case"))
             else:
                 covered.add(number)
     return Coverage("counted", tuple(
@@ -160,7 +185,7 @@ def coverage(folder: Path) -> Coverage:
             tuple(withdrawn.get(n, ())), tuple(escalated.get(n, ())),
         )
         for n, text in enumerate(texts, start=1)
-    ), tuple(unknown))
+    ), tuple(unknown), tuple(dict.fromkeys(unreadable)))
 
 
 def _unknown_line(result: Coverage, obligation: str, number: int) -> str:
@@ -170,6 +195,10 @@ def _unknown_line(result: Coverage, obligation: str, number: int) -> str:
         f"✗ {CHECK}: {_printable(obligation)} names AC{number}, "
         f"and the agreed scope has {count} {noun}"
     )
+
+
+def _unreadable_line(obligation: str, why: str) -> str:
+    return f"✗ {CHECK}: {_printable(obligation)} {_printable(why)}"
 
 
 def _printable(text: str) -> str:
@@ -225,6 +254,7 @@ def coverage_lines(result: Coverage) -> list[str]:
     uncovered = [c for c in result.criteria if not c.covered and not c.waiting]
     waiting = [c for c in result.criteria if c.waiting]
     lines = [_unknown_line(result, *found) for found in result.unknown]
+    lines += [_unreadable_line(*found) for found in result.unreadable]
     if uncovered:
         has = "has" if len(uncovered) == 1 else "have"
         lines.append(
@@ -233,7 +263,7 @@ def coverage_lines(result: Coverage) -> list[str]:
         )
         lines += [line for c in uncovered for line in _uncovered_block(c)]
     if waiting:
-        covered = total - len(uncovered) - len(waiting)
+        covered = sum(c.covered for c in result.criteria)
         has = "has" if covered == 1 else "have"
         waits = "waits" if len(waiting) == 1 else "wait"
         lines.append(
@@ -271,6 +301,10 @@ def coverage_problems(result: Coverage) -> list["Problem"]:
             [_unknown_line(result, obligation, number)],
         )
         for obligation, number in result.unknown
+    ]
+    found += [
+        problem("fix", f"{_printable(obligation)} covers nothing", [_unreadable_line(obligation, why)])
+        for obligation, why in result.unreadable
     ]
     for c in result.criteria:
         if c.waiting:

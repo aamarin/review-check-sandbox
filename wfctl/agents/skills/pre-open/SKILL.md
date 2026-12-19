@@ -67,10 +67,13 @@ is yours. Add the obligation it asks for to `test-plan.md` with `/test-planning`
 or fix the number it names. If the criterion itself shouldn't be delivered, ask
 the maintainer to amend the issue, since only they can remove it.
 
-A `✗ stale-walkthrough` line means the walkthrough ran on older code. Run it
-again at HEAD and write the new commit in its `Case evidence` row. If you can't
-run it, rewrite the row to say why and who decides, without `ran at`, and name
-it in the PR body.
+A `✗ stale-walkthrough` line means a walkthrough ran on older code or hasn't
+run. Run every one you have the means and authority to run, and write the
+commit in its `Case evidence` row. Write `ran at` only when the whole case ran.
+If something outside your authority blocks one, rewrite the row without `ran
+at` to say what stays unverified, what blocks it, what that means for the
+change, the next action, and `Decides: <who>`. It then reads `⚠` on every run
+until it runs or that person accepts the risk, and the PR body names it.
 
 A commit after the reviews makes them stale too, so the order after a fix that
 commits is `wfctl verify --light` (or `wfctl verify` if the repository
