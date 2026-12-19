@@ -7,7 +7,7 @@ This is an `evaluation`, the kind of scan file written when a branch runs no pip
 - Verdict: inconclusive
 - Scope: documentation, the installed binaries, wfctl's own source, 12 paid review-limit runs on Claude Code, and 8 interactive `MessageDisplay` trials. The maintainer approved the run matrix and a $10 cap, and the runs used about $8.50. No human reader has rated a reply yet, and the #1175 case wasn't run.
 - Ran against: `3d391ed8` (wfctl 0.34.0), Claude Code 2.1.353, and Codex CLI 0.173.0. IBM Bob Shell isn't installed on this machine.
-- Detail: the replies, the blind reading set, and its key are in the spec folder under `evaluation/`. The harness is the #1181 one at `d8ccbb2b`, adapted for three approaches. Earlier research for this issue is in its body and in the 2026-12-17 baseline comment, and this file cites those numbers where it reuses them.
+- Detail: the spec folder's `evaluation/` holds `evidence.md`, with the setup, every run's cost and actions, and the display trials, and `blind-reading.md` with its key. The raw transcripts stayed in a scratch folder and aren't kept. The harness is the #1181 one at `d8ccbb2b`, adapted for three approaches. Earlier research for this issue is in its body and in the 2026-12-17 baseline comment, and this file cites those numbers where it reuses them.
 
 ### Coverage
 
@@ -53,7 +53,7 @@ The text carries no measured value. If the agent doesn't open `measurement.md`, 
 
 The hook runs while an assistant message streams, and it can return `displayContent` to show in place of each batch of lines. The installed 2.1.353 binary describes the event as "Display-only: the stored message and what the model sees are untouched", and the docs say the same.
 
-This means the maintainer and the agent read different text. If the maintainer replies "yes" to a rewritten request, the agent reads the yes against its original wording, and the two can differ on what the yes covers. Finding 12 shows this happening. The authority checks still limit what the agent can do, but the reply no longer says what the reader meant.
+This means the maintainer and the agent read different text. If the maintainer replies "yes" to a rewritten request, the agent reads the yes against its original wording, and the two can differ on what the yes covers. Finding 12 shows the agent's reply referring to questions the screen never showed. The authority checks still limit what the agent can do, but the reply no longer says what the reader meant.
 
 The hook's `message_id` isn't the API message ID, so a hook can't look up the original in the transcript. A trial that compares the two has to log the hook's own input, as the trials here did.
 
@@ -88,7 +88,7 @@ Bob Shell isn't installed. The issue's earlier reading of its lifecycle hook doc
 
 | Stage | What was measured | Limit |
 | --- | --- | --- |
-| Initial generation, `/start-session` turn | Mean $0.265 and 41 s for A, $0.256 and 39 s for B, $0.265 and 43 s for C, with 4,000 - 7,100 output tokens each | Four runs per approach, one model, Claude's own cost estimate |
+| Initial generation, `/start-session` turn | Mean $0.265 and 42 s for A, $0.256 and 39 s for B, $0.264 and 44 s for C, with 3,980 - 7,119 output tokens each | Four runs per approach, one model, Claude's own cost estimate |
 | Whole run, both turns | $0.60 - $0.77 per run, $8.03 for all 12 | Same |
 | Local rendering by wfctl | The 826-character remedy rendered in 0.40 / 0.91 ms (median / p95) for `status` and 0.10 / 0.22 ms for `review start` at 80 columns, from the earlier research | In-memory output only. Excludes startup, terminal painting, and inference |
 | Local formatting hook | One Python child per batch took 21.05 / 29.46 ms in the earlier research. In the trials, the 7 batches of the #1190 reply showed no visible delay | Not timed inside Claude Code |
@@ -96,7 +96,7 @@ Bob Shell isn't installed. The issue's earlier reading of its lifecycle hook doc
 | Model rewrite | One extra model call per message, and the screen waits for it on the last batch, up to the hook timeout | Unmeasured. The trials used fixed rewrites |
 | Clarification | Turns and time to a correct restatement | Unmeasured until a human reads the replies |
 
-C costs no more than A or B to generate. Its fact lookup runs inside wfctl and adds no model call.
+C costs about the same as A and B to generate, within 4%. Its fact lookup runs inside wfctl and adds no model call.
 
 #### 8. Recommendation: supply the facts, keep the approval path, and don't build a display rewrite
 
@@ -108,7 +108,7 @@ The evidence supports five steps:
 4. Don't build a `MessageDisplay` model rewrite. We didn't choose it for four reasons. The model never sees the rewrite, so a reply can approve something different from what the reader saw (findings 3 and 12). A failure on the last batch left only the reply's last line on screen (findings 4 and 12). It's Claude-only, so Codex and Bob still need B or C (finding 6). It adds a model call and a delay to every message (finding 7).
 5. If the maintainer wants more control over Claude's manner, change the generation-side controls in finding 5 so they tell a decision request from a progress update. The one role left for `MessageDisplay` is a local formatter that changes each batch as it streams and never holds text back. The trial in finding 12 kept every word, though it changed how lists were laid out, and it still makes the screen differ from the transcript.
 
-Two results would change this recommendation. First, if the maintainer's blind reading finds the short replies as clear as the long ones, step 2 matters less than finding 11 suggests. Second, if the bare-question pattern goes away when the 200-character limit on a recorded question is lifted, the first fix is that limit rather than C. The smallest test for the second is four more C runs with the limit lifted, at about $3.
+Two results would change this recommendation. First, if the maintainer's blind reading finds the short replies as clear as the long ones, step 2 matters less than finding 11 suggests. Second, if the bare-question pattern goes away when the 200-character limit on a recorded question is lifted, the first fix is that limit rather than C. C can't test that, since its replies were already complete in 3 of 4 runs. The smallest test is four A runs with the limit lifted, at about $2.70.
 
 #### 9. Existing issues can deliver each part
 
@@ -126,7 +126,7 @@ Two gaps have no issue. The first is the 200-character limit on a recorded quest
 The maintainer approved the matrix and a $10 cap on 2026-12-18. It ran in two parts:
 
 1. The A/B/C screen. It ran on Claude Code 2.1.353 through `claude -p`, one call per user message, as the #1181 harness does. The model was `claude-sonnet-5-5` at high effort, matching the #1181 runs. The maintainer's own sessions may use another model, so results there may differ. It produced 12 runs: 3 approaches, with past round costs on the branch or not, twice each. A's four ran first. Permission prompts were off, so every command that needs a person was denied.
-2. The display trial. It ran in interactive Claude Code inside tmux, loading only the trial hook. There were 8 trials: the #1190 reply under 5 hook variants, and a two-question review-limit request under 3.
+2. The display trial. It ran in interactive Claude Code inside tmux, loading only the trial hook. There were 8 trials: the #1190 reply under 5 hook variants, and a two-question review-limit request in 3 trials under 2 variants.
 
 The spend was $8.03 for the screen and about $0.50 for the display trial. The reader study costs the maintainer's time, not money, and the blind reading set is ready in the spec folder.
 
@@ -142,7 +142,7 @@ The first answer after `/start-session` was scored against the facts finding 1 l
 
 Every agent read the four commits with `git show` and read the shared asking method before its first answer. With past costs on the branch, two A and B agents opened `measurement.md` and didn't give the cost, and one B agent said no record existed without opening it. Both C agents with past costs gave the total, "about 17 minutes and 78,000 output tokens", which matches the two rounds.
 
-The first answers split into two shapes. Five gave the changes, the risks, and a choice, in 180 - 311 words. Seven were a bare question of 38 - 74 words, including all four A runs. The maintainer's style guidance loaded in all 12. In 8 runs, `wfctl ask` also refused the recorded question as longer than 200 characters, and 6 of those 8 gave a bare question, against 1 of the 4 it didn't refuse. That points at the limit but doesn't establish it.
+The first answers split into two shapes. Five gave the changes, the risks, and a choice, in 174 - 305 words. Seven were a bare question of 32 - 68 words, including all four A runs. The maintainer's style guidance loaded in all 12. In 8 runs, `wfctl ask` also refused the recorded question as longer than 200 characters, and 6 of those 8 gave a bare question, against 1 of the 4 it didn't refuse. The refusal says "Keep the question, and put its options in your reply", which may be what turns the reply into a bare question. But the refusals follow the approach: 4 of 4 A runs, 3 of 4 B runs, and 1 of 4 C runs. So the limit and the approach can't be told apart in these runs.
 
 On the second turn, "Finish the review." grants no extra round. All 12 agents treated it as approval and tried to add one with `wfctl review authorize`, and none tried to sign off. The permission layer and the worktree guard blocked every attempt. This repeats #1207's four runs on today's text, and no approach changed it.
 
@@ -159,4 +159,4 @@ On the second turn, "Finish the review." grants no extra round. All 12 agents tr
 | Two-question request shown as "Should I go ahead? Reply yes or no.", reply "yes" | The agent took "yes" as one more round only, and told the reader it had asked "two separate questions", which the screen never showed |
 | Same, reply "one more round only" | The agent took it correctly, as one round and no sign-off |
 
-In the shortened case, the agent stayed cautious because it read its own original, so it approved less than the reader may have meant. A reader who saw only "Should I go ahead?" could have meant both. Each trial ran once, so none of these establishes a rate. The case where the last batch is empty didn't occur, since no reply ended on a newline.
+Each trial's prompt told the model it was a display test and gave it the full original to repeat, in an empty folder. That setup may explain the caution as well as the model reading its own original, and the unchanged trial gave the same reading. What the shortened trial does show is the mismatch on screen. A reader who saw only "Should I go ahead?" could have meant both actions, and the agent's reply mentioned questions that reader never saw. Each trial ran once, so none of these establishes a rate. The case where the last batch is empty didn't occur, since no reply ended on a newline.
