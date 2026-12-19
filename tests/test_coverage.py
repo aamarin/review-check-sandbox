@@ -560,3 +560,12 @@ def test_a_heading_that_mentions_the_criteria_does_not_hide_the_real_list(
     assert lines[0] == (
         "✗ acceptance-coverage: 5 of 6 agreed criteria have no obligation in the test plan"
     )
+
+
+def test_a_bolded_withdrawn_gives_its_reason_without_the_word(branch: Branch) -> None:
+    """The reason was cut from the cell by the word's length, asterisks and all."""
+    rows = [*covering(1, 3, 4, 5, 6), row(5, "AC2", "**withdrawn** (merged into O2)")]
+
+    _, lines = check(branch, rows)
+
+    assert "         O5 named it and is withdrawn (merged into O2)" in lines

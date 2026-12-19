@@ -282,3 +282,52 @@ def test_a_person_closing_the_obligation_closes_the_walkthrough(
     walkthrough_plan(work, "not run: no device. Decides: maintainer", disposition)
 
     assert work.check() == []
+
+
+def test_an_unrun_supplemental_walkthrough_is_listed(work: Work) -> None:
+    """A supplemental case has its row only under `Case evidence`, keyed by
+    `Case`. Reading its `ID` column, which it hasn't got, dropped it."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, "ran at " + work.head())
+    plan = work.folder / "test-plan.md"
+    plan.write_text(
+        plan.read_text()
+        + "| C9 | walkthrough: supplemental, for O2 | not run: needs a login. Decides: maintainer |\n"
+    )
+
+    found = work.check()
+
+    assert [(p.kind, p.subject) for p in found] == [("person", "C9 walkthrough not run")]
+    assert "    unverified: O2 a restore works offline" in found[0].lines
+
+
+def test_an_obligation_range_in_shows_keeps_an_open_obligation_open(work: Work) -> None:
+    """`O1 - O3` read as its two ends closed a walkthrough that O2 still needed."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, None, "accepted risk (maintainer)")
+    plan = work.folder / "test-plan.md"
+    plan.write_text(
+        plan.read_text()
+        .replace(
+            "| O2 | AC1 |",
+            "| O1 | AC1 | first | walkthrough | accepted risk (maintainer) | C4 |\n"
+            "| O3 | AC1 | third | walkthrough | accepted risk (maintainer) | C4 |\n"
+            "| O2 | AC1 |",
+        )
+        .replace(
+            "| a restore works offline | walkthrough | accepted risk (maintainer) |",
+            "| a restore works offline | walkthrough | planned |",
+        )
+        .replace("| O2 | |", "| O1 - O3 | |")
+    )
+
+    assert [p.subject for p in work.check()] == ["C4 walkthrough not run"]
+
+
+def test_a_walkthrough_escalated_under_an_id_waits_on_a_person(work: Work) -> None:
+    """The plan contract lets a row point at its question under `Escalations`,
+    where `Decides` is, so it isn't the agent's to fix."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, "escalated as E1")
+
+    assert [p.kind for p in work.check()] == ["person"]
