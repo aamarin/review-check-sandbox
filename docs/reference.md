@@ -51,7 +51,7 @@ status` shows which are done):
 | decompose | `/speckit.decompose` | PR / issue breakdown |
 | implement | `/speckit.implement` | the code |
 | review | `/fanning-out-code-review` | a completed run from each review group covering the newest commit, or a person's sign-off ([details](#review-groups-review)) |
-| pre-open | `/pre-open` | a pre-open result that `wfctl pre-open` records, covering the newest commit on a clean tree with nothing left to fix. Under auto-approve, a problem that needs a person goes in the PR body instead |
+| pre-open | `/pre-open` | a pre-open result that `wfctl pre-open` records, covering the newest commit on a clean tree with nothing left to fix, with no later edit to the agreed scope or test plan. Under auto-approve, a problem that needs a person goes in the PR body instead |
 
 `brainstorm` is where the `design-levels` skill runs, and it is the step most
 worth not skipping. It descends four levels — behavior, architecture, data and

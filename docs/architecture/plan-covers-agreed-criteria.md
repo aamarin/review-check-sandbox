@@ -48,7 +48,7 @@ flowchart LR
 
 Dotted edges are files read later, and the solid edge is the check's result. The red edge is what wfctl never accepts: the agent's own statement that the plan covers every criterion.
 
-If the test plan's `Inputs` row for `agreed-scope.md` doesn't match the current file, the check reports that the plan was written against an earlier scope and checks nothing. If the agreed scope has no acceptance criteria heading, the check says there is nothing to cover.
+If the test plan's `Inputs` row for `agreed-scope.md` doesn't match the current file, the check reports that the plan was written against an earlier scope and checks nothing. A plan with an older `issue #<n>` row is compared by that row's id in the same way. If the agreed scope has no acceptance criteria heading, the check says there is nothing to cover.
 
 ## Context
 
@@ -87,3 +87,4 @@ The whole-delivery assessment stays with #1147, which can read this check's resu
 
 - 2026-12-18  proposed    — #1278 narrowed to a plan-time coverage check and a stale walkthrough check (maintainer, chat)
 - 2026-12-18  accepted    — by the agent under auto-approve, with no person asked
+- 2026-12-19  amended     — #1278: an older `issue #<n>` row is compared too (maintainer, chat)
