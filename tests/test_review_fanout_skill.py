@@ -469,7 +469,8 @@ def test_the_cap_question_fits_wfctl_ask(skill: Path) -> None:
     assert "Keep the file to one sentence of at most 200 characters" in prose
     assert "in your message" in prose
     if skill == _OPENING:
-        assert "since a restarted session loses your message" in prose
+        assert "a new session rebuilds the three lists" in prose
+        assert "Don't copy a finding there" in prose
     assert "The question names a blocker" not in prose
     assert "The question also lists" not in prose
     assert "each with its command, then add the three lists" not in prose

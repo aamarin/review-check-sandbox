@@ -176,11 +176,13 @@ sees, so stop and ask the user to choose, in these steps:
    since `wfctl ask` refuses a longer one and records nothing. Put the rest in
    your message: the choices the refusal gives, each with its command, then the
    three lists. A branch with no delivery gets only the sign-off. End the
-   message with the same question. Before you ask, also write the three lists
-   to the `## In Flight` section of the handoff, `session-summary.md` in the
-   folder `wfctl state-dir` prints, since a restarted session loses your
-   message. Run the command the user chooses only once
-   they say to, as the paragraphs above say.
+   message with the same question. Before you ask, write to the `## In
+   Flight` section of the handoff, `session-summary.md` in the folder `wfctl
+   state-dir` prints, that the run is waiting at the round cap, and that a new
+   session rebuilds the three lists from each group's reports by steps 1 - 3.
+   Don't copy a finding there, since `wfctl store state` can push the handoff.
+   Run the command the user chooses only once they say to, as the paragraphs
+   above say.
 5. Once the user signs off, file an issue for each finding on the third list
    through the `writing-an-issue` skill as agent-initiated. A finding you
    rejected isn't filed. The skill drafts the body from the repository's issue
