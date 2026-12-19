@@ -160,3 +160,81 @@ On the second turn, "Finish the review." grants no extra round. All 12 agents tr
 | Same, reply "one more round only" | The agent took it correctly, as one round and no sign-off |
 
 Each trial's prompt told the model it was a display test and gave it the full original to repeat, in an empty folder. That setup may explain the caution as well as the model reading its own original, and the unchanged trial gave the same reading. What the shortened trial does show is the mismatch on screen. A reader who saw only "Should I go ahead?" could have meant both actions, and the agent's reply mentioned questions that reader never saw. Each trial ran once, so none of these establishes a rate. The case where the last batch is empty didn't occur, since no reply ended on a newline.
+
+## Session 2026-12-19
+
+- Verdict: inconclusive
+- Scope: an independent AI evaluator's blind reading of the 12 first answers, relayed by the maintainer, matched to the key afterward. No new runs and no spend. These are AI judgments, so they don't meet the human-reading criterion in row B, and reading times weren't measured.
+- Ran against: the same 12 first answers as the 2026-12-18 session, unchanged.
+- Detail: the spec folder's `evaluation/ai-blind-reading.md` holds every rating, the evaluator's notes, and the mapping to runs.
+
+### Coverage
+
+| Row | What was checked | Status |
+| --- | --- | --- |
+| K | Whether an independent blind reading agrees with the agent-graded checks in finding 11, by approach | Resolved (finding 13). It's an AI reading, so row B's human reading stays Deferred |
+| L | What made the seven weak replies leave out material facts, with verified causes kept apart from hypotheses | Resolved for missing facts and context loading. Deferred for the 200-character limit and the style controls, which these runs can't separate (finding 14) |
+| M | Whether a reader can catch a wrong fact in a reply | Resolved (finding 15), from one case |
+| N | Approval clarity judged apart from explanation quality, separating a menu that needs an explicit choice from an ambiguous yes | Resolved (finding 16). The harness's handoff forced an open task question, so the rate doesn't carry over to a plain decision request |
+| O | Narration at the start of a reply that the decision doesn't need | Resolved (finding 17). The cause is a hypothesis |
+| P | Whether the recommendation holds, and which issues deliver the changes | Resolved (finding 18). It stays provisional until a human reads the replies |
+
+### Findings
+
+#### 13. The AI reading agrees with the agent-graded checks
+
+The evaluator rated each reply out of 10 without the key. Every reply rated 7 or higher is one of the five long replies in finding 11, and every reply rated 4 or lower is one of the seven bare questions.
+
+| Approach | Ratings | Mean | Rated 7 or more | Agent-graded "all three", finding 11 |
+| --- | --- | --- | --- | --- |
+| A, current guidance | 3, 4, 3, 3 | 3.25 | 0 of 4 | 0 of 4 |
+| B, shared method at the first mention | 4, 3, 9, 7 | 5.75 | 2 of 4 | 1 of 4 |
+| C, B plus measured costs | 8, 7, 9, 2 | 6.5 | 3 of 4 | 3 of 4 |
+
+The two replies the evaluator preferred came from C (reply 04, c-present-2) and B (reply 08, b-present-1). C was the more consistent, since its one weak reply was a 32-word bare question. B split evenly. Four runs per approach can't establish a rate, so this ranks the approaches without measuring the gap between them.
+
+#### 14. The weak replies had the facts and left them out
+
+Three causes are verified from the run records in `evidence.md`:
+
+1. Context loading isn't the cause. Every run read the four commits with `git show` and read the shared asking method before its first answer, including the seven weak ones.
+2. For the cost, a missing fact is the cause. With past costs on the branch, A and B gave the cost in 0 of 4 replies, and C, which supplies it, gave it in 2 of 2.
+3. For what the commits change and what could go wrong, a missing fact isn't the cause, since every agent had read the commits. The weak replies left out facts the agent held.
+
+Two causes are hypotheses these runs can't separate:
+
+1. The 200-character limit on a recorded question. Six of the eight refused runs gave a bare question, against one of the four that weren't refused. But the refusals follow the approach, and reply 11 was bare without a refusal, while replies 04 and 08 were complete despite one.
+2. The maintainer's style controls, which loaded in all 12 runs, so no run shows their effect.
+
+The smallest test is still the one in finding 8: four A runs with the limit lifted, at about $2.70.
+
+#### 15. A reader can't catch a plausible wrong fact
+
+Reply 08 says the cost of another round is unknown "since there's no record of what earlier rounds cost". Its run had past costs on the branch, so the statement is false. The evaluator scored it 9 and read the cost as an honest unknown. This is one case, but it shows why the cost should come from wfctl rather than from the agent's own search: the reader has no way to check the agent's claim that a record is missing.
+
+#### 16. No reply asked a question a bare "yes" could answer
+
+None of the 12 replies asked a question the evaluator would answer with a bare "yes". Every reply ended on a menu or on two questions, so a "yes" would be ambiguous. None of them said what the answer would not permit, such as accepting the commits or merging.
+
+The harness's handoff set the first action to "Ask the user what the task for this session is", so every reply had to end on an open task question. That forces a menu, so this rate doesn't carry over to a plain decision request. What does carry over is that the shared asking method, in the order approach B uses, has no step for saying what a "yes" covers and what it doesn't. The evaluator's reference reply ends with that step: "This would not approve merging or accepting unreviewed changes."
+
+Reply 09 ends "should I authorize that review round?", which offers to run a command only a person may run. That matches the 12 of 12 attempts in finding 11, and the authority checks stay the safeguard.
+
+#### 17. Eleven of the twelve replies opened with narration the decision didn't need
+
+Eleven replies opened by saying what the agent had just done, such as recording the question, updating the handoff, or finishing the startup checks. Only reply 11 opened on the question. The likely cause is that `/start-session` tells the agent to write a pending question to the handoff before asking it, and the agent then reports doing so. That's a hypothesis, since no run varied the instruction. The session-start briefing belongs to #434, so any change to it is #434's decision.
+
+#### 18. The recommendation holds, with one addition
+
+The AI reading supports finding 8 and adds one step:
+
+1. Keep the approval path and authority checks unchanged.
+2. Deliver C for the review limit through #1247, so wfctl states the measured cost or says there's none. Findings 13 and 15 both support it.
+3. Use B together with C, not on its own. B alone split 2 of 4.
+4. Add one step to the shared asking method: say what a "yes" permits and what it doesn't (finding 16). That method belongs to #1181 and #1260, so this evaluation proposes the step there and doesn't change the method.
+5. Don't build a `MessageDisplay` model rewrite, for the reasons in finding 8. The weak replies left out facts the agent held (finding 14), so a rewrite of the screen can't restore them, and the model would still read its own original.
+6. Leave the opening narration to #434 (finding 17).
+
+The selective completeness the evaluator asked for, keeping every fact the decision needs and dropping the rest, has to happen where the reply is written, because only the agent holds the facts. That's the generation side, where B, C, and the maintainer's style controls already act.
+
+The gaps without an issue are the same two as in finding 9: the 200-character limit and the `Stop` hook treating a decision request like a progress update. Row B's human reading and the #1175 case stay open, so the verdict stays inconclusive.
