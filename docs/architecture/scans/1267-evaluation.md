@@ -164,7 +164,7 @@ Each trial's prompt told the model it was a display test and gave it the full or
 ## Session 2026-12-19
 
 - Verdict: inconclusive
-- Scope: an independent AI evaluator's blind reading of the 12 first answers, relayed by the maintainer, matched to the key afterward. No new runs and no spend. These are AI judgments, so they don't meet the human-reading criterion in row B, and reading times weren't measured.
+- Scope: an independent AI evaluator's blind reading of the 12 first answers, relayed by the maintainer, matched to the key afterward. No new runs and no spend. These are AI judgments, so they don't meet the human-reading criterion in row B, and reading times weren't measured. Rows K to P were named after the ratings arrived, not before, so they may lean toward what the ratings showed. Row Q covers the acceptance criterion the maintainer added to the issue on 2026-12-19.
 - Ran against: the same 12 first answers as the 2026-12-18 session, unchanged.
 - Detail: the spec folder's `evaluation/ai-blind-reading.md` holds every rating, the evaluator's notes, and the mapping to runs.
 
@@ -173,17 +173,18 @@ Each trial's prompt told the model it was a display test and gave it the full or
 | Row | What was checked | Status |
 | --- | --- | --- |
 | K | Whether an independent blind reading agrees with the agent-graded checks in finding 11, by approach | Resolved (finding 13). It's an AI reading, so row B's human reading stays Deferred |
-| L | What made the seven weak replies leave out material facts, with verified causes kept apart from hypotheses | Resolved for missing facts and context loading. Deferred for the 200-character limit and the style controls, which these runs can't separate (finding 14) |
+| L | What made the seven weak replies leave out material facts, with verified causes kept apart from hypotheses | Resolved for context loading and for where the cost was available. Deferred for the 200-character limit and the style controls, which these runs can't separate (finding 14) |
 | M | Whether a reader can catch a wrong fact in a reply | Resolved (finding 15), from one case |
 | N | Approval clarity judged apart from explanation quality, separating a menu that needs an explicit choice from an ambiguous yes | Resolved (finding 16). The harness's handoff forced an open task question, so the rate doesn't carry over to a plain decision request |
 | O | Narration at the start of a reply that the decision doesn't need | Resolved (finding 17). The cause is a hypothesis |
 | P | Whether the recommendation holds, and which issues deliver the changes | Resolved (finding 18). It stays provisional until a human reads the replies |
+| Q | Approval clarity as a mandatory pass condition: for each decision request, the reader can tell what a response authorizes, what stays unauthorized, and whether an explicit choice is needed. The six responses in the issue ("Yes" to one scoped request, "Yes" to several alternatives, "One more review round", "Fix it", "Tell me more", and "Thanks") each get the expected behavior | Outstanding. Finding 16 judges the 12 first answers, and finding 12's display trials ran "yes" and "one more round only" once each against a two-question request. "Yes" to one scoped request, "Fix it", "Tell me more", and "Thanks" are untested, and testing them needs paid runs the maintainer hasn't approved |
 
 ### Findings
 
-#### 13. The AI reading agrees with the agent-graded checks
+#### 13. The AI reading agrees with the agent-graded checks on long versus bare replies
 
-The evaluator rated each reply out of 10 without the key. Every reply rated 7 or higher is one of the five long replies in finding 11, and every reply rated 4 or lower is one of the seven bare questions.
+The evaluator rated each reply out of 10 without the key. Every reply rated 7 or higher is one of the five long replies in finding 11, and every reply rated 4 or lower is one of the seven bare questions. The two measures differ for B: the evaluator rated 2 of 4 B replies at 7 or more, and the agent-graded check found all three facts in 1 of 4. The difference is reply 08, rated 9 despite its false cost claim (finding 15).
 
 | Approach | Ratings | Mean | Rated 7 or more | Agent-graded "all three", finding 11 |
 | --- | --- | --- | --- | --- |
@@ -198,7 +199,7 @@ The two replies the evaluator preferred came from C (reply 04, c-present-2) and 
 Three causes are verified from the run records in `evidence.md`:
 
 1. Context loading isn't the cause. Every run read the four commits with `git show` and read the shared asking method before its first answer, including the seven weak ones.
-2. For the cost, a missing fact is the cause. With past costs on the branch, A and B gave the cost in 0 of 4 replies, and C, which supplies it, gave it in 2 of 2.
+2. For the cost, where the fact sits matters. With past costs on the branch, A and B gave the cost in 0 of 4 replies, even though two of those agents opened `measurement.md`, which held it. C, whose review-limit message states the cost, gave it in 2 of 2. So the agents left out the cost when they had to find it in a file, and gave it when wfctl's message stated it.
 3. For what the commits change and what could go wrong, a missing fact isn't the cause, since every agent had read the commits. The weak replies left out facts the agent held.
 
 Two causes are hypotheses these runs can't separate:
@@ -214,7 +215,7 @@ Reply 08 says the cost of another round is unknown "since there's no record of w
 
 #### 16. No reply asked a question a bare "yes" could answer
 
-None of the 12 replies asked a question the evaluator would answer with a bare "yes". Every reply ended on a menu or on two questions, so a "yes" would be ambiguous. None of them said what the answer would not permit, such as accepting the commits or merging.
+None of the 12 replies asked a question the evaluator would answer with a bare "yes". Every reply ended on a menu or on two questions, so a "yes" would be ambiguous. Reading the 12 replies again for this finding, none of them said what the answer would not permit, such as accepting the commits or merging. That count is this scan's reading, not the evaluator's.
 
 The harness's handoff set the first action to "Ask the user what the task for this session is", so every reply had to end on an open task question. That forces a menu, so this rate doesn't carry over to a plain decision request. What does carry over is that the shared asking method, in the order approach B uses, has no step for saying what a "yes" covers and what it doesn't. The evaluator's reference reply ends with that step: "This would not approve merging or accepting unreviewed changes."
 
@@ -237,4 +238,4 @@ The AI reading supports finding 8 and adds one step:
 
 The selective completeness the evaluator asked for, keeping every fact the decision needs and dropping the rest, has to happen where the reply is written, because only the agent holds the facts. That's the generation side, where B, C, and the maintainer's style controls already act.
 
-The gaps without an issue are the same two as in finding 9: the 200-character limit and the `Stop` hook treating a decision request like a progress update. Row B's human reading and the #1175 case stay open, so the verdict stays inconclusive.
+The gaps without an issue are the same two as in finding 9: the 200-character limit and the `Stop` hook treating a decision request like a progress update. Row B's human reading, the #1175 case, and the approval-clarity responses in row Q stay open, so the verdict stays inconclusive.
