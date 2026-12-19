@@ -199,7 +199,10 @@ def test_the_record_no_longer_asks_for_in_flight_word_for_word() -> None:
     assert "affects a decision" not in item_two
     assert "unrelated to the question" in item_two
     log = [line for line in record.splitlines() if line.startswith("- 20")]
-    assert log[-1].split()[2] == "amended"
+    # Accepting a record adds a line after its amendment, so look for the latest
+    # amendment rather than the last line.
+    amendments = [line for line in log if line.split()[2] == "amended"]
+    assert "item 2" in amendments[-1]
 
 
 def test_steps_seven_and_eight_are_shorter_than_they_were() -> None:
