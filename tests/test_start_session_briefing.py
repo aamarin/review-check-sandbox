@@ -51,7 +51,9 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     The rerun of the #1207 scenario then said the paid runs were the only
     thing waiting on the user, and held a second approval, saving the files,
     with no question. A shorter briefing still names every decision needed
-    now."""
+    now. Relevance decides the rest: a limit, dependency, risk, or later
+    decision goes in when a decision or the next step depends on it, as the
+    maintainer said on 2026-12-19."""
     raw = _step_seven()
     step = " ".join(raw.split())
 
@@ -59,7 +61,8 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     for part in ("the issue", "where it stands", "what's next", "every decision needed now",
                  "with your recommendation"):
         assert part in step
-    assert "Keep every notice, blocker, and material risk, grouping related ones" in step
+    assert ("Keep every notice and blocker, and any risk, limit, dependency, or later decision"
+            " that affects a decision or next step, grouping related ones") in step
     assert "Leave out what needs no action" in step
     assert "wasn't a ✓" not in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
@@ -106,7 +109,10 @@ def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it
     step = " ".join(_step_seven().split())
     more = step[step.index("Asked for more"):]
     more = more.split("Asked for everything")[0]
-    assert all(word in more for word in ("left out", "limits", "dependencies", "later decisions"))
+    assert "add what it left out" in more
+    # A request for more isn't where limits go by category, since one that
+    # affects the decision belongs in the briefing (2026-12-19).
+    assert "limits" not in more and "dependencies" not in more
     assert "Asked for everything, give the whole handoff" in step
 
 
@@ -128,8 +134,8 @@ def test_step_seven_names_routine_facts_to_leave_out() -> None:
     example of an ordinary fact shows what that sentence means."""
     step = " ".join(_step_seven().split())
     assert "what changed" in step
-    assert "such as current skills, an expected `ℹ`, or how work is done" in step
-    assert "write no table or heading" in step
+    assert "such as current skills, an expected `ℹ`, or mechanics" in step
+    assert "with no table or heading" in step
     # doctor-repair.md told the briefing to carry the optional upgrade line,
     # which needs nothing from the user now.
     repair = " ".join((_SKILL.parent / "references" / "doctor-repair.md").read_text().split())
@@ -166,6 +172,8 @@ def test_the_record_no_longer_asks_for_in_flight_word_for_word() -> None:
     # says since the 2026-12-18 session start briefed a byte cap.
     assert "keeping each decision, limit" not in item_two
     assert "when the user asks" in item_two
+    assert "such as limits and dependencies, when" not in item_two
+    assert "affects a decision" in item_two
     log = [line for line in record.splitlines() if line.startswith("- 20")]
     assert log[-1].split()[2] == "amended"
 
