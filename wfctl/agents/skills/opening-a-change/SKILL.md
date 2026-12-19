@@ -171,10 +171,13 @@ sees, so stop and ask the user to choose, in these steps:
    person who decides it for their answer, since a sign-off doesn't answer it.
 3. List each nonmaterial finding you didn't fix, outside the security group.
 4. Write the question to a file and run `wfctl ask --from <file>`, which holds
-   the run until the user replies. Start with the choices the refusal gives,
-   each with its command, then add the three lists. A branch with no delivery
-   gets only the sign-off. Run the command the user chooses only once they
-   say to, as the paragraphs above say.
+   the run until the user replies. Keep the file to one sentence of at most 200
+   characters, such as "Reviews are out of rounds. Which choice do you want?",
+   since `wfctl ask` refuses a longer one and records nothing. Put the rest in
+   your message: the choices the refusal gives, each with its command, then the
+   three lists. A branch with no delivery gets only the sign-off. End the
+   message with the same question. Run the command the user chooses only once
+   they say to, as the paragraphs above say.
 5. Once the user signs off, file an issue for each finding on the third list
    through the `writing-an-issue` skill as agent-initiated. A finding you
    rejected isn't filed. The skill drafts the body from the repository's issue

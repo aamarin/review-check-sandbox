@@ -156,14 +156,16 @@ choices an attended run sees: more review (`wfctl review authorize rounds`),
 a new delivery (`wfctl review authorize delivery`), or accepting the commits
 unreviewed (`wfctl review sign-off`). A branch with no delivery gets only the
 sign-off. Stop and ask the user to choose with `wfctl ask --from <file>`,
-which holds the run until they reply, as `opening-a-change` Step 1 says. The question names a blocker or a security
+which holds the run until they reply, as `opening-a-change` Step 1 says. Keep
+the file to one sentence of at most 200 characters, and put the choices and the
+lists in your message. The message names a blocker or a security
 finding you didn't fix in any round since the user's last sign-off, a
 material finding that wasn't fixed or couldn't be checked in any round since
 the user's last sign-off, a question in the test plan only a person answers,
 and a finding that the change departs from the testing policy, as
 `opening-a-change` Step 1 lists them. Ask about these without
 filing anything, since an issue on a public tracker can describe an exploit
-before its fix ships. The question also lists each nonmaterial finding you
+before its fix ships. The message also lists each nonmaterial finding you
 didn't fix.
 File those only once the user signs off, through the `writing-an-issue` skill
 as agent-initiated, and link each issue in its finding's row of the

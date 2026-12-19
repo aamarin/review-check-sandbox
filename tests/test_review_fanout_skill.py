@@ -459,6 +459,20 @@ def test_every_count_of_the_dispatch_instructions_says_seven() -> None:
     assert not re.search(r"\b(these|the) six\b", prose)
 
 
+@pytest.mark.parametrize("skill", [_SKILL, _OPENING])
+def test_the_cap_question_fits_wfctl_ask(skill: Path) -> None:
+    """`wfctl ask` refuses a question over 200 characters and records nothing.
+    The skills told the agent to put the choices and finding lists in that
+    file, so wfctl didn't hold the run at the cap (#1232)."""
+    prose = " ".join(skill.read_text().split())
+
+    assert "Keep the file to one sentence of at most 200 characters" in prose
+    assert "in your message" in prose
+    assert "The question names a blocker" not in prose
+    assert "The question also lists" not in prose
+    assert "each with its command, then add the three lists" not in prose
+
+
 def test_no_skill_lets_the_agent_sign_off_at_the_cap() -> None:
     """C15 (FR-011). wfctl removed the agent's sign-off, so a skill that still
     named it would send the agent to an unknown command at every cap, and one
