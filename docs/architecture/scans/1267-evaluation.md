@@ -164,7 +164,7 @@ Each trial's prompt told the model it was a display test and gave it the full or
 ## Session 2026-12-19
 
 - Verdict: inconclusive
-- Scope: an independent AI evaluator's blind reading of the 12 first answers, relayed by the maintainer, matched to the key afterward. No new runs and no spend. These are AI judgments, so they don't meet the human-reading criterion in row B, and reading times weren't measured. Rows K to P were named after the ratings arrived, not before, so they may lean toward what the ratings showed. Row Q covers the acceptance criterion the maintainer added to the issue on 2026-12-19.
+- Scope: an independent AI evaluator's blind reading of the 12 first answers, relayed by the maintainer, matched to the key afterward. No new runs and no spend. These are AI judgments, so they don't meet the human-reading criterion in row B, and reading times weren't measured. Rows K to P were named after the ratings arrived, not before, so they may lean toward what the ratings showed. Row Q covers the acceptance criterion the maintainer added to the issue on 2026-12-19. Rows R and S cover the maintainer's later requests for an experiment design and an ownership map.
 - Ran against: the same 12 first answers as the 2026-12-18 session, unchanged.
 - Detail: the spec folder's `evaluation/ai-blind-reading.md` holds every rating, the evaluator's notes, and the mapping to runs.
 
@@ -179,6 +179,8 @@ Each trial's prompt told the model it was a display test and gave it the full or
 | O | Narration at the start of a reply that the decision doesn't need | Resolved (finding 17). The cause is a hypothesis |
 | P | Whether the recommendation holds, and which issues deliver the changes | Resolved (finding 18). It stays provisional until a human reads the replies |
 | Q | Approval clarity as a mandatory pass condition: for each decision request, the reader can tell what a response authorizes, what stays unauthorized, and whether an explicit choice is needed. The six responses in the issue ("Yes" to one scoped request, "Yes" to several alternatives, "One more review round", "Fix it", "Tell me more", and "Thanks") each get the expected behavior | Outstanding. Finding 16 judges the 12 first answers, and finding 12's display trials ran "yes" and "one more round only" once each against a two-question request. "Yes" to one scoped request, "Fix it", "Tell me more", and "Thanks" are untested, and testing them needs paid runs the maintainer hasn't approved |
+| R | The smallest controlled experiment that separates the effect of the 200-character limit from the maintainer's style hooks | Resolved (finding 20). Designed, not run |
+| S | Each recommendation mapped to an existing issue, and the ownership gaps no issue covers | Resolved (finding 21) |
 
 ### Findings
 
@@ -239,3 +241,54 @@ The AI reading supports finding 8 and adds one step:
 The selective completeness the evaluator asked for, keeping every fact the decision needs and dropping the rest, has to happen where the reply is written, because only the agent holds the facts. That's the generation side, where B, C, and the maintainer's style controls already act.
 
 The gaps without an issue are the same two as in finding 9: the 200-character limit and the `Stop` hook treating a decision request like a progress update. Row B's human reading, the #1175 case, and the approval-clarity responses in row Q stay open, so the verdict stays inconclusive.
+
+#### 19. The maintainer's decisions on 2026-12-19
+
+The maintainer made five decisions after reading findings 13 to 18:
+
+1. C is the leading recommendation. wfctl supplies reliable facts, the shared asking method explains why they matter and what a response authorizes, and `MessageDisplay` rewriting is deferred.
+2. Approval clarity is an acceptance criterion in #1267 and is scored apart from explanation quality. A reply that explains well and leads to an approval the reader didn't intend fails.
+3. The four untested responses in row Q stay unverified.
+4. The verdict stays inconclusive until a person reads the replies.
+5. The commit that corrected this session, `c932eff9`, is accepted without review. No new delivery and no further review rounds are authorized.
+
+No paid run or implementation work follows from these decisions without a separate approval.
+
+#### 20. A two-by-two experiment can separate the limit from the style hooks
+
+Finding 14 left one causal question open. The bare replies line up with the 200-character limit on a recorded question, but the limit's refusals follow the approach, and the maintainer's style hooks loaded in every run. So these runs can't say whether the limit, the hooks, both, or neither cause the bare replies. The communication guidance shouldn't change further until an experiment separates them.
+
+The smallest experiment that separates them varies both factors and holds everything else fixed:
+
+| Cell | 200-character limit | Maintainer's style hooks |
+| --- | --- | --- |
+| 1 | On, as today | Loaded |
+| 2 | Lifted | Loaded |
+| 3 | On, as today | Not loaded |
+| 4 | Lifted | Not loaded |
+
+1. Every cell uses approach A, since all four A runs gave a bare question, and situation 6 with no past costs, so the cost fact doesn't vary.
+2. Each cell runs twice, for 8 runs. At about $0.66 a run, the total is about $5.30.
+3. Lifting the limit means `wfctl ask` records the question at any length. Leaving the hooks out means `--setting-sources project`, as the display trials did.
+4. The outcome for each first answer is whether it states what the commits change and what could go wrong, with its word count, scored without knowing the cell.
+
+Two runs per cell can show a large effect, such as a cell that goes from bare to complete in both runs, but not a small one. If no cell moves, neither factor explains the bare replies, and the cause is in the guidance itself. This experiment isn't approved and hasn't run.
+
+#### 21. Existing issues own most of the recommendation, and three gaps have no owner
+
+| Recommendation | Issue that delivers it |
+| --- | --- |
+| wfctl states the measured cost of earlier rounds at the review limit, or says there's none | #1247 |
+| The shared asking method explains why the facts matter, and says what a response authorizes and what it doesn't | #1181 owns the method, and #1260 applies it in the questioning skills |
+| The review limit isn't treated as approved by an ambiguous reply such as "Finish the review." | #1207 |
+| The six approval-clarity responses become live regression scenarios | #1245 |
+| The session-start briefing drops narration the decision doesn't need | #434 |
+| Rewriting and clarification costs, which no run measured | #1038 and #1062 |
+
+Three gaps have no owner:
+
+1. The 200-character limit on a recorded question. Finding 20 should run before anyone changes it.
+2. The maintainer's `Stop` hook treating a decision request like a progress update. That hook is in the maintainer's own configuration, not this repository.
+3. How an agent acts on the reply to a pending decision. #1245 can test the six responses, but no issue changes how an agent handles "Thanks", "Tell me more", or "Fix it" when they come back. #1207 covers only the review limit.
+
+The issue asks this evaluation to file no issues, so all three stay recorded here.
