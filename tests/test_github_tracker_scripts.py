@@ -111,11 +111,13 @@ def _threads(resolved: tuple, *, more: bool = False) -> dict:
 
 
 def _pr(number: int, *, fork: bool = False, state: str | None = "SUCCESS", threads: tuple = (),
-        more: bool = False, pr_state: str = "OPEN", head: str = "0" * 40) -> dict:
+        more: bool = False, pr_state: str = "OPEN", head: str = "0" * 40,
+        merge: str | None = None) -> dict:
     rollup = {"state": state} if state else None
     return {
         "number": number, "title": f"PR {number}", "isCrossRepository": fork,
         "state": pr_state, "headRefOid": head,
+        "mergeCommit": {"oid": merge} if merge else None,
         "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
         "reviewThreads": _threads(threads, more=more),
     }
@@ -222,6 +224,19 @@ def test_a_past_pr_from_another_branch_of_the_same_name_is_left_out(tmp_path: Pa
     root, _shas = _branch_repo(tmp_path, 1)
     result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
                   stdout=_graphql(_pr(17, pr_state="MERGED", head="a" * 40)))
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_a_merged_pr_whose_merge_is_already_in_the_branch_is_left_out(tmp_path: Path) -> None:
+    """A branch name reused after its old PR merged starts from a trunk that
+    holds the merge, so the old PR's head is in the new branch's history too.
+    A real lookup on 2026-12-19 printed such a PR as `merged #1216 … · 841
+    commits since`. The merge commit in the branch's history marks that PR as
+    an earlier delivery's."""
+    root, shas = _branch_repo(tmp_path, 3)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1216, pr_state="MERGED", head=shas[0], merge=shas[1])))
     assert result.returncode == 0
     assert result.stdout == ""
 
