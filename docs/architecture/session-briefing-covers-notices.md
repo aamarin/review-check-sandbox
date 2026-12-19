@@ -136,3 +136,4 @@ template, which is what any text wfctl renders would become.
 - 2026-12-18  amended     — #434 second delivery: item 2 no longer asks for In Flight word for word, since the maintainer confirmed on 2026-12-16 that the briefing summarizes the handoff and asks an open question once, and on 2026-12-18 that anything else waits for a request for more
 - 2026-12-19  amended     — #434 second delivery: item 7 lists an unsaved spec folder, since the evaluation baseline found three of four briefings lost that saving one waits on nothing when only the handoff said so
 - 2026-12-19  amended     — #434 second delivery: item 2 keeps every blocker, obligation, and material risk, since two paid #1207 runs dropped a rate-limit risk and a blocked check that "affects a decision" let them treat as unrelated to the question at hand
+- 2026-12-19  accepted    — approved at the permission prompt

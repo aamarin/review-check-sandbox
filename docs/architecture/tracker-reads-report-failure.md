@@ -191,3 +191,4 @@ runs, so it isn't drawn.
 - 2026-11-02  proposed    — the #432 plan walkthrough found that a failed lookup reads as "no PR"; revised the same day so every line carries a reason code
 - 2026-11-02  accepted    — Andre, #432 session 2026-11-02: 'Nothing should ever be blank, we should have distinct reasoncodes of why it doesn't apply, it failed, or etc.' Accepted after reviewing the seven-code record (5bcbe57).
 - 2026-12-19  amended     — #434 second delivery: `branch` also reports a merged or closed change when none is open, since two #1207 runs read `PR: none` for a merged PR and left the merge out of the briefing
+- 2026-12-19  accepted    — approved at the permission prompt
