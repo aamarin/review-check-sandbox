@@ -1,0 +1,48 @@
+"""A report wfctl can't read at the round cap keeps the maintainer's stop (#1232).
+
+`last_run_blocker` read the report without catching the OS error, so `wfctl
+status --json` printed no payload, and `wfctl review start` broke off before
+its remedy.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests._review_rounds import capped_under_auto_approve, review_cwd, run, state_of
+
+
+def break_reports(tmp_path: Path) -> list[Path]:
+    """Take read access from the reports of the security group's last run."""
+    reports = sorted(tmp_path.rglob("security/runs/004/s*.md"))
+    for report in reports:
+        report.chmod(0)
+    return reports
+
+
+def test_an_unreadable_report_at_the_cap_still_asks_the_maintainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = review_cwd(tmp_path, monkeypatch)
+    capped_under_auto_approve(tmp_path, repo, monkeypatch)
+    state = state_of(tmp_path)
+    reports = break_reports(tmp_path)
+    assert reports
+    before = sorted(p for p in state.rglob("*sign-off*"))
+
+    status = run("status", "--json")
+    started = run("review", "start", "security")
+
+    for report in reports:
+        report.chmod(0o600)
+    print(status.output, started.output)
+    assert status.exit_code == 0, status.output
+    payload = json.loads(status.output)
+    assert payload["attention"]["step"] == "review"
+    assert started.exit_code == 1, started.output
+    assert "wfctl review sign-off" in started.output
+    assert "Traceback" not in started.output
+    assert sorted(p for p in state.rglob("*sign-off*")) == before

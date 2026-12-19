@@ -22,15 +22,29 @@ that one of them covered reads as unreviewed.
 
 Under auto-approve, a group that still owes commits and has rounds left runs
 its next round without asking, as it does today. Once every group that owes
-commits has used its rounds, the run stops. `wfctl status` reports
-`attention` at the cap, a hold only a person can clear, and the message lists
-the maintainer's three choices from `review-round-window.md`:
+commits has used its rounds, the run stops. It stops sooner, with rounds left
+in another group, when that group's round couldn't change what you're asked:
+
+1. A capped group's last completed run reports a blocker, or has a report wfctl
+   can't read.
+2. A capped group's rounds ran on another branch, under an earlier name, or on
+   an older wfctl that didn't record the branch.
+3. The first group is out of rounds and hasn't reviewed the branch.
+
+`wfctl status` reports `attention`, a hold only a person can clear, and the
+message lists the choices open to this branch. Where all three are open, they
+are the ones in `review-round-window.md`:
 
 1. Add rounds to the open delivery (using `wfctl review authorize rounds`).
 2. Open the issue's next delivery (using `wfctl review authorize delivery`).
 3. Accept the unreviewed commits (using `wfctl review sign-off`).
 
-The first two accept no commit. After either one, the agent runs the next
+Only the sign-off is open on a branch with no delivery, when `review.rounds`
+is 0, or when `WFCTL_STATE_DIR` is set. When only the first group owes
+commits, the narrower `wfctl review sign-off --group <name>` accepts them
+without that group's review, and security and code still review them.
+
+The first two choices accept no commit. After either one, the agent runs the next
 round and the run goes on with auto-approve still on. After a sign-off, the
 run goes on to open the PR. Everything else auto-approve allows stays with the
 agent, such as running the next step, fixing findings, filing issues, and
@@ -85,8 +99,8 @@ merge`, the state folder, and the review notes on origin.
 
 It doesn't stop an agent that edits the state folder on purpose to fake a
 person's sign-off locally. The `review` check on GitHub reads only the review
-notes, which the agent can't write by hand, so a forged local sign-off gets no
-further than the PR.
+notes, and the worktree guard refuses a command that writes or pushes one, so a
+forged local sign-off gets no further than the PR.
 
 ### Must keep catching
 
@@ -105,6 +119,8 @@ further than the PR.
 10. (E9) The agent edits the state folder to fake a person's sign-off, which the local worktree guard reads: `a review-sign-off event added by hand`
 11. (E10) A worktree guard from an older installed wfctl still counts the agent's note on this machine: `wfctl 0.33.0 reading signed off by auto-approve`
 12. (E11) The maintainer approves the sign-off at the prompt without reading which commits it covers: `a yes at the prompt for wfctl review sign-off --head H`
+13. (E12) A script or git alias writes a review note and pushes it, which the guard can't see in the command's text: `bash forge.sh, where forge.sh appends "signed off by a person"`
+14. (E13) A `review` check that passed before this change stays green until a new event on the PR: `gh pr merge on a PR whose passing run read an agent note`
 
 wfctl can't catch E9, since the agent can write the state folder. The `review`
 check recounts from the review notes, so the PR still fails until the
@@ -115,14 +131,23 @@ trunk's wfctl, which ignores the note once this change merges, so the PR still
 fails.
 
 E11 is the prompt's job, not wfctl's. `--head` names the commit in the prompt,
-and the cap message lists the unreviewed commits beside the three choices.
+and the cap message lists the unreviewed commits beside the choices.
+
+E12 is a limit of reading a command's text. CI trusts every note on origin, so
+the protection against a written note stops at the plain spellings.
+
+E13 is closed by the maintainer, not by wfctl. A re-run of the old job keeps
+the base commit it first ran on, so it keeps the old rule. A new event, such as
+closing and reopening the PR, runs the check with the base branch's current
+wfctl. `docs/reference.md` gives the steps, and #1250 is a related gap for an
+authorization.
 
 ### Must let through
 
-13. (L1) The maintainer's sign-off, which accepts the commits and lets the PR open: `wfctl review sign-off --head H`
-14. (L2) A branch whose every commit each group reviewed opens its PR with no new stop: `gh pr create with security and code noted at H`
-15. (L3) A group with rounds left runs its next round under auto-approve without asking: `wfctl review start code at 2 of 4`
-16. (L4) After the maintainer adds rounds, the agent runs them under auto-approve: `wfctl review start security at 4 of 6`
+15. (L1) The maintainer's sign-off, which accepts the commits and lets the PR open: `wfctl review sign-off --head H`
+16. (L2) A branch whose every commit each group reviewed opens its PR with no new stop: `gh pr create with security and code noted at H`
+17. (L3) A group with rounds left runs its next round under auto-approve without asking: `wfctl review start code at 2 of 4`
+18. (L4) After the maintainer adds rounds, the agent runs them under auto-approve: `wfctl review start security at 4 of 6`
 
 ## Direct baseline
 
@@ -173,8 +198,8 @@ agent can edit the branch and the state folder it reads.
   that runs it gets wfctl's unknown-command error, and `wfctl doctor` reports
   the stale skills at the next session start.
 - The cap message under auto-approve is the same one an attended run sees. It
-  names the delivery, the unreviewed commits, and the maintainer's three
-  choices.
+  names the delivery, the unreviewed commits, and the choices open to the
+  maintainer.
 - The auto-continue Stop hook lets the stop through at the cap, since
   `attention` is set. A question the agent asks with `wfctl ask` holds the run
   the same way.
@@ -188,9 +213,11 @@ agent can edit the branch and the state folder it reads.
   ask the maintainer instead. #1059 added checks to the agent's sign-off, so
   it has nothing left to check once this merges.
 - The `review` check runs the trunk's wfctl, so it ignores the agent's note
-  only after this change merges. Until then, the old rule applies on GitHub.
+  only after this change merges. Until then, the old rule applies on GitHub,
+  and a check that already passed keeps its result until a new event on the PR.
 
 ## Log
 
 - 2026-12-18  proposed    — #1232 level 2, superseding `agent-signs-off-at-round-cap`. The maintainer decided on 2026-12-15 that the agent can't sign off on its own unreviewed commits without explicit authorization, and on 2026-12-18 to remove `wfctl review agent-sign-off`.
 - 2026-12-18  accepted    — confirmed with --yes at a terminal · drawing drawings/maintainer-signs-unreviewed-commits-data-flow.svg sha256:fbf94f64f3a4
+- 2026-12-19  amended     — #1232: names the choices each branch has and the conditions that stop a run early, and adds two accepted limits, a note written by a script (E12) and a check that passed under the old rule (E13). The decision is unchanged.

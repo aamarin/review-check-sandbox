@@ -32,8 +32,9 @@ example, `626-review-round-cap` uses 4 of 4 rounds and is renamed to
 
 The agent no longer signs off on unreviewed commits, so the round count decides
 only when a group's reviews stop. Once every group that owes commits has used its
-rounds, the maintainer adds rounds, opens a delivery, or signs off
-(`maintainer-signs-unreviewed-commits.md`). Previously, the agent could sign off
+rounds, or sooner when another round couldn't change the question, the
+maintainer decides. `maintainer-signs-unreviewed-commits.md` says when that is
+and which choices a branch has. Previously, the agent could sign off
 only if its own branch ran every round it counted.
 
 Each review note wfctl sends to `origin` still names its delivery and each
@@ -253,3 +254,4 @@ by accepting this record.
 - 2026-12-18  accepted    — confirmed with --yes at a terminal · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
 - 2026-12-18  amended     — #1232: the `review` check no longer counts rounds, so the paragraph on review notes, the `review` job's part in Owns truth, the CI option under Considered, and the consequence about GitHub's count now say the notes keep the delivery history and no check reads it.
 - 2026-12-18  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
+- 2026-12-19  amended     — #1232: a run can stop before every group is out of rounds, and not every branch has all three choices, so the paragraph about the cap points to `maintainer-signs-unreviewed-commits` for both.

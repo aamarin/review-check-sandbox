@@ -200,6 +200,7 @@ def test_an_old_agent_sign_off_file_asks_nothing_of_the_body(
     from tests.test_review import commit
     from wfctl.core import resolve_agent_dir
 
+    monkeypatch.setattr("wfctl.cli._pre_open_findings", lambda body: [])
     repo = review_cwd(tmp_path, monkeypatch)
     head = commit(repo, "a")
     path = resolve_agent_dir(repo, "637-x") / "reviews" / "agent-sign-off.json"
@@ -210,6 +211,6 @@ def test_an_old_agent_sign_off_file_asks_nothing_of_the_body(
 
     result = runner.invoke(app, ["check-body", str(body)])
 
-    # The pre-open finding stays, since this repository never ran it, so the
-    # exit code says nothing about the sign-off.
+    assert result.exit_code == 0, result.output
+    assert "the body looks right" in result.output, result.output
     assert "sign-off" not in result.output, result.output

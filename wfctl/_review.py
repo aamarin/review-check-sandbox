@@ -2561,7 +2561,13 @@ def last_run_blocker(
             report = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
             if report is None:
                 return Blocker(number, rid, f"no report that counts: no {rid}.md", counted=False)
-            text = report.read_text(errors="replace")
+            try:
+                text = report.read_text(errors="replace")
+            except OSError as e:
+                return Blocker(
+                    number, rid, f"no report that counts: can't read {report}: {e.strerror}",
+                    counted=False,
+                )
             reason = judge(text, run.head)
             if reason is not None:
                 return Blocker(number, rid, f"no report that counts: {reason}", counted=False)

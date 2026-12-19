@@ -111,6 +111,10 @@
   <text x="205" y="289" text-anchor="middle" class="threat-code">E10</text>
   <circle cx="860" cy="151" r="11" class="threat-accepted"/>
   <text x="860" y="155" text-anchor="middle" class="threat-code">E11</text>
+  <circle cx="640" cy="152" r="11" class="threat-accepted"/>
+  <text x="640" y="156" text-anchor="middle" class="threat-code">E12</text>
+  <circle cx="716" cy="285" r="11" class="threat-accepted"/>
+  <text x="716" y="289" text-anchor="middle" class="threat-code">E13</text>
   <rect x="732" y="96" width="18" height="18" class="threat-let-through"/>
   <text x="741" y="109" text-anchor="middle" class="threat-code">L1</text>
   <rect x="631" y="221" width="18" height="18" class="threat-let-through"/>
