@@ -1981,11 +1981,11 @@ def judged_roster(run: Run) -> list[Entry]:
                 Entry(rid, model, False, f"unavailable: {r.get('reason', '')}", expected=False)
             )
             continue
-        path = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
-        if path is None:
-            entries.append(Entry(rid, model, False, "no report"))
-            continue
         try:
+            path = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
+            if path is None:
+                entries.append(Entry(rid, model, False, "no report"))
+                continue
             text = path.read_text(errors="replace")
         except OSError as e:
             entries.append(Entry(rid, model, False, f"can't read report: {e.strerror}"))
@@ -2567,7 +2567,8 @@ def last_run_blocker(
                 text = report.read_text(errors="replace")
             except OSError as e:
                 return Blocker(
-                    number, rid, f"no report that counts: can't read {e.filename}: {e.strerror}",
+                    number, rid,
+                    f"no report that counts: can't read {e.filename or 'a report'}: {e.strerror}",
                     counted=False,
                 )
             reason = judge(text, run.head)
@@ -3140,7 +3141,11 @@ def relay(
     listed = {str(r.get("id")) for r in run.reviewers if r.get("state") == "expected"}
     if reviewer not in listed:
         raise RelayRefused(f"{reviewer} isn't a reviewer in {group.name} run {run.number:03d}")
-    if run.find(report_name(reviewer)) is not None:
+    try:
+        saved = run.find(report_name(reviewer))
+    except OSError as e:
+        raise RelayRefused(f"can't read the reports of run {run.number:03d}: {e.strerror}") from e
+    if saved is not None:
         raise RelayRefused(f"{reviewer} already has a report in run {run.number:03d}")
     _open_private(lambda: folders.open_reports(group.name, run.number))
     write_atomic(run.new_file(report_name(reviewer)), f"{_RELAYED}{reason}\nRelayed-at: {utc_now()}\n\n{text}")
