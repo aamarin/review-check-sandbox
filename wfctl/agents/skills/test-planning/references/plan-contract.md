@@ -19,7 +19,9 @@ names is reported as waiting on the maintainer, even when another covers it.
 `stale-walkthrough` reports each `Case evidence` row whose `ran at <commit>` is
 older than a change to code outside `tests/`, `docs/`, and `changes/`. It also
 reports each walkthrough case that no row says `ran at`, until it runs or the
-obligations it shows are `accepted risk` or `withdrawn`. A row that names
+obligations it shows are `accepted risk (<person>, <where>)` or `withdrawn
+(<reason>)`. Neither check accepts either one written another way, or marked as
+pending. A row that names
 `Decides: <who>` goes to that person, and any other is the agent's to fix.
 
 ## Header

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from wfctl.evidence._plan_tables import plan_table
+from wfctl.evidence._plan_tables import closes, plan_table
 
 if TYPE_CHECKING:
     from wfctl._record_gate import GitSession
@@ -30,8 +30,6 @@ _LISTED = 2
 _CASE = re.compile(r"\bC\d+\b")
 # A row escalated under an id has its `Decides` under `Escalations`.
 _BLOCKED = re.compile(r"\bDecides:\s*\S|\bescalated as E\d+\b", re.IGNORECASE)
-# The dispositions only a person, or a recorded withdrawal, gives a row.
-_CLOSED = re.compile(r"(accepted risk|withdrawn)\b")
 _RERUN = (
     "  rerun the walkthrough and update its row, or say in the row, without `ran at`, "
     "why it can't be and `Decides: <who>`. It stays listed until it runs"
@@ -119,10 +117,7 @@ def _unrun(plan: str) -> list["Problem"]:
             for name in sorted(_ids_in(shows[case], "O"), key=lambda o: (len(o), o))
             if name in obligations
         ]
-        if held and all(
-            _CLOSED.match(row.get("Disposition", "").replace("*", "").strip().lower())
-            for row in held
-        ):
+        if held and all(closes(row.get("Disposition", "")) for row in held):
             continue
         subject = f"{_printable(case)} walkthrough not run"
         blocked = any(_BLOCKED.search(text) for text in said)

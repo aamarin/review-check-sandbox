@@ -9,6 +9,27 @@ from __future__ import annotations
 import re
 
 
+# The two dispositions that close an obligation with no result. Each needs its
+# whole form, so a bare or half-written one doesn't read as settled.
+_ACCEPTED = re.compile(r"accepted risk\s*\(\s*[^,]*[^,\s]\s*,\s*.*\S.*\)\.?")
+_WITHDRAWN = re.compile(r"withdrawn\s*\(.*\w.*\)\.?")
+_UNSETTLED = re.compile(r"\b(pending|awaiting|tbd|todo|unapproved|not yet)\b|<person>|<where>")
+
+
+def closes(disposition: str) -> bool:
+    """Whether a `Disposition` cell is `accepted risk (<person>, <where>)` or
+    `withdrawn (<reason>)`, as the plan contract writes them.
+
+    The reviewer still checks who the person is and whether they said it.
+    A word such as "pending" leaves the row open even in a reason that only
+    mentions it, since listing settled work costs less than dropping open work.
+    """
+    word = disposition.replace("*", "").strip().lower()
+    if _UNSETTLED.search(word):
+        return False
+    return bool(_ACCEPTED.fullmatch(word) or _WITHDRAWN.fullmatch(word))
+
+
 def _cells(line: str) -> list[str]:
     inner = line.strip().removeprefix("|").removesuffix("|")
     return [

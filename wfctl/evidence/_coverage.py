@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Literal, NamedTuple
 
-from wfctl.evidence._plan_tables import plan_table
+from wfctl.evidence._plan_tables import closes, plan_table
 
 if TYPE_CHECKING:
     from wfctl.evidence._pre_open import Problem
@@ -29,7 +29,7 @@ _NAMED = re.compile(r"\bAC(\d+)\b")
 _TITLED = re.compile(r"acceptance criteria\s*($|[:(\[\u2013\u2014-])")
 # The plan contract's dispositions that cover a criterion. `escalated` and
 # `withdrawn` are read on their own, and any other word covers nothing.
-_COVERS = re.compile(r"(planned|reused|exemption claimed|accepted risk)\b")
+_COVERS = re.compile(r"(planned|reused|exemption claimed)\b")
 # The two of those that need a case. The others say why no test runs.
 _TESTED = re.compile(r"(planned|reused)\b")
 _CASE = re.compile(r"\bC\d+\b")
@@ -174,8 +174,13 @@ def coverage(folder: Path) -> Coverage:
                 withdrawn.setdefault(number, []).append((name, reason))
             elif word.startswith("escalated"):
                 escalated.setdefault(number, []).append(name)
+            elif word.startswith("accepted risk") and closes(disposition):
+                covered.add(number)
             elif not _COVERS.match(word):
-                unreadable.append((name, f"has the disposition '{disposition}', which covers nothing"))
+                why = f"has the disposition '{disposition}', which covers nothing"
+                if word.startswith("accepted risk"):
+                    why += ". An accepted risk reads `accepted risk (<person>, <where>)`"
+                unreadable.append((name, why))
             elif _TESTED.match(word) and not _CASE.search(row.get("Cases", "")):
                 unreadable.append((name, "names a criterion and lists no case"))
             else:
