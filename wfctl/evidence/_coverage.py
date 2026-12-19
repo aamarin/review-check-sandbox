@@ -86,7 +86,7 @@ def agreed_criteria(text: str) -> list[str]:
                     break
                 level = 0
             title = tokens[index + 1].content.lower()
-            if not level and depth >= 2 and "acceptance criteria" in title:
+            if not level and "acceptance criteria" in title:
                 level = depth
         elif level and token.type == "list_item_open":
             # The item's first block, which holds its own text and no sub-item's.

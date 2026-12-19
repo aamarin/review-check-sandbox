@@ -425,7 +425,12 @@ def test_only_a_real_fence_hides_the_criteria_after_it(branch: Branch, fence: st
     "- [ ] One\n- [ ] Two\n",
     "Title\n\n## Acceptance criteria\n\n- [ ] One\n\n    ```\n\n- [ ] Two\n",
     "Title\n\n## Acceptance criteria\n\n- [ ] One\n- [ ] Two\n\n# Notes\n\n- [ ] Not one\n",
-], ids=["heading-that-only-mentions", "indented-code", "top-level-heading-ends"])
+    "Title\n\n# Acceptance criteria\n\n- [ ] One\n- [ ] Two\n",
+    "Title\n\nAcceptance criteria\n===\n\n- [ ] One\n- [ ] Two\n",
+], ids=[
+    "heading-that-only-mentions", "indented-code", "top-level-heading-ends",
+    "level-1-heading", "underlined-heading",
+])
 def test_the_criteria_are_read_the_way_github_renders_them(
     branch: Branch, text: str,
 ) -> None:
