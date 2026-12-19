@@ -67,8 +67,9 @@ one:
    review comments. When no change is open, it prints the branch's most
    recent merged or closed change, starting with the word `merged` or
    `closed`, or nothing when the branch has neither. A merged or closed change
-   counts only when its last commit is in the branch's history, since a branch
-   name can be reused after an older change merged.
+   counts only when its last commit is in the branch's history and its merge
+   commit isn't, since a branch name can be reused after an older change
+   merged.
 
 The report always prints all three tracker lines: the issue, the parent, and
 the PR. When a lookup returns an answer, the line shows it. Otherwise, the line

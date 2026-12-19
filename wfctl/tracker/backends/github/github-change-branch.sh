@@ -10,10 +10,12 @@
 # a line without one is an open PR, as it was before either word existed.
 #
 # An open PR wins. With none open, the most recently updated merged or closed
-# PR is printed, but only when its head commit is in this branch's history.
-# GitHub matches a head branch by name, so a branch name reused after an old PR
-# merged would otherwise report that PR as this delivery's. Commits after the
-# PR's head are work it doesn't carry, and the line counts them.
+# PR is printed, but only when its head commit is in this branch's history and
+# its merge commit isn't. GitHub matches a head branch by name, so a PR from
+# another branch of the same name would otherwise be reported, and a branch
+# reused after its old PR merged starts from a trunk that holds that merge.
+# Commits after the PR's head are work it doesn't carry, and the line counts
+# them.
 #
 # One GraphQL query reads everything the line needs for a PR with up to 100
 # review threads. `gh pr list` would take a second call for review threads,
@@ -49,6 +51,7 @@ query='query($owner: String!, $name: String!, $branch: String!) {
         title
         state
         headRefOid
+        mergeCommit { oid }
         isCrossRepository
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } }
@@ -72,8 +75,8 @@ threads_query='query($owner: String!, $name: String!, $number: Int!, $endCursor:
 # vocabulary (`tracker-reads-report-failure`). An open PR prints two lines: the
 # first carries what the shell needs to decide on a second call, and the second
 # is the PR's part of the output. With no open PR, each merged or closed PR
-# prints one line, `past <state> <number> <head>`, a tab, and its title, newest
-# first. A title is one line, so lines can't run together.
+# prints one line, `past <state> <number> <head> <merge>`, a tab, and its
+# title, newest first, with `-` for a closed PR's missing merge commit. A title is one line, so lines can't run together.
 jq_pick='
   [.data.repository.pullRequests.nodes[] | select(.isCrossRepository | not)] as $prs
   | ([$prs[] | select(.state == "OPEN")] | first) as $pr
@@ -87,7 +90,7 @@ jq_pick='
         "#\(.number) \(.title) · checks: \($checks)"
     else
       $prs[] | select(.state == "MERGED" or .state == "CLOSED")
-      | "past \(.state | ascii_downcase) \(.number) \(.headRefOid)\t\(.title)"
+      | "past \(.state | ascii_downcase) \(.number) \(.headRefOid) \(.mergeCommit.oid // "-")\t\(.title)"
     end'
 
 picked=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f branch="$branch" \
@@ -96,10 +99,12 @@ picked=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f branch="$branch" 
 
 if [[ "$picked" == past\ * ]]; then
   while IFS=$'\t' read -r head_line title; do
-    read -r _ state number head <<<"$head_line"
-    # `--is-ancestor` fails on a commit this clone doesn't have, which is what
-    # a PR from a reused branch name looks like, so that PR is skipped.
+    read -r _ state number head merge <<<"$head_line"
+    # `--is-ancestor` fails on a commit this clone doesn't have, so a head
+    # from another branch is skipped, and a merge this clone hasn't fetched
+    # isn't taken for one the branch holds.
     git merge-base --is-ancestor "$head" HEAD 2>/dev/null || continue
+    [[ "$merge" != - ]] && git merge-base --is-ancestor "$merge" HEAD 2>/dev/null && continue
     since=$(git rev-list --count "$head..HEAD") || exit 1
     line="$state #$number $title"
     if [[ "$since" != 0 ]]; then
