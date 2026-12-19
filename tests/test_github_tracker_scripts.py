@@ -112,11 +112,11 @@ def _threads(resolved: tuple, *, more: bool = False) -> dict:
 
 def _pr(number: int, *, fork: bool = False, state: str | None = "SUCCESS", threads: tuple = (),
         more: bool = False, pr_state: str = "OPEN", head: str = "0" * 40,
-        merge: str | None = None) -> dict:
+        merge: str | None = None, closed_at: str | None = None) -> dict:
     rollup = {"state": state} if state else None
     return {
         "number": number, "title": f"PR {number}", "isCrossRepository": fork,
-        "state": pr_state, "headRefOid": head,
+        "state": pr_state, "headRefOid": head, "closedAt": closed_at,
         "mergeCommit": {"oid": merge} if merge else None,
         "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
         "reviewThreads": _threads(threads, more=more),
@@ -343,6 +343,38 @@ def test_the_most_recent_past_pr_in_this_branchs_history_is_printed(tmp_path: Pa
     assert result.stdout == "closed #20 PR 20\n"
 
 
+@pytest.mark.parametrize(("older", "newer"), [("CLOSED", "MERGED"), ("MERGED", "CLOSED")])
+def test_a_comment_on_an_older_past_pr_does_not_change_which_one_prints(
+    tmp_path: Path, older: str, newer: str,
+) -> None:
+    """The code review of 2026-12-19, run 002. GitHub lists past PRs by when
+    they were last updated, and a comment updates a PR. So a comment on an
+    abandoned PR printed it in place of the newer PR that merged, and a comment
+    on an old merged PR hid a newer one that closed. The line prints the latest
+    outcome, the PR that closed or merged last."""
+    root, shas = _branch_repo(tmp_path, 2)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root, stdout=_graphql(
+        _pr(1, pr_state=older, head=shas[0], closed_at="2026-12-01T10:00:00Z"),
+        _pr(2, pr_state=newer, head=shas[1], closed_at="2026-12-10T10:00:00Z"),
+    ))
+    assert result.stdout == f"{newer.lower()} #2 PR 2\n"
+
+
+def test_a_past_pr_with_no_close_time_comes_after_those_with_one(tmp_path: Path) -> None:
+    """A missing close time says nothing about when the PR ended, so it can't
+    put that PR ahead of one whose time is known. It still prints when it's
+    the only one on the branch."""
+    root, shas = _branch_repo(tmp_path, 2)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root, stdout=_graphql(
+        _pr(1, pr_state="CLOSED", head=shas[1]),
+        _pr(2, pr_state="MERGED", head=shas[0], closed_at="2026-12-10T10:00:00Z"),
+    ))
+    assert result.stdout == "merged #2 PR 2 · 1 commit since\n"
+    alone = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                 stdout=_graphql(_pr(1, pr_state="CLOSED", head=shas[1])))
+    assert alone.stdout == "closed #1 PR 1\n"
+
+
 def test_a_forks_merged_pr_is_dropped(tmp_path: Path) -> None:
     root, shas = _branch_repo(tmp_path, 1)
     result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
@@ -356,6 +388,7 @@ def test_the_query_asks_for_open_prs_and_past_ones_separately() -> None:
     script = (_SCRIPTS / "github-change-branch.sh").read_text()
     assert "open: pullRequests(headRefName: $branch, states: OPEN" in script
     assert "past: pullRequests(headRefName: $branch, states: [MERGED, CLOSED]" in script
+    assert "nodes { number title state headRefOid closedAt isCrossRepository }" in script
 
 
 def test_a_failed_call_exits_non_zero(tmp_path: Path) -> None:
