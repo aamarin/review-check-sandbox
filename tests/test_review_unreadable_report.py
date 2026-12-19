@@ -38,7 +38,6 @@ def test_an_unreadable_report_at_the_cap_still_asks_the_maintainer(
 
     for report in reports:
         report.chmod(0o600)
-    print(status.output, started.output)
     assert status.exit_code == 0, status.output
     payload = json.loads(status.output)
     assert payload["attention"]["step"] == "review"
@@ -66,3 +65,29 @@ def test_an_unsearchable_report_folder_at_the_cap_still_asks_the_maintainer(
 
     assert status.exit_code == 0, status.output
     assert json.loads(status.output)["attention"]["step"] == "review"
+
+
+@pytest.mark.parametrize("command", ["check", "relay"])
+def test_an_unsearchable_report_folder_is_said_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str,
+) -> None:
+    """Both commands look a report up before reading or writing it."""
+    repo = review_cwd(tmp_path, monkeypatch)
+    capped_under_auto_approve(tmp_path, repo, monkeypatch)
+    source = tmp_path / "report.md"
+    source.write_text("Verdict: Approve\n")
+    args = {
+        "check": ["review", "check", "security"],
+        "relay": ["relay", "s1", "--reason", "write denied", "--from", str(source)],
+    }[command]
+    folders = sorted({report.parent for report in tmp_path.rglob("security/runs/004/s*.md")})
+    assert folders
+    for folder in folders:
+        folder.chmod(0o600)
+
+    result = run(*args)
+    for folder in folders:
+        folder.chmod(0o700)
+
+    assert not isinstance(result.exception, OSError), result.output
+    assert "can't read" in result.output
