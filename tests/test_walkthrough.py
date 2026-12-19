@@ -285,6 +285,28 @@ def test_a_person_closing_the_obligation_closes_the_walkthrough(
     assert work.check() == []
 
 
+@pytest.mark.parametrize("disposition", [
+    "accepted risk",
+    "accepted risk pending approval",
+    "accepted risk (maintainer)",
+    "accepted risk (maintainer, pending)",
+    "accepted risk (maintainer, issue #42) pending approval",
+    "withdrawn",
+    "withdrawn ()",
+    "withdrawn pending approval",
+    "withdrawn (awaiting the maintainer)",
+])
+def test_an_incomplete_closing_disposition_keeps_the_walkthrough_listed(
+    work: Work, disposition: str,
+) -> None:
+    """The word alone closed the case, so a walkthrough nobody ran and nobody
+    accepted dropped off the list."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, "not run: no device. Decides: maintainer", disposition)
+
+    assert [(p.kind, p.subject) for p in work.check()] == [("person", "C4 walkthrough not run")]
+
+
 def test_an_unrun_supplemental_walkthrough_is_listed(work: Work) -> None:
     """A supplemental case has its row only under `Case evidence`, keyed by
     `Case`. Reading its `ID` column, which it hasn't got, dropped it."""
@@ -305,18 +327,18 @@ def test_an_unrun_supplemental_walkthrough_is_listed(work: Work) -> None:
 def test_an_obligation_range_in_shows_keeps_an_open_obligation_open(work: Work) -> None:
     """`O1 - O3` read as its two ends closed a walkthrough that O2 still needed."""
     work.commit("wfctl/x.py")
-    walkthrough_plan(work, None, "accepted risk (maintainer)")
+    walkthrough_plan(work, None, "accepted risk (maintainer, issue #42)")
     plan = work.folder / "test-plan.md"
     plan.write_text(
         plan.read_text()
         .replace(
             "| O2 | AC1 |",
-            "| O1 | AC1 | first | walkthrough | accepted risk (maintainer) | C4 |\n"
-            "| O3 | AC1 | third | walkthrough | accepted risk (maintainer) | C4 |\n"
+            "| O1 | AC1 | first | walkthrough | accepted risk (maintainer, issue #42) | C4 |\n"
+            "| O3 | AC1 | third | walkthrough | accepted risk (maintainer, issue #42) | C4 |\n"
             "| O2 | AC1 |",
         )
         .replace(
-            "| a restore works offline | walkthrough | accepted risk (maintainer) |",
+            "| a restore works offline | walkthrough | accepted risk (maintainer, issue #42) |",
             "| a restore works offline | walkthrough | planned |",
         )
         .replace("| O2 | |", "| O1 - O3 | |")

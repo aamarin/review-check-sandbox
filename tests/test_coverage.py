@@ -562,6 +562,28 @@ def test_a_heading_that_mentions_the_criteria_does_not_hide_the_real_list(
     )
 
 
+@pytest.mark.parametrize("disposition", [
+    "accepted risk",
+    "accepted risk pending approval",
+    "accepted risk (maintainer)",
+    "accepted risk (, issue #42)",
+    "accepted risk (maintainer, )",
+    "accepted risk (<person>, <where>)",
+    "accepted risk (maintainer, pending)",
+    "accepted risk (maintainer, issue #42) pending approval",
+])
+def test_an_incomplete_accepted_risk_covers_nothing(branch: Branch, disposition: str) -> None:
+    """The word alone covered the criterion, so a risk nobody had accepted read
+    as settled."""
+    _, lines = check(branch, [*covering(2, 3, 4, 5, 6), row(7, "AC1", disposition)])
+
+    assert lines[0] == (
+        f"✗ acceptance-coverage: O7 has the disposition '{disposition}', which covers nothing. "
+        "An accepted risk reads `accepted risk (<person>, <where>)`"
+    )
+    assert "1 of 6 agreed criteria has no obligation" in lines[1]
+
+
 def test_a_bolded_withdrawn_gives_its_reason_without_the_word(branch: Branch) -> None:
     """The reason was cut from the cell by the word's length, asterisks and all."""
     rows = [*covering(1, 3, 4, 5, 6), row(5, "AC2", "**withdrawn** (merged into O2)")]
