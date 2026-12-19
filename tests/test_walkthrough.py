@@ -223,3 +223,62 @@ def test_a_plan_with_no_readable_row_reports_nothing(work: Work, plan: str | Non
         (work.folder / "test-plan.md").write_text(plan)
 
     assert work.check() == []
+
+
+def walkthrough_plan(work: Work, evidence: str | None, disposition: str = "planned") -> None:
+    """A plan whose one walkthrough case is C4, with `evidence` as its row, or
+    no row at all."""
+    row = "" if evidence is None else f"| C4 | walkthrough | {evidence} |\n"
+    (work.folder / "test-plan.md").write_text(
+        "# Test plan\n\n## Obligations\n\n"
+        "| ID | Source | Expected outcome | Level | Disposition | Cases |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        f"| O2 | AC1 | a restore works offline | walkthrough | {disposition} | C4 |\n\n"
+        "## Cases\n\n| ID | Test | Shows | Fails before |\n| --- | --- | --- | --- |\n"
+        "| C4 | walkthrough: restore with no network | O2 | |\n\n"
+        "## Implementation\n\n### Case evidence\n\n"
+        "| Case | Test | Evidence |\n| --- | --- | --- |\n" + row
+    )
+
+
+def test_a_blocked_walkthrough_stays_listed_until_it_runs(work: Work) -> None:
+    """A row rewritten without `ran at` was skipped, so the next run reported
+    nothing and the requirement was lost."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, "not run: needs the maintainer's login. Decides: maintainer")
+
+    first, second = work.check(), work.check()
+
+    assert first == second
+    assert [(p.kind, p.subject) for p in first] == [("person", "C4 walkthrough not run")]
+    assert list(first[0].lines) == [
+        "⚠ stale-walkthrough: C4 walkthrough not run",
+        "    unverified: O2 a restore works offline",
+        "    not run: needs the maintainer's login. Decides: maintainer",
+        "  next: run it and write `ran at <commit>`, or the maintainer accepts the risk on O2",
+    ]
+
+
+@pytest.mark.parametrize("evidence", [None, "", "skipped for now"])
+def test_an_unrun_walkthrough_with_nobody_named_is_the_agents_to_fix(
+    work: Work, evidence: str | None,
+) -> None:
+    """A deleted row, or one that names no one to decide, is work left undone
+    rather than a block."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, evidence)
+
+    assert [(p.kind, p.subject) for p in work.check()] == [("fix", "C4 walkthrough not run")]
+
+
+@pytest.mark.parametrize("disposition", [
+    "accepted risk (maintainer, issue #42)", "withdrawn (merged into O1)",
+])
+def test_a_person_closing_the_obligation_closes_the_walkthrough(
+    work: Work, disposition: str,
+) -> None:
+    """The way out a plan already has for a case that will never run."""
+    work.commit("wfctl/x.py")
+    walkthrough_plan(work, "not run: no device. Decides: maintainer", disposition)
+
+    assert work.check() == []
