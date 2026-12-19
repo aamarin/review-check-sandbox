@@ -236,11 +236,27 @@ def test_a_plan_that_read_the_issue_instead_of_the_saved_scope_is_counted(
 ) -> None:
     """C22. Plans written before the scope was saved list `issue #<n>`."""
     agree_to(branch)
-    write_plan(branch, covering(1, 2, 3, 4, 5, 6), inputs=f"| issue #42 | {blob('other')} |")
+    write_plan(branch, covering(1, 2, 3, 4, 5, 6), inputs=f"| issue #42 | {blob(SCOPE)} |")
 
     _, lines = coverage(branch)
 
     assert lines == [ALL_COVERED]
+
+
+def test_an_issue_row_older_than_the_agreed_scope_is_not_counted(
+    branch: Branch,
+) -> None:
+    """After an amendment renumbers the criteria, an old `AC1` names another one."""
+    agree_to(branch)
+    write_plan(branch, covering(1, 2, 3, 4, 5, 6), inputs=f"| issue #42 | {blob('other')} |")
+
+    _, lines = coverage(branch)
+
+    assert lines == [
+        "⚠ acceptance-coverage: the test plan was written against an earlier agreed scope, "
+        "so coverage isn't checked",
+        "  run: /test-planning",
+    ]
 
 
 def test_uncovered_criteria_print_before_waiting_ones(

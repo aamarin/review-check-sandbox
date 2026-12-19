@@ -68,7 +68,9 @@ scope, so fixing a typo in the issue doesn't make a reviewed plan out of date.
 A plan written before that file existed lists the live issue instead, as
 `issue #<n>`. That row still counts and is checked the way item 2 below says.
 Don't replace it or add a second row for the same issue, since either edit
-would send a reviewed plan back to review.
+would send a reviewed plan back to review. The one exception is a row whose id
+differs from `agreed-scope.md`'s. The scope changed after the plan was written,
+so the refinement replaces the row with an `agreed-scope.md` row.
 
 A file the change will edit gets no row, since the plan states what that file
 must do and isn't derived from it. Implement recomputes the rows once the code

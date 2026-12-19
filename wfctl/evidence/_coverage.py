@@ -105,15 +105,17 @@ def _text_id(text: bytes) -> str:
 def _predates_scope(plan: str, agreed: bytes) -> bool:
     """Whether the plan read a different agreed scope than the saved one.
 
-    A plan with an `issue #<n>` row was written before the scope was saved, so
-    it has no scope row to compare. A plan with neither row can't show which
-    text it read, so it isn't counted.
+    A plan written before the scope was saved has an `issue #<n>` row instead,
+    holding the id of the issue text it read. The saved scope is that text, so
+    the ids match until an amendment changes it. A plan with neither row can't
+    show which text it read, so it isn't counted.
     """
     rows = plan_table(plan, "Inputs")
     read = {row.get("Input", "").lower(): row.get("Identity", "") for row in rows}
     if "agreed-scope.md" in read:
         return read["agreed-scope.md"] != _text_id(agreed)
-    return not any(name.startswith("issue #") for name in read)
+    issue = [identity for name, identity in read.items() if name.startswith("issue #")]
+    return _text_id(agreed) not in issue
 
 
 def coverage(folder: Path) -> Coverage:
