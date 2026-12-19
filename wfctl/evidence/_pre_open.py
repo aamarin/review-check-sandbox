@@ -101,7 +101,7 @@ _RESULT_FIELDS = ("sha", "dirty", "at", "checks", "problems")
 _SPEC_INPUTS = ("agreed-scope.md", "scope-changes.md", "test-plan.md")
 
 
-def _spec_identity(repo_root: Path, branch: str) -> str:
+def spec_identity(repo_root: Path, branch: str) -> str:
     """One id for the current content of the spec files the checks read."""
     from wfctl._plan_review import blob_id
     from wfctl.core import feature_dir
@@ -119,7 +119,7 @@ def _spec_identity(repo_root: Path, branch: str) -> str:
 def mark_moved_specs(result: dict | None, repo_root: Path, branch: str) -> dict | None:
     """`result`, marked when the spec files changed after the run that wrote it,
     for `assess()` to read. A result that recorded no id reads as changed."""
-    if result is None or result.get("specs") == _spec_identity(repo_root, branch):
+    if result is None or result.get("specs") == spec_identity(repo_root, branch):
         return result
     return {**result, "specs_moved": True}
 
@@ -263,7 +263,7 @@ def run_checks(repo_root: Path, branch: str) -> dict:
     result: dict = {
         "sha": sha,
         "dirty": dirty,
-        "specs": _spec_identity(repo_root, branch),
+        "specs": spec_identity(repo_root, branch),
         "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "checks": [],
         "problems": [],

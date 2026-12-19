@@ -94,6 +94,7 @@ if TYPE_CHECKING:
         load_result,
         mark_moved_specs,
         run_checks,
+        spec_identity,
         write_result,
     )
     from ._import_check import IMPORT_CHECK_SCRIPT
@@ -185,6 +186,7 @@ _LAZY = {
     "load_result": "._pre_open",
     "mark_moved_specs": "._pre_open",
     "run_checks": "._pre_open",
+    "spec_identity": "._pre_open",
     "write_result": "._pre_open",
     "IMPORT_CHECK_SCRIPT": "._import_check",
     "faults_config_problems": "._faults",
@@ -313,6 +315,7 @@ __all__ = [
     "load_result",
     "mark_moved_specs",
     "run_checks",
+    "spec_identity",
     "write_result",
     "IMPORT_CHECK_SCRIPT",
     "faults_config_problems",
