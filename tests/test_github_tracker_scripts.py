@@ -130,7 +130,12 @@ def _thread_pages(*pages: dict) -> str:
 
 
 def _graphql(*prs: dict) -> str:
-    return json.dumps({"data": {"repository": {"pullRequests": {"nodes": list(prs)}}}})
+    """The lookup asks for open PRs and past ones in two lists of one query, so
+    an open PR can't fall off a page of more recently updated past ones."""
+    open_prs = [p for p in prs if p["state"] == "OPEN"]
+    past = [p for p in prs if p["state"] != "OPEN"]
+    return json.dumps({"data": {"repository": {"open": {"nodes": open_prs},
+                                               "past": {"nodes": past}}}})
 
 
 def test_branch_prints_the_pr_with_checks_and_unresolved_threads(tmp_path: Path) -> None:
@@ -228,17 +233,80 @@ def test_a_past_pr_from_another_branch_of_the_same_name_is_left_out(tmp_path: Pa
     assert result.stdout == ""
 
 
-def test_a_merged_pr_whose_merge_is_already_in_the_branch_is_left_out(tmp_path: Path) -> None:
+def _merged_history(tmp_path: Path, *, reuse: bool) -> tuple[Path, str, str]:
+    """A branch whose PR merged into `main`, and `main` moved on. With `reuse`,
+    the branch is then made again from `main`, as a reused name would be.
+    Otherwise the branch merges `main` back in, as syncing it does. Returns
+    the repository, the PR's head, and the merge commit."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    git = ["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t"]
+
+    def run(*args: str) -> str:
+        return subprocess.run([*git, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    run("init", "-q", "-b", "main")
+    run("commit", "-q", "--allow-empty", "-m", "base")
+    run("checkout", "-q", "-b", "432-x")
+    run("commit", "-q", "--allow-empty", "-m", "the PR's work")
+    head = run("rev-parse", "HEAD")
+    run("checkout", "-q", "main")
+    run("merge", "-q", "--no-ff", "-m", "Merge pull request #1216", "432-x")
+    merge = run("rev-parse", "HEAD")
+    run("commit", "-q", "--allow-empty", "-m", "later work on main")
+    if reuse:
+        run("branch", "-q", "-f", "432-x", "main")
+        run("checkout", "-q", "432-x")
+    else:
+        run("checkout", "-q", "432-x")
+        run("merge", "-q", "--no-ff", "-m", "Merge main into 432-x", "main")
+    return root, head, merge
+
+
+def test_a_merged_pr_from_a_reused_branch_name_is_left_out(tmp_path: Path) -> None:
     """A branch name reused after its old PR merged starts from a trunk that
     holds the merge, so the old PR's head is in the new branch's history too.
     A real lookup on 2026-12-19 printed such a PR as `merged #1216 … · 841
-    commits since`. The merge commit in the branch's history marks that PR as
-    an earlier delivery's."""
-    root, shas = _branch_repo(tmp_path, 3)
+    commits since`. The old head is reachable only through the merge, not along
+    the branch's own line of commits."""
+    root, head, merge = _merged_history(tmp_path, reuse=True)
     result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
-                  stdout=_graphql(_pr(1216, pr_state="MERGED", head=shas[0], merge=shas[1])))
+                  stdout=_graphql(_pr(1216, pr_state="MERGED", head=head, merge=merge)))
     assert result.returncode == 0
     assert result.stdout == ""
+
+
+def test_a_merged_pr_still_prints_after_the_branch_syncs_the_trunk(tmp_path: Path) -> None:
+    """The code review of 2026-12-19. Skipping a PR whose merge commit the
+    branch holds also hid the PR of a branch that merged `main` back in after
+    its PR merged, which step 8 allows. The count is the branch's own commits
+    since, not the trunk's."""
+    root, head, merge = _merged_history(tmp_path, reuse=False)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1216, pr_state="MERGED", head=head, merge=merge)))
+    assert result.stdout == "merged #1216 PR 1216 · 1 commit since\n"
+
+
+def test_an_open_pr_is_found_behind_twenty_newer_past_ones(tmp_path: Path) -> None:
+    """The code review of 2026-12-19. One list of 20 PRs of every state could
+    leave an open PR off the page, and the full-verify gate reads the answer."""
+    root, shas = _branch_repo(tmp_path, 1)
+    past = [_pr(n, pr_state="CLOSED", head="c" * 40) for n in range(100, 125)]
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(*past, _pr(1300)))
+    assert result.stdout.startswith("#1300 PR 1300 · checks:")
+
+
+def test_a_past_pr_is_judged_against_the_named_branch_not_head(tmp_path: Path) -> None:
+    """`measure` asks about a branch that need not be checked out, so the
+    history checked is the named branch's."""
+    root, shas = _branch_repo(tmp_path, 2)
+    git = ["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "checkout", "-q", "--orphan", "elsewhere"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "unrelated"], check=True)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1243, pr_state="MERGED", head=shas[1])))
+    assert result.stdout == "merged #1243 PR 1243\n"
 
 
 def test_the_most_recent_past_pr_in_this_branchs_history_is_printed(tmp_path: Path) -> None:
@@ -261,10 +329,12 @@ def test_a_forks_merged_pr_is_dropped(tmp_path: Path) -> None:
     assert result.stdout == ""
 
 
-def test_the_query_asks_for_open_merged_and_closed_prs() -> None:
+def test_the_query_asks_for_open_prs_and_past_ones_separately() -> None:
     """The fake answers whatever it's given, so only the query shows that the
-    lookup asks GitHub for PRs that are no longer open."""
-    assert "states: [OPEN, MERGED, CLOSED]" in (_SCRIPTS / "github-change-branch.sh").read_text()
+    lookup asks GitHub for PRs that are no longer open, in a list of their own."""
+    script = (_SCRIPTS / "github-change-branch.sh").read_text()
+    assert "open: pullRequests(headRefName: $branch, states: OPEN" in script
+    assert "past: pullRequests(headRefName: $branch, states: [MERGED, CLOSED]" in script
 
 
 def test_a_failed_call_exits_non_zero(tmp_path: Path) -> None:
