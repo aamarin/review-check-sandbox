@@ -4067,7 +4067,8 @@ def test_review_start_at_the_cap_under_auto_approve_asks_the_maintainer(
     """C17 (FR-006). Under auto-approve the refusal printed a line sending the
     agent to its own sign-off. It now prints the message an attended run sees,
     so the maintainer gets the same three choices either way."""
-    from tests._review_rounds import ASK, capped_under_auto_approve
+    from tests._cap_message import ASK
+    from tests._review_rounds import capped_under_auto_approve
     from tests.test_review_cli import run
 
     capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)

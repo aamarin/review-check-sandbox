@@ -211,7 +211,9 @@ class CapPlace:
         """The three decisions, each with its own command, since none of them
         stands in for another (`delivery-rounds-limit-agent-sign-off`)."""
         return "\n".join((
-            "  Then ask which they want, and run it only once they say to:",
+            "  Then ask which they want, and run it only once they say to. The first two "
+            "mark no commit reviewed, so a round still has to review them. A sign-off lets "
+            "them merge unreviewed:",
             "  More review of this work: wfctl review authorize rounds <count> "
             f'--delivery {self.delivery} --reason "<why>"',
             f'  A new delivery: wfctl review authorize delivery {self.delivery + 1} --reason "<why>"',
@@ -2788,7 +2790,9 @@ class HeadCoverage:
     delivery. `accepts` is every commit a person's sign-off would accept, read
     only once a group is capped, and `accepts_error` is why it couldn't be read.
     `shared` holds each capped group's place in a shared folder, where `places` is
-    empty, and is empty when the folder isn't shared.
+    empty, and is empty when the folder isn't shared. `open_findings` and
+    `cost` are what the maintainer is told with the choices, read only once a
+    group is capped.
     """
 
     pending: dict[str, tuple[str, ...]]
@@ -2805,6 +2809,8 @@ class HeadCoverage:
     accepts: Mapping[str, tuple[str, ...]] | None = None
     accepts_error: str | None = None
     shared: Mapping[str, CountPlace] = field(default_factory=dict)
+    open_findings: tuple[str, ...] = ()
+    cost: str = ""
 
 
 def pending_at_head(
@@ -2871,8 +2877,13 @@ def pending_at_head(
             and not _capped_blocker(folders, groups, capped, own_id, rounds_dir)
         )
         accepts, accepts_error = None, None
+        found: tuple[str, ...] = ()
+        cost = ""
         if capped:
             from wfctl import _review_notes
+
+            found = _findings_at_cap(folders, repo_root, groups, signed, elsewhere)
+            cost = _cost_at_cap(repo_root, branch, tuple(pending))
 
             try:
                 accepts = _review_notes.sign_off_scope(
@@ -2894,8 +2905,39 @@ def pending_at_head(
         error=None, remedy=None, cap=cap, first=first,
         limit=stands.limit, places=stands.places,
         rounds_left_first=rounds_left_first, accepts=accepts, accepts_error=accepts_error,
-        shared=stands.shared,
+        shared=stands.shared, open_findings=found, cost=cost,
     )
+
+
+def _findings_at_cap(
+    folders: ReviewFolders, repo_root: Path, groups: Sequence[Group], signed: Sequence[str],
+    elsewhere: bool,
+) -> tuple[str, ...]:
+    """The open findings for the cap message. A failed read is a line in the
+    list, so it can't read as no findings and can't cost the maintainer the
+    choices."""
+    from wfctl.evidence import open_findings
+
+    try:
+        found = open_findings(folders, repo_root, groups, signed)
+    except Exception as e:
+        return (f"    wfctl couldn't read the earlier findings: {e}. Read each group's reports.",)
+    if elsewhere:
+        found.append(
+            "    Some rounds may have run on another branch, and their findings aren't "
+            "listed here. Read that branch's reports."
+        )
+    return tuple(found)
+
+
+def _cost_at_cap(repo_root: Path, branch: str, groups: Sequence[str]) -> str:
+    from wfctl.evidence import round_cost
+
+    try:
+        spec_dir = core.resolve_spec_dir(branch, repo_root)
+    except Exception:
+        spec_dir = None
+    return round_cost(spec_dir, groups)
 
 
 def _capped_blocker(

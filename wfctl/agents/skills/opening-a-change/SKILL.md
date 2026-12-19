@@ -141,7 +141,10 @@ and ask the user, who decides whether to fix it first in a separate worktree.
 When `review start` refuses at the cap and its second line names `wfctl review
 start <group>`, another group still has rounds left: run that group's next
 round and file nothing yet. Otherwise the refusal is the one an attended run
-sees, so stop and ask the user to choose, in these steps:
+sees, so stop and ask the user to choose, in these steps. The refusal lists the
+findings still open since the last sign-off and the cost of another round, and
+gives the order for your message. Give every finding it lists. Steps 1 to 3 add
+what wfctl can't read.
 
 1. Read each group's last round, and every round since the user's last
    sign-off, since each round reviews only the commits since the round before,
@@ -174,8 +177,8 @@ sees, so stop and ask the user to choose, in these steps:
    the run until the user replies. Keep the file to one sentence of at most 200
    characters, such as "Reviews are out of rounds. Which choice do you want?",
    since `wfctl ask` refuses a longer one and records nothing. Put the rest in
-   your message: the choices the refusal gives, each with its command, then the
-   three lists. A branch with no delivery gets only the sign-off. End the
+   your message, in the order the refusal gives, with the three lists added to
+   its findings. A branch with no delivery gets only the sign-off. End the
    message with the same question. Run the command the user chooses only once
    they say to, as the paragraphs above say.
 5. Once the user signs off, file an issue for each finding on the third list

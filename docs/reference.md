@@ -429,11 +429,19 @@ issue's first delivery opens with its first review round, and every branch that
 names the issue shares its rounds. Merging, restarting, rebasing, or renaming a
 branch doesn't reset them.
 
-At the cap, `review start` refuses and lists the commits no review covers. It tells
-the agent to read them, and to explain what they change, what could go wrong if you
-accept them without a review, and what another round is likely to cost. When no
-measurement shows the cost, the agent says it's unknown. The refusal then names the
-three things you can do:
+At the cap, `review start` refuses, and `wfctl status` shows the same message. It
+tells the agent to lead with why the run stopped, what's unreviewed, the decision
+you need, and its recommendation, and then to explain what the commits change and
+what could go wrong if you accept them unreviewed. wfctl adds two things it reads
+itself:
+
+1. Each finding still open since your last sign-off, including one a later round
+   didn't repeat. A finding that was fixed or rejected isn't listed. A run with no
+   recorded decisions is named, with the folder its reports are in.
+2. The cost of another round, from each group's last measured round in
+   `measurement.json`, or that it's unknown.
+
+The message then names the three things you can do:
 
 1. **Review this work further.** `wfctl review authorize rounds <count>
    --delivery <number> --reason "<why>"` adds rounds for every group to the open

@@ -14,6 +14,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from tests.conftest import BRANCH_ID
+from tests._cap_message import instructions, without_facts
 from tests.test_review import commit, git, push_to_main, report, review_repo
 from wfctl.cli import app
 from wfctl.core import private_dir, resolve_agent_dir, resolve_round_dir
@@ -82,13 +83,10 @@ def start_rounds(n: int, group: str = "security") -> None:
 
 
 def _ask(repo: Path) -> list[str]:
-    """The lines under the cap refusal on a branch with one unreviewed commit."""
+    """The lines under the cap refusal on a branch with one unreviewed commit,
+    without the findings block."""
     return [
-        "  Before you mention this stop to the user, even beside another question, read each "
-        "commit listed below (using `git show`). Then tell them:",
-        "    1. What those commits change.",
-        "    2. What could go wrong if they accept those commits without a review, including "
-        "any problem you saw while reading.",
+        *instructions(costed=False),
         "  Then ask whether they accept these commits without a review, and run "
         "`wfctl review sign-off` only once they authorize it:",
         f"    security, code: {git(repo, 'rev-parse', 'HEAD')[:7]}",
@@ -126,7 +124,7 @@ def test_start_at_the_cap_refuses_and_asks_the_user_to_sign_off(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines() == [
+    assert without_facts(result.output.splitlines()) == [
         "✗ security has run 4 of 4 rounds on this branch, the most review.rounds allows",
         *_ask(repo),
     ]
@@ -154,9 +152,14 @@ def test_start_at_the_cap_says_why_it_cannot_list_the_commits(
     assert result.output.splitlines()[1:] == [
         "  wfctl can't list the unreviewed commits: git log timed out",
         "  Run it again.",
-        "  Before you mention this stop to the user, even beside another question, tell them "
-        "that wfctl can't say which commits have no review, so accepting them could let "
-        "through a change nobody has checked.",
+        *instructions(
+            "That wfctl can't say which commits have no review, so accepting them could let "
+            "through a change nobody has checked.",
+            costed=False,
+            first="  Before you mention this stop to the user, even beside another question, "
+            "write your reply in this order, in plain words:",
+        ),
+        "  Open findings since the last sign-off: none recorded.",
         "  Then ask whether they accept the unreviewed commits, and run "
         "`wfctl review sign-off` only once they authorize it.",
     ]
@@ -177,7 +180,7 @@ def test_start_past_a_lowered_cap_says_more_than_the_cap_allows(
     result = run("review", "start", "security")
 
     assert result.exit_code == 1
-    assert result.output.splitlines() == [
+    assert without_facts(result.output.splitlines()) == [
         "✗ security has run 5 rounds on this branch, more than the 4 review.rounds allows",
         *_ask(repo),
     ]

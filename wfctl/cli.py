@@ -968,7 +968,10 @@ def ask_cmd(
             f"[red]✗ the question is {len(asked)} characters, and status shows at most "
             f"{QUESTION_MAX}[/red]"
         )
-        console.print("  Nothing was recorded. Keep the question, and put its options in your reply.")
+        console.print(
+            "  Nothing was recorded. Keep the question, and put everything else you meant "
+            "to tell them in your reply."
+        )
         raise typer.Exit(1)
     if not auto_approve(agent_dir, _branch_id(repo_root, branch)):
         console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")

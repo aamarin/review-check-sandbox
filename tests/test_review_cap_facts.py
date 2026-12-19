@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from tests._review_rounds import at_the_review_step, fix, review_cwd, round_of, terminal  # noqa: F401
+from tests._review_rounds import at_the_review_step, fix, review_cwd, round_of, terminal  # noqa: F401, F811
 from tests.test_review_cli import run, state_of
-from tests.test_review import commit
+from tests.test_review import commit, git
 from wfctl import evidence
 
 
@@ -80,16 +80,17 @@ def test_an_open_finding_survives_later_clean_rounds(tmp_path: Path, repo: Path)
 
     assert "an unknown code still fails checkout" in said
     assert "deferred" in said
-    assert "What the unreviewed commits change" in said
+    assert "What those commits change" in said
 
 
 def test_a_settled_finding_is_not_shown_as_open(tmp_path: Path, repo: Path) -> None:
     """Fixed and rejected findings read as current problems would send the
     maintainer after work that is done."""
+    head = commit(repo, "the-fix")
     reviewed(
         tmp_path, repo, "WARNING a", "WARNING b",
         rows=[
-            row(1, "applied", "the total went negative", commits=["HEAD"]),
+            row(1, "applied", "the total went negative", commits=[head]),
             row(2, "rejected", "the mapping should be frozen"),
         ],
     )
@@ -101,7 +102,7 @@ def test_a_settled_finding_is_not_shown_as_open(tmp_path: Path, repo: Path) -> N
 
     assert "the total went negative" not in said
     assert "the mapping should be frozen" not in said
-    assert "Open findings since your last sign-off: none recorded." in said
+    assert "Open findings since the last sign-off: none recorded." in said
 
 
 def test_a_later_decision_on_the_same_finding_replaces_the_earlier_one(
@@ -130,7 +131,7 @@ def test_a_run_with_no_recorded_decisions_is_named_and_not_read_as_clean(
 
 
 def test_findings_from_before_a_sign_off_are_left_out(
-    tmp_path: Path, repo: Path, terminal: None, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, repo: Path, terminal: None, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
     """The maintainer accepted what was open when they signed off."""
     reviewed(tmp_path, repo, "WARNING a", rows=[row(1, "deferred", "old gap")])
@@ -171,12 +172,14 @@ def test_an_unknown_cost_is_said_to_be_unknown(tmp_path: Path, repo: Path) -> No
 def test_a_known_cost_comes_from_each_groups_last_measured_round(
     tmp_path: Path, repo: Path,
 ) -> None:
-    measured = lambda group, tokens, seconds: {
-        "group": group, "name": f"{group} 4",
-        "tokens": {"value": tokens}, "seconds": {"value": seconds},
-    }
-    spec = tmp_path / "specs"
-    spec.mkdir(exist_ok=True)
+    def measured(group: str, tokens: int, seconds: int) -> dict:
+        return {
+            "group": group, "name": f"{group} 4",
+            "tokens": {"value": tokens}, "seconds": {"value": seconds},
+        }
+
+    spec = tmp_path / "specs" / git(repo, "branch", "--show-current")
+    spec.mkdir(parents=True, exist_ok=True)
     (spec / "measurement.json").write_text(json.dumps({"reviews": [
         measured("security", 12000, 300), measured("code", 30000, 600),
     ]}))

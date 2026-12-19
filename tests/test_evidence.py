@@ -24,6 +24,7 @@ from typing import get_args
 
 import pytest
 
+from tests._cap_message import instructions
 from wfctl import _pipeline, _evidence
 
 from wfctl.arch import _contexts
@@ -256,15 +257,12 @@ def test_a_predicate_cannot_return_a_state_outside_the_four(tmp_path: Path) -> N
 
 REVIEWED = "3f2a1c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7"
 C1, C2, C3, C4 = (f"{n}" * 40 for n in "1234")
-ASK = (
-    "  Before you mention this stop to the user, even beside another question, read each "
-    "commit listed below (using `git show`). Then tell them:\n"
-    "    1. What those commits change.\n"
-    "    2. What could go wrong if they accept those commits without a review, including "
-    "any problem you saw while reading.\n"
+ASK = "\n".join([
+    *instructions(costed=False),
+    "  Open findings since the last sign-off: none recorded.",
     "  Then ask whether they accept these commits without a review, and run "
-    "`wfctl review sign-off` only once they authorize it:"
-)
+    "`wfctl review sign-off` only once they authorize it:",
+])
 
 
 def _implemented(tmp_path: Path, coverage: HeadCoverage | None) -> Evidence:

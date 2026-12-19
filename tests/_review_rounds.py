@@ -64,14 +64,6 @@ def fix(repo: Path) -> str:
     return commit(repo, f"fix-{next(_N)}")
 
 
-# The first line of the cap message that asks the user what to do, which an
-# attended run sees.
-ASK = (
-    "  Before you mention this stop to the user, even beside another question, read each "
-    "commit listed below (using `git show`). Then tell them:"
-)
-
-
 def review_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """`review_repo` as the working directory. The state folder is the branch's
     own rather than a shared `WFCTL_STATE_DIR`, since only the branch's own
