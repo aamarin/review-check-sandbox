@@ -120,6 +120,23 @@ def test_a_row_stays_current_when_no_code_differs(work: Work, paths: list[str]) 
 
     assert work.check() == []
 
+def test_a_submodule_update_counts_when_git_is_set_to_ignore_submodules(work: Work) -> None:
+    """`diff.ignoreSubmodules=all` hid a committed dependency change, so a
+    walkthrough on the old dependency read as current."""
+    first = work.commit("wfctl/x.py")
+    git(work.root, "update-index", "--add", "--cacheinfo", f"160000,{first},lib")
+    git(work.root, "commit", "-q", "-m", "add lib")
+    ran = work.head()
+    git(work.root, "update-index", "--cacheinfo", f"160000,{ran},lib")
+    git(work.root, "commit", "-q", "-m", "update lib")
+    git(work.root, "config", "diff.ignoreSubmodules", "all")
+    work.rows(("C4", f"ran at {ran}"))
+
+    problems = work.check()
+
+    assert [p.subject for p in problems] == ["C4 walkthrough is stale"]
+    assert "1 later commit changes code" in problems[0].lines[0]
+
 
 def test_a_merge_from_main_that_changes_code_makes_the_row_stale(work: Work) -> None:
     """C13. The merge is listed too, since it's the commit that brought the

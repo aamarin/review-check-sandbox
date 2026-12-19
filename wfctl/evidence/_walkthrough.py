@@ -21,6 +21,8 @@ CHECK = "stale-walkthrough"
 
 # Changes under these can't change what a walkthrough saw.
 _NOT_CODE = (".", ":!tests", ":!docs", ":!changes")
+# A repository's `diff.ignoreSubmodules` would otherwise hide a dependency change.
+_SUBMODULES = "--ignore-submodules=none"
 _RAN_AT = re.compile(r"\bran at\s+(\S+)", re.IGNORECASE)
 _COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
 # How many commits a line lists before it counts the rest.
@@ -58,11 +60,11 @@ def _stale_lines(session: "GitSession", case: str, value: str, head: str) -> lis
     full = _resolve(session, value)
     if not full or session.run("git", "rev-list", full, "--not", head).strip():
         return [_stale(case, value, "which isn't in this branch's history")]
-    if not session.run("git", "diff", "--name-only", full, head, "--", *_NOT_CODE).strip():
+    if not session.run("git", "diff", "--name-only", _SUBMODULES, full, head, "--", *_NOT_CODE).strip():
         return []
     # `--full-history`, so a merge that brought code onto the branch is listed.
     commits = session.run(
-        "git", "log", "--full-history", "--format=%h %s", f"{full}..{head}", "--", *_NOT_CODE,
+        "git", "log", "--full-history", _SUBMODULES, "--format=%h %s", f"{full}..{head}", "--", *_NOT_CODE,
     ).splitlines()
     noun = "commit changes" if len(commits) == 1 else "commits change"
     lines = [_stale(case, value, f"and {len(commits)} later {noun} code")]
