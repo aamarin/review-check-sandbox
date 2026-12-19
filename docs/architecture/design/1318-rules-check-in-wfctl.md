@@ -61,8 +61,9 @@ there.
 
 `wfctl check reviews` takes two new options from the workflow: the commit whose
 rules are running, and the default branch. It finds the newest default-branch
-commit in the head with `git merge-base`. It fails, naming both commits, unless
-that commit is the rules commit or one of its ancestors. It also fails when
+commits in the head with `git merge-base --all`, since a head carrying a branch
+`main` has since merged can have two. It fails, naming the rules commit and a
+commit it lacks, unless each is the rules commit or one of its ancestors. It also fails when
 either commit is missing. When the check passes it prints the rules commit, so
 the run's result names the `main` commit that judged it. `review.yml` passes the
 trusted checkout's `HEAD` and `github.event.repository.default_branch` through
