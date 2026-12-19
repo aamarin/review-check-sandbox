@@ -1212,10 +1212,9 @@ def _growth(make: "Callable[[int], str]", n: int) -> float:
     1-second limit (#1152). So these tests compare two sizes instead. A
     linear reader takes about 4 times as long, and a quadratic one about 16.
 
-    Each test picks the smaller size so that the reader it guards, made
-    quadratic again, fails the test in under 20 seconds, and the current
-    reader takes 2 ms or more at the smaller size, above the 1 ms floor
-    below.
+    A test picks its smaller size so that the reader it guards, made
+    quadratic again, fails quickly, and the current reader still takes
+    longer than the 1 ms floor below at that size.
 
     Each size is timed three times with garbage collection off, and the
     fastest counts. One timing failed a linear reader twice on CI's full 3.13
