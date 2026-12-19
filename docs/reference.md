@@ -490,10 +490,12 @@ commits has rounds left, the agent runs that group first, unless a capped
 group's last completed run reports a blocker, or its rounds ran on another
 branch, under an earlier name, or on an older wfctl that didn't record the
 branch. No other group's round can clear those, so
-the run stops right away. It also stops when a capped group has a report that's missing, unreadable, or
-doesn't count, or a security run with any finding, or when the first group is out of rounds and hasn't reviewed the
-branch, in which case you're asked to sign off on that group alone. When the run stops, `wfctl status` reports that the
-review step needs you, and the agent asks which of the choices you want. A
+the run stops right away. It also stops when a capped group has a report that's
+missing, unreadable, or doesn't count, or a security run with any finding, or
+when the first group is out of rounds and hasn't reviewed the branch. If the
+first group is the only group out of rounds, you're asked to sign off on that
+group alone. When the run stops, `wfctl status` reports that the review step
+needs you, and the agent asks which of the choices you want. A
 branch with no delivery gets only the sign-off, and so does one whose
 `review.rounds` is 0. The agent's message names a
 blocker or a security finding it didn't fix, a material finding that wasn't
@@ -546,6 +548,7 @@ branch starts one.
 
 Each machine also needs the new wfctl, or its worktree guard still counts the
 agent's note.
+
 ### Where review reports are kept
 
 A review report can describe a security problem before it's fixed, so wfctl

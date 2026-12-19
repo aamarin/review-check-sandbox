@@ -40,10 +40,10 @@ are the ones in `review-round-window.md`:
 3. Accept the unreviewed commits (using `wfctl review sign-off`).
 
 Only the sign-off is open on a branch with no delivery, when `review.rounds`
-is 0, or when `WFCTL_STATE_DIR` is set. When the first group owes
-commits, or is the only group out of rounds, `wfctl status` and `wfctl review
-start` name only the narrower `wfctl review sign-off --group <name>`. It
-accepts the commits without that group's review and no other group's.
+is 0, or when `WFCTL_STATE_DIR` is set. When the first group is the only group
+out of rounds, `wfctl status` and `wfctl review start` name only the narrower
+`wfctl review sign-off --group <name>`. It waives that group's review and no
+other group's.
 
 The first two choices accept no commit. After either one, the agent runs the next
 round and the run goes on with auto-approve still on. After a sign-off, the
