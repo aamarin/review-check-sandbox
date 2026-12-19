@@ -91,13 +91,13 @@ session, so leave it unopened unless you are changing this skill.
    the issue yourself.
 
 7. **Brief the user in a few plain sentences.** Send it as its own message,
-   before step 8 starts any work. Name the issue, where it stands, what
-   changed, what's next, and every decision needed now, with your
-   recommendation. Summarize In Flight. Keep every notice and blocker, and
-   any risk, limit, dependency, or later decision that affects a decision or
-   next step, grouping related ones. Leave out what needs no action, such as
-   current skills, an expected `ℹ`, or mechanics, with no table or heading.
-   Asked for more, add what it left out. Asked for everything, give the whole
+   before step 8 starts any work. Always cover the issue, where it stands,
+   what changed or merged, each blocker, notice, obligation, and unsaved
+   file, any risk that could void work or add cost, what's blocked and what
+   isn't, every decision needed now, what's next, and your recommendation.
+   Condense, but never drop one as off-topic. Summarize In Flight. Save the
+   rest, such as mechanics, current skills, or an expected `ℹ`, for a
+   request, with no table or heading. Asked for everything, give the whole
    handoff. End on each open question, once.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the

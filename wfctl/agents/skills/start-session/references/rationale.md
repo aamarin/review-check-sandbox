@@ -181,9 +181,18 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    entry. The summary keeps each decision and open question, and says what
    needs the user now. Limits on the agent, such as a byte cap or a review
    panel's size, wait for a request for more, since the same 2026-12-18 start
-   put both in the briefing although no decision depended on them. A blocker stays
-   in, and so does any risk, limit, or later decision that affects a decision
-   or the next step, since relevance decides what the briefing carries.
+   put both in the briefing although no decision depended on them.
+
+   **Shorter means less detail, never fewer required facts.** Step 7 used to
+   keep a risk or dependency only when it "affects a decision or next step".
+   In the two paid runs of the #1207 scenario on 2026-12-19, both briefings
+   dropped the rate limit that can void a paid run, and one also dropped the
+   merged PR and the blocked check, then said everything waited on the paid
+   runs. The agent read "a decision" as the open question. Step 7 now names
+   the kinds of fact every briefing carries, such as progress, blockers,
+   unsaved work, and risks that could void work or add cost, and what's
+   blocked versus what isn't. The agent can condense them but never drop one
+   as off-topic, and only supporting detail waits for a request.
 
    **More detail when asked, and all of it when asked for all of it.** The
    briefing is the shortest version, so the user needs a way to get more. In

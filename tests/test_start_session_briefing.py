@@ -51,15 +51,13 @@ def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     The rerun of the #1207 scenario then said the paid runs were the only
     thing waiting on the user, and held a second approval, saving the files,
     with no question. A shorter briefing still names every decision needed
-    now. Relevance decides the rest: a limit, dependency, risk, or later
-    decision goes in when a decision or the next step depends on it, as the
-    maintainer said on 2026-12-19."""
+    now, and the next test holds what else it always carries."""
     raw = _step_seven()
     step = " ".join(raw.split())
 
     assert "a few plain sentences" in step
     for part in ("the issue", "where it stands", "what's next", "every decision needed now",
-                 "with your recommendation"):
+                 "your recommendation"):
         assert part in step
     assert "wasn't a ✓" not in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
