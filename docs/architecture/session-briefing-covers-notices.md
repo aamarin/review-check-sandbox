@@ -29,6 +29,9 @@ briefing includes every one of them:
    `timeout` or `failed`.
 5. Some of the branch's commits don't mention the issue.
 6. The working tree has uncommitted changes.
+7. The branch's spec folder isn't saved to its spec store, or git can't read
+   the store. A spec root with no store, such as the default `<repo>/specs`,
+   is the repository's choice and gives no notice.
 
 With nothing to list, the section prints `Notices: none`, and the briefing says
 nothing about these facts.
@@ -39,7 +42,7 @@ nothing about these facts.
 flowchart LR
     subgraph wfctl["wfctl status --session"]
         direction TB
-        FACTS["session holder, tracker answers,<br>commits, uncommitted changes,<br>handoff and its In Flight section"]
+        FACTS["session holder, tracker answers,<br>commits, uncommitted changes,<br>spec store, handoff and its In Flight section"]
         NOTICES["Notices: each fact not in its ordinary state"]
         DETAIL["the rest of the report"]
     end
@@ -130,3 +133,4 @@ template, which is what any text wfctl renders would become.
 - 2026-12-14  proposed    — #434 level 2: the agent writes the briefing in plain words, and wfctl decides which facts it has to include
 - 2026-12-14  accepted    — by the agent under auto-approve, with no person asked
 - 2026-12-18  amended     — #434 second delivery: item 2 no longer asks for In Flight word for word, since the maintainer confirmed on 2026-12-16 that the briefing summarizes the handoff and asks an open question once, and on 2026-12-18 that anything else waits for a request for more
+- 2026-12-19  amended     — #434 second delivery: item 7 lists an unsaved spec folder, since the evaluation baseline found three of four briefings lost that saving one waits on nothing when only the handoff said so

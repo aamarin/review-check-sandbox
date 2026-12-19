@@ -2602,21 +2602,42 @@ def store_specs(ev: Evidence) -> Assessment:
     one answer a broken read must never give is `done`, and `skipped` is no
     better, since it does not hold `implement` either.
     """
-    try:
-        found = _spec_store.layout(ev.spec_dir.parent, ev.repo_root)
-    except (OSError, subprocess.CalledProcessError):
-        return Assessment("in_progress", None, "git could not read the spec store")
-    if found.kind == "detached":
-        return Assessment("in_progress", None, _spec_store.DETACHED)
-    if found.kind != "store":
-        return Assessment("skipped", None, _STORE_SKIPPED[found.kind].format(root=found.root))
-    try:
-        left = _spec_store.unstored(found.root, [ev.spec_dir.name])
-    except (OSError, subprocess.CalledProcessError):
-        return Assessment("in_progress", None, "git could not read the spec store")
-    if not left:
+    state, detail = spec_store_reading(ev.spec_dir, ev.repo_root)
+    if state == "stored":
         return Assessment("done")
-    return Assessment("in_progress", None, _spec_store.describe(left[0]))
+    if state == "not-applicable":
+        return Assessment("skipped", None, detail)
+    return Assessment("in_progress", None, detail)
+
+
+SpecStoreState = Literal["stored", "unstored", "unknown", "not-applicable"]
+
+
+def spec_store_reading(spec_dir: Path, repo_root: Path) -> tuple[SpecStoreState, str]:
+    """Whether `spec_dir` is saved to its spec store, and the text that says so.
+
+    The `store-specs` pass and the session report's notice both read this, so
+    the notice clears exactly when the pass reads done. `not-applicable` is a
+    layout with nowhere to push, with the `_STORE_SKIPPED` text. `unknown` is a
+    store git couldn't read or one with no branch checked out, and its text says
+    which. `unstored` carries the text `_spec_store.describe` gives, such as
+    `uncommitted: 3 files`.
+    """
+    try:
+        found = _spec_store.layout(spec_dir.parent, repo_root)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", "git could not read the spec store"
+    if found.kind == "detached":
+        return "unknown", _spec_store.DETACHED
+    if found.kind != "store":
+        return "not-applicable", _STORE_SKIPPED[found.kind].format(root=found.root)
+    try:
+        left = _spec_store.unstored(found.root, [spec_dir.name])
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", "git could not read the spec store"
+    if not left:
+        return "stored", ""
+    return "unstored", _spec_store.describe(left[0])
 
 
 def tasks(ev: Evidence) -> Assessment:
