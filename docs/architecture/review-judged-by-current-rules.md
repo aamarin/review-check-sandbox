@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 diagram: sequence
 governs: evidence-and-derivation, consumer-repo
 ---
@@ -205,3 +205,4 @@ because a check result doesn't record which commit's rules produced it.
 ## Log
 
 - 2026-12-19  proposed    — #1318: a passing review check outlived a change to its rules on `main`
+- 2026-12-19  accepted    — approved at the permission prompt
