@@ -45,7 +45,7 @@ pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq to 
 
 
 def _run(tmp_path: Path, script: str, arg: str, *, exit: int = 0, stdout: str = "", stderr: str = "",
-         second: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+         second: dict[str, str] | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     gh = bin_dir / "gh"
@@ -59,7 +59,7 @@ def _run(tmp_path: Path, script: str, arg: str, *, exit: int = 0, stdout: str = 
         **{f"FAKE_{k.upper()}_2": v for k, v in (second or {}).items()},
     }
     return subprocess.run(
-        ["bash", str(_SCRIPTS / script), arg], capture_output=True, text=True, env=env,
+        ["bash", str(_SCRIPTS / script), arg], capture_output=True, text=True, env=env, cwd=cwd,
     )
 
 
@@ -111,10 +111,11 @@ def _threads(resolved: tuple, *, more: bool = False) -> dict:
 
 
 def _pr(number: int, *, fork: bool = False, state: str | None = "SUCCESS", threads: tuple = (),
-        more: bool = False) -> dict:
+        more: bool = False, pr_state: str = "OPEN", head: str = "0" * 40) -> dict:
     rollup = {"state": state} if state else None
     return {
         "number": number, "title": f"PR {number}", "isCrossRepository": fork,
+        "state": pr_state, "headRefOid": head,
         "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
         "reviewThreads": _threads(threads, more=more),
     }
@@ -164,6 +165,91 @@ def test_no_open_pr_prints_nothing(tmp_path: Path) -> None:
         result = _run(tmp_path, "github-change-branch.sh", "432-x", stdout=answer)
         assert result.returncode == 0
         assert result.stdout == ""
+
+
+def _branch_repo(tmp_path: Path, commits: int) -> tuple[Path, list[str]]:
+    """A repository with `commits` commits on its branch, and their shas, oldest first."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    git = ["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q", "-b", "432-x"], check=True)
+    shas = []
+    for i in range(commits):
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", f"c{i}"], check=True)
+        shas.append(subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                                   text=True).stdout.strip())
+    return root, shas
+
+
+def test_a_merged_pr_whose_head_is_this_branch_prints_as_merged(tmp_path: Path) -> None:
+    """The #434 runs of 2026-12-19. #1207's PR had merged, the lookup asked for
+    open PRs only, and the report printed `PR: none`, so the one structured fact
+    about the PR said there was none. Both briefings left the merge out."""
+    root, shas = _branch_repo(tmp_path, 2)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1243, pr_state="MERGED", head=shas[-1])))
+    assert result.returncode == 0
+    assert result.stdout == "merged #1243 PR 1243\n"
+
+
+def test_a_merged_pr_says_how_many_commits_the_branch_has_since(tmp_path: Path) -> None:
+    """Commits after the PR's head are work the merged PR doesn't carry, so the
+    line doesn't present the merge as the state of the current work."""
+    root, shas = _branch_repo(tmp_path, 3)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1243, pr_state="MERGED", head=shas[0])))
+    assert result.stdout == "merged #1243 PR 1243 · 2 commits since\n"
+
+
+def test_a_closed_unmerged_pr_prints_as_closed(tmp_path: Path) -> None:
+    root, shas = _branch_repo(tmp_path, 1)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(900, pr_state="CLOSED", head=shas[0])))
+    assert result.stdout == "closed #900 PR 900\n"
+
+
+def test_an_open_pr_wins_over_a_more_recent_merged_one(tmp_path: Path) -> None:
+    root, shas = _branch_repo(tmp_path, 2)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1243, pr_state="MERGED", head=shas[0]), _pr(1300)))
+    assert result.stdout.startswith("#1300 PR 1300 · checks:")
+
+
+def test_a_past_pr_from_another_branch_of_the_same_name_is_left_out(tmp_path: Path) -> None:
+    """GitHub matches a head branch by name, so a branch name reused after an
+    old PR merged would report that PR as this delivery's. A PR whose head isn't
+    in this branch's history belongs to the other branch."""
+    root, _shas = _branch_repo(tmp_path, 1)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(17, pr_state="MERGED", head="a" * 40)))
+    assert result.returncode == 0
+    assert result.stdout == ""
+
+
+def test_the_most_recent_past_pr_in_this_branchs_history_is_printed(tmp_path: Path) -> None:
+    """GitHub lists the most recently updated first. A newer PR from a reused
+    branch name is skipped, and the next one that belongs to this branch is
+    printed."""
+    root, shas = _branch_repo(tmp_path, 2)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root, stdout=_graphql(
+        _pr(30, pr_state="MERGED", head="b" * 40),
+        _pr(20, pr_state="CLOSED", head=shas[1]),
+        _pr(10, pr_state="MERGED", head=shas[0]),
+    ))
+    assert result.stdout == "closed #20 PR 20\n"
+
+
+def test_a_forks_merged_pr_is_dropped(tmp_path: Path) -> None:
+    root, shas = _branch_repo(tmp_path, 1)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(9, fork=True, pr_state="MERGED", head=shas[0])))
+    assert result.stdout == ""
+
+
+def test_the_query_asks_for_open_merged_and_closed_prs() -> None:
+    """The fake answers whatever it's given, so only the query shows that the
+    lookup asks GitHub for PRs that are no longer open."""
+    assert "states: [OPEN, MERGED, CLOSED]" in (_SCRIPTS / "github-change-branch.sh").read_text()
 
 
 def test_a_failed_call_exits_non_zero(tmp_path: Path) -> None:

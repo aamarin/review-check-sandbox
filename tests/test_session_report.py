@@ -264,6 +264,35 @@ def test_no_parent_and_no_pr_print_none() -> None:
     assert "PR: none" in out
 
 
+@pytest.mark.parametrize(("answer", "state"), [
+    (("#712 Report · checks: failing · 2 unresolved review threads", "ok"), "open"),
+    (("merged #1243 Count review rounds per delivery", "ok"), "merged"),
+    (("merged #1243 Count review rounds per delivery · 2 commits since", "ok"), "merged"),
+    (("closed #900 An abandoned attempt", "ok"), "closed"),
+    ((None, "none"), "none"),
+    ((None, "failed"), None),
+    ((None, "timeout"), None),
+    ((None, "unsupported"), None),
+])
+def test_the_payload_says_whether_the_pr_is_open_merged_closed_or_absent(
+    answer: tuple, state: str | None,
+) -> None:
+    """The #434 runs of 2026-12-19. #1207's PR had merged, and the report said
+    `PR: none`, the same as a branch with no PR. The payload now carries the
+    PR's state as a fact, and a lookup with no answer leaves it unknown rather
+    than none."""
+    payload = _session_report.build_session_report(
+        _BASE, _readers(answers={("changes", "branch"): answer}))
+    assert payload["change_state"] == state
+
+
+def test_a_merged_pr_prints_on_the_pr_line() -> None:
+    payload = _session_report.build_session_report(_BASE, _readers(answers={
+        ("changes", "branch"): ("merged #1243 Count review rounds per delivery", "ok"),
+    }))
+    assert "PR: merged #1243 Count review rounds per delivery" in _render(payload)
+
+
 @pytest.mark.parametrize("code", ["none", "unsupported", "no-tracker", "bad-config", "failed", "timeout"])
 def test_every_reason_code_prints_on_its_line_and_none_is_left_out(code: str) -> None:
     """A branch whose PR has failing checks would otherwise look the same as a
