@@ -532,7 +532,7 @@ the upgrade merges into your base branch:
 
 1. If your CI installs wfctl from somewhere other than the base branch, point it
    at a release with this change.
-2. List the open PRs (using `gh pr list --state open --base main --limit 1000`).
+2. List the open PRs (using `gh pr list --state open --base <base branch> --limit 1000`).
 3. Close and reopen each one (using `gh pr close <n>` then `gh pr reopen <n>`).
    This starts a new run against the current base.
 4. If your CI runs the base branch's wfctl, check that the new run used the

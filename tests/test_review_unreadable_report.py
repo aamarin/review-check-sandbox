@@ -46,3 +46,23 @@ def test_an_unreadable_report_at_the_cap_still_asks_the_maintainer(
     assert "wfctl review sign-off" in started.output
     assert "Traceback" not in started.output
     assert sorted(p for p in state.rglob("*sign-off*")) == before
+
+
+def test_an_unsearchable_report_folder_at_the_cap_still_asks_the_maintainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finding the report raises before reading it does, when its folder can't
+    be searched."""
+    repo = review_cwd(tmp_path, monkeypatch)
+    capped_under_auto_approve(tmp_path, repo, monkeypatch)
+    folders = sorted({report.parent for report in tmp_path.rglob("security/runs/004/s*.md")})
+    assert folders
+    for folder in folders:
+        folder.chmod(0o600)
+
+    status = run("status", "--json")
+    for folder in folders:
+        folder.chmod(0o700)
+
+    assert status.exit_code == 0, status.output
+    assert json.loads(status.output)["attention"]["step"] == "review"
