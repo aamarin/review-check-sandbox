@@ -455,3 +455,15 @@ def test_a_quoted_block_neither_ends_the_list_nor_adds_to_it(
     assert lines == [
         "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
     ]
+
+
+def test_a_bullet_without_a_checkbox_is_not_a_criterion(branch: Branch) -> None:
+    """An issue often explains a criterion in a plain bullet beside it, which
+    would otherwise ask the plan to cover the explanation."""
+    text = "Title\n\n## Acceptance criteria\n\n- [ ] One\n- a note about it\n- [ ] Two\n"
+
+    _, lines = check(branch, covering(1, 2), text)
+
+    assert lines == [
+        "✓ acceptance-coverage: 2 of 2 agreed criteria have an obligation in the test plan",
+    ]
