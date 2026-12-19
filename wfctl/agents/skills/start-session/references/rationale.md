@@ -181,8 +181,9 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    entry. The summary keeps each decision and open question, and says what
    needs the user now. Limits on the agent, such as a byte cap or a review
    panel's size, wait for a request for more, since the same 2026-12-18 start
-   put both in the briefing although no decision depended on them. A blocker
-   or a material risk stays in.
+   put both in the briefing although no decision depended on them. A blocker stays
+   in, and so does any risk, limit, or later decision that affects a decision
+   or the next step, since relevance decides what the briefing carries.
 
    **More detail when asked, and all of it when asked for all of it.** The
    briefing is the shortest version, so the user needs a way to get more. In
@@ -190,8 +191,7 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    flight?" and got a shorter summary than the briefing, with both limits on
    the agent and a risk left out. The reply also ended on the approval question
    again, because `asking-the-user.md` said to restate the decision after giving
-   detail. Now a request for more adds what the briefing left out, such as
-   limits, risks, and what's needed later, and a request for everything gets
+   detail. Now a request for more adds what the briefing left out, and a request for everything gets
    the whole handoff. The rerun that followed said the paid runs were the only
    thing waiting on the user, and then held a second approval with no
    question, so step 7 asks for every decision needed now and ends on each
