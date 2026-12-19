@@ -161,7 +161,8 @@ def coverage(folder: Path) -> Coverage:
     unreadable: list[tuple[str, str]] = []
     for row in plan_table(plan, "Obligations"):
         name, disposition = row.get("ID", ""), row.get("Disposition", "")
-        word = disposition.replace("*", "").strip().lower()
+        plain = disposition.replace("*", "").strip()
+        word = plain.lower()
         for number in (int(n) for n in _NAMED.findall(row.get("Source", ""))):
             if not 1 <= number <= len(texts):
                 # A withdrawn row keeps naming a criterion the maintainer
@@ -169,7 +170,7 @@ def coverage(folder: Path) -> Coverage:
                 if not word.startswith("withdrawn"):
                     unknown.append((name, number))
             elif word.startswith("withdrawn"):
-                reason = disposition[len("withdrawn"):].strip().strip("()")
+                reason = plain[len("withdrawn"):].strip().strip("()")
                 withdrawn.setdefault(number, []).append((name, reason))
             elif word.startswith("escalated"):
                 escalated.setdefault(number, []).append(name)

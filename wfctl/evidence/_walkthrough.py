@@ -28,8 +28,8 @@ _COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
 # How many commits a line lists before it counts the rest.
 _LISTED = 2
 _CASE = re.compile(r"\bC\d+\b")
-_CASE_RANGE = re.compile(r"\bC(\d+)\s*-\s*C(\d+)\b")
-_DECIDES = re.compile(r"\bDecides:\s*\S", re.IGNORECASE)
+# A row escalated under an id has its `Decides` under `Escalations`.
+_BLOCKED = re.compile(r"\bDecides:\s*\S|\bescalated as E\d+\b", re.IGNORECASE)
 # The dispositions only a person, or a recorded withdrawal, gives a row.
 _CLOSED = re.compile(r"(accepted risk|withdrawn)\b")
 _RERUN = (
@@ -79,11 +79,11 @@ def _stale_lines(session: "GitSession", case: str, value: str, head: str) -> lis
     return lines
 
 
-def _cases_in(cell: str) -> set[str]:
-    """The case ids a `Case` cell names, with `C1 - C9` read as all nine."""
-    found = set(_CASE.findall(cell))
-    for first, last in _CASE_RANGE.findall(cell):
-        found |= {f"C{n}" for n in range(int(first), int(last) + 1)}
+def _ids_in(cell: str, letter: str) -> set[str]:
+    """The ids of one kind a cell names, with `C1 - C9` read as all nine."""
+    found = set(re.findall(rf"\b{letter}\d+\b", cell))
+    for first, last in re.findall(rf"\b{letter}(\d+)\s*-\s*{letter}(\d+)\b", cell):
+        found |= {f"{letter}{n}" for n in range(int(first), int(last) + 1)}
     return found
 
 
@@ -98,19 +98,25 @@ def _unrun(plan: str) -> list["Problem"]:
     evidence = plan_table(plan, "Case evidence")
     shows = {
         row.get("ID", ""): row.get("Shows", "")
-        for row in [*plan_table(plan, "Cases"), *evidence]
+        for row in plan_table(plan, "Cases")
         if row.get("Test", "").lower().startswith("walkthrough")
     }
+    # A supplemental case has its row only here, with its obligations in `Test`.
+    for row in evidence:
+        if row.get("Test", "").lower().startswith("walkthrough"):
+            for case in _ids_in(row.get("Case", ""), "C"):
+                shows.setdefault(case, row.get("Test", "").rpartition(", for ")[2])
     obligations = {row.get("ID", ""): row for row in plan_table(plan, "Obligations")}
     found = []
     for case in sorted(shows, key=lambda name: (len(name), name)):
         if not _CASE.fullmatch(case):
             continue
-        said = [r.get("Evidence", "") for r in evidence if case in _cases_in(r.get("Case", ""))]
+        said = [r.get("Evidence", "") for r in evidence if case in _ids_in(r.get("Case", ""), "C")]
         if any(_RAN_AT.search(text) for text in said):
             continue
         held = [
-            obligations[name] for name in re.findall(r"\bO\d+\b", shows[case])
+            obligations[name]
+            for name in sorted(_ids_in(shows[case], "O"), key=lambda o: (len(o), o))
             if name in obligations
         ]
         if held and all(
@@ -119,7 +125,7 @@ def _unrun(plan: str) -> list["Problem"]:
         ):
             continue
         subject = f"{_printable(case)} walkthrough not run"
-        blocked = any(_DECIDES.search(text) for text in said)
+        blocked = any(_BLOCKED.search(text) for text in said)
         lines = [f"{'⚠' if blocked else '✗'} {CHECK}: {subject}"]
         lines += [
             f"    unverified: {_printable(row.get('ID', ''))} "

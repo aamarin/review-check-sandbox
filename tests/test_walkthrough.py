@@ -166,13 +166,14 @@ def test_a_commit_rebased_away_is_not_in_the_history(work: Work) -> None:
 @pytest.mark.parametrize("evidence", [
     "passes at {ran}", "read at {ran}", "not run: no sandbox. Decides: maintainer",
 ])
-def test_a_row_that_did_not_run_a_walkthrough_is_not_checked(work: Work, evidence: str) -> None:
-    """C15. The full verify reruns every test, and the review check covers reads."""
+def test_a_row_without_ran_at_is_never_called_stale(work: Work, evidence: str) -> None:
+    """C15. Only `ran at` records a run, so no other wording can go stale. A
+    walkthrough row without it is listed as not run."""
     ran = work.commit("wfctl/x.py", "1")
     work.commit("wfctl/x.py", "2")
     work.rows(("C4", evidence.format(ran=ran)))
 
-    assert work.check() == []
+    assert [p.subject for p in work.check()] == ["C4 walkthrough not run"]
 
 
 @pytest.mark.parametrize("value", ["deadbee", "abc123", "a" * 41, "HEAD"])
