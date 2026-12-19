@@ -33,9 +33,9 @@ _RERUN = (
 
 def _printable(text: str) -> str:
     """A plan row and a commit subject are both text someone else can write."""
-    from wfctl.evidence._scope import _escaped
+    from wfctl.evidence._scope import escaped
 
-    return _escaped(text)
+    return escaped(text)
 
 
 def _stale(case: str, value: str, what: str) -> str:

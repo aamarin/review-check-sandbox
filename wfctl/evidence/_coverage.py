@@ -172,9 +172,9 @@ def _unknown_line(result: Coverage, obligation: str, number: int) -> str:
 
 def _printable(text: str) -> str:
     """Anyone who can edit the issue reaches this terminal."""
-    from wfctl.evidence._scope import _escaped
+    from wfctl.evidence._scope import escaped
 
-    return _escaped(text)
+    return escaped(text)
 
 
 def _quoted(criterion: Criterion) -> str:

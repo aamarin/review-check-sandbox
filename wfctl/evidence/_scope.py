@@ -213,7 +213,7 @@ def _record(folder: Path) -> _Record | None:
     return _Record(agreed, _text_id(agreed), judged, _rows(changes))
 
 
-def _escaped(text: str) -> str:
+def escaped(text: str) -> str:
     """`text` with every non-printing character as an escape, since an issue
     anyone can edit reaches a terminal here."""
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
@@ -229,7 +229,7 @@ def _difference(old: str, new: str) -> tuple[str, ...]:
 
     lines = difflib.unified_diff(old.split("\n"), new.split("\n"), n=0, lineterm="")
     return tuple(
-        f"{line[0]} {_escaped(line[1:])}" for at, line in enumerate(lines)
+        f"{line[0]} {escaped(line[1:])}" for at, line in enumerate(lines)
         if at > 1 and not line.startswith("@@")
     )
 
@@ -489,7 +489,7 @@ def _decision_problem(given: dict[str, str | None]) -> Result | None:
         )
     for option, value in given.items():
         if value is not None and _PLACEHOLDER.fullmatch(value.strip()):
-            return _refused(DECISION_PLACEHOLDER, f"{option} is a placeholder: {_escaped(value)}")
+            return _refused(DECISION_PLACEHOLDER, f"{option} is a placeholder: {escaped(value)}")
     if (given.get("--by") or "").strip().lower() == _AGENT:
         return _refused(DECIDED_BY_AGENT, "--by names the agent, and the maintainer decides this")
     return None
@@ -589,7 +589,7 @@ def record_scope(
     """
     if outcome not in _OUTCOMES or outcome == "agreed":
         return _refused(
-            UNKNOWN_OUTCOME, f"{_escaped(outcome)} isn't an outcome",
+            UNKNOWN_OUTCOME, f"{escaped(outcome)} isn't an outcome",
             "use editorial, amended, or declined",
         )
     decided = {"--by": by, "--where": where}
