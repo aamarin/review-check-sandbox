@@ -9,9 +9,12 @@
 # leading `merged` or `closed`, which are wfctl's words rather than GitHub's, so
 # a line without one is an open PR, as it was before either word existed.
 #
-# An open PR wins. With none open, the most recently updated merged or closed
-# PR is printed, but only when its head commit is on the branch's own line of
-# commits, its first-parent history. GitHub matches a head branch by name, so a
+# An open PR wins. With none open, the merged or closed PR that ended last is
+# printed, by its `closedAt`, which is also when a merged PR merged. A comment
+# updates a PR, so ordering by last update let a comment on an abandoned PR hide
+# a newer one that merged. A PR with no close time comes after those with one,
+# and ties keep GitHub's order. The PR prints only when its head commit is on
+# the branch's own line of commits, its first-parent history. GitHub matches a head branch by name, so a
 # PR from another branch of the same name would otherwise be reported. A branch
 # reused after its old PR merged starts from a trunk that holds that merge, and
 # the old head is then reachable only through the merge's second parent. A
@@ -64,7 +67,7 @@ query='query($owner: String!, $name: String!, $branch: String!) {
     }
     past: pullRequests(headRefName: $branch, states: [MERGED, CLOSED], first: 20,
                        orderBy: {field: UPDATED_AT, direction: DESC}) {
-      nodes { number title state headRefOid isCrossRepository }
+      nodes { number title state headRefOid closedAt isCrossRepository }
     }
   }
 }'
@@ -84,8 +87,8 @@ threads_query='query($owner: String!, $name: String!, $number: Int!, $endCursor:
 # vocabulary (`tracker-reads-report-failure`). An open PR prints two lines: the
 # first carries what the shell needs to decide on a second call, and the second
 # is the PR's part of the output. With no open PR, each merged or closed PR
-# prints one line, `past <state> <number> <head>`, a tab, and its title, newest
-# first. A title is one line, so lines can't run together.
+# prints one line, `past <state> <number> <head>`, a tab, and its title, the
+# last to close first. A title is one line, so lines can't run together.
 jq_pick='
   ([.data.repository.open.nodes[] | select(.isCrossRepository | not)] | first) as $pr
   | if $pr != null then
@@ -97,7 +100,8 @@ jq_pick='
       | "open \(.number) \($open) \(.reviewThreads.pageInfo.hasNextPage // false)",
         "#\(.number) \(.title) · checks: \($checks)"
     else
-      .data.repository.past.nodes[] | select(.isCrossRepository | not)
+      [.data.repository.past.nodes[] | select(.isCrossRepository | not)]
+      | to_entries | sort_by([(.value.closedAt // ""), -.key]) | reverse | .[].value
       | "past \(.state | ascii_downcase) \(.number) \(.headRefOid)\t\(.title)"
     end'
 
