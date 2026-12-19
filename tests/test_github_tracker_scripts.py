@@ -233,11 +233,14 @@ def test_a_past_pr_from_another_branch_of_the_same_name_is_left_out(tmp_path: Pa
     assert result.stdout == ""
 
 
-def _merged_history(tmp_path: Path, *, reuse: bool) -> tuple[Path, str, str]:
+def _merged_history(
+    tmp_path: Path, *, reuse: bool, fast_forward: bool = False,
+) -> tuple[Path, str, str]:
     """A branch whose PR merged into `main`, and `main` moved on. With `reuse`,
     the branch is then made again from `main`, as a reused name would be.
-    Otherwise the branch merges `main` back in, as syncing it does. Returns
-    the repository, the PR's head, and the merge commit."""
+    Otherwise the branch merges `main` back in, as syncing it does, with a
+    merge commit unless `fast_forward`. Returns the repository, the PR's head,
+    and the merge commit."""
     root = tmp_path / "repo"
     root.mkdir()
     git = ["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t"]
@@ -259,7 +262,10 @@ def _merged_history(tmp_path: Path, *, reuse: bool) -> tuple[Path, str, str]:
         run("checkout", "-q", "432-x")
     else:
         run("checkout", "-q", "432-x")
-        run("merge", "-q", "--no-ff", "-m", "Merge main into 432-x", "main")
+        if fast_forward:
+            run("merge", "-q", "--ff-only", "main")
+        else:
+            run("merge", "-q", "--no-ff", "-m", "Merge main into 432-x", "main")
     return root, head, merge
 
 
@@ -285,6 +291,21 @@ def test_a_merged_pr_still_prints_after_the_branch_syncs_the_trunk(tmp_path: Pat
     result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
                   stdout=_graphql(_pr(1216, pr_state="MERGED", head=head, merge=merge)))
     assert result.stdout == "merged #1216 PR 1216 · 1 commit since\n"
+
+
+def test_a_merged_pr_reads_as_none_after_a_fast_forward_sync(tmp_path: Path) -> None:
+    """The code review of 2026-12-19, run 002. A branch with no commits since
+    its PR merged fast-forwards when it pulls `main`, and the branch then
+    points at a trunk commit, the same as a reused name does. Git's history
+    can't tell the two apart, so the line prints nothing rather than risk
+    showing another branch's PR. Nothing is the safe answer for the
+    full-verify gate, which requires the local full run for anything but an
+    open PR."""
+    root, head, merge = _merged_history(tmp_path, reuse=False, fast_forward=True)
+    result = _run(tmp_path, "github-change-branch.sh", "432-x", cwd=root,
+                  stdout=_graphql(_pr(1216, pr_state="MERGED", head=head, merge=merge)))
+    assert result.returncode == 0
+    assert result.stdout == ""
 
 
 def test_an_open_pr_is_found_behind_twenty_newer_past_ones(tmp_path: Path) -> None:

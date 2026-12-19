@@ -15,9 +15,13 @@
 # PR from another branch of the same name would otherwise be reported. A branch
 # reused after its old PR merged starts from a trunk that holds that merge, and
 # the old head is then reachable only through the merge's second parent. A
-# branch that merges the trunk back in after its own PR merged keeps the head on
-# its first-parent line, so its PR still prints. The count is the branch's own
-# commits since the PR's head, which the PR doesn't carry.
+# branch that merges the trunk back in with a merge commit after its own PR
+# merged keeps the head on its first-parent line, so its PR still prints. A
+# branch with no commits since its PR merged fast-forwards when it pulls the
+# trunk instead, and it then points at a trunk commit, the same as a reused
+# name does. Git's history can't tell the two apart, so that branch prints
+# nothing. The count is the branch's own commits since the PR's head, which
+# the PR doesn't carry.
 #
 # One GraphQL query reads everything the line needs for a PR with up to 100
 # review threads. `gh pr list` would take a second call for review threads,
