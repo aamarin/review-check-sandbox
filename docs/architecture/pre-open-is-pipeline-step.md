@@ -131,3 +131,4 @@ person into the PR body.
   only in the guard, one at a time, after the PR body is written
 - 2026-11-30  accepted    — approved at the permission prompt · drawing drawings/pre-open-is-pipeline-step-data-flow.svg sha256:4c39ecb4e0df
 - 2026-12-19  amended     — #1278: an edit to the agreed scope or test plan after a run makes the result stale
+- 2026-12-19  accepted    — approved at the permission prompt · drawing drawings/pre-open-is-pipeline-step-data-flow.svg sha256:4c39ecb4e0df
