@@ -15,7 +15,8 @@ running the command is the only way to finish the step.
 ## 1. Commit first
 
 Commit any uncommitted change before you run the checks. A result recorded on a
-tree with uncommitted changes reads stale, and the step asks for another run.
+tree with uncommitted changes reads stale, and the step asks for another run. So does a
+result recorded before an edit to the test plan or the agreed scope.
 
 ## Go through the agreed criteria
 

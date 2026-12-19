@@ -2006,11 +2006,12 @@ def _load_pre_open(repo_root: Path, agent_dir: Path | None) -> dict | None:
     """The branch's pre-open result. A caller with no state dir to hand gets
     the branch's own, read without creating it, as `verification_block` does."""
     from wfctl.core import resolve_agent_dir
-    from wfctl.evidence import load_result
+    from wfctl.evidence import load_result, mark_moved_specs
 
+    branch = resolve_branch(repo_root)
     if agent_dir is None:
-        agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root), create=False)
-    return load_result(agent_dir)
+        agent_dir = resolve_agent_dir(repo_root, branch, create=False)
+    return mark_moved_specs(load_result(agent_dir), repo_root, branch)
 
 
 def brainstorm_architecture(ev: Evidence) -> Assessment:

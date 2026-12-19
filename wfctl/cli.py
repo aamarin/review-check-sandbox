@@ -11989,7 +11989,13 @@ def _pre_open_findings(body: str) -> list[str]:
     ones.
     """
     from wfctl import _verify
-    from wfctl.evidence import CHECKS, assess, auto_approve, load_result
+    from wfctl.evidence import (
+        CHECKS,
+        assess,
+        auto_approve,
+        load_result,
+        mark_moved_specs,
+    )
 
     try:
         repo_root = get_repo_root()
@@ -12005,7 +12011,7 @@ def _pre_open_findings(body: str) -> list[str]:
         return []
     branch = resolve_branch(repo_root)
     agent_dir = resolve_agent_dir(repo_root, branch, create=False)
-    result = load_result(agent_dir)
+    result = mark_moved_specs(load_result(agent_dir), repo_root, branch)
     shipped = tuple(name for name, _ in CHECKS)
     granted = auto_approve(agent_dir, _branch_id(repo_root, branch))
     state, reason, display = assess(result, sha, dirty, shipped, granted)

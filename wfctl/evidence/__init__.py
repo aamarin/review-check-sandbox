@@ -87,7 +87,15 @@ if TYPE_CHECKING:
         revoked,
         uncounted_grant,
     )
-    from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
+    from ._pre_open import (
+        CHECKS,
+        Problem,
+        assess,
+        load_result,
+        mark_moved_specs,
+        run_checks,
+        write_result,
+    )
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._findings import FindingsRefused, finding_reader, record_findings
@@ -175,6 +183,7 @@ _LAZY = {
     "Problem": "._pre_open",
     "assess": "._pre_open",
     "load_result": "._pre_open",
+    "mark_moved_specs": "._pre_open",
     "run_checks": "._pre_open",
     "write_result": "._pre_open",
     "IMPORT_CHECK_SCRIPT": "._import_check",
@@ -302,6 +311,7 @@ __all__ = [
     "Problem",
     "assess",
     "load_result",
+    "mark_moved_specs",
     "run_checks",
     "write_result",
     "IMPORT_CHECK_SCRIPT",

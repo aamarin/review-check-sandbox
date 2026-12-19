@@ -521,6 +521,26 @@ def test_stale_an_error_at_an_older_commit_reads_stale_not_the_error() -> None:
     )
 
 
+@pytest.mark.parametrize("name", ["test-plan.md", "agreed-scope.md", "scope-changes.md"])
+def test_stale_a_spec_file_edited_after_the_run(branch: Repos, name: str) -> None:
+    """A spec folder outside the checkout changes neither HEAD nor the tree, so
+    the old pass hid a criterion removed from the plan after the run."""
+    from wfctl import core
+
+    _reviewed(branch)
+    _pre_open()
+    before = _row()
+    folder = core.feature_dir(git(branch.feature, "branch", "--show-current"), branch.feature)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text("edited\n")
+
+    after = _row()
+
+    assert before["state"] == "done"
+    assert after["state"] == "in_progress"
+    assert "spec files changed" in str(after)
+
+
 def test_stale_a_commit_after_the_run_reads_stale_in_status(branch: Repos) -> None:
     """A fix after the run moves HEAD, and the order after it is the review
     groups and then the step, so the row reads stale once the review is done."""

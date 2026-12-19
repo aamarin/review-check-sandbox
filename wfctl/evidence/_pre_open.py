@@ -96,6 +96,34 @@ RESULT_NAME = "pre-open.json"
 _RESULT_FIELDS = ("sha", "dirty", "at", "checks", "problems")
 
 
+# The spec folder's files the checks read. The folder can sit outside the
+# checkout, where an edit changes neither HEAD nor the tree.
+_SPEC_INPUTS = ("agreed-scope.md", "scope-changes.md", "test-plan.md")
+
+
+def _spec_identity(repo_root: Path, branch: str) -> str:
+    """One id for the current content of the spec files the checks read."""
+    from wfctl._plan_review import blob_id
+    from wfctl.core import feature_dir
+
+    folder = feature_dir(branch, repo_root)
+    parts = []
+    for name in _SPEC_INPUTS:
+        try:
+            parts.append(f"{name} {blob_id((folder / name).read_bytes())}")
+        except OSError:
+            parts.append(f"{name} -")
+    return blob_id("\n".join(parts).encode("utf-8"))
+
+
+def mark_moved_specs(result: dict | None, repo_root: Path, branch: str) -> dict | None:
+    """`result`, marked when the spec files changed after the run that wrote it,
+    for `assess()` to read. A result that recorded no id reads as changed."""
+    if result is None or result.get("specs") == _spec_identity(repo_root, branch):
+        return result
+    return {**result, "specs_moved": True}
+
+
 def write_result(agent_dir: Path, result: dict) -> None:
     """Write atomically, since `status` can read the file while a run writes it."""
     from wfctl.core import write_atomic
@@ -183,6 +211,8 @@ def assess(
     # that's left to do.
     if result["dirty"]:
         return "in_progress", None, f"stale — checked at {checked} on a tree with uncommitted changes"
+    if result.get("specs_moved"):
+        return "in_progress", None, f"stale — spec files changed since the check at {checked}"
     missing = [name for name in shipped if name not in result["checks"]]
     if missing:
         return "in_progress", None, f"stale — {', '.join(missing)} didn't run"
@@ -233,6 +263,7 @@ def run_checks(repo_root: Path, branch: str) -> dict:
     result: dict = {
         "sha": sha,
         "dirty": dirty,
+        "specs": _spec_identity(repo_root, branch),
         "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "checks": [],
         "problems": [],
