@@ -222,3 +222,4 @@ agent can edit the branch and the state folder it reads.
 - 2026-12-18  proposed    — #1232 level 2, superseding `agent-signs-off-at-round-cap`. The maintainer decided on 2026-12-15 that the agent can't sign off on its own unreviewed commits without explicit authorization, and on 2026-12-18 to remove `wfctl review agent-sign-off`.
 - 2026-12-18  accepted    — confirmed with --yes at a terminal · drawing drawings/maintainer-signs-unreviewed-commits-data-flow.svg sha256:fbf94f64f3a4
 - 2026-12-19  amended     — #1232: names the choices each branch has and the conditions that stop a run early, and adds two accepted limits, a note written by a script (E12) and a check that passed under the old rule (E13). The decision is unchanged.
+- 2026-12-19  accepted    — approved at the permission prompt · drawing drawings/maintainer-signs-unreviewed-commits-data-flow.svg sha256:25886d092992

@@ -255,3 +255,4 @@ by accepting this record.
 - 2026-12-18  amended     — #1232: the `review` check no longer counts rounds, so the paragraph on review notes, the `review` job's part in Owns truth, the CI option under Considered, and the consequence about GitHub's count now say the notes keep the delivery history and no check reads it.
 - 2026-12-18  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312
 - 2026-12-19  amended     — #1232: a run can stop before every group is out of rounds, and not every branch has all three choices, so the paragraph about the cap points to `maintainer-signs-unreviewed-commits` for both.
+- 2026-12-19  accepted    — approved at the permission prompt · drawing drawings/delivery-rounds-limit-agent-sign-off-data-flow.svg sha256:8a9bd711e312

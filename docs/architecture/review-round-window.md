@@ -236,3 +236,4 @@ matches today's count.
 - 2026-12-16  amended     — #1212: a sign-off's rounds count only for the branch it was given to, since a new branch with a deleted one's name got them too.
 - 2026-12-16  accepted    — #1212: reviewed the amendment, 2026-12-16
 - 2026-12-19  amended     — #1232: the `review` check no longer counts rounds for an agent sign-off, which no longer exists.
+- 2026-12-19  accepted    — approved at the permission prompt
