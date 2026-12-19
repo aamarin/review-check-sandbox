@@ -134,9 +134,16 @@ def test_step_8_takes_its_quote_from_the_next_action_section_alone() -> None:
 
 def test_start_session_reports_what_was_in_flight() -> None:
     """A section written and never read is the same loss one level along: the user
-    re-asks their question because the session that could see it said nothing."""
-    step_7 = _step(START_SESSION, 7)
-    assert "In Flight has entries, quote them word for word" in step_7
+    re-asks their question because the session that could see it said nothing.
+    Since #434's second delivery it says so as a summary, since a copy of every
+    entry buried the one that needed the user. The summary still keeps what the
+    entries record: every decision, any limit that bears on the next step, and
+    each open question."""
+    step_7 = " ".join(_step(START_SESSION, 7).split())
+    assert "Summarize In Flight." in step_7
+    assert "every decision needed now" in step_7
+    assert "Condense, but never drop one as off-topic." in step_7
+    assert "End on each open question, once." in step_7
 
 
 def test_the_placeholder_reaches_the_briefing_as_a_notice_not_as_a_request() -> None:
@@ -148,8 +155,8 @@ def test_the_placeholder_reaches_the_briefing_as_a_notice_not_as_a_request() -> 
     turn later. Step 7 used to carry a sentence for each. The report now gives
     the placeholder a notice of its own, and step 7 includes every notice.
     """
-    step_7 = _step(START_SESSION, 7)
-    assert "every line under `Notices`" in step_7
+    step_7 = " ".join(_step(START_SESSION, 7).split())
+    assert "each blocker, notice, obligation, and unsaved file" in step_7
     assert "(fill in)" not in step_7
 
     payload = _session_report.build_session_report(_BASE, _readers(handoff=_scaffold))

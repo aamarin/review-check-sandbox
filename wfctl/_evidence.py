@@ -1922,12 +1922,14 @@ def _branch_change(repo_root: Path, branch: str) -> tuple[str | None, str]:
 def open_pr(repo_root: Path) -> bool:
     """Whether the tracker reports an open PR for this branch.
 
-    Only an `ok` answer with text counts. Every other code, `timeout` and
-    `failed` included, reads as no PR, so a failed lookup costs a test run and
+    Only an open PR counts, since only an open PR runs CI on the branch's head.
+    Every other answer, a merged or closed PR, `timeout`, and `failed`
+    included, reads as no open PR, so a failed lookup costs a test run and
     never lets a branch skip one (`open-pr-ends-local-full-verify`).
     """
-    text, code = _branch_change(repo_root, resolve_branch(repo_root))
-    return code == "ok" and text is not None
+    from wfctl import tracker
+
+    return tracker.change_state(*_branch_change(repo_root, resolve_branch(repo_root))) == "open"
 
 
 def full_readings(
@@ -2602,21 +2604,42 @@ def store_specs(ev: Evidence) -> Assessment:
     one answer a broken read must never give is `done`, and `skipped` is no
     better, since it does not hold `implement` either.
     """
-    try:
-        found = _spec_store.layout(ev.spec_dir.parent, ev.repo_root)
-    except (OSError, subprocess.CalledProcessError):
-        return Assessment("in_progress", None, "git could not read the spec store")
-    if found.kind == "detached":
-        return Assessment("in_progress", None, _spec_store.DETACHED)
-    if found.kind != "store":
-        return Assessment("skipped", None, _STORE_SKIPPED[found.kind].format(root=found.root))
-    try:
-        left = _spec_store.unstored(found.root, [ev.spec_dir.name])
-    except (OSError, subprocess.CalledProcessError):
-        return Assessment("in_progress", None, "git could not read the spec store")
-    if not left:
+    state, detail = spec_store_reading(ev.spec_dir, ev.repo_root)
+    if state == "stored":
         return Assessment("done")
-    return Assessment("in_progress", None, _spec_store.describe(left[0]))
+    if state == "not-applicable":
+        return Assessment("skipped", None, detail)
+    return Assessment("in_progress", None, detail)
+
+
+SpecStoreState = Literal["stored", "unstored", "unknown", "not-applicable"]
+
+
+def spec_store_reading(spec_dir: Path, repo_root: Path) -> tuple[SpecStoreState, str]:
+    """Whether `spec_dir` is saved to its spec store, and the text that says so.
+
+    The `store-specs` pass and the session report's notice both read this, so
+    the notice clears exactly when the pass reads done. `not-applicable` is a
+    layout with nowhere to push, with the `_STORE_SKIPPED` text. `unknown` is a
+    store git couldn't read or one with no branch checked out, and its text says
+    which. `unstored` carries the text `_spec_store.describe` gives, such as
+    `uncommitted: 3 files`.
+    """
+    try:
+        found = _spec_store.layout(spec_dir.parent, repo_root)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", "git could not read the spec store"
+    if found.kind == "detached":
+        return "unknown", _spec_store.DETACHED
+    if found.kind != "store":
+        return "not-applicable", _STORE_SKIPPED[found.kind].format(root=found.root)
+    try:
+        left = _spec_store.unstored(found.root, [spec_dir.name])
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", "git could not read the spec store"
+    if not left:
+        return "stored", ""
+    return "unstored", _spec_store.describe(left[0])
 
 
 def tasks(ev: Evidence) -> Assessment:
