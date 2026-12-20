@@ -100,6 +100,7 @@ jobs:
       # The base branch reaches the shell through `env`, so a branch name
       # holding shell text is only ever a quoted value.
       - name: Check every commit has been reviewed
+        id: reviews
         working-directory: pr
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -115,7 +116,10 @@ jobs:
       # The copy is written outside both checkouts and run with `-I`, so a PR's
       # own `ast.py` or `json.py` can't load in place of the standard library.
       # It reads `pr`'s files and git objects as data and runs none of them.
+      # It runs whenever the review step ran, since a stacked PR always fails
+      # that step and would otherwise never get an import report.
       - name: Check imports against the Context Map
+        if: ${{ !cancelled() && (steps.reviews.outcome == 'success' || steps.reviews.outcome == 'failure') }}
         working-directory: pr
         env:
           DEFAULT: ${{ github.event.repository.default_branch }}
