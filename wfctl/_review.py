@@ -1027,6 +1027,35 @@ def _is_ancestor(repo_root: Path, older: str, newer: str, timeout: float | None)
     return r.returncode == 0
 
 
+def newer_than_rules(
+    repo_root: Path, head: str, rules_commit: str, default_branch: str,
+) -> tuple[str | None, str]:
+    """The rules commit's full sha, after the first `default_branch` commit in
+    `head` that it doesn't contain, or None when it contains them all.
+
+    Every merge base is checked, since a head carrying a branch the default
+    branch later merged has two, and plain `merge-base` prints only one.
+    """
+    found = _git(
+        repo_root, "rev-parse", "--verify", "--quiet", "--end-of-options",
+        f"{rules_commit}^{{commit}}", timeout=None, answers=(0, 1, 128),
+    )
+    if not rules_commit or found.returncode != 0:
+        raise ReviewError(f"the review rules commit {rules_commit} isn't in this checkout")
+    rules = found.stdout.strip()
+    ref = f"refs/remotes/origin/{default_branch}"
+    if not default_branch or not _has_ref(repo_root, ref, None):
+        raise NoRemoteTrunk(default_branch)
+    bases = _git(repo_root, "merge-base", "--all", head, ref, timeout=None, answers=(0, 1))
+    if not bases.stdout.strip():
+        raise ReviewError(f"this PR shares no commit with origin/{default_branch}")
+    newer = next(
+        (b for b in bases.stdout.split() if not _is_ancestor(repo_root, b, rules, None)),
+        None,
+    )
+    return newer, rules
+
+
 def commit_range(
     repo_root: Path,
     head: str,

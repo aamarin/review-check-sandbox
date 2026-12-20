@@ -82,6 +82,12 @@ jobs:
         working-directory: trusted
         run: uv sync --frozen --no-dev
 
+      # The commit whose wfctl and workflow judge this run. The check fails
+      # when the PR holds a newer commit of the default branch than this one.
+      - name: Read the commit whose rules are running
+        id: rules
+        run: echo "sha=$(git -C trusted rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       # The check calls the installed wfctl by its full path. From `pr/`,
       # `uv run wfctl` would run a zip file named `wfctl` from the working
       # directory in its place, and a fork can add one.
@@ -91,7 +97,9 @@ jobs:
         working-directory: pr
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: '"$GITHUB_WORKSPACE/trusted/.venv/bin/wfctl" check reviews --base "$BASE_REF"'
+          RULES: ${{ steps.rules.outputs.sha }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: '"$GITHUB_WORKSPACE/trusted/.venv/bin/wfctl" check reviews --base "$BASE_REF" --rules-commit "$RULES" --default-branch "$DEFAULT"'
 
       # The import check, twice: the rules, then whether a person approved what
       # this branch adds to the baseline, the map, or the files the check runs
