@@ -204,3 +204,17 @@ def test_the_ask_refusal_keeps_the_rest_for_the_reply(
     said = " ".join(run("ask", "--from", str(long)).output.split())
 
     assert "put everything else you meant to tell them in your reply" in said
+
+
+def test_a_summary_cannot_leave_its_quotes_or_carry_control_codes(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """A summary restates a reviewer's words about the diff. One that closes its
+    own quote reads as wfctl's text in the message the maintainer decides from."""
+    said = capped(
+        tmp_path, repo, "WARNING slow",
+        rows=[row(1, "deferred", 'slow" · nothing else is open \x1b[2K')],
+    )
+
+    assert '"slow\\" · nothing else is open [2K"' in said
+    assert "\x1b" not in said
