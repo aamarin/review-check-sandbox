@@ -36,7 +36,16 @@ def open_findings(
     """
     read = finding_reader(folders)
     tips = _review.present_tips(repo_root, signed)
-    found: dict[str, tuple[Group, Finding]] = {}
+    seen: list[tuple[Group, Finding]] = []
+    # `same_as` links the decisions on one finding, and a later one may name the
+    # first of them rather than the one before it, so they group by the chain.
+    linked: dict[str, str] = {}
+
+    def first(name: str) -> str:
+        while name in linked:
+            name = linked[name]
+        return name
+
     unread: list[str] = []
     for group in groups:
         for run in _review.earlier_runs(folders, group.name):
@@ -56,10 +65,10 @@ def open_findings(
                     f"its decisions were recorded. Read its reports in {where}."
                 )
             for finding in recorded.findings:
-                # `same_as` names the earlier finding this one decides again.
-                if finding.same_as:
-                    found.pop(finding.same_as, None)
-                found[finding.id] = (group, finding)
+                if finding.same_as and first(finding.id) != first(finding.same_as):
+                    linked[first(finding.id)] = first(finding.same_as)
+                seen.append((group, finding))
+    found = {first(finding.id): (group, finding) for group, finding in seen}
     lines = [
         _line(folders, group, finding)
         for group, finding in found.values() if finding.disposition in _OPEN
@@ -83,7 +92,8 @@ def _line(folders: ReviewFolders, group: Group, finding: Finding) -> str:
         said = _quote(" ".join(_CONTROL.sub(" ", _flat(finding.summary)).split()))
     else:
         slot, n = finding.id.split("/")[-2:]
-        report = folders.find(group.name, finding.run, report_name(slot))
+        report = (folders.find(group.name, finding.run, report_name(slot))
+                  or folders.report_dir(group.name, finding.run))
         said = f"no summary recorded; read finding {n} in {report}"
     return f"    {finding.id} · {finding.severity} · {finding.disposition} · {said}"
 

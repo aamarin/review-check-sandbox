@@ -101,7 +101,7 @@ if TYPE_CHECKING:
         review_folders,
     )
     from ._rounds import REVIEWS, record_round, undecided_majors
-    from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
+    from ._measure import UnknownFormat, collect, collect_if_enrolled, compact, measurement_folder
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
     from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
@@ -200,6 +200,7 @@ _LAZY = {
     "undecided_majors": "._rounds",
     "collect": "._measure",
     "collect_if_enrolled": "._measure",
+    "measurement_folder": "._measure",
     "compact": "._measure",
     "UnknownFormat": "._measure",
     "render": "._measure._render",
@@ -308,6 +309,7 @@ __all__ = [
     "undecided_majors",
     "collect",
     "collect_if_enrolled",
+    "measurement_folder",
     "compact",
     "UnknownFormat",
     "render",

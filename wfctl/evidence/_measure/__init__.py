@@ -32,11 +32,11 @@ READERS: dict[str, AgentReader] = {
 
 
 if TYPE_CHECKING:
-    from ._collect import Collected, collect, collect_if_enrolled
+    from ._collect import Collected, collect, collect_if_enrolled, measurement_folder
     from ._records import UnknownFormat
     from ._render import compact
 
-_LAZY = {"Collected": "._collect", "collect": "._collect",
+_LAZY = {"Collected": "._collect", "collect": "._collect", "measurement_folder": "._collect",
          "collect_if_enrolled": "._collect", "UnknownFormat": "._records",
          "compact": "._render"}
 
@@ -51,4 +51,4 @@ def __getattr__(name: str) -> object:
 
 
 __all__ = ["AgentReader", "Collected", "READERS", "UnknownFormat", "collect", "collect_if_enrolled",
-           "compact"]
+           "compact", "measurement_folder"]

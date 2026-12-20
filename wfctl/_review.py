@@ -2931,10 +2931,10 @@ def _findings_at_cap(
 
 
 def _cost_at_cap(repo_root: Path, branch: str, groups: Sequence[str]) -> str:
-    from wfctl.evidence import round_cost
+    from wfctl.evidence import measurement_folder, round_cost
 
     try:
-        spec_dir = core.resolve_spec_dir(branch, repo_root)
+        spec_dir = measurement_folder(repo_root, branch)
     except Exception:
         spec_dir = None
     return round_cost(spec_dir, groups)
