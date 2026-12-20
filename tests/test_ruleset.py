@@ -75,3 +75,21 @@ def test_merge_commits_are_the_only_merge_method() -> None:
     """The release script finds merges with no note through merge commits, and
     a squash or rebase leaves none."""
     assert rule("pull_request")["parameters"]["allowed_merge_methods"] == ["merge"]
+
+
+def test_a_branch_has_to_be_up_to_date_before_it_merges() -> None:
+    """Without this, a `review` pass recorded before `main` changed its rules
+    still satisfies the required check (#1318)."""
+    parameters = rule("required_status_checks")["parameters"]
+
+    assert parameters["strict_required_status_checks_policy"] is True
+
+
+def test_every_change_to_main_needs_a_pr_and_keeps_its_history() -> None:
+    """The up-to-date rule only holds if nothing reaches `main` around it, by a
+    direct push or a force push."""
+    assert rule("pull_request")
+    assert rule("non_fast_forward")
+    assert json.loads(RULESET.read_text())["conditions"]["ref_name"]["include"] == [
+        "refs/heads/main"
+    ]
