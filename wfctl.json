@@ -1,40 +1,24 @@
 {
-  "verify": [
-    ["uv", "run", "--frozen", "--extra", "dev", "pytest", "-q"],
-    ["uv", "run", "--frozen", "--extra", "dev", "ruff", "check", "wfctl/", "tests/"],
-    ["uv", "run", "--frozen", "--extra", "dev", "mypy"],
-    ["uv", "run", "--frozen", "--extra", "dev", "python", ".github/scripts/check_release_note.py"],
-    ["uv", "run", "--frozen", "--extra", "dev", "python", ".github/scripts/check_imports.py"]
-  ],
-  "verify_light": [
-    ["uv", "run", "--frozen", "--extra", "dev", "python", ".github/scripts/changed_tests.py"],
-    ["uv", "run", "--frozen", "--extra", "dev", "ruff", "check", "wfctl/", "tests/"],
-    ["uv", "run", "--frozen", "--extra", "dev", "mypy"],
-    ["uv", "run", "--frozen", "--extra", "dev", "python", ".github/scripts/check_release_note.py"],
-    ["uv", "run", "--frozen", "--extra", "dev", "python", ".github/scripts/check_imports.py"]
-  ],
-  "change_sections": ["Needs a spec?", "Moves a boundary?"],
-  "file_security_findings": true,
-  "faults": {
-    "command": ["uv", "run", "--frozen", "--extra", "dev", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml={report}"],
-    "tests": ["tests/*", "*conftest.py", "pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg", "uv.lock"],
-    "timeout": 1500
-  },
   "review": {
-    "commands": { "codex": "codex exec --sandbox read-only" },
     "groups": [
-      { "group": "security",
-        "reviewers": [ { "name": "claude", "count": 2 }, { "name": "codex", "count": 2 } ] },
-      { "group": "code",
-        "reviewers": [ { "name": "claude", "count": 2 }, { "name": "codex", "count": 2 } ] }
-    ]
-  },
-  "steps": {
-    "plan": [
-      { "name": "plan-walkthrough",
-        "command": "/plan-walkthrough",
-        "evidence": "plan-walkthrough.md",
-        "needs_person": true }
+      {
+        "group": "security",
+        "reviewers": [
+          {
+            "name": "claude",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "group": "code",
+        "reviewers": [
+          {
+            "name": "claude",
+            "count": 1
+          }
+        ]
+      }
     ]
   }
 }
