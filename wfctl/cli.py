@@ -1644,6 +1644,23 @@ def _apply_review_cap(
     return build_report(spec_dir, repo_root, agent_dir, _caller_identity()), reason
 
 
+def _print_scope_change(repo_root: Path, branch: str, command: str | None) -> None:
+    """Print a change to the issue that nobody has settled, before the next step.
+
+    `speckit-orchestrate` runs `resume` before each step, so this is where an
+    agent sees a requirement added since the last one. A branch that saved no
+    scope prints nothing, and the tracker isn't asked.
+    """
+    from wfctl.evidence import scope_lines, scope_state
+
+    found = scope_state(repo_root, branch)
+    if found.state not in ("changed", "unknown"):
+        return
+    _print_plain(scope_lines(found))
+    if found.state == "changed" and command:
+        _print_plain([f"  settle this before {command}"])
+
+
 @app.command("resume")
 def resume_cmd() -> None:
     """Re-infer pipeline step, write next-step.md, and print current state."""
@@ -1716,6 +1733,7 @@ def resume_cmd() -> None:
     else:
         next_step_md.write_text(story_complete_file(warnings=report.warnings))
         console.print(f"[green]↺[/green] Resumed — step: {step_name} — story complete.")
+    _print_scope_change(repo_root, branch, command)
     # Under the step line and above the mode notice: the warnings are facts
     # about the pipeline, like the line they follow, and the notice is about
     # the session.
@@ -10872,6 +10890,86 @@ store_app = typer.Typer(
 app.add_typer(store_app, name="store")
 
 
+scope_app = typer.Typer(
+    no_args_is_help=True,
+    help="Keep the scope a branch agreed to, and see whether the issue changed since.",
+)
+app.add_typer(scope_app, name="scope")
+
+
+@scope_app.command("check")
+def scope_check_cmd() -> None:
+    """Compare the issue with the branch's agreed scope. It writes nothing.
+
+    It exits 0 when the issue matches, or when someone has already settled the
+    change. It exits 1 on a change nobody has settled, and 2 when there's
+    nothing to compare, nothing is saved, or the answer is unknown.
+    """
+    from wfctl.evidence import checked_scope, coverage_report, scope_exit_code, scope_lines
+
+    # Not `_resolve_context`, which creates the branch's state folder.
+    repo_root = _get_repo_root_or_exit()
+    branch = resolve_branch(repo_root)
+    found = checked_scope(repo_root, branch)
+    _print_plain(scope_lines(found))
+    _print_plain(coverage_report(repo_root, branch))
+    raise typer.Exit(scope_exit_code(found))
+
+
+@scope_app.command("save")
+def scope_save_cmd(
+    by: str | None = typer.Option(None, "--by", help="Who decided, when the save needs a decision."),
+    where: str | None = typer.Option(None, "--where", help="Where they said it."),
+    reason: str | None = typer.Option(None, "--reason", help="What they decided, and why."),
+    issue_text: str | None = typer.Option(
+        None, "--issue-text", help="The id `wfctl scope check` printed before you read the issue.",
+    ),
+) -> None:
+    """Save the issue's title and body as the branch's agreed scope.
+
+    A scope that's already saved stays as it is. When the test plan was written
+    from another issue text, or part of an earlier record is missing, the save
+    needs the maintainer's decision in --by, --where, and --reason. With
+    --issue-text, it refuses when the issue changed since that id was printed.
+    """
+    from wfctl.evidence import save_scope
+
+    _, repo_root, branch, _ = _resolve_context()
+    result = save_scope(
+        repo_root, branch, by=by, where=where, reason=reason, issue_text=issue_text,
+    )
+    _print_plain(result.lines)
+    raise typer.Exit(result.exit_code)
+
+
+@scope_app.command("record")
+def scope_record_cmd(
+    outcome: str = typer.Argument(..., help="editorial, amended, or declined."),
+    issue_text: str = typer.Option(
+        "", "--issue-text", help="The id `wfctl scope check` printed for the text you judged.",
+    ),
+    reason: str = typer.Option("", "--reason", help="Why this outcome is right."),
+    by: str | None = typer.Option(None, "--by", help="Who decided. Not for editorial."),
+    where: str | None = typer.Option(
+        None, "--where", help="Where they said it. Not for editorial.",
+    ),
+) -> None:
+    """Record what was decided about a change to the issue.
+
+    An editorial edit changes no requirement, and the agent records it alone.
+    The maintainer decides the other two: amended takes the whole issue text
+    into the scope, and declined leaves the scope as it was.
+    """
+    from wfctl.evidence import record_scope
+
+    _, repo_root, branch, _ = _resolve_context()
+    result = record_scope(
+        repo_root, branch, outcome, issue_text=issue_text, reason=reason, by=by, where=where,
+    )
+    _print_plain(result.lines)
+    raise typer.Exit(result.exit_code)
+
+
 fault_app = typer.Typer(
     no_args_is_help=True,
     help="Run a patch against the tests in a copy of HEAD, and record what the tests did.",
@@ -11552,7 +11650,13 @@ def _pre_open_findings(body: str) -> list[str]:
     ones.
     """
     from wfctl import _verify
-    from wfctl.evidence import CHECKS, assess, auto_approve, load_result
+    from wfctl.evidence import (
+        CHECKS,
+        assess,
+        auto_approve,
+        load_result,
+        mark_moved_specs,
+    )
 
     try:
         repo_root = get_repo_root()
@@ -11568,7 +11672,7 @@ def _pre_open_findings(body: str) -> list[str]:
         return []
     branch = resolve_branch(repo_root)
     agent_dir = resolve_agent_dir(repo_root, branch, create=False)
-    result = load_result(agent_dir)
+    result = mark_moved_specs(load_result(agent_dir), repo_root, branch)
     shipped = tuple(name for name, _ in CHECKS)
     granted = auto_approve(agent_dir, _branch_id(repo_root, branch))
     state, reason, display = assess(result, sha, dirty, shipped, granted)
@@ -11697,6 +11801,16 @@ def _exception_findings(body: str) -> list[str]:
     for reason in _plan_review.sign_off_reasons(agent_dir, branch):
         if flat(reason) not in carried:
             found.append(f"the plan sign-off's reason isn't in the body: \"{flat(reason)}\"")
+    # A decision about an edit to the issue is in the spec folder too, so the
+    # body is the only place a reviewer sees it. This reads the saved rows and
+    # never the tracker.
+    from wfctl.evidence import scope_reasons
+
+    for outcome, reason in scope_reasons(spec_dir):
+        if flat(reason) not in carried:
+            found.append(
+                f"the agreed scope's {outcome} reason isn't in the body: \"{flat(reason)}\""
+            )
     return found
 
 

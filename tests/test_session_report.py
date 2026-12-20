@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import test_scope
 from wfctl.tracker import _tracker
 from wfctl.session import _session, _session_report
 
@@ -261,6 +262,35 @@ def test_no_parent_and_no_pr_print_none() -> None:
     out = _render(payload)
     assert "Parent: none" in out
     assert "PR: none" in out
+
+
+@pytest.mark.parametrize(("answer", "state"), [
+    (("#712 Report · checks: failing · 2 unresolved review threads", "ok"), "open"),
+    (("merged #1243 Count review rounds per delivery", "ok"), "merged"),
+    (("merged #1243 Count review rounds per delivery · 2 commits since", "ok"), "merged"),
+    (("closed #900 An abandoned attempt", "ok"), "closed"),
+    ((None, "none"), "none"),
+    ((None, "failed"), None),
+    ((None, "timeout"), None),
+    ((None, "unsupported"), None),
+])
+def test_the_payload_says_whether_the_pr_is_open_merged_closed_or_absent(
+    answer: tuple, state: str | None,
+) -> None:
+    """The #434 runs of 2026-12-19. #1207's PR had merged, and the report said
+    `PR: none`, the same as a branch with no PR. The payload now carries the
+    PR's state as a fact, and a lookup with no answer leaves it unknown rather
+    than none."""
+    payload = _session_report.build_session_report(
+        _BASE, _readers(answers={("changes", "branch"): answer}))
+    assert payload["change_state"] == state
+
+
+def test_a_merged_pr_prints_on_the_pr_line() -> None:
+    payload = _session_report.build_session_report(_BASE, _readers(answers={
+        ("changes", "branch"): ("merged #1243 Count review rounds per delivery", "ok"),
+    }))
+    assert "PR: merged #1243 Count review rounds per delivery" in _render(payload)
 
 
 @pytest.mark.parametrize("code", ["none", "unsupported", "no-tracker", "bad-config", "failed", "timeout"])
@@ -813,7 +843,7 @@ _UNREAD = {
     (dict(stale_since=lambda: _STOP), "stale-handoff",
      f"the handoff hasn't changed since the last stop at {_STOP}"),
     (dict(handoff=lambda: _handoff("- asked: run the review?\n- waiting on a push")), "in-flight",
-     "In Flight has 2 entries from the last session, quoted in the handoff below"),
+     "In Flight has 2 entries from the last session, in the handoff below"),
     (dict(handoff=lambda: _handoff("- (fill in)")), "in-flight-unfilled",
      "the last handoff left In Flight unfilled"),
     *[(dict(answers={read: (None, "timeout")}), "tracker",
@@ -826,6 +856,12 @@ _UNREAD = {
      "untracked-commits", "2 commits don't mention #432"),
     (dict(uncommitted=lambda: [" M a.py"]), "uncommitted", "1 uncommitted change"),
     (dict(uncommitted=lambda: [" M a.py", "?? b", "?? c"]), "uncommitted", "3 uncommitted changes"),
+    (dict(spec_store=lambda: ("unstored", "uncommitted: 3 files")), "spec-store",
+     "the spec folder isn't saved to the spec store (uncommitted: 3 files)"),
+    (dict(spec_store=lambda: ("unstored", "committed, not pushed")), "spec-store",
+     "the spec folder isn't saved to the spec store (committed, not pushed)"),
+    (dict(spec_store=lambda: ("unknown", "git could not read the spec store")), "spec-store",
+     "git could not read the spec store, so whether the spec folder is saved is unknown"),
 ])
 def test_each_fact_out_of_its_ordinary_state_gives_one_notice(
     over: dict, kind: str, words: str,
@@ -875,6 +911,30 @@ def test_several_notices_print_in_the_contracts_order() -> None:
         "untracked-commits", "uncommitted",
     ]
     assert len(_notice_block(payload)) == 8
+
+
+@pytest.mark.parametrize("reading", [
+    None, ("stored", ""), ("not-applicable", "inside the code repository; not backed up"),
+])
+def test_a_saved_spec_folder_or_one_with_no_store_gives_no_notice(reading: object) -> None:
+    """A spec root the repository chose not to back up, such as the default
+    `<repo>/specs`, is that repository's ordinary state, and a session before
+    any spec folder exists has nothing to save. A notice there would repeat on
+    every session and teach the agent to skip it."""
+    payload = _session_report.build_session_report(_BASE, _readers(spec_store=lambda: reading))
+
+    assert [k for k, _ in _notices(payload)] == []
+
+
+def test_the_unsaved_spec_folder_notice_follows_the_uncommitted_one() -> None:
+    """Both are unsaved work, so they print side by side for the briefing to
+    group, the code tree's first."""
+    payload = _session_report.build_session_report(_BASE, _readers(
+        uncommitted=lambda: [" M a.py"],
+        spec_store=lambda: ("unstored", "uncommitted: 3 files"),
+    ))
+
+    assert [k for k, _ in _notices(payload)] == ["uncommitted", "spec-store"]
 
 
 @pytest.mark.parametrize("base", [_BASE, {**_BASE, "issue": "unknown", "branch": "main"}])
@@ -973,3 +1033,87 @@ def test_a_failed_git_log_is_not_a_branch_whose_commits_all_mention_the_issue(
     out = _render(payload).splitlines()
     assert "Commits: unknown, git didn't answer" in out
     assert "Commits: trunk not found" not in out
+
+
+# --- the agreed scope (#1183) ---
+
+scoped = test_scope.branch
+
+
+def _scope_report(branch: test_scope.Branch) -> dict:
+    """A report that compares a real branch's scope, with every other read canned."""
+    real = _session_report.default_readers(branch.root, branch.root.parent, "42-keep-commits")
+    return _session_report.build_session_report(
+        {**_BASE, "issue": "42"}, _readers(scope=real.scope, commits=lambda key: (0, [])))
+
+
+def _agree(branch: test_scope.Branch) -> None:
+    branch.recorded()
+    branch.rows(("2026-12-14", test_scope.ISSUE, "agreed"))
+
+
+def test_a_scope_nobody_settled_is_a_notice_and_a_match_is_not(
+    scoped: test_scope.Branch, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C8, C36. A session that starts after someone edited the issue would
+    otherwise keep building the older scope."""
+    _agree(scoped)
+    assert _notices(_scope_report(scoped)) == []
+
+    scoped.issue(test_scope.LIVE)
+    payload = _scope_report(scoped)
+    assert _notices(payload) == [("scope", (
+        "issue #42 changed since 2026-12-14 and nobody has settled it, so run "
+        "`wfctl scope check`"))]
+    assert payload["scope"] == {"state": "changed", "text_id": test_scope.blob(test_scope.LIVE)}
+
+    (scoped.folder / "agreed-scope.md").write_text("by hand\n")
+    assert [k for k, _ in _notices(_scope_report(scoped))] == ["scope"]
+    assert "doesn't match its record" in _notices(_scope_report(scoped))[0][1]
+
+    _agree(scoped)
+    scoped.unread("timeout", monkeypatch)
+    assert _notices(_scope_report(scoped)) == [
+        ("scope", "couldn't read issue #42 (timeout), so a change is unknown")]
+
+
+@pytest.mark.parametrize("missing", ["agreed-scope.md", "scope-changes.md"])
+def test_a_lost_scope_file_is_a_notice(scoped: test_scope.Branch, missing: str) -> None:
+    """C36. Either file alone shows that a scope was saved here."""
+    _agree(scoped)
+    (scoped.folder / missing).unlink()
+    found = _notices(_scope_report(scoped))
+    assert [k for k, _ in found] == ["scope"]
+    assert f"{missing} is missing" in found[0][1]
+
+
+def test_the_issue_is_compared_while_the_other_reads_wait() -> None:
+    """C9. A fourth 15-second timeout after the other three would double the
+    longest session start."""
+    import threading
+
+    barrier = threading.Barrier(4, timeout=5)
+    calls = []
+
+    def tracker(section, verb, params):
+        barrier.wait()
+        return (None, "none")
+
+    def scope():
+        calls.append(1)
+        barrier.wait()
+
+    try:
+        _session_report.build_session_report(_BASE, _readers(tracker=tracker, scope=scope))
+    except threading.BrokenBarrierError:
+        pass
+    assert (calls, barrier.broken) == ([1], False)
+
+
+def test_no_saved_scope_asks_the_tracker_nothing(scoped: test_scope.Branch) -> None:
+    """C9. A branch that saved no scope has nothing to compare the issue with."""
+    scoped.asked.unlink(missing_ok=True)
+    payload = _scope_report(scoped)
+    assert not scoped.asked.exists()
+    assert _notices(payload) == []
+    assert payload.get("scope") == {"state": "unrecorded", "text_id": None}

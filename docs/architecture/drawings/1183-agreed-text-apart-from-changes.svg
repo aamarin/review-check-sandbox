@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .name { fill: #1f2328; font-weight: 600; font-size: 14px; }
+    .label { fill: #1f2328; }
+    .caption { fill: #59636e; font-size: 13px; }
+    .edge { stroke: #57606a; stroke-width: 1.5; fill: none; }
+    .later { stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .head-red { fill: #cf222e; }
+    .refused-edge { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .refused-label { fill: #cf222e; font-weight: 600; }
+    .group { fill: none; stroke: #8c959f; stroke-width: 1; stroke-dasharray: 3 3; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .group { stroke: #6e7681; }
+      .name, .label { fill: #e6edf3; }
+      .caption { fill: #9198a1; }
+      .edge { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .refused-edge { stroke: #ff7b72; }
+      .refused-label, .head-red { fill: #ff7b72; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+  </defs>  <rect x="0" y="0" width="900" height="320" rx="8" class="bg"/>
+  <text x="20" y="30" text-anchor="start" class="name">baseline</text>
+  <text x="470" y="30" text-anchor="start" class="name">decision</text>
+  <rect x="40" y="60" width="160" height="50" rx="6" class="box"/>
+  <text x="120" y="90" text-anchor="middle" class="name">test plan</text>
+  <rect x="240" y="60" width="160" height="50" rx="6" class="box"/>
+  <text x="320" y="90" text-anchor="middle" class="name">wfctl scope check</text>
+  <rect x="140" y="210" width="180" height="50" rx="6" class="box"/>
+  <text x="230" y="240" text-anchor="middle" class="name">one scope file</text>
+  <line x1="120" y1="110" x2="200" y2="208" class="edge" marker-end="url(#arrow)"/>
+  <text x="72" y="160" text-anchor="start" class="label">reads</text>
+  <line x1="320" y1="110" x2="260" y2="208" class="edge" marker-end="url(#arrow)"/>
+  <text x="300" y="160" text-anchor="start" class="label">reads, writes</text>
+  <rect x="490" y="60" width="160" height="50" rx="6" class="box"/>
+  <text x="570" y="90" text-anchor="middle" class="name">test plan</text>
+  <rect x="690" y="60" width="170" height="50" rx="6" class="box"/>
+  <text x="775" y="90" text-anchor="middle" class="name">wfctl scope check</text>
+  <rect x="468" y="210" width="132" height="50" rx="6" class="box"/>
+  <text x="534" y="240" text-anchor="middle" class="name">agreed-scope.md</text>
+  <rect x="608" y="210" width="140" height="50" rx="6" class="box"/>
+  <text x="678" y="240" text-anchor="middle" class="name">scope-changes.md</text>
+  <rect x="756" y="210" width="132" height="50" rx="6" class="box"/>
+  <text x="822" y="240" text-anchor="middle" class="name">judged-scope.md</text>
+  <line x1="534" y1="110" x2="534" y2="208" class="edge" marker-end="url(#arrow)"/>
+  <text x="526" y="160" text-anchor="end" class="label">reads</text>
+  <line x1="705" y1="110" x2="580" y2="208" class="edge" marker-end="url(#arrow)"/>
+  <text x="606" y="150" text-anchor="start" class="label">reads</text>
+  <line x1="760" y1="110" x2="700" y2="208" class="edge" marker-end="url(#arrow)"/>
+  <line x1="800" y1="110" x2="822" y2="208" class="edge" marker-end="url(#arrow)"/>
+  <text x="820" y="160" text-anchor="start" class="label">reads, writes</text>
+  <text x="20" y="300" class="caption">Splitting the file means an editorial edit adds a row and leaves the text the test plan read unchanged.</text>
+</svg>

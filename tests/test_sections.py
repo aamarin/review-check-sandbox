@@ -618,12 +618,7 @@ def test_a_long_line_of_spans_after_an_open_tag_reads_in_linear_time() -> None:
     """Code review run 006 (c1, c3): each span searched the line from its
     start for an open tag, so a body at GitHub's 65,536-character cap took
     seconds."""
-    import time
-
-    body = "<a " + "`x` " * 16000
-    started = time.perf_counter()
-    _sections.visible(body)
-    assert time.perf_counter() - started < 1
+    assert _growth(lambda n: "<a " + "`x` " * n, 2000) < 8
 
 
 def test_a_span_starting_inside_a_comment_hides_nothing_after_it() -> None:
@@ -917,12 +912,7 @@ def test_a_closer_github_may_show_as_text_closes_nothing(closer: str) -> None:
 def test_a_body_of_unclosed_deep_fences_reads_in_linear_time() -> None:
     """Code review run 003 (c1, c3): each unclosed deep fence searched to the end
     of the body for a closer, so a 64 KB body of them took about a minute."""
-    import time
-
-    body = "    ```a\n" * 7000
-    start = time.monotonic()
-    _sections.visible(body)
-    assert time.monotonic() - start < 5
+    assert _growth(lambda n: "    ```a\n" * n, 500) < 8
 
 
 @pytest.mark.parametrize(
@@ -1146,12 +1136,7 @@ def test_a_body_of_many_inline_tags_reads_in_linear_time() -> None:
     """Code review run 009 (c1, c2, c3): each tag looked up its piece by
     scanning every piece before it, so a body of inline tags at GitHub's
     65,536-character cap took about 19 seconds."""
-    import time
-
-    body = "<b>x</b> " * 7000
-    started = time.perf_counter()
-    _sections.visible(body)
-    assert time.perf_counter() - started < 3
+    assert _growth(lambda n: "<b>x</b> " * n, 500) < 8
 
 
 @pytest.mark.parametrize("underline", ["---", "==="])
@@ -1190,24 +1175,14 @@ def test_a_cell_of_many_escaped_pipes_reads_in_linear_time() -> None:
     """Code review run 010 (c2): each inline tag in a table cell counted the
     escaped pipes before it one at a time, so a 65,000-character cell took
     about 11 seconds."""
-    import time
-
-    body = "| a |\n|---|\n| " + "\\|<b>" * 13000 + " |\n"
-    started = time.perf_counter()
-    _sections.visible(body)
-    assert time.perf_counter() - started < 3
+    assert _growth(lambda n: "| a |\n|---|\n| " + "\\|<b>" * n + " |\n", 1000) < 8
 
 
 def test_many_summaries_between_comments_read_in_linear_time() -> None:
     """Code review run 010 (c3): each block's summary scanned every comment in
     the body, so doubling a body of blocks and comments took four times as
     long. A local file passed to check-body has no length cap."""
-    import time
-
-    body = "<details><summary>s</summary></details>\n<!-- c -->\n" * 8000
-    started = time.perf_counter()
-    _sections.visible(body)
-    assert time.perf_counter() - started < 3
+    assert _growth(lambda n: "<details><summary>s</summary></details>\n<!-- c -->\n" * n, 500) < 8
 
 
 @pytest.mark.parametrize("piece", ["<!X  ", "<![CDATA[ "], ids=["declaration", "cdata"])
@@ -1232,8 +1207,14 @@ def _growth(make: "Callable[[int], str]", n: int) -> float:
     """How much longer `visible` takes on a body four times as long.
 
     A fixed time limit passed a quadratic reader at the size tested (code
-    review run 011, c2 and c3), so these tests compare two sizes instead. A
+    review run 011, c2 and c3), and failed a linear one on a slow CI machine,
+    where a read that takes 0.1 seconds locally took 2 seconds against a
+    1-second limit (#1152). So these tests compare two sizes instead. A
     linear reader takes about 4 times as long, and a quadratic one about 16.
+
+    A test picks its smaller size so that the reader it guards, made
+    quadratic again, fails quickly, and the current reader still takes
+    longer than the 1 ms floor below at that size.
 
     Each size is timed three times with garbage collection off, and the
     fastest counts. One timing failed a linear reader twice on CI's full 3.13

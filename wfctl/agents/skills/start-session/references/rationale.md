@@ -167,11 +167,46 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    **`doctor`'s lines are separate,** because it's a separate command. What it
    exited with doesn't matter: a run with every layer ✓ and exit 0 can still tell
    the user to set `WFCTL_AGENT`. A silent refresh is how a mirror goes stale
-   again with nobody noticing it had been wrong.
+   again with nobody noticing it had been wrong. Only a line that needs action
+   goes in the briefing, though. Step 7 used to ask for every line that wasn't a
+   ✓, and on 2026-12-18 this branch's own session start briefed an optional
+   upgrade, an expected duplicate-folder notice, and drift that needed nothing
+   from the user, ahead of the decision that did.
 
-   **In Flight is quoted word for word.** A session picked up partway through a
+   **In Flight is summarized, not copied.** A session picked up partway through a
    request has to hand the request back, and reading it without saying it leaves
-   the user asking again.
+   the user asking again. Step 7 used to say to quote In Flight word for word. On
+   2026-12-16, that put eight entries, 447 words, into one briefing, and the one
+   question that needed the user was lost among them. The agent still reads every
+   entry. The summary keeps each decision and open question, and says what
+   needs the user now. Limits on the agent, such as a byte cap or a review
+   panel's size, wait for a request for more, since the same 2026-12-18 start
+   put both in the briefing although no decision depended on them.
+
+   **Shorter means less detail, never fewer required facts.** Step 7 used to
+   keep a risk or dependency only when it "affects a decision or next step".
+   In the two paid runs of the #1207 scenario on 2026-12-19, both briefings
+   dropped the rate limit that can void a paid run, and one also dropped the
+   merged PR and the blocked check, then said everything waited on the paid
+   runs. The agent read "a decision" as the open question. Step 7 now names
+   the kinds of fact every briefing carries, such as progress, blockers,
+   unsaved work, and risks that could void work or add cost, and what's
+   blocked versus what isn't. The agent can condense them but never drop one
+   as off-topic, and only supporting detail waits for a request.
+
+   **More detail when asked, and all of it when asked for all of it.** The
+   briefing is the shortest version, so the user needs a way to get more. In
+   the 2026-12-18 walkthrough of the #1207 scenario, the user asked "what's in
+   flight?" and got a shorter summary than the briefing, with both limits on
+   the agent and a risk left out. The reply also ended on the approval question
+   again, because `asking-the-user.md` said to restate the decision after giving
+   detail. Now a request for more adds what the briefing left out, and a request for everything gets
+   the whole handoff. The rerun that followed said the paid runs were the only
+   thing waiting on the user, and then held a second approval with no
+   question, so step 7 asks for every decision needed now and ends on each
+   open question. Neither one
+   repeats the question. Every briefing in those walkthroughs also said the
+   skills were current, so step 7 names that as an ordinary fact to leave out.
 
 8. **Answer the question, or ask it.**
 
@@ -214,6 +249,15 @@ The reasoning behind each rule in `SKILL.md`. Running a session needs none of it
    named one. The hook now holds on a question it finds or one recorded with
    `wfctl ask` (#1104). It can still miss a request the agent didn't record, and
    then it gives up after three tries, so one line each time is enough.
+
+   **An open question is asked once, at the end of the briefing.** In the same
+   2026-12-16 run, one question reached the user three times: as the quoted first
+   action, inside the copied In Flight entries, and as the closing question. So the
+   routes that quote a first action skip it when it's an open question, and the
+   briefing ends on it instead. Running `wfctl ask` is part of asking, not work
+   step 7 has to come before, so the agent records the question and then ends the
+   briefing on it. A question the report already shows as `waiting for a reply`
+   ends the briefing the same way, once.
 
    **The quote comes from `## Next Session TODO` alone.** `## In Flight` records a
    request the last session didn't finish, and a request quoted there keeps its

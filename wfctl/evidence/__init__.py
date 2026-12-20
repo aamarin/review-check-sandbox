@@ -87,7 +87,16 @@ if TYPE_CHECKING:
         revoked,
         uncounted_grant,
     )
-    from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
+    from ._pre_open import (
+        CHECKS,
+        Problem,
+        assess,
+        load_result,
+        mark_moved_specs,
+        run_checks,
+        spec_identity,
+        write_result,
+    )
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
     from ._cap_facts import open_findings, round_cost
@@ -104,6 +113,17 @@ if TYPE_CHECKING:
     from ._measure import UnknownFormat, collect, collect_if_enrolled, compact, measurement_folder
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
+    from ._scope import (
+        Scope,
+        record_scope,
+        save_scope,
+        checked_scope,
+        coverage_report,
+        scope_exit_code,
+        scope_lines,
+        scope_reasons,
+        scope_state,
+    )
     from ._kept_heads import KeptHeads, keep_review_heads, kept_heads_lines
     from ._plan_corrections import PLAN_FINDING, PlanCount, PlanNotRecorded, count_plan_corrections
 
@@ -165,7 +185,9 @@ _LAZY = {
     "Problem": "._pre_open",
     "assess": "._pre_open",
     "load_result": "._pre_open",
+    "mark_moved_specs": "._pre_open",
     "run_checks": "._pre_open",
+    "spec_identity": "._pre_open",
     "write_result": "._pre_open",
     "IMPORT_CHECK_SCRIPT": "._import_check",
     "faults_config_problems": "._faults",
@@ -207,6 +229,15 @@ _LAZY = {
     "BadJudgment": "._corrections",
     "CountNotRun": "._corrections",
     "count_corrections": "._corrections",
+    "Scope": "._scope",
+    "record_scope": "._scope",
+    "save_scope": "._scope",
+    "checked_scope": "._scope",
+    "coverage_report": "._scope",
+    "scope_exit_code": "._scope",
+    "scope_lines": "._scope",
+    "scope_reasons": "._scope",
+    "scope_state": "._scope",
     "KeptHeads": "._kept_heads",
     "keep_review_heads": "._kept_heads",
     "kept_heads_lines": "._kept_heads",
@@ -286,7 +317,9 @@ __all__ = [
     "Problem",
     "assess",
     "load_result",
+    "mark_moved_specs",
     "run_checks",
+    "spec_identity",
     "write_result",
     "IMPORT_CHECK_SCRIPT",
     "faults_config_problems",
@@ -316,6 +349,15 @@ __all__ = [
     "BadJudgment",
     "CountNotRun",
     "count_corrections",
+    "Scope",
+    "record_scope",
+    "save_scope",
+    "checked_scope",
+    "coverage_report",
+    "scope_exit_code",
+    "scope_lines",
+    "scope_reasons",
+    "scope_state",
     "KeptHeads",
     "keep_review_heads",
     "kept_heads_lines",

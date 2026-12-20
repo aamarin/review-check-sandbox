@@ -370,7 +370,9 @@ def test_records_from_before_this_change_classify_without_the_new_fields() -> No
 
 
 @pytest.mark.parametrize("printed, numbers", [
-    ("#41 Promote the extractor", [41]), ("", []), ("no PR", [])])
+    ("#41 Promote the extractor", [41]), ("", []), ("no PR", []),
+    # A PR the branch merged or closed is no open PR (#434, 2026-12-19).
+    ("merged #41 Promote the extractor", []), ("closed #41 Promote the extractor", [])])
 def test_the_open_pr_is_kept_by_number_alone(printed: str, numbers: list[int],
                                              monkeypatch: pytest.MonkeyPatch) -> None:
     """G6, for O10 and O20. The tracker prints the PR's title beside its

@@ -436,13 +436,14 @@ def _pre_opened(env: FixtureRepo) -> None:
     and a dirty tree reads stale, so this tells git to ignore them first.
     """
     from wfctl import _verify
-    from wfctl.evidence import CHECKS, write_result
+    from wfctl.evidence import CHECKS, spec_identity, write_result
 
     _ignore_untracked(env.repo_root, env.state_folder)
     sha, dirty = _verify.code_identity(env.repo_root)
     write_result(env.agent_dir, {
         "sha": sha, "dirty": dirty, "at": "2026-01-01T00:00:00Z",
         "checks": [name for name, _ in CHECKS], "problems": [],
+        "specs": spec_identity(env.repo_root, env.branch),
     })
 
 

@@ -1,7 +1,7 @@
 ---
 name: design-passes
 description: 'Run the design passes on a change that bypasses Spec Kit, such as a bug fix or a copy edit, before any code is written. Asks whether the change needs a spec, reads the accepted records and the domain model, writes a failing test first, and ends with a refactor pass. Use when a handoff says the change does not go through the spec pipeline.'
-allowed-tools: Read Glob Bash(cat *) Bash(git hash-object*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d') Bash(wfctl feature-paths*) Bash(wfctl review findings*)
+allowed-tools: Read Glob Bash(cat *) Bash(git hash-object*) Bash(sed -e '/^## Assessment$/,$d' -e '/^## Open clarifications$/,$d' -e '/^## Implementation$/,$d') Bash(wfctl feature-paths*) Bash(wfctl review findings*) Bash(wfctl issue view*) Bash(wfctl issue content*) Bash(wfctl scope check*) Bash(wfctl scope save*) Bash(wfctl scope record*) Bash(wfctl ask*) Bash(wfctl fault run*)
 ---
 
 # Design passes
@@ -27,6 +27,16 @@ stated. Step 1 is where the question gets its answer, so run at least step 1
 whenever the branch has no spec folder and no recorded "no". If the change is
 already going through the spec pipeline, run `.agents/skills/design-levels`
 instead.
+
+## Check the agreed scope first
+
+Run `wfctl scope check` before the first pass. It compares the issue with what
+this branch agreed to deliver. If the issue changed, settle the change before
+you go on, as
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md`
+says. That page also says what to do when the check can't tell, and when no scope
+is recorded. Save the scope here rather than leave it to step 4, which skips
+`/test-planning` when the plan is already reviewed.
 
 ## The passes
 

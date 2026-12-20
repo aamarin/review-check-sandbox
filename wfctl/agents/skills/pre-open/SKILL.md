@@ -15,7 +15,18 @@ running the command is the only way to finish the step.
 ## 1. Commit first
 
 Commit any uncommitted change before you run the checks. A result recorded on a
-tree with uncommitted changes reads stale, and the step asks for another run.
+tree with uncommitted changes reads stale, and the step asks for another run. So does a
+result recorded before an edit to the test plan or the agreed scope.
+
+## Go through the agreed criteria
+
+Read `agreed-scope.md` in the folder `wfctl feature-paths` prints, or the issue
+when nothing is saved. For each acceptance criterion in it, say whether it's
+met and by what evidence, such as a test, a command's output, or a walkthrough.
+A criterion with no evidence is open, even when every check passes. If the
+agreed outcome needs it, go back and finish it. Otherwise leave it open and
+name it in the PR body. `.agents/skills/resolving-engineering-findings/SKILL.md`
+step 9 says when the work is enough.
 
 ## 2. Run the checks
 
@@ -51,12 +62,37 @@ A fix that removes an import, or
 moves a module into its package, leaves its baseline line behind, and a
 deletion needs nobody's approval.
 
+A problem headed by a `✗ acceptance-coverage` line, or one about a test plan,
+is yours. Add the obligation it asks for to `test-plan.md` with `/test-planning`,
+or fix the number it names. If the criterion itself shouldn't be delivered, ask
+the maintainer to amend the issue, since only they can remove it.
+
+A `✗ stale-walkthrough` line means a walkthrough ran on older code or hasn't
+run. Run every one you have the means and authority to run, and write the
+commit in its `Case evidence` row. Write `ran at` only when the whole case ran.
+If something outside your authority blocks one, rewrite the row without `ran
+at` to say what stays unverified, what blocks it, what that means for the
+change, the next action, and `Decides: <who>`. It then reads `⚠` on every run
+until it runs or that person accepts the risk, and the PR body names it.
+
 A commit after the reviews makes them stale too, so the order after a fix that
 commits is `wfctl verify --light` (or `wfctl verify` if the repository
 declares no light list), the review groups, `/full-verify` when the pipeline
 names it, and then this step. `wfctl status` names each one in turn.
 
 ## 4. Leave each problem that needs a person
+
+You can settle one problem here yourself. `agreed scope not recorded` means the
+branch never saved the issue's text. Read "Before you save the issue's text" in
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md`, run
+`wfctl scope save` with the id that section has you get first, and then run
+`wfctl pre-open` again. If the save refuses because the issue changed, read it
+again. If it refuses for another reason, the maintainer decides, so leave the
+problem for them. For `agreed scope changed`, run `wfctl scope check` to see the
+changed lines. For `agreed scope not
+checked`, do what
+`.agents/skills/resolving-engineering-findings/references/agreed-scope.md` says
+for the state the lines name.
 
 You can't settle a problem under `⚠ needs a person`, such as a record nobody has
 accepted. An `approve-imports` problem is another: the branch widens what the
