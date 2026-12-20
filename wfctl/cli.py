@@ -11822,6 +11822,8 @@ def check_reviews_cmd(
         help="The branch the PR merges into. CI passes it; without it the trunk "
         "is found the way the worktree guard finds it.",
     ),
+    rules_commit: str = typer.Option(None, "--rules-commit"),
+    default_branch: str = typer.Option(None, "--default-branch"),
 ) -> None:
     """Fail while a review group has commits on this branch it hasn't reviewed.
 
