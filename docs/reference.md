@@ -533,26 +533,48 @@ job can fail the PR on it. wfctl's own `review` CI job does that.
 
 #### PRs that were already open
 
-A `review` check that passed before you upgraded keeps its result until
-something new happens on the PR. Re-running the job doesn't help, since GitHub
-re-runs it against the base commit it first ran on, with the old wfctl. After
-the upgrade merges into your base branch:
+A PR merges only once its branch is up to date with `main`. The ruleset
+requires it (`strict_required_status_checks_policy`), so after anything merges
+into `main`, every open PR has to be updated before it can merge. The update
+starts a new `review` run, which uses the wfctl and workflow on `main` at that
+moment, so a change to the review rules reaches every open PR.
 
-1. If your CI installs wfctl from somewhere other than the base branch, point it
-   at a release with this change.
-2. List the open PRs (using `gh pr list --state open --base <base branch> --limit 1000`).
-3. Close and reopen each one (using `gh pr close <n>` then `gh pr reopen <n>`).
-   This starts a new run against the current base.
-4. If your CI runs the base branch's wfctl, check that the new run used the
-   new rules (using `gh run view <run> --log`).
-   The first `git log -1 --format=%H` line is the base commit it ran, which has
-   to be your upgrade or a later commit.
-5. Don't re-run a `review` run from before the upgrade. It can post the old
-   passing result again.
+The `review` check also fails a PR whose branch holds a newer `main` commit than
+the rules it ran with. A re-run uses the rules from its first run, so it fails
+the same way:
 
-GitHub doesn't enforce these steps. If you need it enforced, require branches to
-be up to date before merging until every open PR has a new run, since updating a
-branch starts one.
+```
+✗ can't check reviews: this PR contains main 1a2b3c4, but the review rules come from main 9f8e7d6, which doesn't include it. …
+```
+
+To update a PR before it merges:
+
+1. Merge `main` into the PR's branch (using the PR's **Update branch** button
+   with **Update with merge commit**, or `gh pr update-branch <n>`). Locally,
+   `git merge origin/main` and a plain `git push` do the same.
+2. Wait for the new `review` run. On a pass, its log names the rules it used,
+   such as `Judged by the review rules at main 9f8e7d6.`
+3. Merge the PR once every required check passes.
+
+Update an open PR by merge, not rebase. A rebase gives every commit a new ID, so
+each review group has to review the whole branch again. A clean merge needs no
+new review round, since every review and sign-off on the branch still covers the
+commits below the merge.
+
+If the merge resolves a conflict, the merge commit changes code nobody reviewed.
+`wfctl check reviews` lists that merge commit for every group, so each group
+reviews it before the PR can merge.
+
+If the PR was updated on GitHub, an agent's worktree is now behind its branch.
+Before the agent's next push, it pulls the update with a merge (using `git pull
+--no-rebase origin <branch>`). A force push would drop the merge from the
+branch, and the PR would be out of date again.
+
+To get the same gate in your own repository, turn on
+`strict_required_status_checks_policy` in the ruleset that requires `review`.
+Then pass `--rules-commit` and `--default-branch` to `wfctl check reviews` in CI,
+as wfctl's `.github/workflows/review.yml` does. If CI passes neither option, the
+check behaves as before.
 
 Each machine also needs the new wfctl, or its worktree guard still counts the
 agent's note.

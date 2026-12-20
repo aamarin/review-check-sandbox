@@ -588,6 +588,11 @@ line starting with `#`, which removes each heading from the release text.
 Editing the pull request's
 description changes nothing, because the tag job reads the commit.
 
+A release pull request that falls behind `main` is updated by merge like any
+other. Amend the release commit before you update the branch. After the update,
+the branch ends in a merge commit, so `git commit --amend` would change the
+merge and leave the release text as it was.
+
 `doctor` and `uv tool install` both resolve releases by tag, so an untagged bump
 would report a stale build as current, which is why the tag job exists (#55). It
 checks the release commit's subject, version, and body before it tags anything,
@@ -596,7 +601,10 @@ so a failure leaves neither a tag nor a release.
 **`main` is protected by a ruleset committed as `.github/rulesets/main.json`.**
 It has no bypass, so a push straight to `main` is refused for everyone, and it
 requires `test (3.11)`, `test (3.13)`, `wheel`, `lint`, `release-note`, and
-`review` to pass and merge commits to be the only merge method. The `review`
+`review` to pass and merge commits to be the only merge method. It also
+requires a PR's branch to be up to date with `main` before it merges
+(`strict_required_status_checks_policy`), so each PR's `review` run uses
+`main`'s current rules. `docs/reference.md` gives the update steps. The `review`
 entry carries `"integration_id": 15368`, the GitHub Actions app, so a commit
 status someone posts by hand under that name doesn't satisfy it. A job named
 `review` that a PR adds to its own copy of a workflow reports under the same
@@ -610,14 +618,15 @@ matches the file:
 gh api -X POST repos/{owner}/{repo}/rulesets --input .github/rulesets/main.json
 gh api -X PATCH repos/{owner}/{repo} -F allow_squash_merge=false -F allow_rebase_merge=false
 gh api repos/{owner}/{repo}/rules/branches/main
+gh api repos/{owner}/{repo}/rules/branches/main --jq '.[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy'
 gh api repos/{owner}/{repo}/rulesets --jq '.[] | select(.name == "main") | .id'
 gh api repos/{owner}/{repo}/rulesets/<id> --jq '.bypass_actors'
 gh api repos/{owner}/{repo} --jq '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge}'
 ```
 
-The first two apply it. The last four read it back: the rules in force with their
-six checks and the `review` entry's `integration_id`, an empty bypass list, and
-merge commits as the only method. A later
+The first two apply it. The last five read it back: the rules in force with their
+six checks and the `review` entry's `integration_id`, `true` for the up-to-date
+setting, an empty bypass list, and merge commits as the only method. A later
 edit to the file is applied with `-X PUT repos/{owner}/{repo}/rulesets/<id>`.
 Renaming a CI job that the ruleset requires means editing the file and applying it
 again, since a required check that never reports blocks every merge.
