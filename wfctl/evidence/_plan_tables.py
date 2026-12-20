@@ -11,9 +11,16 @@ import re
 
 # The two dispositions that close an obligation with no result. Each needs its
 # whole form, so a bare or half-written one doesn't read as settled.
-_ACCEPTED = re.compile(r"accepted risk\s*\(\s*[^,]*[^,\s]\s*,\s*.*\S.*\)\.?")
-_WITHDRAWN = re.compile(r"withdrawn\s*\(.*\w.*\)\.?")
-_UNSETTLED = re.compile(r"\b(pending|awaiting|tbd|todo|unapproved|not yet)\b|<person>|<where>")
+# A character, or one pair of parentheses with its contents, so the closing
+# bracket that ends the cell is the one that opened it.
+_PART = r"(?:[^()]|\([^()]*\))"
+_ACCEPTED = re.compile(
+    rf"accepted risk\s*\(\s*[^,()]*[^,()\s]\s*,\s*(?:[^()\s]|\([^()]*\)){_PART}*\)\.?"
+)
+_WITHDRAWN = re.compile(rf"withdrawn\s*\((?={_PART}*?\w){_PART}*\)\.?")
+_UNSETTLED = re.compile(r"\b(pending|awaiting|tbd|todo(?!-)|unapproved|not yet)\b|<person>|<where>")
+# A link names a place, and its path can hold any of the words above.
+_LINK = re.compile(r"https?://[^\s()]+")
 
 
 def closes(disposition: str) -> bool:
@@ -25,7 +32,7 @@ def closes(disposition: str) -> bool:
     mentions it, since listing settled work costs less than dropping open work.
     """
     word = disposition.replace("*", "").strip().lower()
-    if _UNSETTLED.search(word):
+    if _UNSETTLED.search(_LINK.sub("", word)):
         return False
     return bool(_ACCEPTED.fullmatch(word) or _WITHDRAWN.fullmatch(word))
 

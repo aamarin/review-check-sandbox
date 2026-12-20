@@ -595,7 +595,7 @@ def test_a_complete_accepted_risk_covers_its_criterion(branch: Branch, dispositi
     """A repository named for a word such as "todo" read as a pending approval."""
     _, lines = check(branch, [*covering(2, 3, 4, 5, 6), row(7, "AC1", disposition)])
 
-    assert lines == ["✓ acceptance-coverage: 6 of 6 agreed criteria have an obligation"]
+    assert lines == ["✓ acceptance-coverage: 6 of 6 agreed criteria have an obligation in the test plan"]
 
 
 def test_a_bolded_withdrawn_gives_its_reason_without_the_word(branch: Branch) -> None:
