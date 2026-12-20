@@ -142,8 +142,7 @@ def test_the_core_says_what_can_t_be_deferred_and_what_material_means() -> None:
     _says(
         _CORE,
         "a material finding, an unverified material finding, and any security "
-        "finding can't be deferred, accepted as a risk, or covered by an agent "
-        "sign-off",
+        "finding can't be deferred or accepted as a risk",
         "a nonmaterial finding can be deferred with a follow-up issue",
         "breaks a requirement",
         "leaves a security weakness",
@@ -424,7 +423,7 @@ def test_every_copy_of_the_round_cap_stop_says_it_the_same_way(copy: str) -> Non
     sign-off (code run 003, c2 and c3). One phrase everywhere, so a copy can't
     drift weaker."""
     text = _prose(Path(__file__).resolve().parents[1] / copy)
-    expected = 2 if copy in ("README.md", "docs/architecture/agent-signs-off-at-round-cap.md") else 1
+    expected = 2 if copy == "docs/architecture/agent-signs-off-at-round-cap.md" else 1
     assert text.count(_ROUND_CAP_STOP) == expected
     assert "not fixed or checked" not in text
     assert "wasn't fixed or checked" not in text

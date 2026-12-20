@@ -187,7 +187,8 @@ def pre_opened(repo_root: Path, agent_dir: Path) -> None:
     `review`. This writes the result directly rather than running `wfctl
     pre-open`, since most fixtures have no trunk for the checks to diff
     against. Call it after the last commit, since a result at an older HEAD
-    reads stale.
+    reads stale. The same goes for the spec files the checks read, so write
+    those first.
 
     Fixtures leave scaffolding such as `.agents/` and `specs/` untracked, which
     a real repository gitignores, and a dirty tree reads stale. So this tells
@@ -195,7 +196,9 @@ def pre_opened(repo_root: Path, agent_dir: Path) -> None:
     """
     from wfctl import _verify
     from wfctl._contract import _ignore_untracked
+    from wfctl.core import resolve_branch
     from wfctl.evidence import CHECKS, write_result
+    from wfctl.evidence import spec_identity
 
     _ignore_untracked(repo_root, agent_dir)
     sha, dirty = _verify.code_identity(repo_root)
@@ -203,6 +206,7 @@ def pre_opened(repo_root: Path, agent_dir: Path) -> None:
     write_result(agent_dir, {
         "sha": sha, "dirty": dirty, "at": "2026-11-30T00:00:00Z",
         "checks": [name for name, _ in CHECKS], "problems": [],
+        "specs": spec_identity(repo_root, resolve_branch(repo_root)),
     })
 
 

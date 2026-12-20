@@ -244,3 +244,24 @@ def test_the_check_is_told_which_rules_run_and_the_default_branch() -> None:
     assert check["env"]["DEFAULT"] == "${{ github.event.repository.default_branch }}"
     assert '--rules-commit "$RULES"' in check["run"]
     assert '--default-branch "$DEFAULT"' in check["run"]
+
+
+def test_the_trusted_checkout_is_the_default_branch_whatever_the_prs_base() -> None:
+    """A stacked PR's run must fail on `main`'s rules, and a re-run must use the
+    rules `main` has then. Left to `GITHUB_SHA`, the checkout is the commit the
+    event recorded, which a re-run reuses, and GitHub's docs don't settle
+    whether a stacked PR's event records `main` or the parent (#1318)."""
+    assert checkout("trusted")["with"]["ref"] == "${{ github.event.repository.default_branch }}"
+
+
+def test_the_import_check_runs_when_the_review_check_fails() -> None:
+    """A stacked PR always fails the review check, and a failed step skips the
+    steps after it, so the import check would never report on a stack. It runs
+    once the review step has run, whatever that step's result (#1318)."""
+    (check,) = [s for s in steps() if "check reviews" in s.get("run", "")]
+
+    assert check["id"] == "reviews"
+    assert import_step()["if"] == (
+        "${{ !cancelled() && (steps.reviews.outcome == 'success' "
+        "|| steps.reviews.outcome == 'failure') }}"
+    )

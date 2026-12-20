@@ -534,9 +534,13 @@ def _next_authorization(deliveries: Sequence[Delivery]) -> int:
 def _note(repo_root: Path, issue: Issue, delivery: Delivery) -> None:
     """Write the authorization just given to `delivery` on HEAD's note.
 
-    It runs before the rounds are saved. GitHub reads the notes alone, so rounds
-    added without one would leave it counting an agent's sign-off the user just
-    reopened.
+    It writes the local note before the rounds are saved, so this clone's notes
+    never miss an authorization the state folder holds. Origin gets the note
+    only once it's sent, and a failed send leaves the authorization in effect
+    here until `wfctl store reviews` sends it. No wfctl check reads these lines
+    since the agent's sign-off was removed. They keep each issue's delivery
+    history on origin for a later check that counts rounds
+    (`delivery-rounds-limit-agent-sign-off`).
     """
     from wfctl import _review, _review_notes
 

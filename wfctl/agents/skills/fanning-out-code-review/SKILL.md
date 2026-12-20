@@ -145,34 +145,35 @@ branch's older reviews. Before the user signs off, read each group's latest
 reports on every branch for the issue, including merged and deleted ones, as
 `opening-a-change` Step 1 says.
 
-Under auto-approve, the refusal's second line says so, and the cap ends the
-review instead. In every round before that, don't defer a blocker, a security
-finding, or a material finding: fix it on this branch. If the fix doesn't
-belong on this branch, stop and ask the user, who decides whether to fix it
-first in a separate worktree. If the refusal's second line names `wfctl review
-start <group>`, run that group's next round and file nothing yet, even when
-its last round had a blocker, since that round reviews your fix. If the line
-asks the user to sign off, stop and ask. Once the line names `wfctl review
-agent-sign-off`, read each group's last round. If a group's last round has a
-blocker, or a group reported a blocker or a security finding you didn't fix in
-any round since the user's last sign-off, stop and ask the user, without
-filing anything. Do the same for a material finding that wasn't fixed or
-couldn't be checked in any round since the user's last sign-off. An issue on a
-public tracker can describe an exploit before its fix ships, and a PR signed
-off over a blocker is one the user shouldn't merge. Each round reviews only
-the commits since the round before, so a finding you deferred in an early
-round doesn't show up in the last one. Stop and ask the same way, whatever its
-priority, for a question in the test plan only a person answers, or a finding
-that the change departs from the testing policy, as `opening-a-change` Step 1
-lists them. Filing an issue doesn't answer one. Otherwise file an issue for
-each nonmaterial finding you didn't fix, through the `writing-an-issue` skill
+Under auto-approve, the cap still stops the run for the user. In every round
+before the cap, don't defer a blocker, a security finding, or a material
+finding: fix it on this branch. If the fix doesn't belong on this branch, stop
+and ask the user, who decides whether to fix it first in a separate worktree.
+If the refusal's second line names `wfctl review start <group>`, run that
+group's next round and file nothing yet, even when its last round had a
+blocker, since that round reviews your fix. Otherwise the refusal gives the
+choices an attended run sees: more review (`wfctl review authorize rounds`),
+a new delivery (`wfctl review authorize delivery`), or accepting the commits
+unreviewed (`wfctl review sign-off`). A branch with no delivery gets only the
+sign-off. Stop and ask the user to choose with `wfctl ask --from <file>`,
+which holds the run until they reply, as `opening-a-change` Step 1 says. Keep
+the file to one sentence of at most 200 characters, and put the choices and the
+lists in your message. The message names a blocker or a security
+finding you didn't fix in any round since the user's last sign-off, a
+material finding that wasn't fixed or couldn't be checked in any round since
+the user's last sign-off, a question in the test plan only a person answers,
+and a finding that the change departs from the testing policy, as
+`opening-a-change` Step 1 lists them. Ask about these without
+filing anything, since an issue on a public tracker can describe an exploit
+before its fix ships. The message also lists each nonmaterial finding you
+didn't fix.
+File those only once the user signs off, through the `writing-an-issue` skill
 as agent-initiated, and link each issue in its finding's row of the
-disposition table. A security finding stops the run before anything is filed,
-so this path never passes `--security`. If `writing-an-issue` judges a finding
-from any group to be a security finding, it hands the finding back unfiled.
-Stop and ask the user, the same as for a security group's finding. A finding
-you rejected isn't filed. Then run `wfctl review agent-sign-off --head <sha>`
-with the branch's head commit, as `opening-a-change` Step 1 says.
+disposition table. Added rounds or a new delivery may fix them first. A
+finding you rejected isn't filed. This path never passes `--security`. If
+`writing-an-issue` judges a finding from any group to be a security finding,
+it hands the finding back unfiled. Stop and ask the user, the same as for a
+security group's finding.
 
 A line with `✗ unavailable` names a reviewer whose model's command isn't on
 `PATH`, or whose model has no command in the trunk's `wfctl.json`. wfctl leaves

@@ -968,7 +968,10 @@ def ask_cmd(
             f"[red]✗ the question is {len(asked)} characters, and status shows at most "
             f"{QUESTION_MAX}[/red]"
         )
-        console.print("  Nothing was recorded. Keep the question, and put its options in your reply.")
+        console.print(
+            "  Nothing was recorded. Keep the question, and put everything else you meant "
+            "to tell them in your reply."
+        )
         raise typer.Exit(1)
     if not auto_approve(agent_dir, _branch_id(repo_root, branch)):
         console.print("auto-approve is off, so nothing was recorded. Ask the user in your reply.")
@@ -10153,12 +10156,10 @@ def review_sign_off_cmd(
     rounds, authorization, earlier = _ended_by_sign_off(repo_root, branch, agent_dir)
     if not prompted:
         _typed_head_or_exit(head)
-    # Under the lock the agent's sign-off takes for its last reads and its
-    # write, so this one lands before those reads or after that write, never
-    # between them. The prompt stays outside, since a person can take minutes.
-    # The branch's ID is saved under it too, for the reason `_set_auto_approve`
-    # gives. A sign-off still goes through without one, so a release never waits
-    # on git's settings.
+    # Under the mode lock, since the branch's ID is saved here too, for the
+    # reason `_set_auto_approve` gives. The prompt stays outside, since a person
+    # can take minutes. A sign-off still goes through without an ID, so a release
+    # never waits on git's settings.
     no_id = no_event = None
     try:
         with holding_mode(agent_dir):
@@ -10402,8 +10403,7 @@ def _ended_by_sign_off(
             authorization = max(d.last_authorization for d in deliveries)
     except DeliveryError as e:
         _say(
-            f"⚠ {e}, so this sign-off couldn't end any added rounds, and the agent can't "
-            "sign off at the cap until a later sign-off"
+            f"⚠ {e}, so this sign-off couldn't end any added rounds"
         )
         _say(f"  {e.remedy}. {later}")
     try:
@@ -10423,290 +10423,6 @@ def _say_review_error(error: Exception) -> None:
         _say(f"  {remedy}")
 
 
-@review_app.command("agent-sign-off")
-def review_agent_sign_off_cmd(
-    named_head: str = typer.Option(
-        ..., "--head", help="The sha of the branch's tip, the commit the sign-off covers.",
-    ),
-) -> None:
-    """Sign off on the branch's tip as auto-approve, once the round cap ends
-    the review.
-
-    It runs only while auto-approve is on with a grant behind it, and only
-    when every group that owes commits has used `review.rounds` rounds since
-    the user's last sign-off, each group's last run completed, and no group's
-    last completed run reports a blocker or, in a security group, any finding.
-    Otherwise the user signs off with `wfctl review sign-off`.
-
-    The sign-off covers the tip for the guard and for CI, which counts it only
-    after recounting the rounds from the review notes. It gives no group more
-    rounds, and a second one waits for the user's sign-off
-    (`agent-signs-off-at-round-cap`).
-    """
-    from wfctl import _review, _review_notes
-    from wfctl.evidence import (
-        auto_approve,
-        holding_mode,
-        issue_of,
-        newest_is_grant,
-        review_folders,
-        revoked,
-    )
-
-    _refuse_unprotected("wfctl review agent-sign-off")
-    repo_root = _get_repo_root_or_exit()
-    branch = resolve_branch(repo_root)
-    agent_dir = resolve_agent_dir(repo_root, branch)
-    try:
-        head = _review.head_commit(repo_root)
-    except _review.ReviewError as e:
-        _say(f"✗ {e}")
-        raise typer.Exit(1)
-    short = head[:7]
-    stop = f"  The run stops here. Ask the user to sign off with wfctl review sign-off --head {short}."
-
-    def refuse(*lines: str) -> NoReturn:
-        for line in lines:
-            _say(line)
-        raise typer.Exit(1)
-
-    own_id = _branch_id(repo_root, branch)
-    if not auto_approve(agent_dir, own_id):
-        reason = revoked(agent_dir)
-        why = f"wfctl turned it off: {reason}" if reason else "it's off"
-        refuse(f"✗ wfctl review agent-sign-off runs only while auto-approve is on, and {why}.", stop)
-    if not newest_is_grant(agent_dir, own_id):
-        refuse(
-            "✗ wfctl review agent-sign-off found auto-approve on with no grant behind it "
-            "in the event log.",
-            "  The run stops here. Ask the user to run wfctl auto-approve on, or to sign "
-            f"off with wfctl review sign-off --head {short}.",
-        )
-    named = named_head.strip().lower()
-    if not head.startswith(named) or len(named) < 7:
-        refuse(
-            f"✗ --head {named} isn't the tip, which is {short}. Nothing written.",
-            f"  Run it again with --head {short}.",
-        )
-    groups, _ = _required_groups_or_exit(repo_root, branch, head)
-    again = f"wfctl review agent-sign-off --head {short}"
-    issue = issue_of(repo_root, branch)
-    rounds_dir = resolve_round_dir(repo_root, branch, create=False)
-
-    def read_ledger() -> _RoundLedger:
-        return _review.round_ledger(repo_root, branch, agent_dir, rounds_dir, issue)
-
-    def note_lines(counted: _RoundLedger) -> tuple[str, ...]:
-        # The sign-off's own line goes last, since CI counts it only beside the
-        # lines that say how many rounds it needed.
-        return (*counted.agent_lines(issue), _review_notes.AGENT_SIGN_OFF_LINE)
-    try:
-        person = _review.signed_off(agent_dir)
-        if _review.agent_sign_off_unreadable(agent_dir):
-            refuse(
-                f"✗ wfctl can't read {_review.agent_sign_off_path(agent_dir)}, so it can't "
-                "tell whether auto-approve already signed off since the user's last sign-off.",
-                "  A person's sign-off doesn't rewrite the file, so this refusal stays until "
-                "the user deletes it.",
-                stop,
-            )
-        earlier = _review.agent_signed_off(agent_dir)
-        if earlier is not None and earlier.sha == head and earlier.after == person:
-            # The state file is written before the note, so a failed note write
-            # is repaired by running the command again (research R3b).
-            added = _record_review_lines(repo_root, head, note_lines(read_ledger()), again)
-            if added is None:
-                raise typer.Exit(1)
-            if not added:
-                _say(f"auto-approve already signed off through {short}")
-                return
-            _say(f"✓ recorded auto-approve's sign-off through {short} as a review note")
-            _send_review_notes(repo_root, agent_dir, branch)
-            return
-        cap = _review.trunk_rounds(repo_root, branch=branch).cap
-        if cap < 1:
-            refuse("✗ review.rounds is 0, so every change needs the user's sign-off.", stop)
-        last, signed, first_signed = _review.coverage_from_state(agent_dir, groups, agent=False)
-        owing = _review.unreviewed(
-            repo_root, groups, head, last, signed, first_signed, branch=branch,
-        )
-        if not owing:
-            _say("nothing unreviewed; no sign-off needed")
-            return
-        if earlier is not None and earlier.after == person:
-            refuse(
-                f"✗ auto-approve already signed off at {earlier.sha[:7]} since the user's "
-                "last sign-off.",
-                stop,
-            )
-        for g in groups:
-            if g.first and g.name in owing:
-                refuse(
-                    f"✗ {g.name} hasn't reviewed this branch, and the trunk runs it first.",
-                    f"  Run wfctl review start {g.name}, then ask again.",
-                )
-        folders = review_folders(repo_root, branch, agent_dir)
-        # Before the rounds left, since a group capped by old rounds keeps the
-        # sign-off refused whatever another group's next round finds.
-        for g in groups:
-            if g.name in owing and _review.old_rounds_reach_cap(agent_dir, g.name, own_id, cap):
-                refuse(
-                    f"✗ {g.name} reached the cap on rounds from an older wfctl, which name "
-                    "no branch.",
-                    stop,
-                )
-        ledger = read_ledger()
-        if names := ledger.unaccepted_names():
-            refuse(
-                f"✗ this branch ran reviews as {' and '.join(names)}, so a person has to sign off",
-                stop,
-            )
-        for g in groups:
-            if g.name not in owing:
-                continue
-            stands = ledger.standing(g.name, cap)
-            if stands.used < stands.limit:
-                start = ledger.since(g.name)
-                if start:
-                    since = f" since the sign-off at {start[:7]}"
-                elif issue and ledger.delivery:
-                    since = f" in delivery {ledger.delivery.number} of {issue.name}"
-                else:
-                    since = " on this branch"
-                refuse(
-                    f"✗ {g.name} has run {stands.used} of {stands.limit} rounds{since}.",
-                    f"  Run wfctl review start {g.name} for its next round, then ask again.",
-                )
-        for g in groups:
-            if g.name not in owing:
-                continue
-            stands = ledger.standing(g.name, cap)
-            if said := ledger.ran_elsewhere(g.name, stands):
-                refuse(f"✗ {said}, so a person has to sign off", stop)
-            place = ledger.place(repo_root, issue, g.name, stands, head)
-            if place is not None and not place.agent_can_read:
-                refuse(f"✗ {place.line(g.name)}, so a person has to sign off", stop)
-        for g in groups:
-            latest = _review.latest_run(folders, g.name)
-            if g.name in owing and latest is not None and not latest.record.get("completed_at"):
-                refuse(f"✗ {g.name} run {latest.number:03d} hasn't completed.", stop)
-        for g in groups:
-            found = _review.last_run_blocker(folders, g, own_id, rounds_dir)
-            if found is not None:
-                said = "reports a blocker:" if found.counted else "has"
-                refuse(
-                    f"✗ {g.name} run {found.run:03d}: {found.reviewer} {said} "
-                    f"{found.line.strip()}",
-                    stop,
-                )
-        recount = _review_notes.agent_sign_off_counts(
-            repo_root, head, groups, cap, branch=branch, adding=ledger.agent_lines(issue),
-        )
-    except _review.ReviewError as e:
-        _say_review_error(e)
-        raise typer.Exit(1)
-    ci = "so the review check on GitHub wouldn't count this sign-off."
-    if recount.first_owed is not None:
-        refuse(f"✗ The review notes show {recount.first_owed} never reviewed this branch, {ci}", stop)
-    if recount.repeat is not None:
-        refuse(
-            f"✗ The review notes show auto-approve already signed off at {recount.repeat[:7]} "
-            f"since the user's last sign-off, {ci}",
-            stop,
-        )
-    if recount.no_issue:
-        refuse(
-            "✗ The review notes on this branch name an issue's delivery, and this sign-off "
-            f"would name none, {ci}",
-            stop,
-        )
-    if recount.shortfall is not None:
-        name, noted, start = recount.shortfall
-        window = f"since {start[:7]}" if start else "on this branch"
-        refuse(
-            f"✗ The review notes show {name} reviewed on {noted} of {recount.limit} commits {window}, {ci}",
-            stop,
-        )
-    # The grant is read again under the lock `auto-approve off` takes, so a
-    # user who turns the mode off while the checks above run isn't overruled
-    # by a write that lands after. The person's sign-off and the earlier agent
-    # sign-off are read again under it too, and both of their writers take
-    # it, so neither can land between these reads and the write. A commit
-    # takes no lock, so the tip read only narrows that window: a commit made
-    # after it isn't covered, since the sign-off names `head`.
-    #
-    # The round lock is inside it, since `review authorize` takes that one to
-    # add rounds. Every command that takes both takes them in this order.
-    with holding_mode(agent_dir), _review.round_lock(agent_dir, rounds_dir, issue):
-        own_id = _branch_id(repo_root, branch)
-        if not (auto_approve(agent_dir, own_id) and newest_is_grant(agent_dir, own_id)):
-            refuse(
-                "✗ auto-approve was turned off while wfctl review agent-sign-off ran. "
-                "Nothing written.",
-                stop,
-            )
-        try:
-            moved = _review.head_commit(repo_root) != head
-            person_now = _review.signed_off(agent_dir)
-        except _review.ReviewError as e:
-            refuse(f"✗ {e}. Nothing written.", stop)
-        if person_now != person:
-            refuse(
-                "✗ The user signed off while wfctl review agent-sign-off ran. Nothing written.",
-                stop,
-            )
-        if moved:
-            refuse(
-                f"✗ The branch tip moved off {short} while wfctl review agent-sign-off ran. "
-                "Nothing written.",
-                stop,
-            )
-        if _review.agent_sign_off_unreadable(agent_dir):
-            refuse(
-                f"✗ wfctl can't read {_review.agent_sign_off_path(agent_dir)}. Nothing written.",
-                stop,
-            )
-        current = _review.agent_signed_off(agent_dir)
-        if current is not None and current.after == person and current.sha != head:
-            refuse(
-                f"✗ auto-approve already signed off at {current.sha[:7]} since the user's "
-                "last sign-off, from another run. Nothing written.",
-                stop,
-            )
-        checked = ledger.deliveries
-        try:
-            ledger = read_ledger()
-        except _review.ReviewError as e:
-            _say_review_error(e)
-            raise typer.Exit(1)
-        for name in owing:
-            stands = ledger.standing(name, cap)
-            if stands.used < stands.limit:
-                refuse(
-                    f"✗ {name} has run {stands.used} of {stands.limit} rounds, since the user "
-                    "added some while wfctl review agent-sign-off ran. Nothing written.",
-                    f"  Run wfctl review start {name} for its next round, then ask again.",
-                )
-        # A group can be back at its limit because another branch ran the added
-        # round, and the checks above never read that round's reports. With no
-        # record, both reads make up delivery 1, so their times differ.
-        if issue and issue.record.exists() and ledger.deliveries != checked:
-            refuse(
-                "✗ The user authorized more review while wfctl review agent-sign-off ran. "
-                "Nothing written.",
-                stop,
-            )
-        _review.agent_sign_off(agent_dir, head, person, branch=branch)
-    _say(f"✓ signed off through {short} as auto-approve")
-    _say(
-        f"  Name this sign-off and {short} in the PR body, with the issues filed "
-        "for unfixed nonmaterial findings."
-    )
-    if _record_review_lines(repo_root, head, note_lines(ledger), again) is None:
-        raise typer.Exit(1)
-    _send_review_notes(repo_root, agent_dir, branch)
-
-
 def _ask_at_cap(repo_root: Path, branch: str, place: _CapPlace | None) -> str:
     """The lines that ask the user what to do at the cap, the same ones `wfctl
     status` prints."""
@@ -10723,65 +10439,28 @@ def _cap_line_under_auto_approve(
 ) -> str:
     """The lines under the cap refusal for any group but the first.
 
-    Under auto-approve the cap ends the review, and the agent's own command
-    checks the rest (`agent-signs-off-at-round-cap`). A group that owes commits
-    and has rounds left runs first, whatever its last round said, since its
-    next round can clear a blocker or an open run of its own. It runs only
-    while `agent_sign_off_open` holds, since no round can add a grant or undo
-    an earlier agent sign-off, and the line asks the user otherwise. Once
-    every such group is capped, the line names the agent's sign-off only when
-    `agent_may_sign` says it can succeed, notes recount included, since the
-    skills file issues on that line before they sign off. When the user has to
-    decide instead, it prints `_ask_at_cap`. It reads the coverage
+    Under auto-approve, a group that owes commits and has rounds left runs
+    first, whatever its last round said, since its next round can clear a
+    blocker or an open run of its own. It runs only while `rounds_left_first`
+    holds, since no round of it changes what a capped group found or where its
+    rounds ran. Every other case asks the maintainer with `_ask_at_cap`, the
+    message an attended run sees, since only a person accepts unreviewed
+    commits (`maintainer-signs-unreviewed-commits`). It reads the coverage
     status reads, so the two can't disagree.
     """
-    from wfctl import _review
+    from wfctl import _evidence, _review
     from wfctl.evidence import auto_approve
 
     if cap < 1 or not auto_approve(agent_dir, _branch_id(repo_root, branch)):
         return _ask_at_cap(repo_root, branch, place)
-    # A person's sign-off doesn't rewrite the file, and the agent never runs
-    # its own command once this line asks, so this is where the user hears of it.
-    if _review.agent_sign_off_unreadable(agent_dir):
-        return (
-            f"{_ask_at_cap(repo_root, branch, place)}\n"
-            f"  wfctl can't read {_review.agent_sign_off_path(agent_dir)}, "
-            "and a person's sign-off doesn't rewrite it, so the agent can't sign off at "
-            "the cap until the user deletes it."
-        )
-    # The coverage check judges this commit, so the line names the commit it
-    # judged. The read after it asks the user when a commit landed meanwhile,
-    # since the agent's command would refuse a `--head` that isn't the tip.
-    try:
-        head = _review.head_commit(repo_root)
-    except _review.ReviewError:
-        return _ask_at_cap(repo_root, branch, place)
-    coverage = _review.pending_at_head(repo_root, branch, head=head, for_status=True)
-    if coverage.error is not None:
-        return _ask_at_cap(repo_root, branch, place)
+    coverage = _review.pending_at_head(repo_root, branch, for_status=True)
     left = [g for g in coverage.pending if g not in coverage.capped]
-    if left and coverage.agent_sign_off_open:
+    if coverage.error is None and left and coverage.rounds_left_first:
         return (
             f"  Auto-approve is on: run wfctl review start {left[0]} for its next round "
-            "first, and file nothing yet. The agent signs off once every group that owes "
-            "commits has used its rounds."
+            "first, and file nothing yet."
         )
-    if not coverage.agent_may_sign:
-        return _ask_at_cap(repo_root, branch, place)
-    try:
-        if _review.head_commit(repo_root) != head:
-            return _ask_at_cap(repo_root, branch, place)
-    except _review.ReviewError:
-        return _ask_at_cap(repo_root, branch, place)
-    return (
-        "  Auto-approve is on: on a blocker, any security finding, a material finding "
-        "that wasn't fixed or couldn't be checked in any round since the user's last "
-        "sign-off, an open "
-        "test-plan question, or a testing policy departure opening-a-change Step 1 "
-        "lists, ask the user and file nothing. Otherwise file the nonmaterial findings "
-        "you didn't fix, then run "
-        f"wfctl review agent-sign-off --head {head[:7]}."
-    )
+    return _evidence.ask_at_cap(place, coverage)
 
 
 def _unlisted_or_exit(
@@ -10876,7 +10555,7 @@ def _sign_off_first_group(
     )
     try:
         head = head or _review.head_commit(repo_root)
-        last, local_sign_off, first_signed = _review.coverage_from_state(agent_dir, [first], agent=False)
+        last, local_sign_off, first_signed = _review.coverage_from_state(agent_dir, [first])
         owed = _review.unreviewed(
             repo_root, [first], head, last, local_sign_off, first_signed, branch=branch,
         ).get(first.name, ())
@@ -10897,7 +10576,7 @@ def _sign_off_first_group(
         # first-group sign-off saved here counts as well, since a person
         # approved it and only its note is missing.
         n_last, n_signed, n_first = _review_notes.coverage_from_notes(
-            repo_root, head, [first], branch=branch, agent=False,
+            repo_root, head, [first], branch=branch,
         )
         if not _review.reviewed_on_branch(
             repo_root, head, first.name, n_last, n_signed, (*n_first, *first_signed), None,
@@ -11226,12 +10905,14 @@ def scope_check_cmd() -> None:
     change. It exits 1 on a change nobody has settled, and 2 when there's
     nothing to compare, nothing is saved, or the answer is unknown.
     """
-    from wfctl.evidence import checked_scope, scope_exit_code, scope_lines
+    from wfctl.evidence import checked_scope, coverage_report, scope_exit_code, scope_lines
 
     # Not `_resolve_context`, which creates the branch's state folder.
     repo_root = _get_repo_root_or_exit()
-    found = checked_scope(repo_root, resolve_branch(repo_root))
+    branch = resolve_branch(repo_root)
+    found = checked_scope(repo_root, branch)
     _print_plain(scope_lines(found))
+    _print_plain(coverage_report(repo_root, branch))
     raise typer.Exit(scope_exit_code(found))
 
 
@@ -11855,6 +11536,9 @@ def check_reviews_cmd(
     if (rules_commit is None) != (default_branch is None):
         fail("--rules-commit and --default-branch go together")
     judged_by = None
+    # The CI gate alone refuses a stacked PR. Without the CI options, a stacked
+    # branch is checked against its parent, so a stack can be reviewed.
+    stacked = default_branch is not None and base is not None and base != default_branch
 
     try:
         # CI checks out the PR's head, which leaves no branch checked out, so
@@ -11868,14 +11552,17 @@ def check_reviews_cmd(
             newer, rules = _review.newer_than_rules(
                 repo_root, head, rules_commit, default_branch,
             )
-            if newer is not None:
-                fail(
-                    f"this PR contains {default_branch} {newer[:7]}, but the review "
-                    f"rules come from {default_branch} {rules[:7]}, which doesn't include "
-                    "it. Update the branch or push a commit to run the check again, "
-                    "since a re-run uses the same rules."
-                )
-            judged_by = f"  Judged by the review rules at {default_branch} {rules[:7]}."
+            # The values are read before the base is checked, so a bad one
+            # fails with its own cause on a stacked PR too.
+            if not stacked:
+                if newer is not None:
+                    fail(
+                        f"this PR contains {default_branch} {newer[:7]}, but the review "
+                        f"rules come from {default_branch} {rules[:7]}, which doesn't "
+                        "include it. Update the branch to run the check again under "
+                        "the current rules."
+                    )
+                judged_by = f"  Judged by the review rules at {default_branch} {rules[:7]}."
         refs = _review.trunk_refs(repo_root, branch=branch, trunk=base)
         groups, problems = _review_config.required_at(repo_root, head, refs[0])
         if problems:
@@ -11894,36 +11581,37 @@ def check_reviews_cmd(
                 owed.setdefault(sha, []).append(group.name)
         order = _review.branch_commits(repo_root, head, refs)[::-1]
         subjects = _review.subjects(repo_root, list(owed))
-        # Named only when the agent's line is what covers the commits, since a
-        # person can sign off on the same commit after CI refuses the agent's.
-        by_agent = _review_notes.counted_agent_sign_offs(
-            repo_root, head, groups, branch=branch, trunk=base,
-        ) if not owed and _review.unreviewed(
-            repo_root, groups, head,
-            *_review_notes.coverage_from_notes(
-                repo_root, head, groups, branch=branch, trunk=base, agent=False,
-            ),
-            branch=branch, trunk=base,
-        ) else ()
     except _review.ReviewError as e:
         fail(str(e))
 
+    # A re-run keeps its event's base, so a stacked PR's run under this wfctl
+    # never passes, and a pass recorded while it targeted its parent can't
+    # stand after a retarget. A base change fires `edited`, which starts a run
+    # on the new base.
+    if stacked:
+        _say(
+            f"✗ This PR targets {base}, so its review check fails until it targets "
+            f"{default_branch}."
+        )
+        _say(
+            f"  Once {base} merges, change this PR's base to {default_branch}, which "
+            f"runs the check again. GitHub changes it for you only when {base}'s "
+            "branch is deleted after the merge. A re-run of this check fails the "
+            "same way, since it keeps the old base."
+        )
     if not owed:
+        if stacked:
+            _say("  So far, every commit on this PR has been reviewed.")
+            raise typer.Exit(1)
         _say("✓ Every commit on this PR has been reviewed.")
-        # A reviewer reading the check sees that no person signed off on
-        # these commits, and finds the reason in the PR body.
-        if by_agent:
-            _say(
-                f"  Commits through {by_agent[-1][:7]} are covered by auto-approve's "
-                "sign-off, not a person's."
-            )
         if judged_by:
             _say(judged_by)
         return
     position = {sha: i for i, sha in enumerate(order)}
     commits = sorted(owed, key=lambda sha: position.get(sha, len(position)))
     n = len(commits)
-    _say(f"✗ {n} commit{' hasn' if n == 1 else 's haven'}'t been reviewed:")
+    owes = f"{n} commit{' hasn' if n == 1 else 's haven'}'t been reviewed:"
+    _say(f"  So far, {owes}" if stacked else f"✗ {owes}")
     width = max(len(subjects.get(sha, "")) for sha in commits)
     for sha in commits:
         subject = subjects.get(sha, "")
@@ -12020,7 +11708,13 @@ def _pre_open_findings(body: str) -> list[str]:
     ones.
     """
     from wfctl import _verify
-    from wfctl.evidence import CHECKS, assess, auto_approve, load_result
+    from wfctl.evidence import (
+        CHECKS,
+        assess,
+        auto_approve,
+        load_result,
+        mark_moved_specs,
+    )
 
     try:
         repo_root = get_repo_root()
@@ -12036,7 +11730,7 @@ def _pre_open_findings(body: str) -> list[str]:
         return []
     branch = resolve_branch(repo_root)
     agent_dir = resolve_agent_dir(repo_root, branch, create=False)
-    result = load_result(agent_dir)
+    result = mark_moved_specs(load_result(agent_dir), repo_root, branch)
     shipped = tuple(name for name, _ in CHECKS)
     granted = auto_approve(agent_dir, _branch_id(repo_root, branch))
     state, reason, display = assess(result, sha, dirty, shipped, granted)
@@ -12176,47 +11870,6 @@ def _exception_findings(body: str) -> list[str]:
                 f"the agreed scope's {outcome} reason isn't in the body: \"{flat(reason)}\""
             )
     return found
-
-
-def _agent_sign_off_findings(body: str) -> list[str]:
-    """A finding when the agent signed off on a commit of this branch and
-    `body` doesn't name that sign-off with the commit's sha.
-
-    The reviewer reads the body first, and nobody approved the agent's
-    sign-off in the session (`agent-signs-off-at-round-cap`). The sha, short
-    or full and standing alone, has to share a line with "sign-off" in any of
-    its forms, such as "signoff", "signed off", or "signs off", so a sha
-    mentioned for another reason, such as an auto-approve regression it
-    caused, doesn't pass. A sign-off on a commit the branch no longer has,
-    such as after a rebase, covers nothing, so it needs no line.
-    """
-    from wfctl import _review
-
-    try:
-        repo_root = get_repo_root()
-        branch = resolve_branch(repo_root)
-    except SystemExit:
-        return []
-    signed = _review.agent_signed_off(resolve_agent_dir(repo_root, branch, create=False))
-    if signed is None:
-        return []
-    on_branch = _review.git(
-        repo_root, "merge-base", "--is-ancestor", signed.sha, "HEAD",
-        timeout=None, answers=(0, 1, 128),
-    ).returncode == 0
-    short = signed.sha[:7]
-    named = re.compile(rf"(?<![0-9a-fA-F]){short}")
-    attributed = re.compile(
-        r"(?<![A-Za-z])sign(?:ed|s|ing)?[- ]?off(?![A-Za-z])", re.IGNORECASE,
-    )
-    if not on_branch or any(
-        named.search(line) and attributed.search(line) for line in body.splitlines()
-    ):
-        return []
-    return [
-        f"agent sign-off: the body doesn't name auto-approve's sign-off at {short}. "
-        "Add a line naming it and the issues filed."
-    ]
 
 
 def _agent_accept_findings(body: str) -> list[str]:
@@ -12372,8 +12025,7 @@ def check_body_cmd(
     in the body, since the reviewer can't see either (`_exception_findings`).
     A fourth names each record the agent accepted on the branch, so the
     reviewer knows which decisions nobody approved in the session
-    (`_agent_accept_findings`). A fifth asks for the commit auto-approve signed
-    off on, for the same reason (`_agent_sign_off_findings`). Each of these
+    (`_agent_accept_findings`). Each of these
     disclosures, and each listed section, counts only in the text a reader sees
     without expanding anything, outside HTML comments and `<details>` blocks
     (`_sections.visible`).
@@ -12414,7 +12066,6 @@ def check_body_cmd(
         + _section_findings(shown)
         + _exception_findings(shown)
         + _agent_accept_findings(shown)
-        + _agent_sign_off_findings(shown)
         + _verification_finding()
         + _pre_open_findings(shown)
     )

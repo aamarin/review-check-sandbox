@@ -2877,10 +2877,13 @@ def _judge(target: Target, session: _Session) -> str | None:
             f"  Run wfctl review start {first}, or if {first} can't run, ask the user to "
             f"sign off on {first} alone: {_review.first_sign_off_command(first)}"
         )
+        lines.append(f"  That sign-off accepts the commits above without {first}'s review.")
         return "\n".join(lines)
     lines += [
         "  Run the review groups (wfctl review start <group>), or ask the user to sign off",
         "  and run `wfctl review sign-off` once they say to.",
+        "  A sign-off accepts every commit above without the reviews listed beside it.",
+        "  At the round cap, wfctl review start <group> says what you can do instead.",
     ]
     if first in pending:
         lines.append(f"  {_review.first_sign_off_hint(first)}")

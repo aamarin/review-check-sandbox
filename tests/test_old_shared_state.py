@@ -204,7 +204,6 @@ def test_no_command_changes_the_old_files(old_folder: types.SimpleNamespace) -> 
             (["start"], None), (["status"], None), (["doctor"], None),
             (["auto-approve", "on"], None), (["review", "start", "code"], None),
             (["review", "check", "code"], None),
-            (["review", "agent-sign-off", "--head", shared.head[:7]], None),
             (["review", "sign-off"], sign), (["auto-approve", "off"], None),
             (["verify"], None), (["measure"], None), (["timings"], None), (["end"], None),
             (["hook", "worktree-remove"], None),
@@ -214,7 +213,7 @@ def test_no_command_changes_the_old_files(old_folder: types.SimpleNamespace) -> 
             ran.append((args[0], result.exit_code))
             assert top_of(shared.folder) == before, (branch, args)
     # A command that refused everything would change nothing either.
-    assert [name for name, code in ran if code] == ["review", "review"] * 2, ran
+    assert [name for name, code in ran if code] == ["review"] * 2, ran
 
 
 OLD_NAMES = [

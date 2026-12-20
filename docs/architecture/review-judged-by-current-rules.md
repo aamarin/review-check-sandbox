@@ -10,10 +10,12 @@ governs: evidence-and-derivation, consumer-repo
 
 The `main` ruleset requires a PR's branch to be up to date with `main` before it
 merges, and the `review` job fails when the rules that judged a PR are older than
-the newest `main` commit the PR contains. Together they mean a passing `review`
-check on a mergeable PR was judged by `main` as it is at the moment of the merge.
-GitHub enforces the first half, the review job enforces the second, and no
-workflow or credential is added to re-check open PRs.
+the newest `main` commit the PR contains. The review job checks out `main` by name
+for the code it runs, and it fails a stacked PR until the PR targets `main`.
+Together they mean a passing `review` check on a mergeable PR was judged by
+`main` as it is at the moment of the merge. GitHub enforces the up-to-date rule,
+the review job enforces the rest, and no workflow or credential is added to
+re-check open PRs.
 
 ## Boundary
 
@@ -29,8 +31,10 @@ sequenceDiagram
     G--xM: refused, since H doesn't contain M2 (branch out of date)
     M->>B: Update branch, a merge of main M2 into the PR
     B->>R: synchronize event for the new head H2
-    R->>R: compare the rules commit with the newest main commit in H2
-    alt rules commit older than the newest main commit in H2
+    R->>R: check out main by name, then compare its commit with the newest main commit in H2
+    alt the PR's base isn't main (a stacked PR)
+        R--xG: review fails until the PR targets main, and a re-run keeps that base
+    else rules commit older than the newest main commit in H2
         R--xG: review fails, since the rules are obsolete
     else rules commit is main M2 or newer
         R->>G: review result under main's current rules
@@ -40,9 +44,11 @@ sequenceDiagram
 
 The refused merge is the step that fails. GitHub refuses it at the moment of the
 merge, so no pass recorded before `main` moved can satisfy the required check.
-The `alt` block is the fail-safe in the review job. It fails a run whose rules
-commit lags the `main` the PR contains, even when that rules commit is itself an
-ancestor of the PR's head.
+The first branch of the `alt` block fails every run on a stacked PR, so a pass
+can't be recorded while the PR targets its parent. The second branch is the
+fail-safe in the review job. It fails a run whose rules commit lags the `main`
+the PR contains, even when that rules commit is itself an ancestor of the PR's
+head.
 
 ## Context
 
@@ -85,6 +91,21 @@ H is still mergeable. The one link GitHub doesn't document is when it reads
 `GITHUB_SHA` for the event. The fail-safe closes that gap with a check the review
 job runs itself instead of a timing assumption.
 
+A stacked PR breaks that chain. On github.com, a `pull_request_target` run
+records `main`'s last commit as `GITHUB_SHA` whatever the PR's base, while GitHub
+Enterprise Server before 3.20 records the base branch's (*Events that trigger
+workflows*). Either way, a re-run keeps both `GITHUB_SHA` and the event's base.
+Previously, the check
+gave a stacked PR no freshness verdict and passed it once its reviews were in.
+If a person then changed the base to `main` by hand while `main` hadn't moved,
+the head was still up to date, and a re-run of the old run passed again under
+the parent's base. This means the PR could merge on a review judged against its
+parent. That's why the review job now names `main` for its checkout, and a run
+whose base isn't `main` fails. A re-run of that run keeps the parent as its base,
+so it fails the same way, even when the head is unchanged. Changing the base to
+`main` fires the `edited` event, which starts a new run under `main`'s current
+rules.
+
 ## Threat model
 
 ### Defends against
@@ -94,8 +115,8 @@ The control stops a PR from merging on a `review` pass judged by rules older tha
 habit, through an agent that pushes or re-runs a check, or through GitHub
 retargeting a stacked PR. The paths are a pass recorded before a rule change
 merged, a re-run of an old run, a run whose rules lag the `main` the PR contains,
-a stacked PR retargeted to `main`, and a second PR merging between a pass and its
-merge.
+a stacked PR retargeted to `main`, a stacked PR's pass re-run after its base
+changed by hand, and a second PR merging between a pass and its merge.
 
 The control doesn't stop a repository admin who turns the up-to-date rule off or
 edits the ruleset on GitHub, which threat T14 in `THREAT_MODEL.md` covers by the
@@ -112,27 +133,42 @@ rules, such as a sign-off added after a failing run, which #1250 covers.
 6. (E6) A merge commit made locally and pushed to `main`: `git push origin HEAD:main`
 7. (E7) A rules commit the PR's checkout doesn't have: `wfctl check reviews --rules-commit naming an unknown commit`
 8. (E8) A run cancelled by a newer run, or still running: `review cancelled by concurrency`
+9. (E12) A stacked PR judged while its base is its parent branch, with every commit reviewed: `base 1232-parent, every commit reviewed`
+10. (E13) A re-run of a stacked PR's run after its base changed to `main` by hand, with the head unchanged and `main` unmoved: `gh run rerun on a run whose event base is 1232-parent`
 
 ### Accepts
 
-9. (E9) A ruleset on GitHub with the up-to-date rule turned off or drifted from `main.json`: `PUT the ruleset with strict_required_status_checks_policy false`
-10. (E10) Two runs on one head under the same rules with different evidence, which GitHub resolves by a rule it doesn't document: `review fails before a sign-off note and passes after it`
-11. (D1) A run GitHub delays or never starts: `a synchronize event with no review run yet`
-12. (E11) A re-run on a mergeable head that uses a workflow file from before the fail-safe merged: `gh run rerun after the fail-safe lands, on a run whose GITHUB_SHA predates it`
+11. (E9) A ruleset on GitHub with the up-to-date rule turned off or drifted from `main.json`: `PUT the ruleset with strict_required_status_checks_policy false`
+12. (E10) Two runs on one head under the same rules with different evidence, which GitHub resolves by a rule it doesn't document: `review fails before a sign-off note and passes after it`
+13. (D1) A run GitHub delays or never starts: `a synchronize event with no review run yet`
+14. (E11) A re-run on a mergeable head that uses a workflow file from before the fail-safe merged: `gh run rerun after the fail-safe lands, on a run whose GITHUB_SHA predates it`
+15. (E14) A re-run of a stacked PR's run from before this rule merged, after its base changed to `main` by hand: `gh run rerun on a pre-rollout run whose event base is a parent branch`
+16. (E15) A stacked PR on a host that runs the base branch's copy of the workflow, where the parent's `review.yml` is older than this rule or edited: `GitHub Enterprise Server 3.19, base 1232-parent`
 
 E9 needs a repository admin, and the read-back commands in AGENTS.md show the
 live ruleset. E10 is the case #1250 covers, and both runs use `main`'s current
 rules. D1 leaves the required check pending, so the PR can't merge until a run
 completes. E11 needs GitHub to read `GITHUB_SHA` before the event that started
 the run, and the up-to-date rule still keeps the PR from merging on a pass
-recorded before `main` moved.
+recorded before `main` moved. E14 runs the workflow and wfctl from before this
+rule, so nothing in this change can fail it. The up-to-date rule stops it, as it
+stops E11. The merge that ships this rule adds a `main` commit that no head from
+before it contains, so a PR with a run from before the rollout can't merge until
+its branch is updated. The update gives the PR a new head, and the old run's
+pass stays on the old head. This holds only while the ruleset keeps the
+up-to-date rule, which is E9. E15 runs the parent's workflow and wfctl, so
+nothing on `main` can fail it, the same as a PR that adds its own job named
+`review`. This repository is on github.com, where the run uses `main`'s copy. On 2026-12-20, no open PR targeted a branch other
+than `main`, and the repository's only stacked PR, #417, merged on 2026-09-18.
 
 ### Must let through
 
-13. (L1) A PR updated by a clean merge of `main` after its reviews: `Update branch, then merge, with no new review round`
-14. (L2) A run whose rules commit is the newest `main` commit in the head: `rules at main M2, head contains M2`
-15. (L3) A run whose rules commit is newer than the `main` the head contains: `rules at main M2, head contains M1`
-16. (L4) A stacked PR judged while its base is its parent branch: `base 1232-parent, rules at main's newest commit`
+17. (L1) A PR updated by a clean merge of `main` after its reviews: `Update branch, then merge, with no new review round`
+18. (L2) A run whose rules commit is the newest `main` commit in the head: `rules at main M2, head contains M2`
+19. (L3) A run whose rules commit is newer than the `main` the head contains: `rules at main M2, head contains M1`
+20. (L4) A stacked branch checked without the CI options, against its parent: `wfctl check reviews --base 1232-parent`
+21. (L5) A stacked PR's other checks, the import check in the `review` job included: `test, lint, and wheel on a PR whose base is 1232-parent`
+22. (L6) A stacked PR checked again once its base is `main`: `base changed from 1232-parent to main, a new run on the same head`
 
 ## Direct baseline
 
@@ -201,8 +237,17 @@ because a check result doesn't record which commit's rules produced it.
 5. The ruleset change is applied by the maintainer, as every ruleset change is.
 6. This does nothing for #1250, where `main`'s rules stay the same and the user
    authorizes more review.
+7. A stacked PR's `review` check fails until its base is `main`. Its other checks
+   run as usual, and the failure lists the commits no review covers, so a stack
+   can still be developed and reviewed. The ruleset covers only `main`, so a
+   child still merges into its parent. After the parent merges, the author
+   changes the child's base to `main`, since GitHub does that only when the
+   parent's branch is deleted and this repository keeps merged branches. A run from before this rule can still
+   pass a stacked PR on a re-run, and the up-to-date rule is what keeps that
+   pass from reaching `main` (E14).
 
 ## Log
 
 - 2026-12-19  proposed    — #1318: a passing review check outlived a change to its rules on `main`
 - 2026-12-19  accepted    — approved at the permission prompt
+- 2026-12-20  amended     — #1318: a stacked PR fails until it targets `main`, and the review job checks out `main` by name

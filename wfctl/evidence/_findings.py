@@ -382,7 +382,7 @@ def _rewrites(old: str, new: str, shape: int) -> bool:
     can't change at all."""
     # A corrected report replaces the one the sign-off reads, so a line that
     # stopped the sign-off has to go on stopping it.
-    if any(_review.stops_sign_off(old, security) and not _review.stops_sign_off(new, security)
+    if any(_review.is_blocker_line(old, security) and not _review.is_blocker_line(new, security)
            for security in (False, True)):
         return False
     found = _SEVERITY_LINE.match(new)

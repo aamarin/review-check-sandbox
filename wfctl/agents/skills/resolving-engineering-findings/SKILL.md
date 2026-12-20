@@ -143,8 +143,8 @@ Seven limits apply to the table:
 ## 3. What you can't decide
 
 A material finding, an unverified material finding, and any security finding
-can't be deferred, accepted as a risk, or covered by an agent sign-off. Apply
-it, or ask the maintainer. An unverified finding is open, not rejected.
+can't be deferred or accepted as a risk. Apply it, or ask the maintainer. An
+unverified finding is open, not rejected.
 
 A limitation the maintainer accepted holds only while the conditions and
 assumptions behind it do. When new evidence invalidates one, reassess the

@@ -51,7 +51,7 @@ status` shows which are done):
 | decompose | `/speckit.decompose` | PR / issue breakdown |
 | implement | `/speckit.implement` | the code |
 | review | `/fanning-out-code-review` | a completed run from each review group covering the newest commit, or a person's sign-off ([details](#review-groups-review)) |
-| pre-open | `/pre-open` | a pre-open result that `wfctl pre-open` records, covering the newest commit on a clean tree with nothing left to fix. Under auto-approve, a problem that needs a person goes in the PR body instead |
+| pre-open | `/pre-open` | a pre-open result that `wfctl pre-open` records, covering the newest commit on a clean tree with nothing left to fix, with no later edit to the agreed scope or test plan. Under auto-approve, a problem that needs a person goes in the PR body instead |
 
 `brainstorm` is where the `design-levels` skill runs, and it is the step most
 worth not skipping. It descends four levels — behavior, architecture, data and
@@ -429,11 +429,19 @@ issue's first delivery opens with its first review round, and every branch that
 names the issue shares its rounds. Merging, restarting, rebasing, or renaming a
 branch doesn't reset them.
 
-At the cap, `review start` refuses and lists the commits no review covers. It tells
-the agent to read them, and to explain what they change, what could go wrong if you
-accept them without a review, and what another round is likely to cost. When no
-measurement shows the cost, the agent says it's unknown. The refusal then names the
-three things you can do:
+At the cap, `review start` refuses, and `wfctl status` shows the same message. It
+tells the agent to lead with why the run stopped, what's unreviewed, the decision
+you need, and its recommendation, and then to explain what the commits change and
+what could go wrong if you accept them unreviewed. wfctl adds two things it reads
+itself:
+
+1. Each finding still open since your last sign-off, including one a later round
+   didn't repeat. A finding that was fixed or rejected isn't listed. A run with no
+   recorded decisions is named, with the folder its reports are in.
+2. The cost of another round, from each group's last measured round in
+   `measurement.json`, or that it's unknown.
+
+The message then names the three things you can do:
 
 1. **Review this work further.** `wfctl review authorize rounds <count>
    --delivery <number> --reason "<why>"` adds rounds for every group to the open
@@ -468,9 +476,11 @@ commit as reviewed, so a PR still waits for its reviews or a sign-off. You give
 the delivery's number so that a command meant for one delivery can't change
 another.
 
-wfctl saves each authorization in the branch's event log and in a review note, so
-the `review` check on GitHub counts the same rounds. If wfctl can't save one of
-them, it authorizes nothing, and you can run the command again. `wfctl measure` lists each
+wfctl saves each authorization in the branch's event log and in a local review
+note, then sends the note to `origin`. The `review` check on GitHub counts no
+rounds. If wfctl can't save the log or the local note, it authorizes nothing,
+and you can run the command again. If only the send fails, the authorization
+stands, and `wfctl store reviews` sends the note. `wfctl measure` lists each
 one with its reason. Both commands refuse on a branch that names no issue, and
 while `WFCTL_STATE_DIR` is set. In that folder, wfctl counts an issue's rounds
 without deliveries, so a sign-off is the only way to get more.
@@ -483,23 +493,34 @@ refuses if one of those logs can't be read, or holds a damaged authorization tha
 could be for this issue, and names the log. If a branch is renamed after a
 review ran, its rounds go with it, and only you can sign off on it the next time.
 
-Under auto-approve, the agent signs off itself once every group that owes
-commits has used its rounds (using `wfctl review agent-sign-off --head
-<sha>`). It refuses on a blocker or any security finding in a group's last
-completed run, and a second agent sign-off waits for a person's. It also refuses
-if another branch for the issue ran any of a group's rounds, or if this branch ran
-reviews under an earlier name, since this branch's reports don't hold what those
-rounds found.
+Under auto-approve, the cap still stops for you. While another group that owes
+commits has rounds left, the agent runs that group first, unless a capped
+group's last completed run reports a blocker, or its rounds ran on another
+branch, under an earlier name, or on an older wfctl that didn't record the
+branch. No other group's round can clear those, so
+the run stops right away. It also stops when a capped group has a report that's
+missing, unreadable, or doesn't count, or a security run with any finding, or
+when the first group is out of rounds and hasn't reviewed the branch. If the
+first group is the only group out of rounds, you're asked to sign off on that
+group alone. When the run stops, `wfctl status` reports that the review step
+needs you, and the agent asks which of the choices you want. A
+branch with no delivery gets only the sign-off, and so does one whose
+`review.rounds` is 0. The agent's message names a
+blocker or a security finding it didn't fix, a material finding that wasn't
+fixed or couldn't be checked, and each nonmaterial finding it didn't fix. The agent files the nonmaterial ones as
+issues only after you sign off. Auto-approve stays on whichever you choose.
 
 wfctl 0.33.0 and older didn't record which branch ran a round, and 0.24.1 and
-older didn't count rounds for the issue. After you upgrade, the agent's sign-off
-refuses when the rounds at the cap include one of those, when your last sign-off
-came from one of those versions, or when another branch for the issue was
-reviewed with one. Your next sign-off or a new delivery clears all three. Before it
-runs the command, the agent stops for you on a material finding that wasn't
-fixed or couldn't be checked, which wfctl can't detect. The agent's
-sign-off resets no rounds, and the review check on GitHub counts it only
-after recounting the rounds from the review notes.
+older didn't count rounds for the issue. After you upgrade, the agent stops
+for you at the cap instead of running another group first when the rounds at
+the cap include one of those, when your last sign-off came from one of those
+versions, or when another branch for the issue was reviewed with one. Your
+next sign-off or a new delivery clears all three.
+
+An older wfctl let the agent sign off itself at the cap. If it left a
+`reviews/agent-sign-off.json` file or a `signed off by auto-approve` review
+note, wfctl ignores both, so the commits they named need your sign-off or a
+review.
 
 While any group has commits it hasn't reviewed, the worktree guard refuses `gh
 pr create` and `gh pr merge` and lists those commits under each group. It also
@@ -509,6 +530,88 @@ wherever Claude Code wouldn't ask you first. It refuses any hand-written
 would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
 the unreviewed commits from the git notes and exits 1 while any remain, so a CI
 job can fail the PR on it. wfctl's own `review` CI job does that.
+
+#### PRs that were already open
+
+A PR merges only once its branch is up to date with `main`. The ruleset
+requires it (`strict_required_status_checks_policy`), so after anything merges
+into `main`, every open PR has to be updated before it can merge. The update
+starts a new `review` run, which uses the wfctl and workflow on `main` at that
+moment, so a change to the review rules reaches every open PR.
+
+The `review` job checks out `main` by name, so every run, re-runs included,
+uses the wfctl on `main` when the job starts. As a fail-safe, the check also
+fails a PR whose branch holds a newer `main` commit than the rules it ran with:
+
+```
+✗ can't check reviews: this PR contains main 1a2b3c4, but the review rules come from main 9f8e7d6, which doesn't include it. …
+```
+
+To update a PR before it merges:
+
+1. Merge `main` into the PR's branch (using the PR's **Update branch** button
+   with **Update with merge commit**, or `gh pr update-branch <n>`). Locally,
+   `git merge origin/main` and a plain `git push` do the same.
+2. Wait for the new `review` run. On a pass, its log names the rules it used,
+   such as `Judged by the review rules at main 9f8e7d6.`
+3. Merge the PR once every required check passes.
+
+Update an open PR by merge, not rebase. A rebase gives every commit a new ID, so
+each review group has to review the whole branch again. A clean merge needs no
+new review round, since every review and sign-off on the branch still covers the
+commits below the merge.
+
+If the merge resolves a conflict, the merge commit changes code nobody reviewed.
+`wfctl check reviews` lists that merge commit for every group, so each group
+reviews it before the PR can merge.
+
+If the PR was updated on GitHub, an agent's worktree is now behind its branch.
+Before the agent's next push, it pulls the update with a merge (using `git pull
+--no-rebase origin <branch>`). A force push would drop the merge from the
+branch, and the PR would be out of date again.
+
+#### Stacked PRs
+
+A stacked PR is one whose base is another PR's branch instead of `main`. Its
+`review` check fails until its base is `main`, even when every commit is
+reviewed:
+
+```
+✗ This PR targets 1232-parent, so its review check fails until it targets main.
+  Once 1232-parent merges, change this PR's base to main, which runs the check again. GitHub changes it for you only when 1232-parent's branch is deleted after the merge. A re-run of this check fails the same way, since it keeps the old base.
+  So far, every commit on this PR has been reviewed.
+```
+
+GitHub stores the base with each run, and a re-run keeps it. If a stacked PR's
+check could pass, a person could retarget the PR to `main` by hand and re-run
+the old check, and the PR would merge on a pass judged against its parent. The
+failure only blocks the merge into `main`. You can still develop, test, and
+review a stack:
+
+1. Every other CI check runs as usual, and the `review` job's import check runs
+   after the failed review step.
+2. The failure lists the commits no review covers, the same as on a PR to
+   `main`, so the stack's reviews can be finished while the parent is open.
+3. `wfctl check reviews --base <parent>` without the CI options checks the
+   branch against its parent and passes once every commit is reviewed.
+
+Once the parent merges, change the PR's base to `main` (using **Edit** next to
+the PR's title, or `gh pr edit <n> --base main`). GitHub makes that change for
+you only when the parent's branch is deleted after the merge, and this
+repository doesn't delete merged branches. The base change fires the `edited`
+event, which starts a new run under `main`'s current rules. Before the PR can merge, the branch still
+has to be up to date with `main`, which is the update described above.
+
+To get the same gate in your own repository, turn on
+`strict_required_status_checks_policy` in the ruleset that requires `review`.
+Then pass `--rules-commit` and `--default-branch` to `wfctl check reviews` in CI,
+as wfctl's `.github/workflows/review.yml` does, and check out the default branch
+by name for the code that runs. With both options, the check fails a stacked PR
+until it targets the default branch. If CI passes neither option, the check
+behaves as before.
+
+Each machine also needs the new wfctl, or its worktree guard still counts the
+agent's note.
 
 ### Where review reports are kept
 
@@ -972,7 +1075,7 @@ it and only the implementation ships.
 | `review start` | Start the next run of a review group, listing its reviewers and where their reports go. `--reason` says why the run started (`first`, `correction`, `changed-input`, `asked`, or `other`), and `--from-fixes N` says how many of the previous run's findings earlier fixes caused. Both are saved with the run |
 | `measure` | Measure what a branch's delivery cost and how each review ran, and write the results to its spec folder (see [Measuring a delivery](#measuring-a-delivery-measure)) |
 | `scope save` | Save the issue's title and body as the text this branch agreed to deliver (see [The agreed scope](#the-agreed-scope-scope)) |
-| `scope check` | Compare the issue with the agreed scope, and print each line that changed |
+| `scope check` | Compare the issue with the agreed scope, print each line that changed, and list each acceptance criterion no test plan obligation covers or that waits on the maintainer |
 | `scope record` | Record what was decided about a change to the issue: `editorial`, `amended`, or `declined` |
 | `review check` | Check the latest run's reports, and complete the run once every expected reviewer has reported |
 | `review groups` | List the review groups in the order they run, with each one's skill and reviewers |

@@ -166,4 +166,5 @@ it governs.
 
 The **tool** being behind is a different call and stays the user's: `uv tool
 install --upgrade …` changes what is installed on the machine, not what this
-repo holds. Surface it as a one-line heads-up. It is not a blocker.
+repo holds. It is not a blocker and needs nothing now, so mention it
+when the user asks for more.

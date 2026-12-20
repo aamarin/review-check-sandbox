@@ -212,6 +212,7 @@ def pr_records(repo_root: Path, branch: str, seen: str) -> list[dict]:
     adds nothing, which is not the same as no PR having been opened.
     """
     text, _code = read_text(repo_root, "changes", "branch", {"branch": branch})
+    # A merged or closed PR's line starts with that word, so it doesn't match.
     found = re.match(r"#(\d+)\b", text or "")
     if not found:
         return []

@@ -28,7 +28,6 @@ FINDERS = (
     "_section_findings",
     "_exception_findings",
     "_agent_accept_findings",
-    "_agent_sign_off_findings",
     "_pre_open_findings",
 )
 
@@ -189,3 +188,29 @@ def test_a_four_section_bug_fix_body_passes(
     result = runner.invoke(app, ["check-body", str(body)])
 
     assert result.exit_code == 0, result.output
+
+
+def test_an_old_agent_sign_off_file_asks_nothing_of_the_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C18 (FR-010). The agent can no longer sign off, so a file an older wfctl
+    left in the state folder accepted nothing, and a finding asking the body to
+    name it would have the agent describe a sign-off that no longer counts."""
+    from tests._review_rounds import review_cwd
+    from tests.test_review import commit
+    from wfctl.core import resolve_agent_dir
+
+    monkeypatch.setattr("wfctl.cli._pre_open_findings", lambda body: [])
+    repo = review_cwd(tmp_path, monkeypatch)
+    head = commit(repo, "a")
+    path = resolve_agent_dir(repo, "637-x") / "reviews" / "agent-sign-off.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"sha": head, "at": "2026-12-01T00:00:00Z", "after": None}))
+    body = tmp_path / "body.md"
+    body.write_text("## Summary\n\nA change.\n")
+
+    result = runner.invoke(app, ["check-body", str(body)])
+
+    assert result.exit_code == 0, result.output
+    assert "the body looks right" in result.output, result.output
+    assert "sign-off" not in result.output, result.output

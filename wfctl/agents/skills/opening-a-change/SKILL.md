@@ -134,30 +134,30 @@ gives no group more rounds. The agent shouldn't run any of these commands
 unless the user asks. In a host that can't ask first, the guard refuses them,
 so the user runs the command in their own terminal.
 
-**Under auto-approve, the round cap ends the review instead of the run.** When
-`review start` refuses at the cap and its second line says auto-approve is on,
-don't ask the user. If that line names `wfctl review start <group>`, another
-group still has rounds left: run that group's next round and file nothing yet.
-In every round before the cap, don't defer a blocker, a security finding, or a
-material finding: fix it on this branch. If the fix doesn't belong on this
-branch, stop and ask the user, who decides whether to fix it first in a
-separate worktree. Once the line names `wfctl review agent-sign-off`, do these
-steps instead:
+**Under auto-approve, the round cap still stops for the user.** In every round
+before the cap, don't defer a blocker, a security finding, or a material
+finding: fix it on this branch. If the fix doesn't belong on this branch, stop
+and ask the user, who decides whether to fix it first in a separate worktree.
+When `review start` refuses at the cap and its second line names `wfctl review
+start <group>`, another group still has rounds left: run that group's next
+round and file nothing yet. Otherwise the refusal is the one an attended run
+sees, so stop and ask the user to choose, in these steps. The refusal lists the
+findings still open since the last sign-off and the cost of another round, and
+gives the order for your message. Give every finding it lists. Steps 1 to 3 add
+what wfctl can't read.
 
-1. Read each group's last round. If any report has a blocker, or the security
-   group reported any finding, stop and ask the user to sign off with `wfctl
-   review sign-off --head <sha>`, without filing anything. Do the same if a
-   group reported a blocker or a security finding you didn't fix in any round
-   since the user's last sign-off, since each round reviews only the commits
-   since the round before, and a deferred finding doesn't show up in the last
-   one. An issue on a public tracker can describe an exploit before its fix
-   ships, so a security finding is never filed on this path. Stop the same way
-   for a material finding that wasn't fixed or couldn't be checked in any
-   round since the user's last sign-off, since an issue doesn't resolve it.
-   Stop the same way when `test-plan.md` or `testing-review.md` holds a
-   question only a person answers, whatever its priority. That's each open
-   question Step 4 asks the body to name and no `answered:` line closes: an
-   open `Escalations` entry, an `escalated:` row or a `not written:` row under
+1. Read each group's last round, and every round since the user's last
+   sign-off, since each round reviews only the commits since the round before,
+   and a deferred finding doesn't show up in the last one. List a blocker or a
+   security finding you didn't fix in any round since the user's last sign-off,
+   and a material finding that wasn't fixed or couldn't be checked in any round
+   since the user's last sign-off, without filing anything. An issue on a
+   public tracker can describe an exploit before its fix ships, and an issue
+   doesn't resolve a material finding.
+2. List each question in `test-plan.md` or `testing-review.md` that only a
+   person answers, whatever its priority. That's each open question Step 4
+   asks the body to name and no `answered:` line closes: an open
+   `Escalations` entry, an `escalated:` row or a `not written:` row under
    `Implementation`, a walkthrough or review that wasn't run, an item under
    `Open clarifications`, or an open testing review finding whose `Decides`
    field names who decides, such as an `exemption claimed` outside the policy.
@@ -169,35 +169,27 @@ steps instead:
    doesn't close it while the last `accepted` line in its `Log` is the
    agent's, which reads `by the agent under auto-approve, with no person
    asked`, since no person has accepted it yet. A review finding that the
-   change departs from the testing policy stops it too. Filing an issue for
-   one of these doesn't answer it, and the agent's sign-off would let the
-   change merge with the question still open. For an open question, ask the
+   change departs from the testing policy goes on this list too. Filing an
+   issue for one of these doesn't answer it. For an open question, ask the
    person who decides it for their answer, since a sign-off doesn't answer it.
-2. File an issue for each other nonmaterial finding you didn't fix, outside
-   the security group, through the `writing-an-issue` skill as
-   agent-initiated. A finding you rejected isn't filed. The skill drafts the
-   body from the repository's issue template or the shared format. Link each
-   issue in its finding's row of the disposition table. This path never passes
-   `--security`. If `writing-an-issue` judges a finding from any group to be a
-   security finding, it hands the finding back unfiled. Stop and ask the user,
-   and don't sign off.
-3. Run `wfctl review agent-sign-off --head <sha>` with the branch's head
-   commit.
-4. Name the sign-off's commit and the issues you filed in the PR body, in the
-   section Step 4's routing rule names.
-   `wfctl check-body` reports a body with no line naming the sign-off and its
-   commit together. It can't tell which issues you filed, so listing them is
-   yours to check.
-
-The command refuses when a group still has rounds left, when a group's last
-run didn't complete, or when a group's last completed run reports a blocker
-or any security finding. It also refuses when wfctl can't show that this branch
-ran every one of those rounds. Another branch for the issue may have run some, or
-reviews and sign-offs from an older wfctl may not record who did. And it refuses
-when this branch ran reviews under an earlier name that the user hasn't signed
-off on. Each refusal says what to do next. A blocker or a security finding stops the run
-even after you fix it, and so does a second agent sign-off. The guard leaves the
-agent's command alone, so it runs in auto mode too.
+3. List each nonmaterial finding you didn't fix, outside the security group.
+4. Write the question to a file and run `wfctl ask --from <file>`, which holds
+   the run until the user replies. Keep the file to one sentence of at most 200
+   characters, such as "Reviews are out of rounds. Which choice do you want?",
+   since `wfctl ask` refuses a longer one and records nothing. Put the rest in
+   your message, in the order the refusal gives, with the three lists added to
+   its findings. A branch with no delivery gets only the sign-off. End the
+   message with the same question. Run the command the user chooses only once
+   they say to, as the paragraphs above say.
+5. Once the user signs off, file an issue for each finding on the third list
+   through the `writing-an-issue` skill as agent-initiated. A finding you
+   rejected isn't filed. The skill drafts the body from the repository's issue
+   template or the shared format. Link each issue in its finding's row of the
+   disposition table. This path never passes `--security`. If
+   `writing-an-issue` judges a finding from any group to be a security
+   finding, it hands the finding back unfiled, so stop and ask the user. If
+   the user adds rounds or opens a delivery instead, run the next round and
+   file nothing yet, since those rounds may fix the findings.
 
 **None of the panel's output goes in the description.** That covers every
 finding, whether you applied it, accepted it, or rejected it, and it covers the
@@ -352,7 +344,7 @@ block on it.
   such as an evaluation answering a question, says what it found instead.
 - **Route every disclosure a reviewer decides on to one section.** That means
   each unmet success criterion, each material risk, each decision made under
-  auto-approve, such as the agent sign-off and each record the agent accepted,
+  auto-approve, such as each record the agent accepted,
   each problem `wfctl pre-open` lists as needing a person, and each open
   question. Put them under the template's section for limitations and
   decisions, such as Limitations and decisions. In an older template without
@@ -602,8 +594,7 @@ response:
 - **Commits no review covered.** The guard lists them under each group. Go back
   to Step 1 and run the groups it names, then open the PR again. If
   `review start` refuses a group at the round cap, ask the user which of its
-  three choices they want, or under auto-approve sign off yourself, as Step 1
-  says.
+  choices they want, under auto-approve too, as Step 1 says.
 - **The review check failed.** Something stopped the check from reaching an
   answer, such as a `gh` call that timed out or a record it couldn't read. Stop
   and tell the person, naming the error the refusal printed. Don't retry the

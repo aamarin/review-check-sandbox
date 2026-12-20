@@ -280,7 +280,7 @@ def test_an_answered_question_and_its_answerer_are_read_from_the_plan() -> None:
     contract = _flat(_skill_text("testing-review/references/post-code-report.md"))
     assert re.search(r"`answered:` line[^.]*named person or the maintainer", contract)
     assert re.search(r"words of the person the row names, or the maintainer", contract)
-    # An answered question stops holding back `agent-sign-off`, so its
+    # An answered question leaves the question at the round cap, so its
     # answer gets the same read-and-quote check as an acceptance (s2,
     # security run 002).
     assert re.search(r"reads the answer where the line says it was given[^.]*quotes it", contract)
@@ -340,8 +340,10 @@ def test_an_answered_question_closes_in_the_rubric_and_the_mapping() -> None:
     assert re.search(r"`Open clarifications` item[^.]*names the finding", contract)
     assert re.search(r"rules 15 and 19, and the rubric's", contract)
     assert re.search(r"\| `escalated` \|[^|]*deferral[^|]*`accepted risk`", contract)
-    reconciling = _flat(_reconciling())
-    assert re.search(r"marks `escalated` with no `answered:` line", reconciling)
+    # The round cap's question names an `escalated:` row no `answered:` line
+    # closes, so the deferral lifts that stop too (#1232 moved it there).
+    step_1 = _flat(_skill_text("opening-a-change/SKILL.md"))
+    assert re.search(r"`escalated:` row[^.]*no `answered:` line closes|no `answered:` line closes[^.]*`escalated:` row", step_1)
 
 
 def test_every_question_for_a_person_gets_a_place_in_the_plan_and_an_answer_closes_it() -> None:
@@ -545,18 +547,17 @@ def test_an_escalated_testing_finding_runs_test_planning_for_that_obligation_alo
     assert re.search(r"doesn't withdraw the obligation[^.]*expected outcome", steps)
 
 
-def test_the_reconciliation_stops_for_a_person_at_the_round_cap() -> None:
-    """Under auto-approve the agent signs off at the round cap, and a sign-off
-    merges the change. An unresolved or escalated obligation, or a finding a
-    person decides, would ship with its question open unless the section says
-    to stop and ask for the user's sign-off (FR-025). The fixed forms are what
-    a later check reads, so an example that strays from them teaches a form
-    that check can't parse. An implementing agent's equivalence claim is the
-    one rejection the section rules out by name (FR-024)."""
+def test_the_reconciliation_names_no_agent_sign_off_and_rules_out_an_equivalence_claim() -> None:
+    """Under auto-approve the agent once signed off at the round cap, so this
+    section told it to stop for an unresolved or escalated obligation first
+    (FR-025). Only the user signs off now, and `opening-a-change` Step 1 puts
+    those questions to them, so the section names no agent sign-off (#1232).
+    The fixed forms are what a later check reads, so an example that strays
+    from them teaches a form that check can't parse. An implementing agent's
+    equivalence claim is the one rejection the section rules out by name
+    (FR-024)."""
     section = _flat(_reconciling())
-    assert "round cap" in section
-    assert "agent-sign-off" in section
-    assert "wfctl review sign-off --head" in section
+    assert "agent-sign-off" not in section
     assert re.search(r"equivalence claim[^.]*doesn't support a rejection", section)
 
     contract = _flat(_skill_text("testing-review/references/post-code-report.md"))
