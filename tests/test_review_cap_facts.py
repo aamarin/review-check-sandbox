@@ -281,3 +281,24 @@ def test_an_epics_sub_issue_reads_the_cost_measure_wrote_for_it(
     said = capped(tmp_path, repo)
 
     assert "security: 222 output tokens" in said
+
+
+def test_contradicting_decisions_in_one_run_leave_the_finding_listed(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """A run that both defers a finding and records it fixed hasn't settled it,
+    and the maintainer would not hear of it again."""
+    reviewed(tmp_path, repo, "WARNING a", rows=[row(1, "deferred", "slow checkout")])
+    head = commit(repo, "the-fix")
+    reviewed(
+        tmp_path, repo, "WARNING a", "WARNING b",
+        rows=[
+            row(1, "deferred", "checkout still slow", same_as="code/001/c1/1"),
+            row(2, "applied", "checkout was slow", same_as="code/001/c1/1", commits=[head]),
+        ],
+    )
+    for _ in range(2):
+        reviewed(tmp_path, repo)
+    fix(repo)
+
+    assert "checkout still slow" in told(repo)
