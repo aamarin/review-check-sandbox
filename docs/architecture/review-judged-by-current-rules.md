@@ -148,11 +148,13 @@ rules. D1 leaves the required check pending, so the PR can't merge until a run
 completes. E11 needs GitHub to read `GITHUB_SHA` before the event that started
 the run, and the up-to-date rule still keeps the PR from merging on a pass
 recorded before `main` moved. E14 runs the workflow and wfctl from before this
-rule, so nothing in this change can fail it. On 2026-12-20, no open PR targeted a
-branch other than `main`, and the repository's only stacked PR, #417, merged on
-2026-09-18. GitHub allows a re-run only up to 30 days after the first run, so the
-maintainer confirms that no open PR is stacked before applying the ruleset
-(Consequences, item 7).
+rule, so nothing in this change can fail it. The up-to-date rule stops it, as it
+stops E11. The merge that ships this rule adds a `main` commit that no head from
+before it contains, so a PR with a run from before the rollout can't merge until
+its branch is updated. The update gives the PR a new head, and the old run's
+pass stays on the old head. This holds only while the ruleset keeps the
+up-to-date rule, which is E9. On 2026-12-20, no open PR targeted a branch other
+than `main`, and the repository's only stacked PR, #417, merged on 2026-09-18.
 
 ### Must let through
 
@@ -233,9 +235,9 @@ because a check result doesn't record which commit's rules produced it.
 7. A stacked PR's `review` check fails until its base is `main`. Its other checks
    run as usual, and the failure lists the commits no review covers, so a stack
    can still be developed and reviewed. The ruleset covers only `main`, so a
-   child still merges into its parent. Before applying the ruleset, the
-   maintainer confirms that no open PR is stacked (using `gh pr list --json
-   number,baseRefName`).
+   child still merges into its parent. A run from before this rule can still
+   pass a stacked PR on a re-run, and the up-to-date rule is what keeps that
+   pass from reaching `main` (E14).
 
 ## Log
 
