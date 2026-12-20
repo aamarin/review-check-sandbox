@@ -16,12 +16,13 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from tests import test_review_gate, test_scope
+from tests import test_coverage, test_review_gate, test_scope
 from tests.test_record_gate import governed_record, own_context_exception, record
 from tests.test_review_gate import Guard, Repos, git
 from tests.conftest import BRANCH_ID
 from wfctl.cli import app
 from wfctl.core import resolve_agent_dir
+from wfctl.evidence._pre_open import _Git
 from wfctl.evidence import CHECKS, Problem, assess, grant_auto_approve, load_result, write_result
 
 
@@ -207,7 +208,8 @@ def test_a_proposed_record_under_auto_approve_goes_in_the_pr_body(branch: Repos)
     assert result is not None
     assert result["checks"] == [
         "record-contradiction", "record-unlogged-edit", "record-unaccepted",
-        "import-rules", "import-approval", "agreed-scope",
+        "import-rules", "import-approval", "agreed-scope", "acceptance-coverage",
+        "stale-walkthrough",
     ]
     assert result["sha"] == _head(branch)
     assert [p["subject"] for p in result["problems"]] == ["owns-a-thing"]
@@ -517,6 +519,26 @@ def test_stale_an_error_at_an_older_commit_reads_stale_not_the_error() -> None:
     assert assess(result, SHA, False, SHIPPED, True) == (
         "in_progress", None, "stale — checked at a1b2c3d, HEAD is e4f5a6b",
     )
+
+
+@pytest.mark.parametrize("name", ["test-plan.md", "agreed-scope.md", "scope-changes.md"])
+def test_stale_a_spec_file_edited_after_the_run(branch: Repos, name: str) -> None:
+    """A spec folder outside the checkout changes neither HEAD nor the tree, so
+    the old pass hid a criterion removed from the plan after the run."""
+    from wfctl import core
+
+    _reviewed(branch)
+    _pre_open()
+    before = _row()
+    folder = core.feature_dir(git(branch.feature, "branch", "--show-current"), branch.feature)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text("edited\n")
+
+    after = _row()
+
+    assert before["state"] == "done"
+    assert after["state"] == "in_progress"
+    assert "spec files changed" in str(after)
 
 
 def test_stale_a_commit_after_the_run_reads_stale_in_status(branch: Repos) -> None:
@@ -904,7 +926,7 @@ def test_a_trunk_with_no_import_check_finds_nothing_and_records_both_checks(
     assert _pre_open() == (0, f"✓ pre-open: nothing found at {_head(branch)[:7]}, recorded\n")
     result = load_result(_state(branch))
     assert result is not None
-    assert result["checks"][-3:-1] == list(_IMPORT_CHECKS)
+    assert [c for c in result["checks"] if c in _IMPORT_CHECKS] == list(_IMPORT_CHECKS)
 
 
 def test_a_record_and_a_widening_share_one_trailer(trunk_check: Repos) -> None:
@@ -1152,3 +1174,158 @@ def test_loading_pre_open_loads_no_tracker_and_no_difflib() -> None:
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+# --- acceptance coverage ---
+
+
+def coverage_problems_of(branch: test_scope.Branch) -> list[Problem]:
+    check = dict(CHECKS).get("acceptance-coverage")
+    if check is None:
+        return []
+    return check(SimpleNamespace(root=branch.root), "42-keep-commits", "HEAD", "main")
+
+
+@pytest.mark.parametrize("rows, inputs, expected", [
+    (test_coverage.covering(1, 3, 4, 5, 6), None, [("fix", "AC2 has no obligation")]),
+    (
+        [*test_coverage.covering(1, 2, 3, 4, 5, 6), test_coverage.row(9, "AC9")], None,
+        [("fix", "O9 names AC9")],
+    ),
+    (
+        test_coverage.covering(1), "| agreed-scope.md | " + "0" * 40 + " |",
+        [("fix", "test plan predates the agreed scope")],
+    ),
+    (None, None, [("fix", "no test plan")]),
+    (
+        [*test_coverage.covering(1, 2, 3, 5, 6), test_coverage.row(7, "AC4", "escalated")],
+        None, [("person", "AC4 waits on the maintainer")],
+    ),
+    (test_coverage.covering(1, 2, 3, 4, 5, 6), None, []),
+], ids=["uncovered", "unknown-number", "earlier-scope", "no-plan", "escalated", "covered"])
+def test_pre_open_reports_what_scope_check_prints(
+    scoped: test_scope.Branch, rows: list[str] | None, inputs: str | None,
+    expected: list[tuple[str, str]],
+) -> None:
+    """C10. The two views compute one fact, so each problem's lines are lines
+    the scope check prints."""
+    test_coverage.agree_to(scoped)
+    if rows is not None:
+        test_coverage.write_plan(scoped, rows, inputs=inputs)
+    assert "acceptance-coverage" in dict(CHECKS)
+
+    problems = coverage_problems_of(scoped)
+
+    assert [(p.kind, p.subject) for p in problems] == expected
+    printed = test_coverage.coverage(scoped)[1]
+    # A criterion's own line is replaced, since the saved result can be pushed.
+    for problem in problems:
+        assert all(
+            line in printed for line in problem.lines if "shown by" not in line
+        ), (problem, printed)
+
+
+def test_pre_open_has_no_coverage_problem_without_a_saved_scope(
+    scoped: test_scope.Branch,
+) -> None:
+    """C27. The agreed-scope check already reports the missing scope."""
+    assert "acceptance-coverage" in dict(CHECKS)
+    assert coverage_problems_of(scoped) == []
+
+
+def test_check_body_asks_the_pr_body_to_name_a_waiting_criterion(
+    branch: Repos,
+) -> None:
+    """C24. Under auto-approve the PR body is where the maintainer learns that a
+    criterion waits on them."""
+    (branch.feature / ".wf-skills-manifest.json").write_text('{"tracker": "github"}')
+    with (branch.main / ".git" / "info" / "exclude").open("a") as exclude:
+        exclude.write(".wf-skills-manifest.json\n")
+    folder = branch.tmp / "specs" / "604-x"
+    folder.mkdir(parents=True, exist_ok=True)
+    text = test_coverage.SCOPE
+    (folder / "agreed-scope.md").write_text(text)
+    (folder / "test-plan.md").write_text(
+        "## Inputs\n\n| Input | Identity |\n| --- | --- |\n"
+        f"| agreed-scope.md | {test_scope.blob(text)} |\n\n## Obligations\n\n"
+        "| ID | Source | Expected outcome | Level | Disposition | Cases |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        + "\n".join([*test_coverage.covering(1, 2, 3, 5, 6),
+                     test_coverage.row(7, "AC4", "escalated")]) + "\n"
+    )
+    grant_auto_approve(_state(branch), True, BRANCH_ID)
+    _pre_open()
+    subject = "AC4 waits on the maintainer"
+
+    missing = f"⚠ pre-open: the body doesn't mention {subject}, which needs a person"
+    assert missing in _check_body(branch.tmp, "## Summary\n\nA change.\n")
+    assert missing not in _check_body(branch.tmp, f"## Summary\n\n{subject}.\n")
+
+
+def test_importing_the_pre_open_module_loads_no_check_module() -> None:
+    """C28. The worktree guard imports it before every shell command."""
+    code = (
+        "import sys, wfctl.evidence._pre_open\n"
+        "print(sorted(m for m in ('wfctl.evidence._coverage', 'wfctl.evidence._walkthrough', "
+        "'wfctl.evidence._scope', 'typer', 'rich') if m in sys.modules))"
+    )
+
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+
+    assert ran.stdout.strip() == "[]"
+
+
+def test_a_covered_plan_with_a_current_walkthrough_reports_neither_problem(
+    scoped: test_scope.Branch,
+) -> None:
+    """A clean pass for both checks."""
+    test_coverage.agree_to(scoped)
+    test_coverage.write_plan(scoped, test_coverage.covering(1, 2, 3, 4, 5, 6))
+    head = git(scoped.root, "rev-parse", "HEAD")
+    with (scoped.folder / "test-plan.md").open("a") as plan:
+        plan.write(
+            "\n## Implementation\n\n### Case evidence\n\n| Case | Test | Evidence |\n"
+            f"| --- | --- | --- |\n| C1 | walkthrough | ran at {head} |\n"
+        )
+    checks = dict(CHECKS)
+    assert "stale-walkthrough" in checks
+    session = _Git(scoped.root, 30)
+
+    for name in ("acceptance-coverage", "stale-walkthrough"):
+        assert checks[name](session, "42-keep-commits", head, "main") == []
+
+
+def test_the_recorded_coverage_problem_holds_no_criterion_text(
+    scoped: test_scope.Branch,
+) -> None:
+    """`pre-open.json` is in the state folder, which can be pushed, and nobody
+    has checked the issue's lines for private data."""
+    test_coverage.agree_to(scoped, test_coverage.scope_text("token hunter2", "Other"))
+    test_coverage.write_plan(
+        scoped, [test_coverage.row(2, "AC2", "escalated")],
+        agreed=test_coverage.scope_text("token hunter2", "Other"),
+    )
+
+    problems = coverage_problems_of(scoped)
+
+    written = "\n".join(line for p in problems for line in p.lines)
+    assert [p.subject for p in problems] == [
+        "AC1 has no obligation", "AC2 waits on the maintainer",
+    ]
+    assert "hunter2" not in written and "Other" not in written
+
+
+def test_a_coverage_problem_prints_its_check_and_subject(
+    scoped: test_scope.Branch,
+) -> None:
+    """Pre-open prints only a problem's own lines, and `check-body` asks for the
+    subject, so the first line has to carry both."""
+    test_coverage.agree_to(scoped)
+    test_coverage.write_plan(
+        scoped, [*test_coverage.covering(1, 3, 5, 6),
+                 test_coverage.row(7, "AC4", "escalated")],
+    )
+
+    for problem in coverage_problems_of(scoped):
+        assert "acceptance-coverage" in problem.lines[0]
+        assert problem.subject in problem.lines[0]

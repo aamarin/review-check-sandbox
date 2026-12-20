@@ -21,8 +21,10 @@ Each result is one of two kinds:
    agent can't settle it.
 
 The step is done when the pre-open result names the current HEAD on a clean
-tree and holds no result to fix. A result that needs a person keeps the step in
-progress, unless auto-approve is on. wfctl reads the approval mode every time
+tree and holds no result to fix, and the agreed scope and test plan in the spec
+folder haven't changed since the run. That folder can sit outside the checkout,
+where an edit changes neither HEAD nor the tree. A result that needs a person
+keeps the step in progress, unless auto-approve is on. wfctl reads the approval mode every time
 it reads the step, the same way it skips a check that needs a person under
 auto-approve (`autonomous-agent-skips-human-checks.md`). Turning auto-approve
 off makes the step stop again, with nothing to clean up.
@@ -128,3 +130,5 @@ person into the PR body.
 - 2026-11-30  proposed    — #809: the checks that need the final branch run
   only in the guard, one at a time, after the PR body is written
 - 2026-11-30  accepted    — approved at the permission prompt · drawing drawings/pre-open-is-pipeline-step-data-flow.svg sha256:4c39ecb4e0df
+- 2026-12-19  amended     — #1278: an edit to the agreed scope or test plan after a run makes the result stale
+- 2026-12-19  accepted    — approved at the permission prompt · drawing drawings/pre-open-is-pipeline-step-data-flow.svg sha256:4c39ecb4e0df
