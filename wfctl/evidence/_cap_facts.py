@@ -11,7 +11,7 @@ from pathlib import Path
 
 from wfctl import _review
 from wfctl._review_config import Group
-from wfctl.evidence._brief import Finding, _flat, _quote
+from wfctl.evidence._brief import Finding, flat_text, quoted
 from wfctl.evidence._findings import finding_reader
 from wfctl.evidence._folders import ReviewFolders, report_name
 
@@ -97,7 +97,7 @@ def _line(folders: ReviewFolders, group: Group, finding: Finding) -> str:
     the report to read when the record holds no text, as for a security finding
     the project doesn't let wfctl record."""
     if finding.summary:
-        said = _quote(" ".join(_CONTROL.sub(" ", _flat(finding.summary)).split()))
+        said = quoted(" ".join(_CONTROL.sub(" ", flat_text(finding.summary)).split()))
     else:
         slot, n = finding.id.split("/")[-2:]
         report = (folders.find(group.name, finding.run, report_name(slot))
