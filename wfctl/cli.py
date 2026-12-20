@@ -11536,6 +11536,9 @@ def check_reviews_cmd(
     if (rules_commit is None) != (default_branch is None):
         fail("--rules-commit and --default-branch go together")
     judged_by = None
+    # The CI gate alone refuses a stacked PR. Without the CI options, a stacked
+    # branch is checked against its parent, so a stack can be reviewed.
+    stacked = default_branch is not None and base is not None and base != default_branch
 
     try:
         # CI checks out the PR's head, which leaves no branch checked out, so
@@ -11549,17 +11552,15 @@ def check_reviews_cmd(
             newer, rules = _review.newer_than_rules(
                 repo_root, head, rules_commit, default_branch,
             )
-            # A stacked PR's trusted checkout is its parent's tip, not a
-            # default branch commit, so its verdict waits until GitHub
-            # retargets the PR to the default branch, which starts a new run.
-            # The values are still read above, so a bad one fails either way.
-            if base is None or base == default_branch:
+            # The values are read before the base is checked, so a bad one
+            # fails with its own cause on a stacked PR too.
+            if not stacked:
                 if newer is not None:
                     fail(
                         f"this PR contains {default_branch} {newer[:7]}, but the review "
                         f"rules come from {default_branch} {rules[:7]}, which doesn't "
-                        "include it. Update the branch or push a commit to run the "
-                        "check again, since a re-run uses the same rules."
+                        "include it. Update the branch to run the check again under "
+                        "the current rules."
                     )
                 judged_by = f"  Judged by the review rules at {default_branch} {rules[:7]}."
         refs = _review.trunk_refs(repo_root, branch=branch, trunk=base)
@@ -11583,7 +11584,23 @@ def check_reviews_cmd(
     except _review.ReviewError as e:
         fail(str(e))
 
+    # A re-run keeps its event's base, so a stacked PR's run can never pass,
+    # and a pass recorded while it targeted its parent can't stand after a
+    # retarget. The retarget fires `edited`, which starts a run on the new base.
+    if stacked:
+        _say(
+            f"✗ This PR targets {base}, so its review check fails until it targets "
+            f"{default_branch}."
+        )
+        _say(
+            f"  GitHub runs the check again when the PR's base changes to "
+            f"{default_branch}, as it does when {base} merges. A re-run of this "
+            "check fails the same way, since it keeps the old base."
+        )
     if not owed:
+        if stacked:
+            _say("  So far, every commit on this PR has been reviewed.")
+            raise typer.Exit(1)
         _say("✓ Every commit on this PR has been reviewed.")
         if judged_by:
             _say(judged_by)
@@ -11591,7 +11608,8 @@ def check_reviews_cmd(
     position = {sha: i for i, sha in enumerate(order)}
     commits = sorted(owed, key=lambda sha: position.get(sha, len(position)))
     n = len(commits)
-    _say(f"✗ {n} commit{' hasn' if n == 1 else 's haven'}'t been reviewed:")
+    owes = f"{n} commit{' hasn' if n == 1 else 's haven'}'t been reviewed:"
+    _say(f"  So far, {owes}" if stacked else f"✗ {owes}")
     width = max(len(subjects.get(sha, "")) for sha in commits)
     for sha in commits:
         subject = subjects.get(sha, "")

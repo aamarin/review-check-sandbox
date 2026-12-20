@@ -11,9 +11,10 @@ name: Review
 # the job reads the PR's checkout only as data: it never installs, imports,
 # or runs anything from `pr/`. The token can only read.
 #
-# `edited` is how a stacked PR is checked again when GitHub retargets it to
-# main after its parent merges. It also fires on a title or description edit,
-# which reruns the check to the same answer.
+# A stacked PR fails this check until it targets main. `edited` is how it is
+# checked again when its base changes to main, whether GitHub retargets it
+# after its parent merges or a person changes the base. It also fires on a
+# title or description edit, which reruns the check to the same answer.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
@@ -31,10 +32,14 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      # The base branch, and the only checkout whose code runs. No later step
-      # needs the token, so it isn't saved.
+      # The default branch, and the only checkout whose code runs. It's named
+      # rather than left to `GITHUB_SHA`, which a re-run reuses and which, for
+      # a stacked PR, GitHub's docs don't settle as `main` or the parent. So
+      # every run, re-runs included, judges the PR by `main` as it is when the
+      # job starts. No later step needs the token, so it isn't saved.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           path: trusted
           persist-credentials: false
 
@@ -82,8 +87,9 @@ jobs:
         working-directory: trusted
         run: uv sync --frozen --no-dev
 
-      # The commit whose wfctl and workflow judge this run. The check fails
-      # when the PR holds a newer commit of the default branch than this one.
+      # The commit whose wfctl judges this run. The check fails when the PR
+      # holds a newer commit of the default branch than this one. The named
+      # checkout above should rule that out, so the comparison is a fail-safe.
       - name: Read the commit whose rules are running
         id: rules
         run: echo "sha=$(git -C trusted rev-parse HEAD)" >> "$GITHUB_OUTPUT"
