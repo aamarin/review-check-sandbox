@@ -68,7 +68,15 @@ def open_findings(
                 if finding.same_as and first(finding.id) != first(finding.same_as):
                     linked[first(finding.id)] = first(finding.same_as)
                 seen.append((group, finding))
-    found = {first(finding.id): (group, finding) for group, finding in seen}
+    found: dict[str, tuple[Group, Finding]] = {}
+    for group, finding in seen:
+        # A later run replaces an earlier decision. Within one run, an open row
+        # stands over a settled one, since the two contradict each other.
+        held = found.get(first(finding.id))
+        if (held and held[1].run == finding.run and held[1].disposition in _OPEN
+                and finding.disposition not in _OPEN):
+            continue
+        found[first(finding.id)] = (group, finding)
     lines = [
         _line(folders, group, finding)
         for group, finding in found.values() if finding.disposition in _OPEN
