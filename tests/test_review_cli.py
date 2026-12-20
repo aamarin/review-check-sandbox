@@ -2091,23 +2091,26 @@ def test_check_reviews_names_the_rules_commit_above_the_closing_advice(
     ]
 
 
-def test_check_reviews_measures_a_stacked_pr_against_the_default_branch(
+def test_check_reviews_skips_freshness_while_a_stacked_pr_targets_its_parent(
     tmp_path: Path, repo: Path,
 ) -> None:
-    """A stacked PR's base is its parent, whose tip isn't a `main` commit."""
+    """Under `pull_request_target` the trusted checkout is the PR's base, so a
+    stacked PR's rules commit is its parent's tip. A child that merged a newer
+    `main` than its parent has would fail with advice that can't clear it. The
+    check runs once GitHub retargets the PR to `main`, which starts a new run."""
     git(repo, "checkout", "-q", "-b", "637-parent", "main")
-    commit(repo, "p")
+    parent = commit(repo, "p")
     git(repo, "push", "-q", "origin", "637-parent")
     git(repo, "checkout", "-q", "637-x")
     git(repo, "merge", "-q", "--ff-only", "637-parent")
     commit(repo, "a")
-    newest = push_to_main(tmp_path, repo, "m1")
+    push_to_main(tmp_path, repo, "m1")
     reviewed(repo, update_from_main(repo))
 
-    result = check_with_rules(newest, base="637-parent")
+    result = check_with_rules(parent, base="637-parent")
 
     assert result.exit_code == 0, result.output
-    assert result.output.splitlines() == [PASS, judged_by(newest)]
+    assert result.output.splitlines() == [PASS]
 
 
 def test_check_reviews_ignores_the_heads_trunk_key_for_freshness(
