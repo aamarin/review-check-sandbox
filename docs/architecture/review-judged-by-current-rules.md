@@ -132,7 +132,7 @@ recorded before `main` moved.
 13. (L1) A PR updated by a clean merge of `main` after its reviews: `Update branch, then merge, with no new review round`
 14. (L2) A run whose rules commit is the newest `main` commit in the head: `rules at main M2, head contains M2`
 15. (L3) A run whose rules commit is newer than the `main` the head contains: `rules at main M2, head contains M1`
-16. (L4) A stacked PR judged while its base is its parent branch: `base 1232-parent, rules at main's newest commit`
+16. (L4) A stacked PR judged while its base is its parent branch: `base 1232-parent, rules at the parent's tip, head merged a newer main than the parent`
 
 ## Direct baseline
 
@@ -206,3 +206,4 @@ because a check result doesn't record which commit's rules produced it.
 
 - 2026-12-19  proposed    — #1318: a passing review check outlived a change to its rules on `main`
 - 2026-12-19  accepted    — approved at the permission prompt
+- 2026-12-20  amended     — #1318: L4 names the parent's tip as the rules commit, which is what `pull_request_target` checks out for a stacked PR
