@@ -218,3 +218,66 @@ def test_a_summary_cannot_leave_its_quotes_or_carry_control_codes(
 
     assert '"slow\\" · nothing else is open [2K"' in said
     assert "\x1b" not in said
+
+
+def test_a_finding_decided_twice_against_the_original_is_listed_by_its_latest_decision(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """Later rounds may both name the first round's finding, so the second one
+    stayed listed as open after the third recorded its fix."""
+    reviewed(tmp_path, repo, "WARNING a", rows=[row(1, "deferred", "slow checkout")])
+    reviewed(
+        tmp_path, repo, "WARNING a",
+        rows=[row(1, "deferred", "checkout still slow", same_as="code/001/c1/1")],
+    )
+    head = commit(repo, "the-fix")
+    reviewed(
+        tmp_path, repo, "WARNING a",
+        rows=[row(1, "applied", "checkout was slow", same_as="code/001/c1/1", commits=[head])],
+    )
+    reviewed(tmp_path, repo)
+    fix(repo)
+
+    assert "Open findings since the last sign-off: none recorded." in told(repo)
+
+
+def test_a_missing_report_points_at_its_folder(tmp_path: Path, repo: Path) -> None:
+    commit(repo, "a")
+    round_of(repo, "security", {"s1": "Severity: Low. the code comes from the caller"})
+    record(tmp_path, [{
+        "slot": "s1", "n": 1, "disposition": "unverified", "evidence": {"kind": "none"},
+    }], "security")
+    round_of(repo, "code")
+    record(tmp_path, [])
+    for _ in range(3):
+        reviewed(tmp_path, repo)
+    for report in tmp_path.rglob("s1.md"):
+        report.unlink()
+    fix(repo)
+
+    assert "in None" not in told(repo)
+
+
+def test_an_epics_sub_issue_reads_the_cost_measure_wrote_for_it(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """`measure` writes a sub-issue's figures under the epic's folder, so the
+    folder's own `measurement.json` is another branch's."""
+    branch = git(repo, "branch", "--show-current")
+    number = branch.split("-")[0]
+    epic = tmp_path / "specs" / "1-epic"
+    (tmp_path / "specs" / branch).rename(epic)
+    (epic / "delivery.md").write_text(
+        f"## Issue Grouping Map\n\n| Issue | Tasks |\n| --- | --- |\n| #{number} | T001 |\n"
+    )
+    own = epic / "measurements" / branch
+    own.mkdir(parents=True)
+    for folder, tokens in ((epic, 111), (own, 222)):
+        (folder / "measurement.json").write_text(json.dumps({"reviews": [
+            {"group": g, "tokens": {"value": tokens}, "seconds": {"value": 60}}
+            for g in ("security", "code")
+        ]}))
+
+    said = capped(tmp_path, repo)
+
+    assert "security: 222 output tokens" in said
