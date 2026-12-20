@@ -1030,18 +1030,21 @@ def _is_ancestor(repo_root: Path, older: str, newer: str, timeout: float | None)
 def newer_than_rules(
     repo_root: Path, head: str, rules_commit: str, default_branch: str,
 ) -> tuple[str | None, str]:
-    """The rules commit's full sha, after the first `default_branch` commit in
-    `head` that it doesn't contain, or None when it contains them all.
+    """Return the first `default_branch` commit in `head` that the rules
+    commit doesn't contain, or None, and the rules commit's full sha.
 
     Every merge base is checked, since a head carrying a branch the default
     branch later merged has two, and plain `merge-base` prints only one.
     """
+    missing = ReviewError(f"the review rules commit {rules_commit} isn't in this checkout")
+    if not rules_commit:
+        raise missing
     found = _git(
         repo_root, "rev-parse", "--verify", "--quiet", "--end-of-options",
         f"{rules_commit}^{{commit}}", timeout=None, answers=(0, 1, 128),
     )
-    if not rules_commit or found.returncode != 0:
-        raise ReviewError(f"the review rules commit {rules_commit} isn't in this checkout")
+    if found.returncode != 0:
+        raise missing
     rules = found.stdout.strip()
     ref = f"refs/remotes/origin/{default_branch}"
     if not default_branch or not _has_ref(repo_root, ref, None):
