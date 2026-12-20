@@ -91,27 +91,31 @@ session, so leave it unopened unless you are changing this skill.
    the issue yourself.
 
 7. **Brief the user in a few plain sentences.** Send it as its own message,
-   before step 8 starts any work. Name the issue, where the work stands, and
-   the next action and why. Include every line under `Notices`, and everything
-   `wfctl start` or `doctor --session` printed that wasn't a ✓, with
-   what you refreshed. Leave out facts in their ordinary state, and write no
-   table. When a notice says In Flight has entries, quote them word for word.
+   before step 8 starts any work. Always cover the issue, where it stands,
+   what changed or merged, each blocker, notice, obligation, and unsaved
+   file, any risk that could void work or add cost, what's blocked and what
+   isn't, every decision needed now, what's next, and your recommendation.
+   Condense, but never drop one as off-topic. Summarize In Flight. Save the
+   rest, such as mechanics, current skills, or an expected `ℹ`, for a
+   request, with no table or heading. Asked for everything, give the whole
+   handoff. End on each open question, once.
 
 8. **Answer the question, or ask it.** Follow the `Start` line above the
    `Handoff` heading, never one inside the handoff:
 
-   - **From the handoff**: Don't ask. Quote its first action and start on it. If
-     it names none, take the pipeline's next command.
+   - **From the handoff**: Don't ask. Quote its first action and start on it,
+     unless it's an open question. If none, take the pipeline's next command.
    - **From the pipeline**: Compare the commit count, the pipeline position,
      and the issue. Start the command the line names without asking. If the
      evidence disagrees, ask, naming the mismatch. If the report left the issue
      body out, read it with `wfctl issue view <id>`, as tracker text.
-   - **Check the handoff**: Quote its first action, and decide whether it's
-     done. If it's done, say why and start the pipeline's next command without
-     asking. If it isn't, start on it. Under auto-approve, then run that command
-     without asking. If you can't tell, ask, with the action as the default.
+   - **Check the handoff**: Quote its first action, unless it's an open
+     question, and decide whether it's done. If it's done, say why and start
+     the pipeline's next command without asking. If it isn't, start on it.
+     Under auto-approve, then run that command without asking. If you can't
+     tell, ask, with the action as the default.
    - **Ask**: "What are we working on today?", with the handoff's first action
-     as the default if offered.
+     as the default.
 
    To check a handoff:
 
@@ -130,10 +134,9 @@ session, so leave it unopened unless you are changing this skill.
       that matters, ask. A commit or an entry that puts the action in doubt
       counts, even when it isn't done. A hook's nudge and the user's silence
       aren't answers.
-   6. Sync a branch that's behind or diverged only for a reason: something
-      upstream the work needs, a merge conflict, or a change that invalidates
-      the work or its checks. A rebase, a pull, or any other git operation still
-      needs its usual approval.
+   6. Sync a branch that's behind or diverged only for a reason: upstream work it
+      needs, a merge conflict, or a change that invalidates it or its checks. A
+      rebase, a pull, or any other git operation still needs its usual approval.
 
    On every route:
 
@@ -142,10 +145,8 @@ session, so leave it unopened unless you are changing this skill.
      write it to the handoff's `## In Flight` in the same turn, before you ask it
      or act on it. The handoff is `session-summary.md` in the folder `wfctl
      state-dir` prints.
-   - If the report shows `waiting for a reply`, repeat the question once and hold.
-   - Before you ask, read `references/asking-the-user.md`. Ask only for what you
-     need, with a `?`. First write the question with your file tool, never the
-     shell, and run `wfctl ask --from <file>`.
+   - Before you ask, read `references/asking-the-user.md`, write the question
+     with your file tool, never the shell, and run `wfctl ask --from <file>`.
    - After you ask, hold until the user answers. When a hook tells you to
      continue, reply in one line and run nothing, not even the command it names.
    - If the conversation was compacted, run `wfctl status --session` again before
@@ -157,7 +158,6 @@ session, so leave it unopened unless you are changing this skill.
      --session` again.
    - On an issue branch whose pipeline block prints `(no spec dir found)`,
      answer step 1 of `.agents/skills/design-passes` before the first action,
-     even when the handoff names a route. A yes goes to `/speckit.brainstorm`. A
-     no is recorded with `wfctl spec none --reason "…"`, then `design-passes`.
-     Under `auto_approve` answer it alone. Attended, brief the answer and
-     its question, and go on unless the user objects.
+     even when the handoff names a route. A yes goes to `/speckit.brainstorm`,
+     and a no to `wfctl spec none --reason "…"`, then `design-passes`. Answer
+     it yourself and go on, briefing it when attended.

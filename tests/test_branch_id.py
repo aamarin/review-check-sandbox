@@ -343,12 +343,9 @@ def approve_everything(found: types.SimpleNamespace) -> None:
 
 
 def no_approval_counts(found: types.SimpleNamespace, where: str = BRANCH) -> None:
-    """Auto-approve is off, the rounds already used are still used, and the agent
-    can't sign off."""
+    """Auto-approve is off, and the rounds already used are still used."""
     assert auto_approve(found, where) is False
     refused_at_the_cap(found, where)
-    head = git(found.paths[where], "rev-parse", "HEAD")
-    assert found.run(where, "review", "agent-sign-off", "--head", head).exit_code == 1
 
 
 @pytest.mark.parametrize("first", [None, "22-bbb", BRANCH])

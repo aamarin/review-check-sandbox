@@ -64,7 +64,13 @@ one:
    when the issue has no parent.
 2. `branch`, in the `changes` section, takes a branch name. It prints the
    branch's open change with its check state and its count of unanswered
-   review comments, or nothing when the branch has no open change.
+   review comments. When no change is open, it prints the branch's most
+   recent merged or closed change, starting with the word `merged` or
+   `closed`, or nothing when the branch has neither. A merged or closed change
+   counts only when its last commit is on the branch's own line of commits,
+   its first-parent history. A branch name can be reused after an older change
+   merged, and the old change's commits then reach the branch only through the
+   trunk's merge.
 
 The report always prints all three tracker lines: the issue, the parent, and
 the PR. When a lookup returns an answer, the line shows it. Otherwise, the line
@@ -80,14 +86,17 @@ shows one of these reason codes:
 | `timeout` | The lookup gave no answer within 15 seconds. |
 | `not-applicable` | The branch names no issue, such as `main`, so no lookup runs. |
 
-For example, `PR: none` means the branch has no open PR, and `PR: timeout`
-means the agent doesn't know yet and should run `wfctl status --session`
-again. The JSON report has the same code for each line.
+For example, `PR: merged #1243 …` means the branch's PR merged and none is
+open, `PR: none` means the branch has no PR, and `PR: timeout` means the agent
+doesn't know yet and should run `wfctl status --session` again. The JSON
+report has the same code for each line, and its `change_state` key says
+`open`, `merged`, `closed`, or `none`, or is null when the lookup gave no
+answer.
 
 ## Owns truth
 
-The backend finds an issue's parent and a branch's open change, in its
-tracker's own terms.
+The backend finds an issue's parent and a branch's change, in its tracker's
+own terms.
 
 wfctl can't compute either one. A parent is a sub-issue link on GitHub and a
 project-specific field on Jira. A change is found by branch on GitHub and
@@ -97,7 +106,10 @@ out.
 wfctl doesn't read any tracker's vocabulary. The `fields` verb returns
 attributes under the backend's own key names, and wfctl never reads those
 names, on purpose. wfctl draws the same line for whether an issue is open
-(`backend-tracker-maps-issue-state.md`).
+(`backend-tracker-maps-issue-state.md`). `merged` and `closed` are wfctl's
+words, which the backend maps its tracker's states to. A line without either
+word is an open change, so a custom backend written before they existed keeps
+its meaning.
 
 wfctl assigns the reason code, because the backend can't in two cases:
 
@@ -115,14 +127,14 @@ same: print an answer, or print nothing and exit 0, which wfctl shows as
 flowchart LR
     subgraph wfctl["wfctl builds the report"]
         ASKP["asks for the parent of the branch's issue"]
-        ASKC["asks for the branch's open change"]
+        ASKC["asks for the branch's change"]
         CONFIG["reads the tracker config"]
         LINE["tracker line: the answer"]
         CODE["tracker line: reason code"]
     end
     subgraph backend["tracker backend"]
         PARENT["parent: id and title, or nothing"]
-        CHANGE["branch: open change, check state,<br>unanswered review comments, or nothing"]
+        CHANGE["branch: open change, check state,<br>unanswered review comments;<br>else merged or closed change;<br>or nothing"]
     end
     ASKP --> CONFIG
     ASKC --> CONFIG
@@ -158,6 +170,11 @@ runs, so it isn't drawn.
   error from `gh` or a script can be long or include the full command line.
   The reason code tells the agent what it needs, and rerunning
   `wfctl status --session` shows whether a `failed` or `timeout` persists.
+- **A second verb for a merged or closed change.** We didn't choose this
+  because every backend would need the new verb before the report could tell a
+  merged PR from no PR, and every backend that lacked it would print
+  `unsupported` in every session. The leading word gives the same fact through
+  the verb backends already have.
 - **Add no verb.** We didn't choose this because a session picking up a
   reviewed branch needs the PR line first.
 - **Read the parent and the PR from `fields`.** We didn't choose this because
@@ -173,3 +190,5 @@ runs, so it isn't drawn.
 
 - 2026-11-02  proposed    — the #432 plan walkthrough found that a failed lookup reads as "no PR"; revised the same day so every line carries a reason code
 - 2026-11-02  accepted    — Andre, #432 session 2026-11-02: 'Nothing should ever be blank, we should have distinct reasoncodes of why it doesn't apply, it failed, or etc.' Accepted after reviewing the seven-code record (5bcbe57).
+- 2026-12-19  amended     — #434 second delivery: `branch` also reports a merged or closed change when none is open, since two #1207 runs read `PR: none` for a merged PR and left the merge out of the briefing
+- 2026-12-19  accepted    — approved at the permission prompt

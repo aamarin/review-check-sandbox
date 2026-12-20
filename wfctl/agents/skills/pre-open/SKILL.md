@@ -15,7 +15,8 @@ running the command is the only way to finish the step.
 ## 1. Commit first
 
 Commit any uncommitted change before you run the checks. A result recorded on a
-tree with uncommitted changes reads stale, and the step asks for another run.
+tree with uncommitted changes reads stale, and the step asks for another run. So does a
+result recorded before an edit to the test plan or the agreed scope.
 
 ## Go through the agreed criteria
 
@@ -60,6 +61,19 @@ places nothing, and tells you to delete it, delete it and commit the change.
 A fix that removes an import, or
 moves a module into its package, leaves its baseline line behind, and a
 deletion needs nobody's approval.
+
+A problem headed by a `✗ acceptance-coverage` line, or one about a test plan,
+is yours. Add the obligation it asks for to `test-plan.md` with `/test-planning`,
+or fix the number it names. If the criterion itself shouldn't be delivered, ask
+the maintainer to amend the issue, since only they can remove it.
+
+A `✗ stale-walkthrough` line means a walkthrough ran on older code or hasn't
+run. Run every one you have the means and authority to run, and write the
+commit in its `Case evidence` row. Write `ran at` only when the whole case ran.
+If something outside your authority blocks one, rewrite the row without `ran
+at` to say what stays unverified, what blocks it, what that means for the
+change, the next action, and `Decides: <who>`. It then reads `⚠` on every run
+until it runs or that person accepts the risk, and the PR body names it.
 
 A commit after the reviews makes them stale too, so the order after a fix that
 commits is `wfctl verify --light` (or `wfctl verify` if the repository

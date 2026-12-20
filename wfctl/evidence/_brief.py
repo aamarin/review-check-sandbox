@@ -205,7 +205,7 @@ def _run_line(run: EarlierRun) -> str:
 _BREAKS = re.compile("[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
 
 
-def _flat(text: str) -> str:
+def flat_text(text: str) -> str:
     # `json.loads` accepts a lone surrogate that UTF-8 can't encode, and the
     # brief is written as UTF-8, so one would refuse every later start.
     return _BREAKS.sub(" ", text).encode("utf-8", "replace").decode("utf-8")
@@ -229,7 +229,7 @@ _DISPOSITION = re.compile("|".join(DISPOSITIONS))
 
 
 def _field(text: str, shape: re.Pattern[str]) -> str:
-    return text if shape.fullmatch(text) else _quote(text)
+    return text if shape.fullmatch(text) else quoted(text)
 
 
 def _flat_run(run: EarlierRun) -> EarlierRun:
@@ -242,18 +242,18 @@ def _flat_run(run: EarlierRun) -> EarlierRun:
     missed the correcting commits and the `earlier` line's dispositions.
     """
     def flat(text: str | None) -> str | None:
-        return None if text is None else _flat(text)
+        return None if text is None else flat_text(text)
 
     findings = run.findings and replace(run.findings, findings=tuple(
         replace(
-            f, id=_flat(f.id), severity=_flat(f.severity),
-            disposition=_flat(f.disposition), evidence_kind=_flat(f.evidence_kind),
+            f, id=flat_text(f.id), severity=flat_text(f.severity),
+            disposition=flat_text(f.disposition), evidence_kind=flat_text(f.evidence_kind),
             evidence_ref=flat(f.evidence_ref), summary=flat(f.summary), rule=flat(f.rule),
-            corrected_by=tuple(_flat(c) for c in f.corrected_by), same_as=flat(f.same_as),
+            corrected_by=tuple(flat_text(c) for c in f.corrected_by), same_as=flat(f.same_as),
         )
         for f in run.findings.findings
     ))
-    return replace(run, reviewers=tuple(_flat(r) for r in run.reviewers), findings=findings)
+    return replace(run, reviewers=tuple(flat_text(r) for r in run.reviewers), findings=findings)
 
 
 def _linked_security(runs: Sequence[EarlierRun]) -> tuple[EarlierRun, ...]:
@@ -295,7 +295,7 @@ def _names(ref: str, commit: str) -> bool:
     return is_commit_id(ref) and commit.startswith(ref)
 
 
-def _quote(text: str) -> str:
+def quoted(text: str) -> str:
     """`text` on one line in double quotes, with its own quotes and
     backslashes escaped, so the reviewer sees where it starts and ends."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -308,7 +308,7 @@ def _where(ref: str, commits: Sequence[str], rewritten: frozenset[str]) -> str:
 
 
 def _given(text: str | None) -> str:
-    return "not recorded" if text is None else _quote(text)
+    return "not recorded" if text is None else quoted(text)
 
 
 def _detail_lines(f: Finding) -> list[str]:
@@ -317,7 +317,7 @@ def _detail_lines(f: Finding) -> list[str]:
         return ["  details withheld"]
     lines = [f"  summary: {_given(f.summary)}"]
     if f.rule is not None:
-        lines.append(f"  rule: {_quote(f.rule)}")
+        lines.append(f"  rule: {quoted(f.rule)}")
     if f.evidence_kind == "issue":
         ref = f.evidence_ref
         lines.append(f"  issue: {'not recorded' if ref is None else _field(ref, _ISSUE)}")
@@ -343,7 +343,7 @@ def _finding_lines(
     lines = ["- " + " · ".join(head), *_detail_lines(f)]
     if f.corrected_by:
         marked = ", ".join(
-            f"{c[:7] if is_commit_id(c) else _quote(c)} ({_where(c, commits, rewritten)})"
+            f"{c[:7] if is_commit_id(c) else quoted(c)} ({_where(c, commits, rewritten)})"
             for c in f.corrected_by
         )
         lines.append(f"  corrected by {marked}")

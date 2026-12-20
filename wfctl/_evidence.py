@@ -1922,12 +1922,14 @@ def _branch_change(repo_root: Path, branch: str) -> tuple[str | None, str]:
 def open_pr(repo_root: Path) -> bool:
     """Whether the tracker reports an open PR for this branch.
 
-    Only an `ok` answer with text counts. Every other code, `timeout` and
-    `failed` included, reads as no PR, so a failed lookup costs a test run and
+    Only an open PR counts, since only an open PR runs CI on the branch's head.
+    Every other answer, a merged or closed PR, `timeout`, and `failed`
+    included, reads as no open PR, so a failed lookup costs a test run and
     never lets a branch skip one (`open-pr-ends-local-full-verify`).
     """
-    text, code = _branch_change(repo_root, resolve_branch(repo_root))
-    return code == "ok" and text is not None
+    from wfctl import tracker
+
+    return tracker.change_state(*_branch_change(repo_root, resolve_branch(repo_root))) == "open"
 
 
 def full_readings(
@@ -2006,11 +2008,12 @@ def _load_pre_open(repo_root: Path, agent_dir: Path | None) -> dict | None:
     """The branch's pre-open result. A caller with no state dir to hand gets
     the branch's own, read without creating it, as `verification_block` does."""
     from wfctl.core import resolve_agent_dir
-    from wfctl.evidence import load_result
+    from wfctl.evidence import load_result, mark_moved_specs
 
+    branch = resolve_branch(repo_root)
     if agent_dir is None:
-        agent_dir = resolve_agent_dir(repo_root, resolve_branch(repo_root), create=False)
-    return load_result(agent_dir)
+        agent_dir = resolve_agent_dir(repo_root, branch, create=False)
+    return mark_moved_specs(load_result(agent_dir), repo_root, branch)
 
 
 def brainstorm_architecture(ev: Evidence) -> Assessment:
@@ -2602,21 +2605,42 @@ def store_specs(ev: Evidence) -> Assessment:
     one answer a broken read must never give is `done`, and `skipped` is no
     better, since it does not hold `implement` either.
     """
-    try:
-        found = _spec_store.layout(ev.spec_dir.parent, ev.repo_root)
-    except (OSError, subprocess.CalledProcessError):
-        return Assessment("in_progress", None, "git could not read the spec store")
-    if found.kind == "detached":
-        return Assessment("in_progress", None, _spec_store.DETACHED)
-    if found.kind != "store":
-        return Assessment("skipped", None, _STORE_SKIPPED[found.kind].format(root=found.root))
-    try:
-        left = _spec_store.unstored(found.root, [ev.spec_dir.name])
-    except (OSError, subprocess.CalledProcessError):
-        return Assessment("in_progress", None, "git could not read the spec store")
-    if not left:
+    state, detail = spec_store_reading(ev.spec_dir, ev.repo_root)
+    if state == "stored":
         return Assessment("done")
-    return Assessment("in_progress", None, _spec_store.describe(left[0]))
+    if state == "not-applicable":
+        return Assessment("skipped", None, detail)
+    return Assessment("in_progress", None, detail)
+
+
+SpecStoreState = Literal["stored", "unstored", "unknown", "not-applicable"]
+
+
+def spec_store_reading(spec_dir: Path, repo_root: Path) -> tuple[SpecStoreState, str]:
+    """Whether `spec_dir` is saved to its spec store, and the text that says so.
+
+    The `store-specs` pass and the session report's notice both read this, so
+    the notice clears exactly when the pass reads done. `not-applicable` is a
+    layout with nowhere to push, with the `_STORE_SKIPPED` text. `unknown` is a
+    store git couldn't read or one with no branch checked out, and its text says
+    which. `unstored` carries the text `_spec_store.describe` gives, such as
+    `uncommitted: 3 files`.
+    """
+    try:
+        found = _spec_store.layout(spec_dir.parent, repo_root)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", "git could not read the spec store"
+    if found.kind == "detached":
+        return "unknown", _spec_store.DETACHED
+    if found.kind != "store":
+        return "not-applicable", _STORE_SKIPPED[found.kind].format(root=found.root)
+    try:
+        left = _spec_store.unstored(found.root, [spec_dir.name])
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", "git could not read the spec store"
+    if not left:
+        return "stored", ""
+    return "unstored", _spec_store.describe(left[0])
 
 
 def tasks(ev: Evidence) -> Assessment:
@@ -2780,33 +2804,56 @@ def implement(ev: Evidence) -> Assessment:
 # What the agent tells the user at the cap, before it asks. In #1207's live runs
 # every agent asked before it had read the commits, so it had no risk to give.
 # That's why the first line has the agent read them first. The question was often
-# a side note to another one, so the line covers that case too.
+# a side note to another one, so the line covers that case too. In #1232's
+# walkthrough the agent wrote its question first and lost the rest to the
+# question's length limit, so the order and where each part goes are given here.
 _BEFORE_ASKING = "  Before you mention this stop to the user, even beside another question,"
-_EXPLAIN_COMMITS = (
-    f"{_BEFORE_ASKING} read each commit listed below (using `git show`). Then tell them:\n"
-    "    1. What those commits change.\n"
-    "    2. What could go wrong if they accept those commits without a review, including "
-    "any problem you saw while reading."
+_WHERE_IT_GOES = (
+    "  Put commit ids and commands at the end. A file for `wfctl ask` holds only the "
+    "question, so everything above goes in your reply."
 )
 _COMMITS_UNKNOWN = (
     "that wfctl can't say which commits have no review, so accepting them could let "
     "through a change nobody has checked."
 )
-_ROUND_COST = (
-    "What another round is likely to cost, if `measurement.md` in the branch's spec folder "
-    "shows what earlier rounds cost. Otherwise, say the cost is unknown."
-)
+
+
+def _explain(commits_item: str, *, costed: bool) -> str:
+    """The order the reply is written in, the decision before its support."""
+    items = [
+        "Why the run stopped, what's unreviewed, the decision you need, and your "
+        "recommendation with its reason.",
+        commits_item,
+        "Each open finding wfctl lists here, in plain words, even one that seems minor, and any "
+        "other unresolved security, testing, or material concern.",
+        *(["The cost of another round, as wfctl gives it here."] if costed else []),
+        "Each choice and what follows from it.",
+    ]
+    return "\n".join(f"    {n}. {item}" for n, item in enumerate(items, 1))
+
+
+def _facts(coverage: _review.HeadCoverage, *, costed: bool) -> str:
+    """What wfctl read for the reply, below the choices."""
+    found = coverage.open_findings
+    lines = (
+        ["  Open findings since the last sign-off:", *found] if found
+        else ["  Open findings since the last sign-off: none recorded."]
+    )
+    if costed:
+        lines.append(coverage.cost or "  Cost of another round: unknown.")
+    return "\n".join(lines)
 
 
 def ask_at_cap(place: _review.CapPlace | None, coverage: _review.HeadCoverage) -> str:
-    """What to tell the user at the cap, the question, and the commits no review
-    covers.
+    """What to tell the user at the cap, the question, the commits no review
+    covers, the open findings, and the cost of another round.
 
     `place` is None on a branch with no delivery, where a sign-off is the only
-    choice, so no line asks for the cost of another round. When wfctl can't list
+    choice, so nothing asks for the cost of another round. When wfctl can't list
     every commit a sign-off would accept, it says why and still asks, since a
     short list would hide the rest. The text then never sends the agent to a list.
     """
+    costed = place is not None
     error = coverage.error or coverage.accepts_error
     accepts = coverage.pending if coverage.accepts is None else coverage.accepts
     if error is not None or not accepts:
@@ -2815,30 +2862,37 @@ def ask_at_cap(place: _review.CapPlace | None, coverage: _review.HeadCoverage) -
             lines.append(f"  wfctl can't list the unreviewed commits: {error}")
         if coverage.remedy is not None:
             lines.append(coverage.remedy)
-        if place is not None:
-            lines += [
-                f"{_BEFORE_ASKING} tell them:",
-                f"    1. {_COMMITS_UNKNOWN[0].upper()}{_COMMITS_UNKNOWN[1:]}",
-                f"    2. {_ROUND_COST}",
-                place.choices,
-            ]
-        else:
-            lines += [
-                f"{_BEFORE_ASKING} tell them {_COMMITS_UNKNOWN}",
-                "  Then ask whether they accept the unreviewed commits, and run "
-                "`wfctl review sign-off` only once they authorize it.",
-            ]
+        lines += [
+            f"{_BEFORE_ASKING} write your reply in this order, in plain words:",
+            _explain(_COMMITS_UNKNOWN[0].upper() + _COMMITS_UNKNOWN[1:], costed=costed),
+            _WHERE_IT_GOES,
+        ]
+        lines.append(_facts(coverage, costed=costed))
+        lines.append(
+            place.choices if place is not None else
+            "  Then ask whether they accept the unreviewed commits, and run "
+            "`wfctl review sign-off` only once they authorize it."
+        )
         return "\n".join(lines)
     commits = _review.commits_to_accept(accepts)
-    if place is None:
-        return (
-            f"{_EXPLAIN_COMMITS}\n"
-            "  Then ask whether they accept these commits without a review, and run "
-            f"`wfctl review sign-off` only once they authorize it:\n{commits}"
+    head = (
+        f"{_BEFORE_ASKING} read each commit listed below (using `git show`). Then write your "
+        "reply in this order, in plain words:\n"
+        + _explain(
+            "What those commits change, and what could go wrong if they're accepted "
+            "without a review, including any problem you saw while reading.",
+            costed=costed,
         )
+        + f"\n{_WHERE_IT_GOES}\n"
+    )
+    ask = (
+        place.choices if place is not None else
+        "  Then ask whether they accept these commits without a review, and run "
+        "`wfctl review sign-off` only once they authorize it:"
+    )
+    accepted = f"  Commits no review covers:\n{commits}" if place is not None else commits
     return (
-        f"{_EXPLAIN_COMMITS}\n    3. {_ROUND_COST}\n{place.choices}\n"
-        f"  Commits no review covers:\n{commits}"
+        f"{head}{_facts(coverage, costed=costed)}\n{ask}\n{accepted}"
     )
 
 
@@ -2928,22 +2982,20 @@ def review(ev: Evidence) -> Assessment:
     if (
         coverage.capped and ev.auto_approve and coverage.cap
         and coverage.first not in coverage.capped
-        and ((left and coverage.agent_sign_off_open) or coverage.agent_may_sign)
+        and left and coverage.rounds_left_first
     ):
         # A group with rounds left runs first whatever its last round said,
         # since its next round can clear a blocker or an open run of its own.
-        # It runs only while the grant and the one agent sign-off allow it,
-        # since no round changes either. `agent_may_sign` decides once every
-        # group that owes commits is capped.
-        # The cap ends the review, not the run, so no reason holds an
-        # unattended run. A cap of 0, a capped first group, a mode with no
-        # grant, a second agent sign-off, an open last round, and a blocker in
-        # the last completed round still need a person, since the agent's
-        # sign-off refuses each (`agent-signs-off-at-round-cap`).
+        # It runs only while `rounds_left_first` holds, since no round of it
+        # changes what a capped group found or where its rounds ran. Once every
+        # group that owes commits is capped, the reading below stops the run
+        # for the maintainer, as it does attended, since only a person accepts
+        # unreviewed commits (`maintainer-signs-unreviewed-commits`). A cap of
+        # 0 and a capped first group stop it at once.
         return Assessment("in_progress", None, _capped_by_auto_approve(coverage))
     if coverage.capped:
         return Assessment(
-            "in_progress", _capped_reason(coverage, ev.auto_approve),
+            "in_progress", _capped_reason(coverage),
             remedy=_capped_remedy(coverage), approval=_capped_sign_off(coverage),
         )
     if not coverage.pending:
@@ -2984,19 +3036,20 @@ def _capped_sign_off(coverage: _review.HeadCoverage) -> str:
 
 
 def _capped_by_auto_approve(coverage: _review.HeadCoverage) -> str:
-    """The groups with rounds left come first, since the agent signs off only
-    once every group that owes commits has used its rounds.
+    """The groups with rounds left come first, and the capped groups after
+    them, since the maintainer decides once every group that owes commits has
+    used its rounds.
     """
     groups = ", ".join(coverage.capped)
     used = "has used its" if len(coverage.capped) == 1 else "have used their"
     said = _shared_lines(coverage) or (
         f"{groups} {used} {coverage.limit or coverage.cap} review rounds"
     )
-    capped = f"{said}; auto-approve ends the review with wfctl review agent-sign-off"
     left = {g: c for g, c in coverage.pending.items() if g not in coverage.capped}
-    if not left:
-        return capped
-    return f"{_review_display(replace(coverage, pending=left))}; then {capped}"
+    return (
+        f"{_review_display(replace(coverage, pending=left))}; then {said}, "
+        "and the maintainer decides"
+    )
 
 
 def _shared_lines(coverage: _review.HeadCoverage) -> str:
@@ -3005,32 +3058,18 @@ def _shared_lines(coverage: _review.HeadCoverage) -> str:
     return "; ".join(place.line(group) for group, place in coverage.shared.items())
 
 
-def _capped_reason(coverage: _review.HeadCoverage, auto_approve: bool) -> str:
+def _capped_reason(coverage: _review.HeadCoverage) -> str:
     if coverage.cap == 0:
         return "review.rounds is 0, so a person has to sign off"
     groups = ", ".join(coverage.capped)
     if coverage.places:
         said = "; ".join(place.line(group) for group, place in coverage.places.items())
-        reason = f"{said}, so a person has to decide what happens next"
-    elif coverage.shared:
-        reason = f"{_shared_lines(coverage)}, so a person has to sign off"
-    elif len(coverage.capped) == 1:
-        reason = f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
-    else:
-        reason = f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
-    # A person's sign-off doesn't rewrite the file, so without this the user
-    # signs off at every cap and never hears why the agent couldn't. It holds
-    # only where `review start`'s cap line names it: with auto-approve off or
-    # the first group capped, the agent can't sign off whatever the file holds.
-    if (
-        coverage.agent_sign_off_unreadable and auto_approve
-        and coverage.first not in coverage.capped
-    ):
-        reason += (
-            ". The agent's sign-off file can't be read, so the agent can't sign off "
-            "at the cap until the user deletes it"
-        )
-    return reason
+        return f"{said}, so a person has to decide what happens next"
+    if coverage.shared:
+        return f"{_shared_lines(coverage)}, so a person has to sign off"
+    if len(coverage.capped) == 1:
+        return f"{groups} has used its {coverage.cap} review rounds, so a person has to sign off"
+    return f"{groups} have used their {coverage.cap} review rounds, so a person has to sign off"
 
 
 def _review_display(coverage: _review.HeadCoverage) -> str:

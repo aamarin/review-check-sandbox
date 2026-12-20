@@ -276,16 +276,19 @@ _FILES_AN_ISSUE = "through the `writing-an-issue` skill"
 
 
 @pytest.mark.parametrize("skill", [_SKILL, _OPENING])
-def test_the_skills_end_an_auto_approved_review_at_the_cap(skill: Path) -> None:
-    """C19, FR-015. Under auto-approve the cap ends the review rather than the
-    run. The agent files what it didn't fix before it signs off, and stops
-    for the user on a blocker or any security finding, since the command
-    refuses both (`agent-signs-off-at-round-cap`, #905)."""
+def test_the_skills_stop_an_auto_approved_review_at_the_cap(skill: Path) -> None:
+    """Under auto-approve the cap stops the run for the user, as it does an
+    attended one (`maintainer-signs-unreviewed-commits`). The agent asks
+    through `wfctl ask`, which holds the run until they reply, and files the
+    nonmaterial findings it didn't fix only once they sign off. A blocker or a
+    security finding goes to the user unfiled. Before #1232 the agent filed
+    them and signed off itself (`agent-signs-off-at-round-cap`, #905)."""
     prose = " ".join(skill.read_text().split())
 
-    assert "wfctl review agent-sign-off --head <sha>" in prose
+    assert "wfctl ask --from <file>" in prose
     assert _FILES_AN_ISSUE in prose
     assert "blocker" in prose and "security finding" in prose
+    assert "agent-sign-off" not in prose
     assert "3 by default" not in prose
 
 
@@ -454,3 +457,44 @@ def test_every_count_of_the_dispatch_instructions_says_seven() -> None:
     assert "Every dispatch instruction carries these seven:" in _SKILL.read_text()
     assert "with the seven instructions above" in prose
     assert not re.search(r"\b(these|the) six\b", prose)
+
+
+@pytest.mark.parametrize("skill", [_SKILL, _OPENING])
+def test_the_cap_question_fits_wfctl_ask(skill: Path) -> None:
+    """`wfctl ask` refuses a question over 200 characters and records nothing.
+    The skills told the agent to put the choices and finding lists in that
+    file, so wfctl didn't hold the run at the cap (#1232)."""
+    prose = " ".join(skill.read_text().split())
+
+    assert "Keep the file to one sentence of at most 200 characters" in prose
+    assert "in your message" in prose
+    assert "The question names a blocker" not in prose
+    assert "The question also lists" not in prose
+    assert "each with its command, then add the three lists" not in prose
+
+
+def test_no_skill_lets_the_agent_sign_off_at_the_cap() -> None:
+    """C15 (FR-011). wfctl removed the agent's sign-off, so a skill that still
+    named it would send the agent to an unknown command at every cap, and one
+    that told it to sign off would have it ask for the maintainer's command
+    under its own judgment. The round-cap section asks the maintainer instead,
+    through `wfctl ask`, which holds the run until they answer."""
+    named = sorted(
+        str(p.relative_to(_AGENTS)) for p in _AGENTS.rglob("*")
+        if p.is_file() and "agent-sign-off" in p.read_text(errors="replace")
+    )
+    told = sorted(
+        str(p.relative_to(_AGENTS)) for p in _AGENTS.rglob("*.md")
+        if re.search(r"sign(?:s)? off yourself|agent signs off|auto-approve signs off",
+                     " ".join(p.read_text().split()), re.IGNORECASE)
+    )
+    section = _prose().split("When it refuses at the cap")[1].split("A line with `✗ unavailable`")[0]
+
+    assert named == []
+    assert told == []
+    assert "wfctl ask" in section
+    for choice in (
+        "wfctl review authorize rounds", "wfctl review authorize delivery",
+        "wfctl review sign-off",
+    ):
+        assert choice in section

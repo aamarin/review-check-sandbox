@@ -18,9 +18,12 @@ a shell step is tested only by reading its text (`tests/test_review_workflow.py`
 
 ## Verified
 
-- `review.yml` checks out `main` into `trusted/` and the PR's head into `pr/` with
-  `fetch-depth: 0`, and runs `trusted/.venv/bin/wfctl check reviews --base
-  "$BASE_REF"` from `pr/`.
+- `review.yml` checked out `GITHUB_SHA` into `trusted/`. On github.com that is
+  `main`'s last commit when the event fired, and on GitHub Enterprise Server
+  before 3.20 it is the PR's base branch. A re-run reuses that commit. The job
+  now checks out the default branch by name, so a re-run uses `main` as it is
+  when the job starts. It checks out the PR's head into `pr/` with `fetch-depth: 0`, and runs
+  `trusted/.venv/bin/wfctl check reviews --base "$BASE_REF"` from `pr/`.
 - The `pr/` checkout fetches every branch of `origin`. Run 50534481920's log shows
   `* [new branch] 1232-maintainer-signs-unreviewed -> origin/1232-maintainer-signs-unreviewed`
   in that step, so `origin/main` is present there.
@@ -70,6 +73,16 @@ trusted checkout's `HEAD` and `github.event.repository.default_branch` through
 `env`. Without the options, the check behaves as it does today, so a consumer's
 own CI is unchanged.
 
+A stacked PR fails the check while its base isn't the default branch. GitHub
+stores the base with each run, and a re-run keeps it, so a pass while the PR
+targets its parent could be re-run after a retarget by hand and stand under the
+parent's rules. The failure says why and when the check runs again, and lists
+the commits no review covers, so the stack can still be reviewed. The check
+reads both values first and fails on a bad one with its own cause. When the
+base changes to `main`, the `edited` event starts a new run with `main`'s
+current rules. Without the two options, as in a local run, a stacked branch is
+checked against its parent as before.
+
 ## Diagram
 
 ```
@@ -102,7 +115,11 @@ step in the baseline.
   check to the trusted checkout's layout, and an install from a wheel has no git
   repository to read, so the workflow passes the commit instead.
 - Compare against `--base` — A stacked PR's base is its parent branch, whose tip
-  isn't a `main` commit, so every stacked PR would fail.
+  isn't a `main` commit, so the freshness message would give advice that can't
+  clear it. The stacked PR fails on its own message instead.
+- Give a stacked PR no verdict and let it pass — We didn't choose this because a
+  re-run of that pass after a retarget by hand would stand under the parent's
+  rules.
 
 ## Consequences
 
@@ -116,11 +133,15 @@ check.
 
 1. Tests that build a history where the rules commit is an ancestor of the head
    and older than the newest `main` commit in it, and expect a failure.
-2. Tests for a missing rules commit, the same commit, a newer rules commit, and a
-   stacked PR whose base is its parent.
-3. A `tests/test_review_workflow.py` test that the job passes both values through
-   `env`.
+2. Tests for a missing rules commit, the same commit, a newer rules commit, a
+   stacked PR that fails with every commit reviewed, its list of unreviewed
+   commits, a bad rules value on a stacked PR, the same head passing once its
+   base is `main`, and a local check of a stacked branch.
+3. `tests/test_review_workflow.py` tests that the job passes both values through
+   `env`, checks out the default branch by name, and runs the import check after
+   a failed review step.
 
 ## Log
 
 - 2026-12-19  proposed  — #1318: where the fail-safe from `review-judged-by-current-rules` lives
+- 2026-12-20  amended   — #1318: a stacked PR fails until it targets `main`, and the trusted checkout names the default branch

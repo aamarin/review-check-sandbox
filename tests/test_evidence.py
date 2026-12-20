@@ -18,17 +18,19 @@ import dataclasses
 import inspect
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import get_args
 
 import pytest
 
+from tests._cap_message import instructions
 from wfctl import _pipeline, _evidence
 
 from wfctl.arch import _contexts
 from wfctl._pipeline import _STEP_NAMES, _STEPS
 from wfctl._evidence import Evidence, Assessment, State, build_evidence
-from wfctl._review import HeadCoverage
+from wfctl._review import CountPlace, HeadCoverage
 
 STATES = set(get_args(State))
 
@@ -255,15 +257,12 @@ def test_a_predicate_cannot_return_a_state_outside_the_four(tmp_path: Path) -> N
 
 REVIEWED = "3f2a1c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7"
 C1, C2, C3, C4 = (f"{n}" * 40 for n in "1234")
-ASK = (
-    "  Before you mention this stop to the user, even beside another question, read each "
-    "commit listed below (using `git show`). Then tell them:\n"
-    "    1. What those commits change.\n"
-    "    2. What could go wrong if they accept those commits without a review, including "
-    "any problem you saw while reading.\n"
+ASK = "\n".join([
+    *instructions(costed=False),
+    "  Open findings since the last sign-off: none recorded.",
     "  Then ask whether they accept these commits without a review, and run "
-    "`wfctl review sign-off` only once they authorize it:"
-)
+    "`wfctl review sign-off` only once they authorize it:",
+])
 
 
 def _implemented(tmp_path: Path, coverage: HeadCoverage | None) -> Evidence:
@@ -285,13 +284,11 @@ def _coverage(
     remedy: str | None = None,
     cap: int | None = None,
     first: str | None = None,
-    agent_may_sign: bool = False,
-    agent_sign_off_open: bool = False,
-    agent_sign_off_unreadable: bool = False,
+    rounds_left_first: bool = False,
 ) -> HeadCoverage:
     return HeadCoverage(
         pending or {}, since or {}, capped, "refs/remotes/origin/main", error, remedy, cap,
-        first, agent_may_sign, agent_sign_off_open, agent_sign_off_unreadable,
+        first, rounds_left_first,
     )
 
 
@@ -385,19 +382,6 @@ def test_a_capped_review_names_the_sign_off_its_remedy_names_as_its_approval(
     assert approval in reading.remedy
 
 
-def test_a_cap_the_agent_signs_off_needs_no_approval(tmp_path: Path) -> None:
-    """#1009. Under auto-approve the agent ends this review itself, so an
-    approval would stop an unattended run that has nothing to wait for."""
-    ev = _implemented(tmp_path, _coverage(
-        pending={"security": (C1,)}, since={"security": REVIEWED}, capped=("security",), cap=4,
-        agent_may_sign=True, agent_sign_off_open=True,
-    ))
-
-    ev = dataclasses.replace(ev, auto_approve=True)
-
-    assert _evidence.review(ev).approval is None
-
-
 def test_review_with_another_group_capped_beside_the_first_asks_for_the_ordinary_sign_off(
     tmp_path: Path,
 ) -> None:
@@ -431,94 +415,34 @@ def test_review_at_a_cap_of_zero_with_only_the_first_group_owed_asks_for_its_own
     )
 
 
-def test_review_at_the_cap_under_auto_approve_keeps_the_run_going(tmp_path: Path) -> None:
-    """Under auto-approve the cap ends the review, not the run. A reason here
-    would stop an unattended run that reads `resume` after a restart, when
-    `review start` would have sent it to the agent's sign-off instead
-    (`agent-signs-off-at-round-cap`; code review c2 on #905, run 001)."""
+def test_review_at_the_cap_under_auto_approve_stops_for_the_maintainer(tmp_path: Path) -> None:
+    """`maintainer-signs-unreviewed-commits` E7, at the unit. Once every group that
+    owes commits is capped, auto-approve reads the cap as an attended run does,
+    with the maintainer's sign-off as its approval, whatever `rounds_left_first`
+    says. The row once left the reason out so the agent could sign off itself."""
     ev = _implemented(tmp_path, _coverage(
         pending={"security": (C1,)}, since={"security": REVIEWED}, capped=("security",), cap=4,
-        agent_may_sign=True, agent_sign_off_open=True,
+        rounds_left_first=True,
     ))
     ev = dataclasses.replace(ev, auto_approve=True)
 
     reading = _evidence.review(ev)
 
     assert reading.state == "in_progress"
-    assert reading.reason is None
-    assert reading.display == (
-        "security has used its 4 review rounds; auto-approve ends the review with "
-        "wfctl review agent-sign-off"
-    )
-
-
-def test_review_at_the_cap_under_auto_approve_keeps_the_reason_when_the_agent_cannot_sign(
-    tmp_path: Path,
-) -> None:
-    """The agent's sign-off refuses with no grant behind the mode, and refuses a
-    second sign-off since the user's last. Status pointed at it in both cases,
-    so an unattended run met two refusals before it stopped (code review c1
-    and c2 on #905, run 002)."""
-    ev = _implemented(tmp_path, _coverage(
-        pending={"security": (C1,)}, since={"security": REVIEWED}, capped=("security",), cap=4,
-        agent_may_sign=False,
-    ))
-    ev = dataclasses.replace(ev, auto_approve=True)
-
-    assert _evidence.review(ev).reason == (
-        "security has used its 4 review rounds, so a person has to sign off"
-    )
-
-
-def test_review_at_the_cap_names_an_unreadable_agent_sign_off_file(tmp_path: Path) -> None:
-    """A person's sign-off doesn't rewrite an unreadable agent sign-off file,
-    so the row asked the user at every cap and never said why the agent
-    couldn't sign off (code review c1 on #905, run 013)."""
-    ev = _implemented(tmp_path, _coverage(
-        pending={"security": (C1,)}, since={"security": REVIEWED}, capped=("security",), cap=4,
-        agent_sign_off_unreadable=True,
-    ))
-    ev = dataclasses.replace(ev, auto_approve=True)
-
-    assert _evidence.review(ev).reason == (
-        "security has used its 4 review rounds, so a person has to sign off. The agent's "
-        "sign-off file can't be read, so the agent can't sign off at the cap until the "
-        "user deletes it"
-    )
-
-
-@pytest.mark.parametrize(
-    ("auto_approve", "capped"),
-    [(False, ("security",)), (True, ("rabbit",))],
-    ids=["auto-approve off", "first group capped"],
-)
-def test_review_at_the_cap_leaves_the_unreadable_file_out_when_the_agent_cant_sign_off(
-    tmp_path: Path, auto_approve: bool, capped: tuple[str, ...],
-) -> None:
-    """With auto-approve off, or with the first group capped, the agent can't
-    sign off whatever the file holds. The row still said deleting the file
-    would let it, where `review start` says nothing (code review c1 and c2 on
-    #905, run 014)."""
-    group = capped[0]
-    ev = _implemented(tmp_path, _coverage(
-        pending={group: (C1,)}, since={group: REVIEWED}, capped=capped, cap=4,
-        first="rabbit", agent_sign_off_unreadable=True,
-    ))
-    ev = dataclasses.replace(ev, auto_approve=auto_approve)
-
-    assert "sign-off file" not in (_evidence.review(ev).reason or "")
+    assert reading.reason == "security has used its 4 review rounds, so a person has to sign off"
+    assert reading.approval == "wfctl review sign-off"
 
 
 def test_review_at_the_cap_under_auto_approve_runs_the_groups_with_rounds_left_first(
     tmp_path: Path,
 ) -> None:
-    """The skill finishes every group with rounds left before the agent signs
-    off. The row named only the capped group and pointed at the sign-off, which
+    """The skill finishes every group with rounds left before the maintainer
+    decides. The row named only the capped group and pointed at the sign-off, which
     hid code's unreviewed commits (code review c4 on #905, run 002)."""
     ev = _implemented(tmp_path, _coverage(
         pending={"security": (C1,), "code": (C1, C2)},
         since={"security": REVIEWED, "code": REVIEWED},
-        capped=("security",), cap=4, agent_may_sign=True, agent_sign_off_open=True,
+        capped=("security",), cap=4, rounds_left_first=True,
     ))
     ev = dataclasses.replace(ev, auto_approve=True)
 
@@ -527,21 +451,40 @@ def test_review_at_the_cap_under_auto_approve_runs_the_groups_with_rounds_left_f
     assert reading.reason is None
     assert reading.display == (
         f"code: 2 commits unreviewed since {REVIEWED[:7]}; then security has used its "
-        "4 review rounds; auto-approve ends the review with wfctl review agent-sign-off"
+        "4 review rounds, and the maintainer decides"
     )
+
+
+def test_a_shared_folders_cap_line_says_the_maintainer_decides(tmp_path: Path) -> None:
+    """In a shared `WFCTL_STATE_DIR` the line comes from the folder's count, and
+    it once left out who decides (#1232)."""
+    ev = _implemented(tmp_path, dataclasses.replace(
+        _coverage(
+            pending={"security": (C1,), "code": (C1, C2)},
+            since={"security": REVIEWED, "code": REVIEWED},
+            capped=("security",), cap=4, rounds_left_first=True,
+        ),
+        shared={"security": CountPlace(4, 4, 4, None)},
+    ))
+    ev = dataclasses.replace(ev, auto_approve=True)
+
+    reading = _evidence.review(ev)
+
+    assert reading.display is not None
+    assert reading.display.endswith(", and the maintainer decides")
 
 
 def test_review_at_the_cap_under_auto_approve_runs_a_group_with_rounds_left_whatever_its_last_round_said(
     tmp_path: Path,
 ) -> None:
-    """A blocker or an open run in a group with rounds left makes the agent's
-    sign-off refuse today, but that group's next round can clear either one.
-    The row asked the user instead, which stopped an unattended run one round
-    early (code review c1 and c2 on #905, run 007)."""
+    """A blocker or an open run in a group with rounds left is that group's
+    own, and its next round can clear either one. The row asked the user
+    instead, which stopped an unattended run one round early (code review c1
+    and c2 on #905, run 007)."""
     ev = _implemented(tmp_path, _coverage(
         pending={"security": (C1,), "code": (C1, C2)},
         since={"security": REVIEWED, "code": REVIEWED},
-        capped=("security",), cap=4, agent_may_sign=False, agent_sign_off_open=True,
+        capped=("security",), cap=4, rounds_left_first=True,
     ))
     ev = dataclasses.replace(ev, auto_approve=True)
 
@@ -551,18 +494,17 @@ def test_review_at_the_cap_under_auto_approve_runs_a_group_with_rounds_left_what
     assert reading.display.startswith(f"code: 2 commits unreviewed since {REVIEWED[:7]}; then ")
 
 
-def test_review_at_the_cap_under_auto_approve_needs_a_person_when_no_round_can_open_the_sign_off(
+def test_review_at_the_cap_under_auto_approve_needs_a_person_when_rounds_left_cant_run_first(
     tmp_path: Path,
 ) -> None:
-    """If the mode has no grant behind it, or the agent already signed off
-    since the user's last sign-off, the agent's sign-off refuses whatever
-    another round finds. The row sent the run to code's next round anyway, so
-    it spent rounds before it asked (code review c1 and c2 on #905, run
-    008)."""
+    """If a capped group's last round reports a blocker, or its rounds ran
+    somewhere this branch can't read, no round of another group changes that.
+    The row once sent the run to code's next round anyway, so it spent rounds
+    before it asked (code review c1 and c2 on #905, run 008)."""
     ev = _implemented(tmp_path, _coverage(
         pending={"security": (C1,), "code": (C1, C2)},
         since={"security": REVIEWED, "code": REVIEWED},
-        capped=("security",), cap=4, agent_may_sign=False, agent_sign_off_open=False,
+        capped=("security",), cap=4, rounds_left_first=False,
     ))
     ev = dataclasses.replace(ev, auto_approve=True)
 
@@ -574,8 +516,8 @@ def test_review_at_the_cap_under_auto_approve_needs_a_person_when_no_round_can_o
 def test_review_at_a_cap_of_zero_under_auto_approve_still_needs_a_person(
     tmp_path: Path,
 ) -> None:
-    """The agent's sign-off refuses a cap of 0, so the row keeps the person's
-    remedy there (record E4)."""
+    """A cap of 0 means every change needs the maintainer, so the row keeps the
+    person's remedy there under auto-approve too (record E4)."""
     ev = _implemented(tmp_path, _coverage(
         pending={"security": (C1,)}, since={"security": None}, capped=("security",), cap=0,
     ))
@@ -738,3 +680,144 @@ def test_build_evidence_leaves_the_approval_mode_off(tmp_path: Path) -> None:
     """`build_evidence` never reads `mode.json`, so a caller that never asked
     about the mode reads as attended (research R2)."""
     assert _evidence_for(tmp_path).auto_approve is False
+
+
+# --- the cap under auto-approve stops for the maintainer (#1232) ---------------------
+
+
+def test_status_at_the_cap_under_auto_approve_asks_the_maintainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C3 (`maintainer-signs-unreviewed-commits` E7). With every round used and
+    clean last reports, status left `attention` unset so the agent could sign
+    off, and an unattended run went on without the maintainer."""
+    import json
+
+    from tests._review_rounds import capped_under_auto_approve, review_cwd
+    from tests.test_review_cli import run
+
+    repo = review_cwd(tmp_path, monkeypatch)
+    capped_under_auto_approve(tmp_path, repo, monkeypatch)
+
+    result = run("status", "--json")
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["attention"] is not None, payload
+    assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
+    assert "agent-sign-off" not in result.output
+
+
+def _status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[Path], None]) -> dict:
+    """`wfctl status --json` under auto-approve at the review step, after `build`
+    runs the rounds."""
+    import json
+
+    from tests._review_rounds import at_the_review_step, review_cwd
+    from tests.conftest import BRANCH_ID
+    from tests.test_review_cli import run, state_of
+    from wfctl import evidence
+
+    repo = review_cwd(tmp_path, monkeypatch)
+    at_the_review_step(tmp_path, monkeypatch)
+    evidence.grant_auto_approve(state_of(tmp_path), True, BRANCH_ID)
+    build(repo)
+    result = run("status", "--json")
+    assert result.exit_code == 0, result.output
+    return json.loads(result.output)
+
+
+def _security_capped(repo: Path, last: dict[str, str] | None = None) -> None:
+    """One round of each group, then three more of security alone, so security
+    is at 4 of 4 and code at 1 of 4, with a fix commit after them. `last` holds
+    the findings of security's last round."""
+    from tests._review_rounds import fix, round_of, rounds
+    from tests.test_review import commit
+
+    rounds(repo, 1)
+    for n in range(3):
+        commit(repo, f"security-{n}")
+        round_of(repo, "security", last if n == 2 else None)
+    fix(repo)
+
+
+def _review_step(payload: dict) -> dict:
+    return next(s for s in payload["steps"] if s["name"] == "review")
+
+
+_CHOICES = (
+    "wfctl review authorize rounds", "wfctl review authorize delivery", "wfctl review sign-off",
+)
+
+
+def test_status_under_auto_approve_needs_nobody_once_every_group_reviewed_the_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C9 (`maintainer-signs-unreviewed-commits` L2). The stop at the cap must not
+    reach a branch whose every commit is reviewed, or an unattended run would
+    wait for the maintainer with nothing to decide."""
+    from tests._review_rounds import rounds
+
+    payload = _status(tmp_path, monkeypatch, lambda repo: rounds(repo, 2))
+
+    assert payload["attention"] is None, payload
+    assert _review_step(payload)["state"] == "done"
+
+
+def test_status_under_auto_approve_runs_a_group_with_rounds_left_before_the_cap_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C23 (FR-009). Security is capped on a clean round while code still has
+    rounds. Code's next round may change what the maintainer sees, so the run
+    goes on with it first, and stops only once every group that owes commits
+    is capped."""
+    from tests.test_review_cli import run
+
+    payload = _status(tmp_path, monkeypatch, _security_capped)
+
+    assert payload["attention"] is None, payload
+    assert payload["next_command"] == "/fanning-out-code-review"
+    started = run("review", "start", "code")
+    assert started.exit_code == 0, started.output
+    assert "round 2 of 4" in started.output.splitlines()[0]
+
+
+def test_status_under_auto_approve_stops_on_a_blocker_once_every_group_is_capped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C24 (FR-004). A capped group never reviews the fix for its blocker, so the
+    maintainer decides, and `review start` gives them the same three choices an
+    attended run gets."""
+    from tests._review_rounds import fix, rounds
+    from tests.test_review_cli import run
+
+    def build(repo: Path) -> None:
+        rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
+        fix(repo)
+
+    payload = _status(tmp_path, monkeypatch, build)
+
+    assert payload["attention"] is not None, payload
+    assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
+    refused = run("review", "start", "code")
+    assert refused.exit_code == 1, refused.output
+    for choice in _CHOICES:
+        assert choice in refused.output
+
+
+def test_status_under_auto_approve_stops_on_a_capped_blocker_before_other_rounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C25 (FR-004). Code still has rounds, but none of them can clear security's
+    blocker, since security never runs again. Running code first would spend its
+    round before the run stops for the maintainer anyway, so status stops the
+    run now. `review start code` still starts a round for a person who asks
+    for one, as it does in an attended run."""
+    payload = _status(
+        tmp_path, monkeypatch,
+        lambda repo: _security_capped(repo, {"s1": "BLOCKER: anyone can sign off"}),
+    )
+
+    assert payload["attention"] is not None, payload
+    assert (payload["attention"]["kind"], payload["attention"]["step"]) == ("approval", "review")
+    assert _review_step(payload)["state"] == "in_progress"

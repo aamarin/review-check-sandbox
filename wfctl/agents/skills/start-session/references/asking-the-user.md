@@ -49,7 +49,8 @@ but write each as a separate question, and don't read a yes to one as a yes to a
 For example, permission to push a branch isn't permission to open the PR.
 
 Leave out how the code works unless it changes the decision. If the user asks for that
-detail, give it, and then restate the decision in one line.
+detail, give it without asking the question again. A request for detail isn't an
+answer, so the question stays open.
 
 For example:
 

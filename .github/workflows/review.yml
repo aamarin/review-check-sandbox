@@ -5,15 +5,17 @@ name: Review
 # note under refs/notes/wfctl-review and sends it to origin. This job reads
 # those notes. `.github/rulesets/main.json` requires it by its job name.
 #
-# `pull_request_target` makes GitHub run this file as it is on the base
-# branch, with the base branch's wfctl, so a PR can't weaken its own check.
+# `pull_request_target` makes GitHub run this file as it is on the default
+# branch, with the default branch's wfctl, so a PR can't weaken its own check.
+# GitHub Enterprise Server before 3.20 runs the base branch's copy instead.
 # That trigger also hands the job the base repository's token, which is why
 # the job reads the PR's checkout only as data: it never installs, imports,
 # or runs anything from `pr/`. The token can only read.
 #
-# `edited` is how a stacked PR is checked again when GitHub retargets it to
-# main after its parent merges. It also fires on a title or description edit,
-# which reruns the check to the same answer.
+# A stacked PR fails this check until it targets main. `edited` is how it is
+# checked again when its base changes to main, whether a person changes it or
+# GitHub does after the parent's branch is deleted. It also fires on a
+# title or description edit, which reruns the check to the same answer.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
@@ -31,10 +33,15 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      # The base branch, and the only checkout whose code runs. No later step
-      # needs the token, so it isn't saved.
+      # The default branch, and the only checkout whose code runs. It's named
+      # rather than left to `GITHUB_SHA`, which a re-run reuses, so every run,
+      # re-runs included, judges the PR by `main` as it is when the job starts.
+      # On GitHub Enterprise Server before 3.20, `GITHUB_SHA` is the PR's base
+      # branch, so naming it also keeps a stacked PR off its parent's wfctl.
+      # No later step needs the token, so it isn't saved.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           path: trusted
           persist-credentials: false
 
@@ -82,8 +89,9 @@ jobs:
         working-directory: trusted
         run: uv sync --frozen --no-dev
 
-      # The commit whose wfctl and workflow judge this run. The check fails
-      # when the PR holds a newer commit of the default branch than this one.
+      # The commit whose wfctl judges this run. The check fails when the PR
+      # holds a newer commit of the default branch than this one. The named
+      # checkout above should rule that out, so the comparison is a fail-safe.
       - name: Read the commit whose rules are running
         id: rules
         run: echo "sha=$(git -C trusted rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -94,6 +102,7 @@ jobs:
       # The base branch reaches the shell through `env`, so a branch name
       # holding shell text is only ever a quoted value.
       - name: Check every commit has been reviewed
+        id: reviews
         working-directory: pr
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -109,7 +118,10 @@ jobs:
       # The copy is written outside both checkouts and run with `-I`, so a PR's
       # own `ast.py` or `json.py` can't load in place of the standard library.
       # It reads `pr`'s files and git objects as data and runs none of them.
+      # It runs whenever the review step ran, since a stacked PR always fails
+      # that step and would otherwise never get an import report.
       - name: Check imports against the Context Map
+        if: ${{ !cancelled() && (steps.reviews.outcome == 'success' || steps.reviews.outcome == 'failure') }}
         working-directory: pr
         env:
           DEFAULT: ${{ github.event.repository.default_branch }}

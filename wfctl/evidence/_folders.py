@@ -3,7 +3,6 @@ files (`1175-review-folders-value`).
 
     reviews/sign-off.json                  the person's sign-off
     reviews/first-sign-off.json            a sign-off of the first group alone
-    reviews/agent-sign-off.json            auto-approve's sign-off
     reviews/<group>/last-reviewed.json     the group's last reviewed commit
     reviews/<group>/start.lock             held while a run is numbered
     reviews/<group>/runs/<NNN>/run.json    a run's expected reviewers and commits
@@ -360,7 +359,3 @@ def sign_off_path(state: Path) -> Path:
 
 def first_sign_off_path(state: Path) -> Path:
     return reviews_dir(state) / "first-sign-off.json"
-
-
-def agent_sign_off_path(state: Path) -> Path:
-    return reviews_dir(state) / "agent-sign-off.json"

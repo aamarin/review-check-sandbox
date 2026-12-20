@@ -62,6 +62,12 @@ says the maintainer has the outcome.
 A requirement no obligation traces is a BLOCKER when code could ship without
 showing it, and a MAJOR when another obligation shows it in passing.
 
+Each acceptance criterion in the agreed scope gets its own answer: would the
+obligations naming it, and their cases, show the agreed behavior if every case
+passed? wfctl checks only that a covering obligation exists. A criterion whose
+cases could pass with the behavior missing is a BLOCKER, and one shown only in
+part is a MAJOR that names the part nothing shows.
+
 ### Invariants
 
 A rule that has to hold across every run, such as "the reviewer never edits the

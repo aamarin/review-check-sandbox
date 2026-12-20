@@ -31,8 +31,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from wfctl.evidence._plan_tables import table_lines
+
 if TYPE_CHECKING:
     from wfctl._record_gate import GitSession
+    from wfctl.evidence._coverage import Coverage
     from wfctl.evidence._pre_open import Problem
 
 AGREED = "agreed-scope.md"
@@ -210,7 +213,7 @@ def _record(folder: Path) -> _Record | None:
     return _Record(agreed, _text_id(agreed), judged, _rows(changes))
 
 
-def _escaped(text: str) -> str:
+def escaped(text: str) -> str:
     """`text` with every non-printing character as an escape, since an issue
     anyone can edit reaches a terminal here."""
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
@@ -226,7 +229,7 @@ def _difference(old: str, new: str) -> tuple[str, ...]:
 
     lines = difflib.unified_diff(old.split("\n"), new.split("\n"), n=0, lineterm="")
     return tuple(
-        f"{line[0]} {_escaped(line[1:])}" for at, line in enumerate(lines)
+        f"{line[0]} {escaped(line[1:])}" for at, line in enumerate(lines)
         if at > 1 and not line.startswith("@@")
     )
 
@@ -370,6 +373,32 @@ def scope_lines(scope: Scope) -> list[str]:
     return lines
 
 
+def _coverage_of(repo_root: Path, branch: str) -> "Coverage":
+    """Coverage for the branch, read from the spec folder the scope is read
+    from, so both commands count the same plan
+    (`docs/architecture/design/1278-coverage-prints-with-scope-check.md`)."""
+    from wfctl.evidence._coverage import Coverage, coverage
+
+    folder, issue, _ = _issue_of(repo_root, branch)
+    return Coverage("no-scope") if issue is None else coverage(folder)
+
+
+def coverage_report(repo_root: Path, branch: str) -> list[str]:
+    """The `acceptance-coverage` lines `wfctl scope check` adds after its own."""
+    from wfctl.evidence._coverage import coverage_lines
+
+    return coverage_lines(_coverage_of(repo_root, branch))
+
+
+def acceptance_coverage(
+    session: "GitSession", branch: str, head: str, trunk: str,
+) -> list["Problem"]:
+    """The pre-open `acceptance-coverage` check."""
+    from wfctl.evidence._coverage import coverage_problems
+
+    return coverage_problems(_coverage_of(session.root, branch))
+
+
 def agreed_scope(
     session: "GitSession", branch: str, head: str, trunk: str,
 ) -> list["Problem"]:
@@ -460,7 +489,7 @@ def _decision_problem(given: dict[str, str | None]) -> Result | None:
         )
     for option, value in given.items():
         if value is not None and _PLACEHOLDER.fullmatch(value.strip()):
-            return _refused(DECISION_PLACEHOLDER, f"{option} is a placeholder: {_escaped(value)}")
+            return _refused(DECISION_PLACEHOLDER, f"{option} is a placeholder: {escaped(value)}")
     if (given.get("--by") or "").strip().lower() == _AGENT:
         return _refused(DECIDED_BY_AGENT, "--by names the agent, and the maintainer decides this")
     return None
@@ -472,15 +501,7 @@ def _plan_inputs(folder: Path) -> list[tuple[str, str]]:
         text = (folder / "test-plan.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    found, inside = [], False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            inside = line.strip() == "## Inputs"
-        elif inside and line.startswith("|"):
-            cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
-            if len(cells) >= 2:
-                found.append((cells[0], cells[1]))
-    return found
+    return [(cells[0], cells[1]) for cells in table_lines(text, "Inputs") if len(cells) >= 2]
 
 
 def save_scope(
@@ -568,7 +589,7 @@ def record_scope(
     """
     if outcome not in _OUTCOMES or outcome == "agreed":
         return _refused(
-            UNKNOWN_OUTCOME, f"{_escaped(outcome)} isn't an outcome",
+            UNKNOWN_OUTCOME, f"{escaped(outcome)} isn't an outcome",
             "use editorial, amended, or declined",
         )
     decided = {"--by": by, "--where": where}

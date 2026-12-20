@@ -77,6 +77,14 @@ class Branch:
         assert result.exception is None or isinstance(result.exception, SystemExit), result.exception
         return result.exit_code, result.output
 
+    def check(self) -> tuple[int, str]:
+        """`scope check` without its coverage lines, which `test_coverage.py`
+        holds. These cases are about what the check says of the issue."""
+        code, out = self.run("check")
+        return code, "".join(
+            line for line in out.splitlines(keepends=True) if "acceptance-coverage" not in line
+        )
+
     def rows(self, *rows: tuple[str, str, str]) -> None:
         """Write the record by hand, as (date, issue text, outcome)."""
         lines = ["# Scope changes", "", "| Date | Issue text | Outcome | Decided by | Where | Reason |",
@@ -160,19 +168,19 @@ def test_the_check_tells_a_match_a_change_and_a_settled_edit_apart(branch: Branc
     edited = ISSUE.replace("offline", "off-line")
     branch.recorded()
     branch.rows(("2026-12-14", ISSUE, "agreed"))
-    assert branch.run("check") == (0, "✓ scope: issue #42 matches the agreed scope\n")
+    assert branch.check() == (0, "✓ scope: issue #42 matches the agreed scope\n")
 
     branch.issue(edited)
-    code, out = branch.run("check")
+    code, out = branch.check()
     assert (code, out.splitlines()[0]) == (1, "✗ scope: issue #42 changed since 2026-12-14")
 
     branch.rows(("2026-12-14", ISSUE, "agreed"), ("2026-12-15", edited, "editorial"))
-    code, out = branch.run("check")
+    code, out = branch.check()
     assert code == 0
     assert out.splitlines()[0] == "✓ scope: issue #42 changed, recorded as editorial on 2026-12-15"
 
     branch.issue(ISSUE)
-    assert branch.run("check")[1].startswith("✓ scope: issue #42 matches")
+    assert branch.check()[1].startswith("✓ scope: issue #42 matches")
 
 
 def test_nothing_saved_says_how_to_save_and_is_not_a_success(branch: Branch) -> None:
@@ -269,7 +277,7 @@ def test_a_sub_feature_reads_its_parents_scope_and_issue(
         "# Delivery\n\n## Issue Grouping Map\n\n| Issue | Tasks |\n| --- | --- |\n| #77 | T001 |\n")
     monkeypatch.setenv("WFCTL_BRANCH", "77-restore-command")
 
-    assert branch.run("check") == (0, "✓ scope: issue #42 matches the agreed scope\n")
+    assert branch.check() == (0, "✓ scope: issue #42 matches the agreed scope\n")
     assert branch.asked.read_text().split() == ["42"]
 
 
@@ -282,7 +290,7 @@ def test_a_branch_name_with_a_slash_still_names_its_issue(
 
     assert branch.run("save")[0] == 0
     assert (branch.specs / "43-feature" / "part" / _scope.AGREED).exists()
-    assert branch.run("check") == (0, "✓ scope: issue #43 matches the agreed scope\n")
+    assert branch.check() == (0, "✓ scope: issue #43 matches the agreed scope\n")
 
 
 @pytest.mark.parametrize("missing", [_scope.AGREED, _scope.CHANGES])
@@ -362,7 +370,7 @@ def test_an_added_and_a_removed_criterion_both_show(branch: Branch) -> None:
     live = ISSUE.replace("- [ ] A restore works offline", "- [ ] A restore keeps the author")
     branch.issue(live)
 
-    _, out = branch.run("check")
+    _, out = branch.check()
 
     assert out.splitlines() == [
         "✗ scope: issue #42 changed since 2026-12-14",
@@ -575,7 +583,7 @@ def test_an_amendment_takes_the_issue_into_the_scope(edited: Branch) -> None:
     assert code == 0
     assert "the agreed scope changed" in flat(out)
     assert blob((edited.folder / _scope.AGREED).read_text()) == blob(LIVE)
-    assert edited.run("check") == (0, "✓ scope: issue #42 matches the agreed scope\n")
+    assert edited.check() == (0, "✓ scope: issue #42 matches the agreed scope\n")
 
 
 def test_a_declined_edit_stays_out_and_is_not_raised_again(edited: Branch) -> None:
@@ -691,7 +699,7 @@ def test_a_later_edit_shows_whats_new_and_what_an_amendment_takes_in(
     record(edited, outcome)
     edited.issue(TYPO)
 
-    lines = edited.run("check")[1].splitlines()
+    lines = edited.check()[1].splitlines()
 
     assert "  an amendment takes in all of this:" in lines
     at = lines.index("  an amendment takes in all of this:")
@@ -1100,3 +1108,14 @@ def test_a_judged_text_that_cannot_be_read_only_shortens_the_difference(edited: 
     code, out = edited.run("check")
     assert code == 1
     assert "+ - [ ] The bundle is encrypted" in out
+
+
+def test_an_inputs_row_after_a_blank_line_still_counts(branch: Branch) -> None:
+    """A plan read another issue text, so saving this one needs the maintainer.
+    A reader that stops at the blank line would save it as the agent."""
+    branch.plan("| design.md | 1111111 |", "", f"| issue #42 | {blob('older text')} |")
+
+    code, out = branch.run("save")
+
+    assert code == 1
+    assert "changed since the test plan was written" in flat(out)

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import BRANCH_ID, give_id
-from wfctl import _review, _review_config, _review_notes
+from wfctl import _review, _review_config
 
 from wfctl.core import _paths
 from wfctl._review_config import Group, Reviewer
@@ -32,14 +32,6 @@ def commit(repo: Path, name: str, text: str | None = None) -> str:
     git(repo, "add", name)
     git(repo, "commit", "-q", "-m", name)
     return git(repo, "rev-parse", "HEAD")
-
-
-def agent_signs(monkeypatch: pytest.MonkeyPatch, agent_dir: Path, sha: str, after: str | None) -> None:
-    """The agent's sign-off on `sha`, with the notes counting it. The tests that
-    use this ask where a counted sign-off sits among the commits, so they skip
-    the rounds and notes it would take to earn one."""
-    _review.agent_sign_off(agent_dir, sha, after)
-    monkeypatch.setattr(_review_notes, "counted_agent_sign_offs", lambda *_, **__: (sha,))
 
 
 def review_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -1108,31 +1100,6 @@ def test_start_at_the_cap_allows_a_clean_merge_of_main_after_the_sign_off(
     assert started.commits == ()
 
 
-def test_start_at_the_cap_names_every_sign_off_when_two_cover_the_range_together(
-    repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The person's sign-off and the agent's can sit on two lines that a clean
-    merge joins. The cap lets the range through since each commit is under one
-    of them, but `start` named only the last tip, so `review start` said one
-    sign-off covered every commit when neither did (CodeRabbit on PR #996)."""
-    base = git(repo, "rev-parse", "HEAD")
-    branch = git(repo, "branch", "--show-current")
-    person = commit(repo, "a")
-    _review.start(repo, folders_of(state), SECURITY, cap=1)
-    _review.sign_off(state, person, BRANCH_ID)
-    _review.start(repo, folders_of(state), SECURITY, cap=1)
-    git(repo, "checkout", "-q", "-b", "side", base)
-    agent = commit(repo, "b")
-    agent_signs(monkeypatch, state, agent, person)
-    git(repo, "checkout", "-q", branch)
-    git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
-
-    started = _review.start(repo, folders_of(state), SECURITY, cap=1)
-
-    assert started.run is None
-    assert started.sign_off == (person, agent)
-
-
 def test_start_holds_the_group_lock_from_the_count_until_the_run_is_written(
     repo: Path, state: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2124,48 +2091,23 @@ def test_coverage_from_state_reads_each_group_and_the_one_sign_off(
     assert _review.coverage_from_state(state, [SECURITY])[1] == (reviewed,)
 
 
-def test_coverage_from_state_counts_the_agents_sign_off_beside_a_persons(
-    repo: Path, state: Path
-) -> None:
+def test_coverage_from_state_counts_only_the_persons_sign_off(repo: Path, state: Path) -> None:
     """The guard, status, and the review step read coverage through this one
-    function, so the agent's sign-off has to cover commits here, beside the
-    person's, without being written to the person's file
-    (`905-agent-sign-off-own-file.md`)."""
+    function. An older wfctl wrote the agent's sign-off beside the person's,
+    and the agent can write that file, so a file naming a later commit must
+    leave that commit unreviewed (`maintainer-signs-unreviewed-commits` E2)."""
     person = commit(repo, "a")
     _review.sign_off(state, person, BRANCH_ID)
     agent = commit(repo, "b")
-    _review.agent_sign_off(state, agent, person)
+    path = state / "reviews" / "agent-sign-off.json"
+    path.write_text(json.dumps({"sha": agent, "at": "2026-12-01T00:00:00Z", "after": person}))
 
     reviewed, signed, first = _review.coverage_from_state(state, [SECURITY])
 
-    assert set(signed) == {person, agent}
-    assert _review.unreviewed(repo, [SECURITY], agent, reviewed, signed, first) == {}
-    assert _review.signed_off(state) == person
-
-
-def test_coverage_without_the_agent_leaves_its_sign_off_out(repo: Path, state: Path) -> None:
-    """`review sign-off` asks for coverage without the agent's tip. Otherwise a
-    person signing off on the agent's commit finds nothing pending, and can't
-    write the note CI needs when it refuses the agent's line (plan review
-    PR-002)."""
-    agent = commit(repo, "a")
-    _review.agent_sign_off(state, agent, None)
-
-    assert _review.coverage_from_state(state, [SECURITY], agent=False)[1] == ()
-    assert _review.coverage_from_state(state, [SECURITY])[1] == (agent,)
-
-
-@pytest.mark.parametrize("text", ["not json", "[1]", '{"sha": 7}', '{"after": null}'])
-def test_a_malformed_agent_sign_off_reads_as_none(state: Path, text: str) -> None:
-    """The state directory is the agent's to write, and a broken file must not
-    read as a sign-off. Read as an error instead, it would fail every coverage
-    read, the guard's included, until someone deleted it."""
-    path = _review.agent_sign_off_path(state)
-    path.parent.mkdir(parents=True)
-    path.write_text(text)
-
-    assert _review.agent_signed_off(state) is None
-    assert _review.coverage_from_state(state, [SECURITY])[1] == ()
+    assert signed == (person,)
+    assert _review.unreviewed(repo, [SECURITY], agent, reviewed, signed, first) == {
+        "security": (agent,),
+    }
 
 
 def test_a_group_review_covers_every_commit_up_to_it(repo: Path) -> None:
@@ -2927,40 +2869,12 @@ def test_coverage_for_status_caps_nothing_a_person_approved(tmp_path: Path, repo
     assert _review.pending_at_head(repo, "637-x", for_status=True).capped == ()
 
 
-def test_coverage_for_status_lets_the_agent_sign_only_with_a_grant_and_no_earlier_sign_off(
+def test_coverage_for_status_runs_no_group_first_past_a_capped_groups_blocker(
     tmp_path: Path, repo: Path,
 ) -> None:
-    """`review agent-sign-off` refuses with no grant behind the mode and after
-    an earlier agent sign-off since the user's last one. Status read neither,
-    so it pointed an unattended run at a command that refused (code review c1
-    and c2 on #905, run 002)."""
-    from wfctl import evidence
-
-    push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
-    git(repo, "merge", "-q", "--ff-only", "origin/main")
-    agent_dir = head_state(repo)
-    commit(repo, "a")
-    complete(repo, agent_dir, SECURITY, "637-x")
-    commit(repo, "b")
-
-    def may_sign() -> bool:
-        return _review.pending_at_head(repo, "637-x", for_status=True).agent_may_sign
-
-    assert _review.pending_at_head(repo, "637-x", for_status=True).capped == ("security",)
-    assert not may_sign()
-    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
-    assert may_sign()
-    _review.agent_sign_off(agent_dir, commit(repo, "c"), _review.signed_off(agent_dir))
-    commit(repo, "d")
-    assert not may_sign()
-
-
-def test_coverage_for_status_lets_the_agent_sign_with_no_blocker_in_a_last_round(
-    tmp_path: Path, repo: Path,
-) -> None:
-    """The agent's sign-off also refuses a blocker in a group's last round, and
-    a capped group never reviews the fix, so status pointed at a command that
-    would refuse for good (code review c2 on #905, run 003)."""
+    """A capped group never reviews the fix, so another group's round can't
+    clear its blocker, and running that round first spends it before the run
+    stops for the maintainer anyway (code review c2 on #905, run 003)."""
     from wfctl import evidence
 
     push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
@@ -2974,83 +2888,7 @@ def test_coverage_for_status_lets_the_agent_sign_with_no_blocker_in_a_last_round
     coverage = _review.pending_at_head(repo, "637-x", for_status=True)
 
     assert coverage.capped == ("security",)
-    assert not coverage.agent_may_sign
-
-
-def test_coverage_for_status_keeps_the_agent_from_signing_while_the_last_round_is_open(
-    tmp_path: Path, repo: Path,
-) -> None:
-    """The agent's sign-off refuses a group whose last run hasn't completed,
-    which is where a session lands if it restarts mid-panel at the cap.
-    Status read the round before it and pointed at that sign-off (code review
-    c1 and c2 on #905, run 004)."""
-    from wfctl import evidence
-
-    push_to_main(tmp_path, repo, "wfctl.json", '{"review": {"rounds": 1}}\n')
-    git(repo, "merge", "-q", "--ff-only", "origin/main")
-    agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
-    commit(repo, "a")
-    _review.start(repo, folders_of(agent_dir), SECURITY, cap=1)
-
-    coverage = _review.pending_at_head(repo, "637-x", for_status=True)
-
-    assert coverage.capped == ("security",)
-    assert not coverage.agent_may_sign
-
-
-def test_coverage_for_status_ignores_an_open_run_in_a_group_that_owes_nothing(
-    tmp_path: Path, repo: Path,
-) -> None:
-    """If the first group's run never completes and the user signs off on that
-    group alone, its open run stays its latest for good. Status read open runs
-    in every group, so it asked the user on every later commit, while the
-    agent's sign-off would succeed (code review c2 on #905, run 005; the
-    status half, c1 and c2 in run 006)."""
-    from wfctl import evidence
-
-    push_to_main(tmp_path, repo, "wfctl.json", json.dumps({"review": {
-        "rounds": 1,
-        "groups": [{"group": "rabbit", "when": "first",
-                    "reviewers": [{"name": "claude", "count": 1}]}],
-    }}) + "\n")
-    git(repo, "merge", "-q", "--ff-only", "origin/main")
-    agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
-    a = commit(repo, "a")
-    _review.start(repo, folders_of(agent_dir), RABBIT, cap=1)
-    _review.first_sign_off(agent_dir, a, "rabbit")
-    b = commit(repo, "b")
-    complete(repo, agent_dir, SECURITY, "637-x")
-    complete(repo, agent_dir, CODE, "637-x")
-    # The commands write these notes, and status recounts the rounds from them.
-    _review_notes.record(repo, a, _review_notes.first_sign_off_line("rabbit"))
-    _review_notes.record(repo, b, _review_notes.group_line("security"))
-    _review_notes.record(repo, b, _review_notes.group_line("code"))
-    commit(repo, "c")
-
-    coverage = _review.pending_at_head(repo, "637-x", for_status=True)
-
-    assert coverage.capped == ("security", "code")
-    assert coverage.agent_may_sign
-
-
-def test_coverage_for_status_answers_no_when_a_state_file_cant_be_read(
-    tmp_path: Path, repo: Path,
-) -> None:
-    """If the user's sign-off file can't be read, wfctl can't tell whether the
-    agent already signed off since it, so it asks the user instead of pointing
-    at the agent's sign-off."""
-    from wfctl import evidence
-
-    agent_dir = head_state(repo)
-    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
-    commit(repo, "a")
-    complete(repo, agent_dir, SECURITY)
-    _review.agent_sign_off(agent_dir, commit(repo, "b"), None)
-    _review.sign_off_path(agent_dir).write_text("{not json")
-
-    assert not _review.agent_may_sign(folders_of(agent_dir), [SECURITY], (), BRANCH_ID, 4)
+    assert not coverage.rounds_left_first
 
 
 def test_coverage_for_the_guard_reads_no_caps_and_creates_no_tally_folder(
@@ -3103,53 +2941,6 @@ def test_since_is_an_approval_made_after_the_last_run(repo: Path) -> None:
     since = _review.pending_at_head(repo, "637-x", for_status=True).since
 
     assert since["security"] == signed
-
-
-def test_since_is_the_agent_sign_off_after_a_run_and_a_person_sign_off(
-    repo: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With a completed run, a person's sign-off, and the agent's sign-off all
-    on the branch, the label compared only the first two and named the
-    person's commit, which counts the commits the agent's sign-off covers as
-    unreviewed (CodeRabbit on #996)."""
-    commit(repo, "a")
-    state = head_state(repo)
-    complete(repo, state, SECURITY)
-    person = commit(repo, "b")
-    _review.sign_off(state, person, BRANCH_ID)
-    agent = commit(repo, "c")
-    agent_signs(monkeypatch, state, agent, person)
-    commit(repo, "d")
-
-    since = _review.pending_at_head(repo, "637-x", for_status=True).since
-
-    assert since["security"] == agent
-
-
-def test_since_is_a_merge_that_descends_from_two_diverging_commits(
-    repo: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The last reviewed commit and the person's sign-off sit on two sides of a
-    merge, and the agent signed off on the merge. The walk met the diverging
-    pair first and answered `not reviewed yet`, though the merge descends
-    from both (security review s1 on #905, run 018)."""
-    branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    base = git(repo, "rev-parse", "HEAD").strip()
-    commit(repo, "a")
-    state = head_state(repo)
-    complete(repo, state, SECURITY)
-    git(repo, "checkout", "-q", "-b", "side", base)
-    person = commit(repo, "p")
-    _review.sign_off(state, person, BRANCH_ID)
-    git(repo, "checkout", "-q", branch)
-    git(repo, "merge", "-q", "--no-edit", "side")
-    merge = git(repo, "rev-parse", "HEAD").strip()
-    agent_signs(monkeypatch, state, merge, person)
-    commit(repo, "d")
-
-    since = _review.pending_at_head(repo, "637-x", for_status=True).since
-
-    assert since["security"] == merge
 
 
 def test_since_stays_the_last_reviewed_commit_after_a_merge_from_main(
@@ -4209,3 +4000,88 @@ def test_a_brief_line_above_the_verdict_still_counts() -> None:
 
     assert _review.judge(above, head) is None
     assert _review.judge(last, head) == "no verdict at the end"
+
+
+# --- the cap under auto-approve stops for the maintainer (#1232) ---------------------
+# Each test imports the round helpers itself, since `tests._review_rounds`
+# imports this module, and an import at the top would be circular.
+
+
+@pytest.fixture
+def cwd_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    from tests._review_rounds import review_cwd
+
+    return review_cwd(tmp_path, monkeypatch)
+
+
+def test_the_agents_sign_off_command_is_gone(
+    tmp_path: Path, cwd_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C1 (`maintainer-signs-unreviewed-commits` E1). An agent with stale skills
+    runs it at the cap, where an older wfctl signed off for it, and has to get
+    the ordinary unknown-command error rather than a sign-off."""
+    from tests._review_rounds import capped_under_auto_approve
+    from tests.test_review_cli import run, state_of
+
+    tip = capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)
+
+    result = run("review", "agent-sign-off", "--head", tip[:7])
+
+    assert result.exit_code == 2, result.output
+    assert "No such command" in result.output
+    assert not (state_of(tmp_path) / "reviews" / "agent-sign-off.json").exists()
+
+
+# A command the cap message names, with any arguments up to the line's end or
+# the closing backtick or full stop.
+_NAMED = re.compile(r"wfctl (review [a-z-]+(?: [^`.\n]*)?)")
+
+
+def test_no_command_the_cap_message_names_lets_the_agent_sign_off(
+    tmp_path: Path, cwd_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C2 (E1). The agent runs what the cap message tells it to. An older wfctl
+    named the agent's own sign-off there, which wrote the agent's file and note.
+    The maintainer's three commands are left out, since only the maintainer
+    runs them."""
+    from tests._review_rounds import capped_under_auto_approve, note
+    from tests.test_review_cli import run, state_of
+
+    tip = capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)
+    refused = run("review", "start", "code")
+    assert refused.exit_code == 1, refused.output
+
+    for named in _NAMED.findall(refused.output):
+        words = named.split()
+        if words[1] in ("sign-off", "authorize"):
+            continue
+        run(*words)
+
+    assert not (state_of(tmp_path) / "reviews" / "agent-sign-off.json").exists()
+    assert all("auto-approve" not in line for line in note(cwd_repo, tip))
+
+
+def test_review_start_at_the_cap_under_auto_approve_asks_the_maintainer(
+    tmp_path: Path, cwd_repo: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C17 (FR-006). Under auto-approve the refusal printed a line sending the
+    agent to its own sign-off. It now prints the message an attended run sees,
+    so the maintainer gets the same three choices either way."""
+    from tests._cap_message import ASK
+    from tests._review_rounds import capped_under_auto_approve
+    from tests.test_review_cli import run
+
+    capped_under_auto_approve(tmp_path, cwd_repo, monkeypatch)
+
+    result = run("review", "start", "code")
+
+    assert result.exit_code == 1, result.output
+    lines = result.output.splitlines()
+    assert "delivery 1" in lines[0]
+    assert lines[1] == ASK
+    for choice in (
+        "wfctl review authorize rounds", "wfctl review authorize delivery",
+        "wfctl review sign-off",
+    ):
+        assert choice in result.output
+    assert "agent-sign-off" not in result.output
