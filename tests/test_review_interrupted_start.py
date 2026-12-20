@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.test_review_agent_sign_off import fix, sign, terminal  # noqa: F401
+from tests._review_rounds import fix, terminal  # noqa: F401
 from tests.test_review_rename import NEW, OLD, git, grant, repo, run, start_rounds  # noqa: F401
 from wfctl import _review
 from wfctl.cli import app
@@ -126,9 +126,8 @@ def test_start_status_and_both_sign_offs_agree_on_an_interrupted_round(
     assert "4 of 4 rounds" in refused.output
 
     tip = fix(repo)
-    assert sign(tip).exit_code == 1  # type: ignore[attr-defined]
     found = _review.pending_at_head(repo, NEW, for_status=True)
-    assert not found.agent_may_sign and not found.agent_sign_off_open
+    assert not found.rounds_left_first
 
     signed = CliRunner().invoke(app, ["review", "sign-off", "--head", tip], input=f"{tip[:7]}\n")
     assert signed.exit_code == 0, signed.output

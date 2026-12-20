@@ -325,7 +325,7 @@ def test_status_says_how_many_rounds_this_branch_ran(
 
     coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
 
-    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+    assert _evidence._capped_reason(coverage) == (
         "code has run 4 of 4 rounds on this branch, the most review.rounds allows, "
         "so a person has to sign off"
         if here == 4 else
@@ -346,7 +346,7 @@ def test_status_gives_each_capped_groups_own_number(
 
     coverage = _review.pending_at_head(shared_worktrees.use("22-bbb"), "11-bbb", for_status=True)
 
-    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+    assert _evidence._capped_reason(coverage) == (
         "security has run 4 of 4 rounds on this branch, the most review.rounds allows; "
         "code has run 4 of 4 rounds, the most review.rounds allows, "
         "and this branch has a record of 1 of them, so a person has to sign off"
@@ -391,7 +391,7 @@ def test_status_and_start_agree_once_the_limit_is_lowered(
     )
     assert refused.exit_code == 1, refused.output
     assert refused.output.splitlines()[0] == f"✗ {line}"
-    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+    assert _evidence._capped_reason(coverage) == (
         f"{line}, so a person has to sign off"
     )
 
@@ -420,7 +420,7 @@ def test_status_and_start_name_the_sign_off_the_count_starts_at(
         "the most review.rounds allows, and this branch has a record of 1 of them"
     )
     assert refused.output.splitlines()[0] == f"✗ {line}"
-    assert _evidence._capped_reason(coverage, auto_approve=False) == (
+    assert _evidence._capped_reason(coverage) == (
         f"{line}, so a person has to sign off"
     )
 

@@ -133,18 +133,6 @@ def test_the_panel_step_says_wfctl_enforces_the_round_cap() -> None:
     assert "you track this limit yourself" not in prose
 
 
-def test_the_panel_step_lists_the_refusals_over_who_ran_a_round() -> None:
-    """The agent's sign-off reads only its own branch's reports. The skill listed each
-    case where a round may not be this branch's, and the list went out of date with
-    every new case (code review c1 and c2 on #1207, run 002). It gives the rule
-    instead."""
-    assert (
-        "It also refuses when wfctl can't show that this branch ran every one of those "
-        "rounds. Another branch for the issue may have run some, or reviews and sign-offs "
-        "from an older wfctl may not record who did."
-    ) in _prose()
-
-
 def test_the_panel_step_runs_each_group_once_per_round() -> None:
     """FR-013. Security used to run again over its own fixes before code
     started, which made a group's run count differ from the branch's round
@@ -163,8 +151,7 @@ def test_the_guard_refusal_bullet_points_at_the_cap_refusal() -> None:
 
     assert (
         "If `review start` refuses a group at the round cap, ask the user which of "
-        "its three choices they want, or under auto-approve sign off yourself, as "
-        "Step 1 says."
+        "its choices they want, under auto-approve too, as Step 1 says."
     ) in prose
     assert "After three complete rounds" not in prose
 

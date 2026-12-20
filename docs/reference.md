@@ -429,11 +429,19 @@ issue's first delivery opens with its first review round, and every branch that
 names the issue shares its rounds. Merging, restarting, rebasing, or renaming a
 branch doesn't reset them.
 
-At the cap, `review start` refuses and lists the commits no review covers. It tells
-the agent to read them, and to explain what they change, what could go wrong if you
-accept them without a review, and what another round is likely to cost. When no
-measurement shows the cost, the agent says it's unknown. The refusal then names the
-three things you can do:
+At the cap, `review start` refuses, and `wfctl status` shows the same message. It
+tells the agent to lead with why the run stopped, what's unreviewed, the decision
+you need, and its recommendation, and then to explain what the commits change and
+what could go wrong if you accept them unreviewed. wfctl adds two things it reads
+itself:
+
+1. Each finding still open since your last sign-off, including one a later round
+   didn't repeat. A finding that was fixed or rejected isn't listed. A run with no
+   recorded decisions is named, with the folder its reports are in.
+2. The cost of another round, from each group's last measured round in
+   `measurement.json`, or that it's unknown.
+
+The message then names the three things you can do:
 
 1. **Review this work further.** `wfctl review authorize rounds <count>
    --delivery <number> --reason "<why>"` adds rounds for every group to the open
@@ -468,9 +476,11 @@ commit as reviewed, so a PR still waits for its reviews or a sign-off. You give
 the delivery's number so that a command meant for one delivery can't change
 another.
 
-wfctl saves each authorization in the branch's event log and in a review note, so
-the `review` check on GitHub counts the same rounds. If wfctl can't save one of
-them, it authorizes nothing, and you can run the command again. `wfctl measure` lists each
+wfctl saves each authorization in the branch's event log and in a local review
+note, then sends the note to `origin`. The `review` check on GitHub counts no
+rounds. If wfctl can't save the log or the local note, it authorizes nothing,
+and you can run the command again. If only the send fails, the authorization
+stands, and `wfctl store reviews` sends the note. `wfctl measure` lists each
 one with its reason. Both commands refuse on a branch that names no issue, and
 while `WFCTL_STATE_DIR` is set. In that folder, wfctl counts an issue's rounds
 without deliveries, so a sign-off is the only way to get more.
@@ -483,23 +493,34 @@ refuses if one of those logs can't be read, or holds a damaged authorization tha
 could be for this issue, and names the log. If a branch is renamed after a
 review ran, its rounds go with it, and only you can sign off on it the next time.
 
-Under auto-approve, the agent signs off itself once every group that owes
-commits has used its rounds (using `wfctl review agent-sign-off --head
-<sha>`). It refuses on a blocker or any security finding in a group's last
-completed run, and a second agent sign-off waits for a person's. It also refuses
-if another branch for the issue ran any of a group's rounds, or if this branch ran
-reviews under an earlier name, since this branch's reports don't hold what those
-rounds found.
+Under auto-approve, the cap still stops for you. While another group that owes
+commits has rounds left, the agent runs that group first, unless a capped
+group's last completed run reports a blocker, or its rounds ran on another
+branch, under an earlier name, or on an older wfctl that didn't record the
+branch. No other group's round can clear those, so
+the run stops right away. It also stops when a capped group has a report that's
+missing, unreadable, or doesn't count, or a security run with any finding, or
+when the first group is out of rounds and hasn't reviewed the branch. If the
+first group is the only group out of rounds, you're asked to sign off on that
+group alone. When the run stops, `wfctl status` reports that the review step
+needs you, and the agent asks which of the choices you want. A
+branch with no delivery gets only the sign-off, and so does one whose
+`review.rounds` is 0. The agent's message names a
+blocker or a security finding it didn't fix, a material finding that wasn't
+fixed or couldn't be checked, and each nonmaterial finding it didn't fix. The agent files the nonmaterial ones as
+issues only after you sign off. Auto-approve stays on whichever you choose.
 
 wfctl 0.33.0 and older didn't record which branch ran a round, and 0.24.1 and
-older didn't count rounds for the issue. After you upgrade, the agent's sign-off
-refuses when the rounds at the cap include one of those, when your last sign-off
-came from one of those versions, or when another branch for the issue was
-reviewed with one. Your next sign-off or a new delivery clears all three. Before it
-runs the command, the agent stops for you on a material finding that wasn't
-fixed or couldn't be checked, which wfctl can't detect. The agent's
-sign-off resets no rounds, and the review check on GitHub counts it only
-after recounting the rounds from the review notes.
+older didn't count rounds for the issue. After you upgrade, the agent stops
+for you at the cap instead of running another group first when the rounds at
+the cap include one of those, when your last sign-off came from one of those
+versions, or when another branch for the issue was reviewed with one. Your
+next sign-off or a new delivery clears all three.
+
+An older wfctl let the agent sign off itself at the cap. If it left a
+`reviews/agent-sign-off.json` file or a `signed off by auto-approve` review
+note, wfctl ignores both, so the commits they named need your sign-off or a
+review.
 
 While any group has commits it hasn't reviewed, the worktree guard refuses `gh
 pr create` and `gh pr merge` and lists those commits under each group. It also
@@ -509,6 +530,32 @@ wherever Claude Code wouldn't ask you first. It refuses any hand-written
 would pass a PR nobody reviewed. `wfctl check reviews --base <branch>` lists
 the unreviewed commits from the git notes and exits 1 while any remain, so a CI
 job can fail the PR on it. wfctl's own `review` CI job does that.
+
+#### PRs that were already open
+
+A `review` check that passed before you upgraded keeps its result until
+something new happens on the PR. Re-running the job doesn't help, since GitHub
+re-runs it against the base commit it first ran on, with the old wfctl. After
+the upgrade merges into your base branch:
+
+1. If your CI installs wfctl from somewhere other than the base branch, point it
+   at a release with this change.
+2. List the open PRs (using `gh pr list --state open --base <base branch> --limit 1000`).
+3. Close and reopen each one (using `gh pr close <n>` then `gh pr reopen <n>`).
+   This starts a new run against the current base.
+4. If your CI runs the base branch's wfctl, check that the new run used the
+   new rules (using `gh run view <run> --log`).
+   The first `git log -1 --format=%H` line is the base commit it ran, which has
+   to be your upgrade or a later commit.
+5. Don't re-run a `review` run from before the upgrade. It can post the old
+   passing result again.
+
+GitHub doesn't enforce these steps. If you need it enforced, require branches to
+be up to date before merging until every open PR has a new run, since updating a
+branch starts one.
+
+Each machine also needs the new wfctl, or its worktree guard still counts the
+agent's note.
 
 ### Where review reports are kept
 

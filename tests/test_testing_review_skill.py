@@ -1203,15 +1203,17 @@ def test_filing_an_issue_doesnt_answer_an_escalation() -> None:
         assert "tracked as issues" not in text
 
 
-def test_an_agent_sign_off_stops_on_an_open_testing_question() -> None:
-    """Under auto-approve the agent filed every finding below a blocker and
+def test_the_question_at_the_cap_names_an_open_testing_question() -> None:
+    """Under auto-approve the agent once filed every finding below a blocker and
     signed off itself, so an open escalation or a testing policy exception
-    could merge with no person deciding it, whatever its priority (item 4)."""
+    could merge with no person deciding it, whatever its priority (item 4).
+    The cap now stops for the user, and the question has to name these, or
+    the user signs off without seeing them (#1232)."""
     step_1 = _flat(_OPENING.read_text())
     assert "an open `Escalations` entry" in step_1
     assert "an `escalated:` row" in step_1
     assert "only a person answers, whatever its priority" in step_1
-    assert "departs from the testing policy stops it too" in step_1
+    assert "departs from the testing policy goes on this list too" in step_1
 
 
 def test_a_session_that_didnt_write_the_plan_runs_the_review_in_place() -> None:
@@ -1228,7 +1230,7 @@ def test_a_session_that_didnt_write_the_plan_runs_the_review_in_place() -> None:
     assert "makes this session the plan's author" in independence
 
 
-def test_the_agent_sign_off_stops_on_every_question_the_body_names() -> None:
+def test_the_question_at_the_cap_names_every_question_the_body_names() -> None:
     """The stop listed four kinds of open question and left out `Open
     clarifications`, `not written:` rows, and a testing review finding whose
     `Decides` names a person at MAJOR or MINOR, so those could still be filed

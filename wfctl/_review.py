@@ -42,7 +42,6 @@ from wfctl._review_config import Group, Reviewer
 from wfctl.evidence import _deliveries
 from wfctl.evidence._folders import (
     ReviewFolders,
-    agent_sign_off_path,
     first_sign_off_path,
     groups_run,
     last_reviewed_path,
@@ -183,11 +182,11 @@ class CapPlace:
     missing: str = ""
 
     @property
-    def agent_can_read(self) -> bool:
+    def ran_on_this_branch(self) -> bool:
         """Whether the count holds every round and each one records that this
         branch ran it. The count alone is a budget, and can't show that. Another
         branch's reports stay in its own folder, where `last_run_blocker` doesn't
-        look, so the agent can't sign off on them. A round that records no branch may be
+        look, so a blocker there stays hidden from this branch. A round that records no branch may be
         another branch's, and nothing on disk shows which, so it isn't enough."""
         return self.here == self.used and not self.unnamed and not self.missing
 
@@ -212,7 +211,9 @@ class CapPlace:
         """The three decisions, each with its own command, since none of them
         stands in for another (`delivery-rounds-limit-agent-sign-off`)."""
         return "\n".join((
-            "  Then ask which they want, and run it only once they say to:",
+            "  Then ask which they want, and run it only once they say to. The first two "
+            "mark no commit reviewed, so a round still has to review them. A sign-off lets "
+            "them merge unreviewed:",
             "  More review of this work: wfctl review authorize rounds <count> "
             f'--delivery {self.delivery} --reason "<why>"',
             f'  A new delivery: wfctl review authorize delivery {self.delivery + 1} --reason "<why>"',
@@ -225,8 +226,8 @@ class CountPlace:
     """Where a group at the cap stands on a branch with no delivery, as `CapPlace`
     says it for one with a delivery.
 
-    `review start`, status, and the agent's sign-off all print `line` for a shared
-    `WFCTL_STATE_DIR`, so none of them can leave out what another says. `used` can
+    `review start` and status both print `line` for a shared
+    `WFCTL_STATE_DIR`, so neither can leave out what the other says. `used` can
     be more than `limit`, since the trunk can lower the cap after the rounds ran.
     `here` is how many of the rounds this branch has a record of. When that isn't
     every one, the line doesn't say they ran on this branch, since the user may
@@ -239,17 +240,17 @@ class CountPlace:
     since: str | None = None
 
     @property
-    def agent_can_read(self) -> bool:
+    def ran_on_this_branch(self) -> bool:
         """Whether this branch ran every round, for the reason `CapPlace` gives."""
         return self.here >= self.used
 
     def line(self, group: str) -> str:
         # The count starts again at a sign-off, so the line names it. Otherwise a
         # count that dropped from 3 to 0 would read as a reset nobody explained.
-        where = " on this branch" if self.agent_can_read else ""
+        where = " on this branch" if self.ran_on_this_branch else ""
         if self.since:
             where = f" since the sign-off at {self.since[:7]}"
-        ran = "" if self.agent_can_read else f", and this branch has a record of {self.here} of them"
+        ran = "" if self.ran_on_this_branch else f", and this branch has a record of {self.here} of them"
         if self.used > self.limit:
             return (
                 f"{group} has run {self.used} rounds{where}, "
@@ -1344,8 +1345,9 @@ def old_rounds_reach_cap(
     """Whether `group`'s old rounds since the user's last sign-off reach the cap
     without any of this branch's own.
 
-    The agent's sign-off refuses then. The old rounds reviewed some other
-    branch, so signing off would cover commits no reviewer read. The count is
+    An unattended run stops for the maintainer then. The old rounds reviewed
+    some other branch, so a group with rounds left running first would spend
+    rounds while commits no reviewer read wait on a person anyway. The count is
     the old folder's and not the tally's, since the tally is raised to include
     old rounds and can't show which ones they were.
     """
@@ -1737,10 +1739,9 @@ def start(
     )
     first = next((g for g in groups if g.first), None)
     if found.commits and first is not None and first.name != group.name:
-        last, by_user, alone_first = coverage_from_state(agent_dir, [first], agent=False)
+        last, by_user, alone_first = coverage_from_state(agent_dir, [first])
         if unreviewed(
-            repo_root, [first], head, last,
-            (*by_user, *agent_tip(repo_root, agent_dir, groups, timeout, branch=branch)), alone_first,
+            repo_root, [first], head, last, by_user, alone_first,
             timeout=timeout,
             branch=branch,
         ):
@@ -1768,14 +1769,9 @@ def start(
                 rounds, limit, number_open, (), since,
             )
         if rounds >= limit:
-            # The agent's sign-off covers commits here as it does for the
-            # guard, so a capped group at its tip isn't sent to the user. It
-            # gives no round back, so a commit after it still meets the cap.
-            tips = (
-                *((signed,) if signed else ()),
-                *agent_tip(repo_root, agent_dir, groups, timeout, branch=branch),
-            )
-            present = present_tips(repo_root, tips, timeout)
+            # The person's sign-off covers commits here as it does for the
+            # guard, so a capped group at its tip isn't sent to the user again.
+            present = present_tips(repo_root, (signed,) if signed else (), timeout)
             if not present or not all(is_under(repo_root, c, present, timeout) for c in found.commits):
                 place = ledger.place(repo_root, issue, group.name, stands, head)
                 recorded = ledger.signed.rounds if ledger.signed else None
@@ -1839,8 +1835,8 @@ def start(
             "reviewers": reviewers,
             "started_at": utc_now(),
             "completed_at": None,
-            # The round's number on the issue, so the agent's sign-off can tell
-            # which of the issue's rounds this branch ran (`runs_here`).
+            # The round's number on the issue, so status and `review start` can
+            # tell which of the issue's rounds this branch ran (`runs_here`).
             "round": int(tallied.name),
             # Why the run was started and the method it ran with, for
             # `wfctl measure`. A value nobody gave is left out, never 0.
@@ -1939,7 +1935,7 @@ def verdict_at_end(text: str) -> str | None:
     decision = _VERDICT_CHOICES.sub("", last)
     found = list(_VERDICT_WORD.finditer(decision))
     # `Do not approve` read as an approval let a security change request
-    # pass the agent's sign-off. Words after the decision, as in `Approve (no
+    # pass as clean. Words after the decision, as in `Approve (no
     # blockers)`, explain it and stay allowed.
     if not found or not _DECISION_PREFIX.fullmatch(decision[: found[0].start()]):
         return None
@@ -1987,11 +1983,11 @@ def judged_roster(run: Run) -> list[Entry]:
                 Entry(rid, model, False, f"unavailable: {r.get('reason', '')}", expected=False)
             )
             continue
-        path = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
-        if path is None:
-            entries.append(Entry(rid, model, False, "no report"))
-            continue
         try:
+            path = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
+            if path is None:
+                entries.append(Entry(rid, model, False, "no report"))
+                continue
             text = path.read_text(errors="replace")
         except OSError as e:
             entries.append(Entry(rid, model, False, f"can't read report: {e.strerror}"))
@@ -2135,8 +2131,8 @@ class RoundLedger:
     """What decides how many rounds each group has left, read once for a
     command. `deliveries` is empty for a branch with none.
 
-    `review start`, status, and the agent's sign-off all ask `standing`, so
-    they can't disagree about a group.
+    `review start` and status both ask `standing`, so they can't disagree
+    about a group.
     """
 
     agent_dir: Path
@@ -2196,19 +2192,6 @@ class RoundLedger:
             stands.used, stands.limit, self.runs_here(group, stands), self.since(group),
         )
 
-    def ran_elsewhere(self, group: str, stands: _deliveries.Standing) -> str:
-        """Why the agent can't sign off on `group` in a shared `WFCTL_STATE_DIR`,
-        or "" when this branch ran every round `stands` counts.
-
-        A delivery answers this with `CapPlace.agent_can_read`. A shared folder
-        keeps no delivery record, so `place` is None there, and the branch's own
-        runs have to show it. Another branch's reports stay in its own folder, and
-        a round from an older wfctl names no branch, so either may hold a blocker
-        the agent can't see.
-        """
-        place = self.shared_place(group, stands)
-        return "" if place is None or place.agent_can_read else place.line(group)
-
     def _why_rounds_may_be_missing(self, repo_root: Path, group: str) -> str:
         """Why the count may leave out rounds another branch ran, or "".
 
@@ -2228,26 +2211,13 @@ class RoundLedger:
         )
         return f"{older} was reviewed with an older wfctl" if older else ""
 
-    def agent_lines(self, issue: _deliveries.Issue | None) -> tuple[str, ...]:
-        """The note lines the agent's sign-off writes before its own: every
-        authorization that still applies, then the one naming its issue. A branch
-        with no delivery writes none."""
-        from wfctl import _review_notes
-
-        if issue is None or self.delivery is None:
-            return ()
-        return (
-            *_review_notes.authorization_lines(issue.key, self.delivery, self.signed),
-            _review_notes.agent_line(issue.key),
-        )
-
     def unaccepted_names(self) -> list[str]:
         """Each earlier name with a run the person's latest sign-off didn't
         record, for this issue or another.
 
-        The agent can't sign off past one, since its check of the last run reads
-        only the current name's folder. Opening a delivery doesn't count here,
-        since it accepts nothing.
+        An unattended run stops for the maintainer past one, since its check of
+        the last run reads only the current name's folder. Opening a delivery
+        doesn't count here, since it accepts nothing.
         """
         accepted = self.signed.earlier if self.signed else {}
         return [
@@ -2530,10 +2500,10 @@ _SEVERITY = re.compile(_PREFIX + r"Severity[\s*_`]*[:|]", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class Blocker:
-    """A report line that stops the agent's sign-off: the run, the reviewer,
-    and the line as written. `counted` is False when the stop is a report
-    that doesn't count rather than a line in one, so the refusal doesn't call
-    a missing report a blocker."""
+    """A report line that stops an unattended run at the cap: the run, the
+    reviewer, and the line as written. `counted` is False when the stop is a
+    report that doesn't count rather than a line in one, so a message doesn't
+    call a missing report a blocker."""
 
     run: int
     reviewer: str
@@ -2541,8 +2511,8 @@ class Blocker:
     counted: bool = True
 
 
-def stops_sign_off(line: str, security: bool) -> bool:
-    """Whether this report line alone stops the agent's sign-off."""
+def is_blocker_line(line: str, security: bool) -> bool:
+    """Whether this report line alone stops an unattended run at the cap."""
     return bool(_BLOCKER.match(line) or (security and _SEVERITY.match(line)))
 
 
@@ -2560,8 +2530,8 @@ def last_run_blocker(
 
     A blocker is a line opening on `BLOCKER`, the code rubric's top severity,
     in any group. In a security group, any `Severity:` line counts, and so
-    does a `Request changes` verdict, since the record leaves no security
-    finding to the agent (`agent-signs-off-at-round-cap`).
+    does a `Request changes` verdict, since no security finding is left to
+    the agent.
     Only the latest completed run is read, because a finding fixed in a later
     round is gone from that round's reports, and runs before the person's
     sign-off are left out, because the person decided about those.
@@ -2590,15 +2560,24 @@ def last_run_blocker(
             if reviewer.get("state") == "unavailable":
                 continue
             rid = str(reviewer.get("id", ""))
-            report = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
-            if report is None:
-                return Blocker(number, rid, f"no report that counts: no {rid}.md", counted=False)
-            text = report.read_text(errors="replace")
+            try:
+                report = run.find(report_name(rid)) if REVIEWER_ID.fullmatch(rid) else None
+                if report is None:
+                    return Blocker(
+                        number, rid, f"no report that counts: no {rid}.md", counted=False,
+                    )
+                text = report.read_text(errors="replace")
+            except OSError as e:
+                return Blocker(
+                    number, rid,
+                    f"no report that counts: can't read {e.filename or 'a report'}: {e.strerror}",
+                    counted=False,
+                )
             reason = judge(text, run.head)
             if reason is not None:
                 return Blocker(number, rid, f"no report that counts: {reason}", counted=False)
             for line in text.splitlines():
-                if stops_sign_off(line, security):
+                if is_blocker_line(line, security):
                     return Blocker(number, rid, line)
             # Every counted report ends on a verdict, read the way `judge`
             # reads it, so a security reviewer asking for changes is a finding
@@ -2609,104 +2588,26 @@ def last_run_blocker(
     return None
 
 
-@dataclass(frozen=True)
-class AgentSignOff:
-    """The agent's sign-off under auto-approve. `after` is the person's
-    sign-off commit it followed, or None when there was none."""
-
-    sha: str
-    after: str | None
-
-
-def agent_sign_off(agent_dir: Path, sha: str, after: str | None, *, branch: str | None = None) -> None:
-    """Record auto-approve's sign-off through `sha`, replacing any earlier one.
-
-    A file of its own rather than a field of `sign-off.json`, since that file
-    opens each group's round window and the agent's sign-off must not
-    (`905-agent-sign-off-own-file.md`). `after` names the person's sign-off
-    it followed, so a second agent sign-off can be refused until a person
-    signs off again.
-    """
-    path = agent_sign_off_path(agent_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"sha": sha, "at": utc_now(), "after": after}
-    write_atomic(path, json.dumps(record, indent=2) + "\n")
-    append_event(agent_dir, "review-agent-sign-off", sha=sha, after=after, **_naming(branch))
-
-
-def agent_signed_off(agent_dir: Path) -> AgentSignOff | None:
-    """The agent's sign-off, or None when there is none or the file is broken.
-
-    Broken reads as none, unlike the person's file, since a hand-edited file
-    must not cover commits and an error here would fail every coverage read,
-    the guard's included, until someone deleted it. None only ever leaves
-    commits unreviewed.
-    """
-    path = agent_sign_off_path(agent_dir)
-    if not path.exists():
-        return None
-    try:
-        record = _read_json(path)
-    except ReviewError:
-        return None
-    sha, after = record.get("sha"), record.get("after")
-    if not isinstance(sha, str) or not sha or not (after is None or isinstance(after, str)):
-        return None
-    return AgentSignOff(sha, after)
-
-
-def agent_sign_off_unreadable(agent_dir: Path) -> bool:
-    """Whether the agent's sign-off file exists and `agent_signed_off` can't
-    read it.
-
-    Coverage reads such a file as no sign-off, which only leaves commits
-    unreviewed. The once-per-sign-off check reads it as a sign-off it can't
-    rule out, since reading it as none would let a hand edit clear the
-    refusal and the agent sign off again without a person.
-    """
-    return agent_sign_off_path(agent_dir).exists() and agent_signed_off(agent_dir) is None
-
-
-def agent_tip(
-    repo_root: Path, agent_dir: Path, groups: Sequence[Group], timeout: float | None = None,
-    *, branch: str | None = None,
-) -> tuple[str, ...]:
-    """The agent's sign-off, while the review notes still count it."""
-    from wfctl import _review_notes
-
-    by_agent = agent_signed_off(agent_dir)
-    if by_agent is None or not present_tips(repo_root, (by_agent.sha,), timeout):
-        return ()
-    counted = _review_notes.counted_agent_sign_offs(
-        repo_root, by_agent.sha, groups, timeout, branch=branch,
-    )
-    return (by_agent.sha,) if by_agent.sha in counted else ()
-
-
 def coverage_from_state(
-    agent_dir: Path, groups: Sequence[Group], *, agent: bool = True,
+    agent_dir: Path, groups: Sequence[Group],
 ) -> tuple[dict[str, str | None], tuple[str, ...], tuple[str, ...]]:
     """What the state directory says was reviewed: each group's last reviewed
     commit, the signed-off commits, and the first group's own sign-off as zero
     or one commit.
 
-    The signed-off commits are the person's sign-off and, unless `agent` is
-    False, the agent's. `review sign-off` passes False, so a person signing
-    off on the agent's commit sees what it covers and writes their own note
-    there.
+    The signed-off commit is the person's sign-off alone. A
+    `reviews/agent-sign-off.json` an older wfctl left is never read, since
+    only the maintainer accepts unreviewed commits
+    (`maintainer-signs-unreviewed-commits`).
 
     The notes reader in `_review_notes` returns the same three values, so the
     guard and CI count with one function (`627-unreviewed-takes-coverage.md`).
     """
     signed = signed_off(agent_dir)
-    by_agent = agent_signed_off(agent_dir) if agent else None
     first = first_signed_off(agent_dir, groups)
-    tips = tuple(dict.fromkeys(
-        s for s in (signed, by_agent.sha if by_agent else None) if s is not None
-    ))
     return (
         {g.name: last_reviewed(agent_dir, g.name) for g in groups},
-        tips,
+        () if signed is None else (signed,),
         () if first is None else (first,),
     )
 
@@ -2875,29 +2776,23 @@ class HeadCoverage:
     reads them and doesn't pay for them. `cap` is the trunk's round cap, read
     only when a group is pending, so the blocked line can name it. `first` is
     the trunk's first group, if any, so a remedy can name its own sign-off
-    rather than the ordinary one. `agent_may_sign` says whether the agent's
-    sign-off would get past the checks that read only the state dir: the
-    grant, one agent sign-off per user sign-off, no group capped by old rounds
-    alone, every round of each capped group run on this branch, a completed
-    latest run in each group that owes commits, and no blocker in the last
-    completed round.
-    Once every group that owes commits is capped, it also holds the notes
-    recount the command runs. Status points an unattended run at that
-    sign-off only when those checks pass. It still reads `capped` beside it,
-    since the sign-off also waits for every group that owes commits to use
-    its rounds. `agent_sign_off_open` holds the first three checks, and every
-    round of each capped group run on this branch with no blocker in the last
-    one. A round of another group can't change any of these, so status sends the
-    run to a group with rounds left only while they pass.
-    `agent_sign_off_unreadable` says the agent's sign-off file can't be read,
-    which keeps both False until the user deletes it, so status can say why.
+    rather than the ordinary one. `rounds_left_first` says whether, under
+    auto-approve, a group with rounds left runs its next round while another
+    group is capped. It holds when no capped group's last completed run
+    reports a blocker, none reached the cap on rounds from an older wfctl, and
+    every capped group's rounds ran on this branch under its current name. A
+    round of another group can't change any of these, so while one fails,
+    status and `review start` stop for the maintainer at once rather than
+    spend rounds first.
     `limit` is the cap plus the rounds the user added, the same for every group.
     `places` holds each capped group's place in the delivery, so status gives the
     line and the choices `review start` gives. It's empty for a branch with no
     delivery. `accepts` is every commit a person's sign-off would accept, read
     only once a group is capped, and `accepts_error` is why it couldn't be read.
     `shared` holds each capped group's place in a shared folder, where `places` is
-    empty, and is empty when the folder isn't shared.
+    empty, and is empty when the folder isn't shared. `open_findings` and
+    `cost` are what the maintainer is told with the choices, read only once a
+    group is capped.
     """
 
     pending: dict[str, tuple[str, ...]]
@@ -2908,14 +2803,14 @@ class HeadCoverage:
     remedy: str | None
     cap: int | None = None
     first: str | None = None
-    agent_may_sign: bool = False
-    agent_sign_off_open: bool = False
-    agent_sign_off_unreadable: bool = False
+    rounds_left_first: bool = False
     limit: int | None = None
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     accepts: Mapping[str, tuple[str, ...]] | None = None
     accepts_error: str | None = None
     shared: Mapping[str, CountPlace] = field(default_factory=dict)
+    open_findings: tuple[str, ...] = ()
+    cost: str = ""
 
 
 def pending_at_head(
@@ -2951,8 +2846,7 @@ def pending_at_head(
                 error=f"can't read the review config: {problems[0]}", remedy=CONFIG_REMEDY,
             )
         agent_dir = core.resolve_agent_dir(repo_root, branch, create=False, timeout=timeout)
-        reviewed, signed, first_signed = coverage_from_state(agent_dir, groups, agent=False)
-        signed = (*signed, *agent_tip(repo_root, agent_dir, groups, timeout, branch=branch))
+        reviewed, signed, first_signed = coverage_from_state(agent_dir, groups)
         pending = unreviewed(
             repo_root, groups, head, reviewed, signed, first_signed, timeout, branch=branch,
         )
@@ -2967,42 +2861,29 @@ def pending_at_head(
         stands = _at_cap(repo_root, branch, agent_dir, pending, head, timeout)
         cap, capped, past_a_rename = stands.cap, stands.groups, stands.past_a_rename
         rounds_dir = core.resolve_round_dir(repo_root, branch, create=False, timeout=timeout)
-        # Only the person's sign-off accepts runs under an earlier name, so no
-        # round leads to the agent's sign-off on such a branch either.
-        # The same goes for a capped group with rounds this branch may not have run.
+        # Only the person's sign-off accepts runs under an earlier name, and a
+        # capped group with rounds this branch may not have run can hold a
+        # blocker in another branch's folder. A capped group never runs again,
+        # so another group's round can't clear its blocker, replace its old
+        # rounds, or bring its reports to this branch. That round would be spent
+        # before the run stops for the maintainer anyway.
         elsewhere = not (
-            all(place.agent_can_read for place in stands.places.values())
-            and all(place.agent_can_read for place in stands.shared.values())
+            all(place.ran_on_this_branch for place in stands.places.values())
+            and all(place.ran_on_this_branch for place in stands.shared.values())
         )
-        may_sign = (
+        rounds_left_first = (
             bool(capped) and cap is not None and not past_a_rename and not elsewhere
-            and agent_may_sign(folders, groups, pending, own_id, cap, rounds_dir)
-        )
-        # A capped group never runs again, so another group's round can't
-        # clear its blocker, replace its old rounds, or bring its reports to this
-        # branch. That round would be spent before the run stops for the user anyway.
-        sign_off_open = (
-            bool(capped) and cap is not None and not past_a_rename
-            and agent_sign_off_open(agent_dir, own_id) and not elsewhere
             and not any(old_rounds_reach_cap(agent_dir, g, own_id, cap) for g in capped)
             and not _capped_blocker(folders, groups, capped, own_id, rounds_dir)
         )
-        if may_sign and cap is not None and set(pending) <= set(capped):
-            # The command recounts from the review notes too, and status
-            # mustn't point at a sign-off that recount refuses. Notes it
-            # can't read answer no, as the state checks do.
-            from wfctl import _review_notes
-
-            try:
-                may_sign = _review_notes.agent_sign_off_counts(
-                    repo_root, head, groups, cap, timeout, branch=branch, adding=stands.lines,
-                ).counted
-            except ReviewError:
-                may_sign = False
-        unreadable = bool(capped) and agent_sign_off_unreadable(agent_dir)
         accepts, accepts_error = None, None
+        found: tuple[str, ...] = ()
+        cost = ""
         if capped:
             from wfctl import _review_notes
+
+            found = _findings_at_cap(folders, repo_root, groups, signed, elsewhere)
+            cost = _cost_at_cap(repo_root, branch, tuple(pending))
 
             try:
                 accepts = _review_notes.sign_off_scope(
@@ -3023,19 +2904,50 @@ def pending_at_head(
         pending=pending, since=since, capped=capped, trunk_ref=trunk_ref,
         error=None, remedy=None, cap=cap, first=first,
         limit=stands.limit, places=stands.places,
-        agent_may_sign=may_sign, agent_sign_off_open=sign_off_open,
-        agent_sign_off_unreadable=unreadable, accepts=accepts, accepts_error=accepts_error,
-        shared=stands.shared,
+        rounds_left_first=rounds_left_first, accepts=accepts, accepts_error=accepts_error,
+        shared=stands.shared, open_findings=found, cost=cost,
     )
+
+
+def _findings_at_cap(
+    folders: ReviewFolders, repo_root: Path, groups: Sequence[Group], signed: Sequence[str],
+    elsewhere: bool,
+) -> tuple[str, ...]:
+    """The open findings for the cap message. A failed read is a line in the
+    list, so it can't read as no findings and can't cost the maintainer the
+    choices."""
+    from wfctl.evidence import open_findings
+
+    try:
+        found = open_findings(folders, repo_root, groups, signed)
+    except Exception as e:
+        return (f"    wfctl couldn't read the earlier findings: {e}. Read each group's reports.",)
+    if elsewhere:
+        found.append(
+            "    Some rounds may have run on another branch, and their findings aren't "
+            "listed here. Read that branch's reports."
+        )
+    return tuple(found)
+
+
+def _cost_at_cap(repo_root: Path, branch: str, groups: Sequence[str]) -> str:
+    from wfctl.evidence import measurement_folder, round_cost
+
+    try:
+        spec_dir = measurement_folder(repo_root, branch)
+    except Exception:
+        spec_dir = None
+    return round_cost(spec_dir, groups)
 
 
 def _capped_blocker(
     folders: ReviewFolders, groups: Sequence[Group], capped: Collection[str],
     branch_id: str | None, rounds_dir: Path,
 ) -> bool:
-    """Whether a capped group's last run stops the agent's sign-off. A run
-    that can't be read answers yes, as the other sign-off checks do, so
-    status asks the user instead of reporting an error."""
+    """Whether a capped group's last completed run reports a blocker, which
+    stops an unattended run for the maintainer before a group with rounds left
+    runs. A run that can't be read answers yes, so status asks the maintainer
+    instead of reporting an error."""
     try:
         return any(
             last_run_blocker(folders, g, branch_id, rounds_dir)
@@ -3043,71 +2955,6 @@ def _capped_blocker(
         )
     except ReviewError:
         return True
-
-
-def agent_may_sign(
-    folders: ReviewFolders, groups: Sequence[Group], owing: Collection[str],
-    branch_id: str | None, cap: int, rounds_dir: Path | None = None,
-) -> bool:
-    """Whether the agent's sign-off would get past the refusals that read only
-    the state dir: a grant is behind the mode, the agent hasn't signed off
-    since the user's last sign-off, no group in `owing` reached `cap` on old
-    rounds alone, the latest run of each has completed, and no group's last
-    completed run reports a blocker.
-
-    Status and the cap refusal in `review start` both read it, so neither
-    sends an unattended run toward a sign-off that refuses, and the skills
-    don't file issues for one. The command's other refusals need git or the
-    review notes, and it still runs every one of them itself. A state file
-    that can't be read answers False, which asks the user.
-
-    An open run counts only in a group that owes commits, as in the command.
-    A first group the user signed off alone owes nothing and never runs again,
-    so a run it left open when its tool hit a limit stays its latest for good.
-    Callers pass `pending_at_head`'s groups, which count the agent's own
-    sign-off and the command's don't. The two differ only after an agent
-    sign-off since the user's last one, which this refuses first.
-    """
-    if not agent_sign_off_open(folders.state, branch_id):
-        return False
-    try:
-        for name in owing:
-            if old_rounds_reach_cap(folders.state, name, branch_id, cap):
-                return False
-            latest = latest_run(folders, name)
-            if latest is not None and not latest.record.get("completed_at"):
-                return False
-        if any(
-            last_run_blocker(folders, g, branch_id, rounds_dir) is not None for g in groups
-        ):
-            return False
-    except ReviewError:
-        return False
-    return True
-
-
-def agent_sign_off_open(agent_dir: Path, branch_id: str | None) -> bool:
-    """Whether a grant is behind the mode and the agent hasn't signed off
-    since the user's last sign-off.
-
-    These are the agent sign-off's refusals that no review round can change.
-    While either one fails, another group's round can't lead to the sign-off,
-    so status and the cap refusal ask the user rather than send the run to a
-    group with rounds left. The record checks the grant before it looks for
-    rounds left (`agent-signs-off-at-round-cap`). A state file that can't be
-    read answers False, which asks the user.
-    """
-    from wfctl.evidence import newest_is_grant
-
-    try:
-        if agent_sign_off_unreadable(agent_dir):
-            return False
-        earlier = agent_signed_off(agent_dir)
-        if earlier is not None and earlier.after == signed_off(agent_dir):
-            return False
-    except ReviewError:
-        return False
-    return newest_is_grant(agent_dir, branch_id)
 
 
 @dataclass(frozen=True)
@@ -3118,8 +2965,7 @@ class _AtCap:
     one's place in the delivery. `limit` is the cap with the rounds the user added.
     `past_a_rename` says the branch has runs under an earlier name that the person
     hasn't accepted. `shared` holds each one's place in a shared folder, where
-    `places` is empty. `lines` is what the agent's sign-off would write on the
-    tip before its own line.
+    `places` is empty.
     """
 
     cap: int | None = None
@@ -3128,7 +2974,6 @@ class _AtCap:
     places: Mapping[str, CapPlace] = field(default_factory=dict)
     past_a_rename: bool = False
     shared: Mapping[str, CountPlace] = field(default_factory=dict)
-    lines: tuple[str, ...] = ()
 
 
 def _at_cap(
@@ -3171,8 +3016,7 @@ def _at_cap(
         if (counted := ledger.shared_place(g, standings[g])) is not None
     }
     return _AtCap(
-        cap, limit, capped, places, bool(ledger.unaccepted_names()),
-        shared, ledger.agent_lines(issue),
+        cap, limit, capped, places, bool(ledger.unaccepted_names()), shared,
     )
 
 
@@ -3188,7 +3032,6 @@ def _since(
 
     It's whichever of the last reviewed commit and the signed-off commits
     descends from all the others, kept only while it's an ancestor of HEAD.
-    There can be three, since the agent's sign-off sits beside the person's.
     None when none is on the branch or no one of them descends from the rest,
     which reads `not reviewed yet`. Every git read here is best-effort: a
     failure gives None, since an unusual history mustn't block the review row
@@ -3340,7 +3183,11 @@ def relay(
     listed = {str(r.get("id")) for r in run.reviewers if r.get("state") == "expected"}
     if reviewer not in listed:
         raise RelayRefused(f"{reviewer} isn't a reviewer in {group.name} run {run.number:03d}")
-    if run.find(report_name(reviewer)) is not None:
+    try:
+        saved = run.find(report_name(reviewer))
+    except OSError as e:
+        raise RelayRefused(f"can't read the reports of run {run.number:03d}: {e.strerror}") from e
+    if saved is not None:
         raise RelayRefused(f"{reviewer} already has a report in run {run.number:03d}")
     _open_private(lambda: folders.open_reports(group.name, run.number))
     write_atomic(run.new_file(report_name(reviewer)), f"{_RELAYED}{reason}\nRelayed-at: {utc_now()}\n\n{text}")
