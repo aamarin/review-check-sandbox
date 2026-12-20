@@ -1,24 +1,9 @@
 {
   "review": {
     "groups": [
-      {
-        "group": "security",
-        "reviewers": [
-          {
-            "name": "claude",
-            "count": 1
-          }
-        ]
-      },
-      {
-        "group": "code",
-        "reviewers": [
-          {
-            "name": "claude",
-            "count": 1
-          }
-        ]
-      }
+      { "group": "security", "reviewers": [ { "name": "claude", "count": 1 } ] },
+      { "group": "code", "reviewers": [ { "name": "claude", "count": 1 } ] },
+      { "group": "money-rules", "skill": "code-review", "reviewers": [ { "name": "claude", "count": 1 } ] }
     ]
   }
 }
