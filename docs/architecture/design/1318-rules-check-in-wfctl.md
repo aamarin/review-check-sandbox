@@ -18,10 +18,11 @@ a shell step is tested only by reading its text (`tests/test_review_workflow.py`
 
 ## Verified
 
-- `review.yml` checked out `GITHUB_SHA` into `trusted/`. A re-run reuses that
-  commit, and GitHub's docs don't settle whether a stacked PR's event records
-  `main` or the parent branch. The job now checks out the default branch by
-  name. It checks out the PR's head into `pr/` with `fetch-depth: 0`, and runs
+- `review.yml` checked out `GITHUB_SHA` into `trusted/`. On github.com that is
+  `main`'s last commit when the event fired, and on GitHub Enterprise Server
+  before 3.20 it is the PR's base branch. A re-run reuses that commit. The job
+  now checks out the default branch by name, so a re-run uses `main` as it is
+  when the job starts. It checks out the PR's head into `pr/` with `fetch-depth: 0`, and runs
   `trusted/.venv/bin/wfctl check reviews --base "$BASE_REF"` from `pr/`.
 - The `pr/` checkout fetches every branch of `origin`. Run 50534481920's log shows
   `* [new branch] 1232-maintainer-signs-unreviewed -> origin/1232-maintainer-signs-unreviewed`

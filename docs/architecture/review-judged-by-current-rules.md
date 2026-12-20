@@ -91,9 +91,11 @@ H is still mergeable. The one link GitHub doesn't document is when it reads
 `GITHUB_SHA` for the event. The fail-safe closes that gap with a check the review
 job runs itself instead of a timing assumption.
 
-A stacked PR breaks that chain. GitHub's docs don't settle whether its
-`pull_request_target` event records `main` or the parent branch as `GITHUB_SHA`,
-and a re-run keeps both `GITHUB_SHA` and the event's base. Previously, the check
+A stacked PR breaks that chain. On github.com, a `pull_request_target` run
+records `main`'s last commit as `GITHUB_SHA` whatever the PR's base, while GitHub
+Enterprise Server before 3.20 records the base branch's (*Events that trigger
+workflows*). Either way, a re-run keeps both `GITHUB_SHA` and the event's base.
+Previously, the check
 gave a stacked PR no freshness verdict and passed it once its reviews were in.
 If a person then changed the base to `main` by hand while `main` hadn't moved,
 the head was still up to date, and a re-run of the old run passed again under
@@ -141,6 +143,7 @@ rules, such as a sign-off added after a failing run, which #1250 covers.
 13. (D1) A run GitHub delays or never starts: `a synchronize event with no review run yet`
 14. (E11) A re-run on a mergeable head that uses a workflow file from before the fail-safe merged: `gh run rerun after the fail-safe lands, on a run whose GITHUB_SHA predates it`
 15. (E14) A re-run of a stacked PR's run from before this rule merged, after its base changed to `main` by hand: `gh run rerun on a pre-rollout run whose event base is a parent branch`
+16. (E15) A stacked PR on a host that runs the base branch's copy of the workflow, where the parent's `review.yml` is older than this rule or edited: `GitHub Enterprise Server 3.19, base 1232-parent`
 
 E9 needs a repository admin, and the read-back commands in AGENTS.md show the
 live ruleset. E10 is the case #1250 covers, and both runs use `main`'s current
@@ -153,17 +156,19 @@ stops E11. The merge that ships this rule adds a `main` commit that no head from
 before it contains, so a PR with a run from before the rollout can't merge until
 its branch is updated. The update gives the PR a new head, and the old run's
 pass stays on the old head. This holds only while the ruleset keeps the
-up-to-date rule, which is E9. On 2026-12-20, no open PR targeted a branch other
+up-to-date rule, which is E9. E15 runs the parent's workflow and wfctl, so
+nothing on `main` can fail it, the same as a PR that adds its own job named
+`review`. This repository is on github.com, where the run uses `main`'s copy. On 2026-12-20, no open PR targeted a branch other
 than `main`, and the repository's only stacked PR, #417, merged on 2026-09-18.
 
 ### Must let through
 
-16. (L1) A PR updated by a clean merge of `main` after its reviews: `Update branch, then merge, with no new review round`
-17. (L2) A run whose rules commit is the newest `main` commit in the head: `rules at main M2, head contains M2`
-18. (L3) A run whose rules commit is newer than the `main` the head contains: `rules at main M2, head contains M1`
-19. (L4) A stacked branch checked without the CI options, against its parent: `wfctl check reviews --base 1232-parent`
-20. (L5) A stacked PR's other checks, the import check in the `review` job included: `test, lint, and wheel on a PR whose base is 1232-parent`
-21. (L6) A stacked PR checked again once its base is `main`: `base changed from 1232-parent to main, a new run on the same head`
+17. (L1) A PR updated by a clean merge of `main` after its reviews: `Update branch, then merge, with no new review round`
+18. (L2) A run whose rules commit is the newest `main` commit in the head: `rules at main M2, head contains M2`
+19. (L3) A run whose rules commit is newer than the `main` the head contains: `rules at main M2, head contains M1`
+20. (L4) A stacked branch checked without the CI options, against its parent: `wfctl check reviews --base 1232-parent`
+21. (L5) A stacked PR's other checks, the import check in the `review` job included: `test, lint, and wheel on a PR whose base is 1232-parent`
+22. (L6) A stacked PR checked again once its base is `main`: `base changed from 1232-parent to main, a new run on the same head`
 
 ## Direct baseline
 
@@ -235,7 +240,9 @@ because a check result doesn't record which commit's rules produced it.
 7. A stacked PR's `review` check fails until its base is `main`. Its other checks
    run as usual, and the failure lists the commits no review covers, so a stack
    can still be developed and reviewed. The ruleset covers only `main`, so a
-   child still merges into its parent. A run from before this rule can still
+   child still merges into its parent. After the parent merges, the author
+   changes the child's base to `main`, since GitHub does that only when the
+   parent's branch is deleted and this repository keeps merged branches. A run from before this rule can still
    pass a stacked PR on a re-run, and the up-to-date rule is what keeps that
    pass from reaching `main` (E14).
 

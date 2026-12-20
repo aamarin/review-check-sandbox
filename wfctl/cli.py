@@ -11584,18 +11584,20 @@ def check_reviews_cmd(
     except _review.ReviewError as e:
         fail(str(e))
 
-    # A re-run keeps its event's base, so a stacked PR's run can never pass,
-    # and a pass recorded while it targeted its parent can't stand after a
-    # retarget. The retarget fires `edited`, which starts a run on the new base.
+    # A re-run keeps its event's base, so a stacked PR's run under this wfctl
+    # never passes, and a pass recorded while it targeted its parent can't
+    # stand after a retarget. A base change fires `edited`, which starts a run
+    # on the new base.
     if stacked:
         _say(
             f"✗ This PR targets {base}, so its review check fails until it targets "
             f"{default_branch}."
         )
         _say(
-            f"  GitHub runs the check again when the PR's base changes to "
-            f"{default_branch}, as it does when {base} merges. A re-run of this "
-            "check fails the same way, since it keeps the old base."
+            f"  Once {base} merges, change this PR's base to {default_branch}, which "
+            f"runs the check again. GitHub changes it for you only when {base}'s "
+            "branch is deleted after the merge. A re-run of this check fails the "
+            "same way, since it keeps the old base."
         )
     if not owed:
         if stacked:

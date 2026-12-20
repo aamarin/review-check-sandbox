@@ -578,7 +578,7 @@ reviewed:
 
 ```
 ✗ This PR targets 1232-parent, so its review check fails until it targets main.
-  GitHub runs the check again when the PR's base changes to main, as it does when 1232-parent merges. A re-run of this check fails the same way, since it keeps the old base.
+  Once 1232-parent merges, change this PR's base to main, which runs the check again. GitHub changes it for you only when 1232-parent's branch is deleted after the merge. A re-run of this check fails the same way, since it keeps the old base.
   So far, every commit on this PR has been reviewed.
 ```
 
@@ -595,9 +595,11 @@ review a stack:
 3. `wfctl check reviews --base <parent>` without the CI options checks the
    branch against its parent and passes once every commit is reviewed.
 
-When the parent merges, GitHub changes the PR's base to `main`. That fires the
-`edited` event, which starts a new run under `main`'s current rules. A base
-changed by hand starts the same run. Before the PR can merge, the branch still
+Once the parent merges, change the PR's base to `main` (using **Edit** next to
+the PR's title, or `gh pr edit <n> --base main`). GitHub makes that change for
+you only when the parent's branch is deleted after the merge, and this
+repository doesn't delete merged branches. The base change fires the `edited`
+event, which starts a new run under `main`'s current rules. Before the PR can merge, the branch still
 has to be up to date with `main`, which is the update described above.
 
 To get the same gate in your own repository, turn on
