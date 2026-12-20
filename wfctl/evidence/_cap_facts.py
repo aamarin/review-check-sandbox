@@ -5,18 +5,23 @@ cap message, so the agent doesn't have to go looking for them.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 from wfctl import _review
 from wfctl._review_config import Group
-from wfctl.evidence._brief import Finding
+from wfctl.evidence._brief import Finding, _flat, _quote
 from wfctl.evidence._findings import finding_reader
 from wfctl.evidence._folders import ReviewFolders, report_name
 
 # A finding with one of these has no fix on the branch and no check that
 # showed it wrong.
 _OPEN = ("unverified", "deferred", "escalated")
+
+# A summary is printed to a terminal, where an escape sequence can hide the
+# lines after it.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def open_findings(
@@ -75,7 +80,7 @@ def _line(folders: ReviewFolders, group: Group, finding: Finding) -> str:
     the report to read when the record holds no text, as for a security finding
     the project doesn't let wfctl record."""
     if finding.summary:
-        said = f'"{" ".join(finding.summary.split())}"'
+        said = _quote(" ".join(_CONTROL.sub(" ", _flat(finding.summary)).split()))
     else:
         slot, n = finding.id.split("/")[-2:]
         report = folders.find(group.name, finding.run, report_name(slot))
