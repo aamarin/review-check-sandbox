@@ -2029,8 +2029,8 @@ def judged_by(sha: str) -> str:
 def rules_older(contains: str, rules: str) -> str:
     return (
         f"this PR contains main {contains[:7]}, but the review rules come from main "
-        f"{rules[:7]}, which doesn't include it. Update the branch or push a commit to "
-        "run the check again, since a re-run uses the same rules."
+        f"{rules[:7]}, which doesn't include it. Update the branch to run the check "
+        "again under the current rules."
     )
 
 
@@ -2091,13 +2091,9 @@ def test_check_reviews_names_the_rules_commit_above_the_closing_advice(
     ]
 
 
-def test_check_reviews_skips_freshness_while_a_stacked_pr_targets_its_parent(
-    tmp_path: Path, repo: Path,
-) -> None:
-    """Under `pull_request_target` the trusted checkout is the PR's base, so a
-    stacked PR's rules commit is its parent's tip. A child that merged a newer
-    `main` than its parent has would fail with advice that can't clear it. The
-    check runs once GitHub retargets the PR to `main`, which starts a new run."""
+def stacked_on_parent(tmp_path: Path, repo: Path) -> str:
+    """Stack `637-x` on a pushed `637-parent`, merge a `main` newer than the
+    parent's into it, review the head, and return the parent's tip."""
     git(repo, "checkout", "-q", "-b", "637-parent", "main")
     parent = commit(repo, "p")
     git(repo, "push", "-q", "origin", "637-parent")
@@ -2106,8 +2102,83 @@ def test_check_reviews_skips_freshness_while_a_stacked_pr_targets_its_parent(
     commit(repo, "a")
     push_to_main(tmp_path, repo, "m1")
     reviewed(repo, update_from_main(repo))
+    return parent
+
+
+STACKED = [
+    "✗ This PR targets 637-parent, so its review check fails until it targets main.",
+    "  GitHub runs the check again when the PR's base changes to main, as it does "
+    "when 637-parent merges. A re-run of this check fails the same way, since it "
+    "keeps the old base.",
+]
+
+
+def test_check_reviews_fails_a_stacked_pr_until_it_targets_main(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """A stacked PR's run keeps its base on every re-run, so a pass while it
+    targets its parent could be re-run after a retarget by hand and stand
+    under the parent's rules. Every review is in, and the check still fails,
+    but it reports the review state so the stack can be reviewed (#1318)."""
+    parent = stacked_on_parent(tmp_path, repo)
 
     result = check_with_rules(parent, base="637-parent")
+
+    assert result.exit_code == 1
+    assert result.output.splitlines() == [
+        *STACKED, "  So far, every commit on this PR has been reviewed.",
+    ]
+
+
+def test_check_reviews_lists_a_stacked_prs_unreviewed_commits_under_the_reason(
+    tmp_path: Path, repo: Path,
+) -> None:
+    parent = stacked_on_parent(tmp_path, repo)
+    head = commit(repo, "fix: drop the stale ref")
+
+    result = check_with_rules(parent, base="637-parent")
+
+    assert result.exit_code == 1
+    assert result.output.splitlines() == [
+        *STACKED,
+        "  So far, 1 commit hasn't been reviewed:",
+        f"    {head[:7]} fix: drop the stale ref   (security, code)",
+        CLOSING,
+    ]
+
+
+def test_check_reviews_judges_the_same_head_once_its_base_is_main(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """The retarget starts a run whose base is `main`, and that run judges the
+    unchanged head under `main`'s current rules."""
+    stacked_on_parent(tmp_path, repo)
+    rules = git(repo, "rev-parse", "origin/main")
+
+    result = check_with_rules(rules)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [PASS, judged_by(rules)]
+
+
+def test_check_reviews_fails_a_bad_rules_value_on_a_stacked_pr(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """The values are read before the base is, so a broken workflow fails with
+    its own cause rather than the stacked PR's."""
+    stacked_on_parent(tmp_path, repo)
+
+    assert cause(check_with_rules("0" * 40, base="637-parent")) == NOT_HERE.format("0" * 40)
+
+
+def test_check_reviews_without_ci_options_still_checks_a_stacked_branch(
+    tmp_path: Path, repo: Path,
+) -> None:
+    """Only the CI gate refuses a stacked PR. Locally the branch is checked
+    against its parent, so a stack can be developed and reviewed."""
+    stacked_on_parent(tmp_path, repo)
+
+    result = run("check", "reviews", "--base", "637-parent")
 
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [PASS]
