@@ -295,6 +295,7 @@ def test_a_person_closing_the_obligation_closes_the_walkthrough(
     "withdrawn ()",
     "withdrawn pending approval",
     "withdrawn (awaiting the maintainer)",
+    "withdrawn (merged into O2) was reverted (O5 is open again)",
 ])
 def test_an_incomplete_closing_disposition_keeps_the_walkthrough_listed(
     work: Work, disposition: str,
