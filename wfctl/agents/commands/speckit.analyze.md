@@ -35,7 +35,8 @@ Your reply reports that coverage in one or two lines: "4 of 4 agreed criteria
 have planned verification. No gaps found.", or the count and then each
 exception with what it needs next. Planned isn't delivered, so don't say a
 criterion is met. Name any criterion covered only by an accepted risk or an
-exemption, since nothing is planned to verify it.
+exemption, since nothing is planned to verify it. The `Obligations` table in `test-plan.md` shows which, since the
+`wfctl scope check` lines don't.
 
 ## When only the scan file is missing
 
