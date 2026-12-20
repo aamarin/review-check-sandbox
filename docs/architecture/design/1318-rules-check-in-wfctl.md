@@ -18,7 +18,9 @@ a shell step is tested only by reading its text (`tests/test_review_workflow.py`
 
 ## Verified
 
-- `review.yml` checks out `main` into `trusted/` and the PR's head into `pr/` with
+- `review.yml` checks out the PR's base branch into `trusted/`, which is `main`
+  for most PRs and the parent branch for a stacked PR, since
+  `pull_request_target` runs on the base. It checks out the PR's head into `pr/` with
   `fetch-depth: 0`, and runs `trusted/.venv/bin/wfctl check reviews --base
   "$BASE_REF"` from `pr/`.
 - The `pr/` checkout fetches every branch of `origin`. Run 50534481920's log shows
@@ -69,6 +71,13 @@ the run's result names the `main` commit that judged it. `review.yml` passes the
 trusted checkout's `HEAD` and `github.event.repository.default_branch` through
 `env`. Without the options, the check behaves as it does today, so a consumer's
 own CI is unchanged.
+
+A stacked PR gets no freshness verdict while its base is its parent branch.
+Its rules commit is then the parent's tip, which isn't a default branch commit,
+so a child that merged a newer `main` than its parent has would fail with advice
+that can't clear it. The check still reads both values and fails on a bad one.
+Once the parent merges, GitHub retargets the PR to `main`, which starts a new
+run with `main`'s rules, and the PR can't merge into `main` before that run.
 
 ## Diagram
 

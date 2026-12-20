@@ -11549,14 +11549,19 @@ def check_reviews_cmd(
             newer, rules = _review.newer_than_rules(
                 repo_root, head, rules_commit, default_branch,
             )
-            if newer is not None:
-                fail(
-                    f"this PR contains {default_branch} {newer[:7]}, but the review "
-                    f"rules come from {default_branch} {rules[:7]}, which doesn't include "
-                    "it. Update the branch or push a commit to run the check again, "
-                    "since a re-run uses the same rules."
-                )
-            judged_by = f"  Judged by the review rules at {default_branch} {rules[:7]}."
+            # A stacked PR's trusted checkout is its parent's tip, not a
+            # default branch commit, so its verdict waits until GitHub
+            # retargets the PR to the default branch, which starts a new run.
+            # The values are still read above, so a bad one fails either way.
+            if base is None or base == default_branch:
+                if newer is not None:
+                    fail(
+                        f"this PR contains {default_branch} {newer[:7]}, but the review "
+                        f"rules come from {default_branch} {rules[:7]}, which doesn't "
+                        "include it. Update the branch or push a commit to run the "
+                        "check again, since a re-run uses the same rules."
+                    )
+                judged_by = f"  Judged by the review rules at {default_branch} {rules[:7]}."
         refs = _review.trunk_refs(repo_root, branch=branch, trunk=base)
         groups, problems = _review_config.required_at(repo_root, head, refs[0])
         if problems:
