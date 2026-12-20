@@ -2107,9 +2107,9 @@ def stacked_on_parent(tmp_path: Path, repo: Path) -> str:
 
 STACKED = [
     "✗ This PR targets 637-parent, so its review check fails until it targets main.",
-    "  GitHub runs the check again when the PR's base changes to main, as it does "
-    "when 637-parent merges. A re-run of this check fails the same way, since it "
-    "keeps the old base.",
+    "  Once 637-parent merges, change this PR's base to main, which runs the check "
+    "again. GitHub changes it for you only when 637-parent's branch is deleted after "
+    "the merge. A re-run of this check fails the same way, since it keeps the old base.",
 ]
 
 
@@ -2133,6 +2133,8 @@ def test_check_reviews_fails_a_stacked_pr_until_it_targets_main(
 def test_check_reviews_lists_a_stacked_prs_unreviewed_commits_under_the_reason(
     tmp_path: Path, repo: Path,
 ) -> None:
+    """The review list still works on a stack, under the reason, so the stack's
+    reviews can be finished while its parent is open."""
     parent = stacked_on_parent(tmp_path, repo)
     head = commit(repo, "fix: drop the stale ref")
 
