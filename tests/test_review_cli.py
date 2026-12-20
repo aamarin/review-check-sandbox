@@ -2194,6 +2194,17 @@ def test_check_reviews_needs_every_merge_base_under_the_rules_commit(
     assert cause(check_with_rules(printed)) == rules_older(missed, printed)
 
 
+def test_check_reviews_gives_no_verdict_on_a_head_unrelated_to_main(repo: Path) -> None:
+    """With no merge base there is nothing for the rules commit to contain,
+    and an empty list must not read as every commit being contained."""
+    git(repo, "checkout", "-q", "--orphan", "unrelated")
+    commit(repo, "a")
+
+    assert cause(check_with_rules("origin/main")) == (
+        "this PR shares no commit with origin/main"
+    )
+
+
 def test_check_reviews_passes_a_signed_off_branch_after_an_update(
     tmp_path: Path, repo: Path,
 ) -> None:
