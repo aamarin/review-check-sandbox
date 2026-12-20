@@ -87,9 +87,19 @@ if TYPE_CHECKING:
         revoked,
         uncounted_grant,
     )
-    from ._pre_open import CHECKS, Problem, assess, load_result, run_checks, write_result
+    from ._pre_open import (
+        CHECKS,
+        Problem,
+        assess,
+        load_result,
+        mark_moved_specs,
+        run_checks,
+        spec_identity,
+        write_result,
+    )
     from ._import_check import IMPORT_CHECK_SCRIPT
     from ._faults import faults_config_problems, list_faults, run_faults, run_probe
+    from ._cap_facts import open_findings, round_cost
     from ._findings import FindingsRefused, finding_reader, record_findings
     from ._folders import (
         ReviewFolders,
@@ -100,7 +110,7 @@ if TYPE_CHECKING:
         review_folders,
     )
     from ._rounds import REVIEWS, record_round, undecided_majors
-    from ._measure import UnknownFormat, collect, collect_if_enrolled, compact
+    from ._measure import UnknownFormat, collect, collect_if_enrolled, compact, measurement_folder
     from ._measure._render import render
     from ._corrections import BadJudgment, CountNotRun, count_corrections
     from ._scope import (
@@ -108,6 +118,7 @@ if TYPE_CHECKING:
         record_scope,
         save_scope,
         checked_scope,
+        coverage_report,
         scope_exit_code,
         scope_lines,
         scope_reasons,
@@ -174,7 +185,9 @@ _LAZY = {
     "Problem": "._pre_open",
     "assess": "._pre_open",
     "load_result": "._pre_open",
+    "mark_moved_specs": "._pre_open",
     "run_checks": "._pre_open",
+    "spec_identity": "._pre_open",
     "write_result": "._pre_open",
     "IMPORT_CHECK_SCRIPT": "._import_check",
     "faults_config_problems": "._faults",
@@ -196,6 +209,8 @@ _LAZY = {
     "FindingsRefused": "._findings",
     "record_findings": "._findings",
     "finding_reader": "._findings",
+    "open_findings": "._cap_facts",
+    "round_cost": "._cap_facts",
     "ReviewFolders": "._folders",
     "branch_folder_of": "._folders",
     "branch_folders_of": "._folders",
@@ -207,6 +222,7 @@ _LAZY = {
     "undecided_majors": "._rounds",
     "collect": "._measure",
     "collect_if_enrolled": "._measure",
+    "measurement_folder": "._measure",
     "compact": "._measure",
     "UnknownFormat": "._measure",
     "render": "._measure._render",
@@ -217,6 +233,7 @@ _LAZY = {
     "record_scope": "._scope",
     "save_scope": "._scope",
     "checked_scope": "._scope",
+    "coverage_report": "._scope",
     "scope_exit_code": "._scope",
     "scope_lines": "._scope",
     "scope_reasons": "._scope",
@@ -300,7 +317,9 @@ __all__ = [
     "Problem",
     "assess",
     "load_result",
+    "mark_moved_specs",
     "run_checks",
+    "spec_identity",
     "write_result",
     "IMPORT_CHECK_SCRIPT",
     "faults_config_problems",
@@ -310,6 +329,8 @@ __all__ = [
     "FindingsRefused",
     "record_findings",
     "finding_reader",
+    "open_findings",
+    "round_cost",
     "ReviewFolders",
     "is_private_report",
     "is_sensitive",
@@ -321,6 +342,7 @@ __all__ = [
     "undecided_majors",
     "collect",
     "collect_if_enrolled",
+    "measurement_folder",
     "compact",
     "UnknownFormat",
     "render",
@@ -331,6 +353,7 @@ __all__ = [
     "record_scope",
     "save_scope",
     "checked_scope",
+    "coverage_report",
     "scope_exit_code",
     "scope_lines",
     "scope_reasons",

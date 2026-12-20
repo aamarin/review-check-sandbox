@@ -917,3 +917,29 @@ def test_asking_again_prints_nothing_and_sends_nothing_on(
     assert _stop(repo, again) is None
     assert len(_questions(repo.agent_dir)) == logged
     assert _sends(repo.agent_dir) == []
+
+
+# --- the cap under auto-approve (#1232) ---------------------------------------
+
+
+def test_the_cap_under_auto_approve_lets_the_stop_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C4 (`maintainer-signs-unreviewed-commits` E7). The hook sent the agent back
+    to the next command at the cap, since status set no hold there, and the agent
+    signed off on its own commits. Status runs for real here, since a stubbed
+    `attention` would prove nothing about the cap."""
+    from tests._review_rounds import capped_under_auto_approve, review_cwd
+    from tests.test_review_cli import run, state_of
+
+    repo = review_cwd(tmp_path, monkeypatch)
+    capped_under_auto_approve(tmp_path, repo, monkeypatch)
+    append_event(state_of(tmp_path), "prompt", session=SESSION, kind="pipeline")
+
+    def status(_root: Path) -> dict:
+        return json.loads(run("status", "--json").output)
+
+    out = _run(repo, status, environ=dict(os.environ))
+
+    assert out is not None and "decision" not in out, out
+    assert out["systemMessage"].startswith("Stopped: approval at review: ")

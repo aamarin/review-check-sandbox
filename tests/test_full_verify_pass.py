@@ -248,6 +248,20 @@ def test_every_answer_but_an_open_pr_asks_for_a_full_run(
     assert "the PR needs a full pass" in p["annotation"]
 
 
+@pytest.mark.parametrize("line", ["merged #1243 Count rounds", "closed #900 An attempt"])
+def test_a_merged_or_closed_pr_asks_for_a_full_run(
+    branch: types.SimpleNamespace, tracker: _FakeTracker, line: str,
+) -> None:
+    """The PR lookup also reports a merged or closed PR since #434 (2026-12-19).
+    Only an open PR runs CI on the branch's head, so only an open PR replaces
+    the local full run."""
+    tracker.answer = (line, "ok")
+    _verify.write_light_record(branch.agent_dir, _rec(LIGHT, branch.head))
+    p = _pass(_report(branch))
+    assert p["state"] == "in_progress"
+    assert "the PR needs a full pass" in p["annotation"]
+
+
 def test_the_tracker_isn_t_asked_before_review_is_done(
     branch: types.SimpleNamespace, tracker: _FakeTracker,
 ) -> None:

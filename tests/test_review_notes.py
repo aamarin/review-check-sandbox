@@ -2,7 +2,6 @@
 the coverage CI reads from them, and sending them to `origin`."""
 from __future__ import annotations
 
-import itertools
 import json
 import os
 import subprocess
@@ -976,230 +975,21 @@ def test_both_readers_give_the_same_coverage_after_a_first_group_sign_off(
     assert found == {"security": (a, b), "code": (a, b)}
 
 
-# --- counting the agent's sign-off (#905) ------------------------------------------
+# --- an agent sign-off note (#1232) -------------------------------------------------
 
 
-AGENT = "signed off by auto-approve"
-_ROUND = itertools.count()
+def test_an_agent_note_after_the_caps_rounds_covers_nothing(repo: Path) -> None:
+    """An older wfctl counted this note once four noted rounds of each group
+    met the cap, so the `review` check passed a commit nobody approved. Only the
+    maintainer's sign-off covers it now (`maintainer-signs-unreviewed-commits` E3)."""
+    for n in range(4):
+        note(repo, commit(repo, f"round-{n}"), "reviewed by security", "reviewed by code")
+    tip = commit(repo, "fix")
+    note(repo, tip, "signed off by auto-approve")
 
-
-def reviewed_rounds(repo: Path, n: int, *groups: str) -> list[str]:
-    """`n` commits, each noted as reviewed by every group in `groups`, the
-    way `n` completed rounds leave the notes."""
-    shas = []
-    for _ in range(n):
-        sha = commit(repo, f"round-{next(_ROUND)}")
-        note(repo, sha, *(f"reviewed by {g}" for g in groups))
-        shas.append(sha)
-    return shas
-
-
-def test_an_agent_sign_off_after_the_caps_rounds_covers_its_commit(repo: Path) -> None:
-    """CI counts the agent's line only after it counts the rounds again from
-    the notes, since the agent writes its own state directory
-    (`agent-signs-off-at-round-cap`). Four noted rounds for each group that
-    owes the fix commit meet the default cap."""
-    reviewed_rounds(repo, 4, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    _, signed, _ = notes_coverage(repo, tip, [SECURITY, CODE])
-
-    assert signed == (tip,)
-    assert _review_notes.counted_agent_sign_offs(repo, tip, [SECURITY, CODE]) == (tip,)
-
-
-def test_an_agent_sign_off_short_of_the_cap_covers_nothing(repo: Path) -> None:
-    """Code reviewed on two commits, not four, so CI fails the PR whatever the
-    agent's state directory claims."""
-    reviewed_rounds(repo, 2, "security", "code")
-    reviewed_rounds(repo, 2, "security")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    _, signed, _ = notes_coverage(repo, tip, [SECURITY, CODE])
-    found = _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4)
+    last, signed, _ = notes_coverage(repo, tip, [SECURITY, CODE])
 
     assert signed == ()
-    assert found.shortfall == ("code", 2, None)
-
-
-def test_the_window_starts_at_the_persons_latest_sign_off(repo: Path) -> None:
-    """Rounds before a person's sign-off were spent before their decision, so
-    they don't count toward the agent's."""
-    reviewed_rounds(repo, 3, "security", "code")
-    person = commit(repo, "signed")
-    note(repo, person, "signed off by a person")
-    reviewed_rounds(repo, 2, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    found = _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4)
-
-    assert found.shortfall == ("security", 2, person)
-    assert notes_coverage(repo, tip, [SECURITY, CODE])[1] == (person,)
-
-
-FIRST = Group("rabbit", "code-review", (Reviewer("r1", "claude", None),), first=True)
-
-
-def test_a_first_group_that_never_reviewed_blocks_the_agent_sign_off(repo: Path) -> None:
-    """The first group reviews once per branch, and the agent's line mustn't
-    stand in for it, or the agent could skip the group the trunk put first."""
-    reviewed_rounds(repo, 4, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    found = _review_notes.agent_sign_off_counts(repo, tip, [FIRST, SECURITY, CODE], cap=4)
-
-    assert found.first_owed == "rabbit"
-    assert notes_coverage(repo, tip, [FIRST, SECURITY, CODE])[1] == ()
-
-
-def test_a_cap_of_zero_counts_no_agent_sign_off(repo: Path) -> None:
-    """A cap of 0 means every change needs a person (record E4)."""
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    assert not _review_notes.agent_sign_off_counts(repo, tip, [SECURITY], cap=0).counted
-
-
-def test_the_cap_is_read_from_the_trunk(tmp_path: Path, repo: Path) -> None:
-    """The branch can edit its own `wfctl.json`, so a branch `rounds: 1`
-    must not let one round count (C9)."""
-    push_to_main(tmp_path, repo, "wfctl.json", json.dumps({"review": {"rounds": 2}}))
-    git(repo, "merge", "-q", "--no-edit", "origin/main")
-    (repo / "wfctl.json").write_text(json.dumps({"review": {"rounds": 1}}))
-    git(repo, "commit", "-qam", "lower the cap")
-    reviewed_rounds(repo, 1, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    assert notes_coverage(repo, tip, [SECURITY, CODE])[1] == ()
-    # An agent line opens a new window, so the first one goes before the
-    # second round is counted.
-    git(repo, "notes", "--ref=wfctl-review", "remove", tip)
-    reviewed_rounds(repo, 1, "security", "code")
-    later = commit(repo, "fix again")
-    note(repo, later, AGENT)
-    assert notes_coverage(repo, later, [SECURITY, CODE])[1] == (later,)
-
-
-def test_unlisted_leaves_the_agents_sign_off_out(repo: Path, state: Path) -> None:
-    """`unlisted` checks one group with a stand-in list, so it can't recount
-    the way CI does. Counting the agent's commit there would let `review
-    check` write a note over commits CI still counts as unreviewed (plan
-    review PR-010)."""
-    reviewed_rounds(repo, 4, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    assert notes_coverage(repo, tip, [SECURITY, CODE])[1] == (tip,)
-    assert _review_notes.coverage_from_notes(
-        repo, tip, [SECURITY, CODE], agent=False,
-    )[1] == ()
-    found = _review_notes.unlisted(repo, state, "security", tip, branch="637-x")
-    assert tip in found.commits
-
-
-def test_a_round_noted_on_the_persons_sign_off_commit_after_it_counts(repo: Path) -> None:
-    """A person can sign off on an unreviewed tip, and the next round then
-    notes its head on that same commit. The note keeps its lines in the order
-    wfctl appended them, so a group line after the sign-off line is a round in
-    the new window. Left out, the notes show one round fewer than the agent's
-    state, and the agent can never sign off (PR #996 review)."""
-    person = commit(repo, "signed")
-    note(repo, person, "signed off by a person", "reviewed by security", "reviewed by code")
-    reviewed_rounds(repo, 3, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    found = _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4)
-
-    assert found.counted
-    assert set(notes_coverage(repo, tip, [SECURITY, CODE])[1]) == {tip, person}
-
-
-def test_a_round_noted_on_the_persons_commit_before_it_does_not_count(repo: Path) -> None:
-    """A group line written before the sign-off line is a round the person
-    already decided about."""
-    person = commit(repo, "signed")
-    note(repo, person, "reviewed by security", "reviewed by code", "signed off by a person")
-    reviewed_rounds(repo, 3, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    found = _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4)
-
-    assert found.shortfall == ("security", 3, person)
-
-
-def test_a_note_sorted_by_a_join_refuses_rather_than_counts(repo: Path) -> None:
-    """When two machines change one note, `_join` merges them with
-    `cat_sort_uniq`, which sorts the lines. A person who signed off on the
-    agent's commit then reads as signing before the agent, so the agent's next
-    sign-off is refused as a repeat. The order is lost, so the recount reads
-    it the way that refuses (code review c1 and c2 on #905, run 012)."""
-    reviewed_rounds(repo, 4, "security", "code")
-    first = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, first, *sorted([AGENT, "signed off by a person"]))
-    reviewed_rounds(repo, 4, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    found = _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4)
-
-    assert found.repeat == first
-
-
-def test_a_second_agent_sign_off_waits_for_a_person(repo: Path) -> None:
-    """The agent signs off once between a person's sign-offs. Four more noted
-    rounds after its first line mustn't let CI count a second one, since the
-    agent writes the state directory that would have refused it (PR #996
-    review)."""
-    reviewed_rounds(repo, 4, "security", "code")
-    first = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, first, AGENT)
-    reviewed_rounds(repo, 4, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    found = _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4)
-
-    assert found.repeat == first
-    assert not found.counted
-    assert _review_notes.counted_agent_sign_offs(repo, tip, [SECURITY, CODE]) == (first,)
-    assert notes_coverage(repo, tip, [SECURITY, CODE])[1] == (first,)
-
-
-def test_an_agent_sign_off_after_a_person_signs_again_counts(repo: Path) -> None:
-    """A person's sign-off after the agent's first one gives the agent its
-    next sign-off back."""
-    reviewed_rounds(repo, 4, "security", "code")
-    first = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, first, AGENT)
-    person = commit(repo, "signed")
-    note(repo, person, "signed off by a person")
-    reviewed_rounds(repo, 4, "security", "code")
-    tip = commit(repo, f"fix-{next(_ROUND)}")
-    note(repo, tip, AGENT)
-
-    assert _review_notes.agent_sign_off_counts(repo, tip, [SECURITY, CODE], cap=4).counted
-
-
-def test_a_merged_sibling_cant_borrow_the_other_sides_rounds(repo: Path) -> None:
-    """The notes are read in topological order, which can place a merged
-    sibling after the other side's rounds. Each agent line is recounted from
-    its own commit's history, as the agent's command recounts it, so the two
-    can't disagree (PR #996 review)."""
-    base = git(repo, "rev-parse", "HEAD")
-    git(repo, "checkout", "-q", "-b", "side", base)
-    sibling = commit(repo, f"sibling-{next(_ROUND)}")
-    note(repo, sibling, AGENT)
-    git(repo, "checkout", "-q", "637-x")
-    reviewed_rounds(repo, 4, "security", "code")
-    git(repo, "merge", "-q", "--no-ff", "--no-edit", "side")
-    tip = git(repo, "rev-parse", "HEAD")
-
-    assert not _review_notes.agent_sign_off_counts(repo, sibling, [SECURITY, CODE], cap=4).counted
-    assert sibling not in _review_notes.counted_agent_sign_offs(repo, tip, [SECURITY, CODE])
+    assert _review.unreviewed(repo, [SECURITY, CODE], tip, last, signed) == {
+        "security": (tip,), "code": (tip,),
+    }

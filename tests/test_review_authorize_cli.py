@@ -183,6 +183,22 @@ def test_added_rounds_run_and_then_the_cap_holds_again(repo: Path) -> None:
     assert run("review", "start", "security").exit_code == 1
 
 
+def test_added_rounds_keep_auto_approve_on_and_the_next_round_starts(repo: Path) -> None:
+    """C26 (`maintainer-signs-unreviewed-commits` L4). More review is one of the
+    maintainer's three choices at the cap. If the stop turned auto-approve off,
+    the agent would wait for a person at every later step too."""
+    evidence.grant_auto_approve(agent_dir(repo), True, BRANCH_ID)
+    start_rounds(4, "code")
+    assert run("review", "start", "code").exit_code == 1
+
+    authorized("rounds", "1", "--delivery", "1")
+
+    started = run("review", "start", "code")
+    assert started.exit_code == 0, started.output
+    assert "delivery 1 · round 5 of 5" in started.output
+    assert json.loads(run("status", "--json").output)["auto_approve"] is True
+
+
 def test_one_added_round_is_named_in_the_singular(repo: Path) -> None:
     start_rounds(4)
 

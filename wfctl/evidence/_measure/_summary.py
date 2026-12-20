@@ -24,6 +24,9 @@ _COMPACTION_MATCH = 60
 # A transcript's install line this close to an install event of the same
 # version is the same install, since it is printed after the event is written.
 _INSTALL_MATCH = 120
+# wfctl 0.33.0 and older let the agent sign off at the round cap and logged
+# it under this event. The command is gone, but a branch's log keeps the
+# event, so `measure` still names the agent as who signed off on those.
 _AGENT_SIGN_OFFS = {"review-agent-sign-off"}
 # The kinds the activity rules read.
 _EVIDENCE = ("call", "event", "review-run", "review-report", "review-pass", "commit")

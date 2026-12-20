@@ -23,7 +23,7 @@ from typer.testing import CliRunner, Result
 from tests.conftest import BRANCH_ID, give_id
 from tests.test_key_pattern import _configure_key_pattern
 from tests.test_review import commit, git, push_to_main, review_repo
-from tests.test_review_agent_sign_off import fix, rounds, sign
+from tests._review_rounds import fix, rounds
 from wfctl import _review, evidence
 from wfctl.core import _paths
 from wfctl.cli import app
@@ -574,7 +574,12 @@ def test_a_detached_head_in_the_main_checkout_can_start_a_round(repo: Path) -> N
     assert "round 1 of 4" in run("review", "start", "security").output
 
 
-# --- the agent's sign-off after a rename ----------------------------------------------
+# --- the cap after a rename -----------------------------------------------------------
+#
+# At the cap under auto-approve, the run goes on with the groups that have rounds
+# left only while `rounds_left_first` says no capped group can hide a blocker.
+# These cases once decided whether the agent could sign off itself, and they
+# decide that instead now (#1232).
 
 
 def grant(repo: Path, branch: str) -> None:
@@ -582,17 +587,25 @@ def grant(repo: Path, branch: str) -> None:
     evidence.grant_auto_approve(state(repo, branch), True, BRANCH_ID)
 
 
-def agent_is_refused(repo: Path, branch: str) -> None:
-    tip = fix(repo)
-    result = sign(tip)
-    assert result.exit_code == 1, result.output
-    assert f"✗ this branch ran reviews as {OLD}, so a person has to sign off" in result.output
+def runs_first(repo: Path) -> bool:
+    """Whether status sends the run to the groups with rounds left, at a new commit."""
+    fix(repo)
+    branch = git(repo, "branch", "--show-current").strip()
+    return _review.pending_at_head(repo, branch, for_status=True).rounds_left_first
+
+
+def stops(repo: Path, branch: str) -> None:
+    fix(repo)
     found = _review.pending_at_head(repo, branch, for_status=True)
-    assert not found.agent_may_sign and not found.agent_sign_off_open
+    assert found.capped and not found.rounds_left_first, found
+
+
+def cap_line(repo: Path) -> str:
+    return " ".join(run("review", "start", "security").output.split())
 
 
 @pytest.mark.parametrize("name", ["626-round-cap", NEW])
-def test_the_agent_cannot_sign_off_past_a_rename(
+def test_nothing_runs_first_past_a_rename(
     repo: Path, monkeypatch: pytest.MonkeyPatch, name: str,
 ) -> None:
     """C73 of #1207. The blocker stays in the old name's folder, where the check
@@ -601,14 +614,14 @@ def test_the_agent_cannot_sign_off_past_a_rename(
     git(repo, "branch", "-m", name)
     grant(repo, name)
 
-    agent_is_refused(repo, name)
+    stops(repo, name)
 
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
-def test_neither_a_delivery_nor_a_first_group_sign_off_lets_the_agent_past_a_rename(
+def test_neither_a_delivery_nor_a_first_group_sign_off_lets_a_run_past_a_rename(
     repo: Path,
 ) -> None:
     """C73 of #1207. Neither one accepts what the earlier rounds found."""
@@ -617,53 +630,51 @@ def test_neither_a_delivery_nor_a_first_group_sign_off_lets_the_agent_past_a_ren
     grant(repo, NEW)
     evidence.open_delivery(repo, NEW, 2)
     rounds(repo, 4)
-    agent_is_refused(repo, NEW)
+    stops(repo, NEW)
 
     _review.first_sign_off(state(repo, NEW), git(repo, "rev-parse", "HEAD"), "rabbit")
-    agent_is_refused(repo, NEW)
+    stops(repo, NEW)
 
 
-# --- the agent's sign-off on a second branch -------------------------------------------
+# --- the cap on a second branch ----------------------------------------------------------
 
 
 SECOND = "626-second"
 
 
-def agent_is_refused_with_rounds_elsewhere(repo: Path, here: int) -> None:
-    result = sign(fix(repo))
-    assert result.exit_code == 1, result.output
+def stops_with_rounds_elsewhere(repo: Path, here: int) -> None:
+    fix(repo)
     assert (
-        f"✗ security has used 4 of 4 rounds in delivery 1 of #626, and {here} of them ran on "
-        "this branch, so a person has to sign off"
-    ) in " ".join(result.output.split())
+        f"security has used 4 of 4 rounds in delivery 1 of #626, and {here} of them ran on "
+        "this branch"
+    ) in cap_line(repo)
     found = _review.pending_at_head(repo, SECOND, for_status=True)
     assert set(found.capped) == {"security", "code"}
-    assert not found.agent_may_sign and not found.agent_sign_off_open
+    assert not found.rounds_left_first
 
 
-def test_the_agent_cannot_sign_off_from_a_new_branch_that_ran_no_review(
+def test_a_new_branch_that_ran_no_review_stops_at_the_cap(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The blocker stays in the first branch's folder, and unlike a rename, a new
-    branch's reflog names no earlier branch. The issue's count still read 4 of 4, so
-    the agent could sign off past the blocker. Once a person signs off and the
-    rounds run here, the agent signs off as before."""
+    branch's reflog names no earlier branch. The issue's count still read 4 of 4,
+    so the blocker stayed hidden. Once a person signs off and the rounds run here,
+    the run goes on as before."""
     rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
     git(repo, "checkout", "-q", "-b", SECOND)
     grant(repo, SECOND)
 
-    agent_is_refused_with_rounds_elsewhere(repo, 0)
+    stops_with_rounds_elsewhere(repo, 0)
 
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
 def test_one_clean_run_here_does_not_hide_a_blocker_from_another_branch(repo: Path) -> None:
     """Code review c1, run 001. The second branch had a clean run of its own, so
-    asking only for a run here let the agent past the blocker the first branch
-    found in round 4. Merging that branch carries its review notes but not its
-    reports, so GitHub's recount passes too."""
+    asking only for a run here let the run past the blocker the first branch
+    found in round 4."""
     git(repo, "checkout", "-q", "-b", SECOND)
     grant(repo, SECOND)
     rounds(repo, 1)
@@ -672,10 +683,10 @@ def test_one_clean_run_here_does_not_hide_a_blocker_from_another_branch(repo: Pa
     git(repo, "checkout", "-q", SECOND)
     git(repo, "merge", "-q", "--no-edit", OLD)
 
-    agent_is_refused_with_rounds_elsewhere(repo, 1)
+    stops_with_rounds_elsewhere(repo, 1)
 
 
-def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
+def test_a_run_from_before_the_persons_sign_off_does_not_count_as_this_branchs(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The second branch has a clean run of its own, but the person's sign-off came
@@ -694,17 +705,17 @@ def test_a_run_from_before_the_persons_sign_off_does_not_let_the_agent_sign_off(
     git(repo, "checkout", "-q", SECOND)
     git(repo, "merge", "-q", "--no-edit", OLD)
 
-    agent_is_refused_with_rounds_elsewhere(repo, 0)
+    stops_with_rounds_elsewhere(repo, 0)
 
 
-def test_rounds_that_name_no_branch_stop_the_agent(
+def test_rounds_that_name_no_branch_stop_the_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Security review s1 and s2, run 002. An older wfctl recorded no branch for a
     round, and this branch's own runs stand in for it in the message. Here those
     runs came before the person's sign-off, and the rounds since then ran on the
-    first branch, so the agent signed off past a blocker. Once a person signs off
-    and the rounds run here, each one names this branch."""
+    first branch, so the run went on past a blocker. Once a person signs off and
+    the rounds run here, each one names this branch."""
     git(repo, "checkout", "-q", "-b", SECOND)
     grant(repo, SECOND)
     rounds(repo, 4)
@@ -720,21 +731,17 @@ def test_rounds_that_name_no_branch_stop_the_agent(
         if p.name in ("round.json", "delivery.json", "deliveries.json"):
             p.unlink()
 
-    result = sign(fix(repo))
+    fix(repo)
 
-    assert result.exit_code == 1, result.output
     assert (
-        "✗ security has used 4 of 4 rounds in delivery 1 of #626, and at most 4 of them ran "
-        "on this branch, since 4 don't record which branch ran them, so a person has to "
-        "sign off"
-    ) in " ".join(result.output.split())
-    assert "at most 4 of them ran on this branch" in run("review", "start", "security").output
-    found = _review.pending_at_head(repo, SECOND, for_status=True)
-    assert not found.agent_may_sign and not found.agent_sign_off_open
+        "security has used 4 of 4 rounds in delivery 1 of #626, and at most 4 of them ran "
+        "on this branch, since 4 don't record which branch ran them"
+    ) in cap_line(repo)
+    assert not _review.pending_at_head(repo, SECOND, for_status=True).rounds_left_first
 
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
 def second_signs_off_on_runs_no_tally_counted(
@@ -772,38 +779,27 @@ def test_a_sign_off_on_runs_no_tally_counted_still_counts_another_branchs_rounds
 ) -> None:
     """Security review s1, run 003. The sign-off recorded 4 rounds while the tally held
     none, so the first branch's next 4 rounds took numbers the sign-off already
-    covered. The second branch got 4 more rounds, and the agent signed off past the
-    blocker."""
+    covered. The second branch got 4 more rounds, past the blocker."""
     second_signs_off_on_runs_no_tally_counted(repo, monkeypatch, older=False)
 
-    agent_is_refused_with_rounds_elsewhere(repo, 0)
+    stops_with_rounds_elsewhere(repo, 0)
     assert run("review", "start", "security").exit_code == 1
 
 
-def test_the_agent_does_not_build_on_an_older_wfctls_sign_off(
+def test_an_older_wfctls_sign_off_leaves_the_count_in_doubt(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An older wfctl's sign-off can hold the same gap, and nothing on disk shows
     whether it does. The first branch's rounds aren't in the count, so the message
-    says some may be missing, and the agent stops until a person signs off again."""
+    says some may be missing, and the run stops until a person signs off again."""
     second_signs_off_on_runs_no_tally_counted(repo, monkeypatch, older=True)
     rounds(repo, 4)
 
-    result = sign(fix(repo))
-
-    said = (
+    assert not runs_first(repo)
+    assert (
         "and 4 of them ran on this branch, but rounds another branch ran may be missing, since "
         "the last sign-off couldn't confirm the count"
-    )
-    assert result.exit_code == 1, result.output
-    assert f"{said}, so a person has to sign off" in " ".join(result.output.split())
-    assert said in " ".join(run("review", "start", "security").output.split())
-    found = _review.pending_at_head(repo, SECOND, for_status=True)
-    assert not found.agent_may_sign and not found.agent_sign_off_open
-
-    person_signs_off(repo, monkeypatch)
-    rounds(repo, 4)
-    assert sign(fix(repo)).exit_code == 0
+    ) in cap_line(repo)
 
 
 def test_a_cancelled_sign_off_does_not_claim_it_wrote_nothing(
@@ -840,11 +836,10 @@ def test_a_sign_off_does_not_hide_a_lost_tally(
     said = person_signs_off(repo, monkeypatch).output
 
     assert "so this sign-off couldn't end any added rounds" in said
-    assert "the agent can't sign off at the cap until a later sign-off" in " ".join(said.split())
     assert not tally.exists()
 
 
-def test_a_sign_off_that_could_not_read_the_record_stops_the_agent(
+def test_a_sign_off_that_could_not_read_the_record_leaves_the_count_in_doubt(
     repo: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Code review c1 and c2, run 003. This version wrote the sign-off, so the message
@@ -859,10 +854,8 @@ def test_a_sign_off_that_could_not_read_the_record_stops_the_agent(
     record.write_text(whole)
     rounds(repo, 4)
 
-    result = sign(fix(repo))
-
-    assert result.exit_code == 1, result.output
-    assert "since the last sign-off couldn't confirm the count" in " ".join(result.output.split())
+    assert not runs_first(repo)
+    assert "since the last sign-off couldn't confirm the count" in cap_line(repo)
 
 
 def older_reviews_found_a_blocker(repo: Path, branch: str, second: str = SECOND) -> None:
@@ -881,7 +874,7 @@ def older_reviews_found_a_blocker(repo: Path, branch: str, second: str = SECOND)
 
 
 @pytest.mark.parametrize("first", [OLD, "626-first/part"])
-def test_another_branchs_reviews_from_before_the_tally_stop_the_agent(
+def test_another_branchs_reviews_from_before_the_tally_stop_the_run(
     repo: Path, monkeypatch: pytest.MonkeyPatch, first: str,
 ) -> None:
     """Code review c1, run 003. No count holds the first branch's rounds, and the second
@@ -890,24 +883,20 @@ def test_another_branchs_reviews_from_before_the_tally_stop_the_agent(
     older_reviews_found_a_blocker(repo, first)
     rounds(repo, 4)
 
-    result = sign(fix(repo))
-
-    said = f"rounds another branch ran may be missing, since {first} was reviewed with an older wfctl"
-    assert result.exit_code == 1, result.output
-    assert f"{said}, so a person has to sign off" in " ".join(result.output.split())
-    assert said in " ".join(run("review", "start", "security").output.split())
-    found = _review.pending_at_head(repo, SECOND, for_status=True)
-    assert not found.agent_may_sign and not found.agent_sign_off_open
+    assert not runs_first(repo)
+    assert (
+        f"rounds another branch ran may be missing, since {first} was reviewed with an older wfctl"
+    ) in cap_line(repo)
 
     person_signs_off(repo, monkeypatch)
     rounds(repo, 4)
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
-def test_the_agent_stops_when_both_branches_have_older_reviews(repo: Path) -> None:
+def test_the_run_stops_when_both_branches_have_older_reviews(repo: Path) -> None:
     """The user upgraded partway through the issue, so each branch has 2 reviews no
     count holds, and the first one's found a blocker. The message at the cap doesn't
-    name the first branch (#1242), so this checks the refusal and the count alone."""
+    name the first branch (#1242), so this checks the count alone."""
     git(repo, "checkout", "-q", "-b", SECOND)
     rounds(repo, 2)
     git(repo, "checkout", "-q", OLD)
@@ -921,14 +910,8 @@ def test_the_agent_stops_when_both_branches_have_older_reviews(repo: Path) -> No
     grant(repo, SECOND)
     rounds(repo, 2)
 
-    result = sign(fix(repo))
-
-    assert result.exit_code == 1, result.output
-    assert "security has used 4 of 4 rounds" in result.output
-    assert "so a person has to sign off" in " ".join(result.output.split())
-    found = _review.pending_at_head(repo, SECOND, for_status=True)
-    assert not found.agent_may_sign and not found.agent_sign_off_open
-    assert "agent-sign-off" not in run("review", "start", "code").output
+    stops(repo, SECOND)
+    assert "security has used 4 of 4 rounds" in cap_line(repo)
 
 
 def test_a_new_delivery_ends_the_doubt_about_another_branchs_older_reviews(repo: Path) -> None:
@@ -937,10 +920,10 @@ def test_a_new_delivery_ends_the_doubt_about_another_branchs_older_reviews(repo:
     evidence.open_delivery(repo, SECOND, 2)
     rounds(repo, 4)
 
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
-def test_older_reviews_stop_the_agent_when_the_issue_key_holds_a_slash(repo: Path) -> None:
+def test_older_reviews_stop_the_run_when_the_issue_key_holds_a_slash(repo: Path) -> None:
     """Security review s2, run 004. With this `key_pattern`, the issue of
     `feat/626-first` is `feat/626`. wfctl looked for the issue in `feat`, the top
     folder alone, so it skipped the first branch and its blocker."""
@@ -948,17 +931,14 @@ def test_older_reviews_stop_the_agent_when_the_issue_key_holds_a_slash(repo: Pat
     older_reviews_found_a_blocker(repo, "feat/626-first", second="feat/626-second")
     rounds(repo, 4)
 
-    result = sign(fix(repo))
-
-    assert result.exit_code == 1, result.output
-    said = "feat/626-first was reviewed with an older wfctl, so a person has to sign off"
-    assert said in " ".join(result.output.split())
+    assert not runs_first(repo)
+    assert "feat/626-first was reviewed with an older wfctl" in cap_line(repo)
 
 
-def test_reviews_on_a_branch_that_names_no_issue_do_not_stop_the_agent(repo: Path) -> None:
+def test_reviews_on_a_branch_that_names_no_issue_do_not_stop_the_run(repo: Path) -> None:
     """`626/foo` names no issue, so its runs never record a delivery. Its state is
     in a folder under `626`, and wfctl took that folder's name for issue 626. The
-    agent then stopped on `626-second` and blamed an older wfctl."""
+    run then stopped on `626-second` and blamed an older wfctl."""
     git(repo, "branch", "-m", "626/foo")
     rounds(repo, 4, code={"c1": "BLOCKER: the count is wrong"})
     git(repo, "checkout", "-q", "-b", SECOND)
@@ -966,12 +946,10 @@ def test_reviews_on_a_branch_that_names_no_issue_do_not_stop_the_agent(repo: Pat
     fix(repo)
     rounds(repo, 4)
 
-    result = sign(fix(repo))
-
-    assert result.exit_code == 0, result.output
+    assert runs_first(repo)
 
 
-def test_another_issues_older_reviews_do_not_stop_the_agent(repo: Path) -> None:
+def test_another_issues_older_reviews_do_not_stop_the_run(repo: Path) -> None:
     """Issue 62's folder name starts like issue 626's."""
     git(repo, "checkout", "-q", "-b", "62-other")
     commit(repo, "other")
@@ -982,7 +960,7 @@ def test_another_issues_older_reviews_do_not_stop_the_agent(repo: Path) -> None:
     grant(repo, OLD)
     rounds(repo, 4)
 
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
 def test_a_new_delivery_ends_the_doubt_about_an_older_sign_off(
@@ -994,20 +972,20 @@ def test_a_new_delivery_ends_the_doubt_about_an_older_sign_off(
     evidence.open_delivery(repo, SECOND, 2)
     rounds(repo, 4)
 
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
-def test_an_older_sign_off_that_covered_no_round_does_not_stop_the_agent(repo: Path) -> None:
+def test_an_older_sign_off_that_covered_no_round_does_not_stop_the_run(repo: Path) -> None:
     """It left no round out of the count, so every round is checked."""
     grant(repo, OLD)
     _review.sign_off(state(repo, OLD), git(repo, "rev-parse", "HEAD"), BRANCH_ID, {})
     fix(repo)
     rounds(repo, 4)
 
-    assert sign(fix(repo)).exit_code == 0
+    assert runs_first(repo)
 
 
-def test_rounds_another_branch_ran_in_an_earlier_delivery_do_not_stop_the_agent(
+def test_rounds_another_branch_ran_in_an_earlier_delivery_do_not_stop_the_run(
     repo: Path,
 ) -> None:
     """The second branch ran every round of the open delivery. The first delivery's
@@ -1018,28 +996,7 @@ def test_rounds_another_branch_ran_in_an_earlier_delivery_do_not_stop_the_agent(
     evidence.open_delivery(repo, SECOND, 2)
     rounds(repo, 4)
 
-    result = sign(fix(repo))
-
-    assert result.exit_code == 0, result.output
-
-
-def test_the_agents_refusal_counts_from_the_open_delivery(
-    repo: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Code review c1 and c2, run 001. With a delivery opened after the sign-off, the
-    refusal said 1 of 4 rounds ran since the sign-off, when 4 had."""
-    grant(repo, OLD)
-    rounds(repo, 1)
-    fix(repo)
-    person_signs_off(repo, monkeypatch)
-    rounds(repo, 3)
-    evidence.open_delivery(repo, OLD, 2)
-    rounds(repo, 1)
-
-    result = sign(fix(repo))
-
-    assert result.exit_code == 1, result.output
-    assert "✗ security has run 1 of 4 rounds in delivery 2 of #626." in result.output
+    assert runs_first(repo)
 
 
 # --- a reflog git can't read ------------------------------------------------------------
@@ -1061,24 +1018,16 @@ def test_a_reflog_that_cannot_be_read_refuses_every_count(
             return real(repo_root, *args, **kwargs)
 
         monkeypatch.setattr(_review, "_git", broken)
-        cause = unsigned = "git reflog failed: fatal: bad object"
+        cause = "git reflog failed: fatal: bad object"
     else:
         log = renamed / ".git" / "logs" / "refs" / "heads" / NEW
         log.unlink()
         log.mkdir()
         cause = str(log)
-        # Auto-approve counts only while the reflog shows which branch it's for,
-        # so the agent is refused before any round is counted (#1212).
-        unsigned = "runs only while auto-approve is on, and it's off"
-    head = git(renamed, "rev-parse", "HEAD")
 
-    refusals = [
-        (run("review", "start", "security"), cause),
-        (run("review", "agent-sign-off", "--head", head), unsigned),
-    ]
-    for refused, why in refusals:
-        assert refused.exit_code == 1, refused.output
-        assert why in " ".join(refused.output.split())
+    refused = run("review", "start", "security")
+    assert refused.exit_code == 1, refused.output
+    assert cause in " ".join(refused.output.split())
     assert cause in (_review.pending_at_head(renamed, NEW, for_status=True).error or "")
     assert not (_paths.resolve_round_dir(renamed, NEW) / "rounds").exists()
 

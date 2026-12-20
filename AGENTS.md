@@ -500,20 +500,19 @@ branch's, since the agent can edit the branch. Raising the cap is a change
 merged to the trunk, and `review start` warns when a branch sets a different
 value.
 
-Under auto-approve, the cap ends the review instead of the run. Once every
-group that owes commits has used its rounds, the agent files an issue for each
-nonmaterial finding it didn't fix and signs off itself (using `wfctl review
-agent-sign-off --head <sha>`). If there's a material finding that wasn't fixed
-or couldn't be checked, the run stops for the user instead. The command
-refuses when a group's last run didn't complete, when a group's last
-completed run reports a blocker or any security finding, when wfctl can't show
-that this branch ran every round the issue used since the user's last sign-off
-or the delivery's start (`1207-agent-needs-complete-count`), when the branch ran
-reviews under an earlier name, and when the agent already signed off since the
-user's last sign-off. It stores its sign-off in `reviews/agent-sign-off.json`, apart from the user's,
-so it gives no group more rounds. The review check on GitHub counts the
-agent's note only after it recounts the rounds from the notes, and `check-body`
-asks the PR body to name the commit (`agent-signs-off-at-round-cap`).
+Under auto-approve, the cap still stops the run for the user. While a group
+that owes commits has rounds left and every capped group's last round is
+clean, the agent runs that group's next round first. Once no round can change
+what the user sees, the agent asks the user to pick one of the choices above,
+or only the sign-off on a branch with no delivery (using `wfctl ask`). The
+agent's message names a blocker or a security finding it didn't fix, a
+material finding that wasn't fixed or couldn't be checked, and each
+nonmaterial finding it didn't fix. The agent files issues for the
+nonmaterial ones only after the user signs off, since more rounds may fix
+them first. Only the user's sign-off covers commits. An older wfctl let the
+agent sign off itself, and wfctl now ignores the `reviews/agent-sign-off.json`
+file and the `signed off by auto-approve` review note it left
+(`maintainer-signs-unreviewed-commits`).
 
 For the same reason, reviews read `trunk` from `wfctl.json` on the default
 branch, the one `origin/HEAD` names, and not from the branch. If your trunk

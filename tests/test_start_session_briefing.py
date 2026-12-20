@@ -11,6 +11,7 @@ recorded in the feature's test plan.
 from __future__ import annotations
 
 import types
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -19,6 +20,8 @@ from tests.test_start_session_asks_conditionally import _SKILL, _item
 from wfctl.cli import app
 
 runner = CliRunner()
+
+_ARCH_ROOT = Path(__file__).resolve().parent.parent / "docs" / "architecture"
 
 
 def _steps_seven_and_eight() -> str:
@@ -38,24 +41,168 @@ def _step_seven() -> str:
 def test_step_seven_asks_for_sentences_that_include_every_notice() -> None:
     """C15, C30. The maintainer rejected the fixed table, with one limit: a
     shorter briefing must not drop a warning. The notices are that limit, the
-    unfilled In Flight section included, so step 7 names no fact itself."""
+    unfilled In Flight section included, so step 7 names no fact itself.
+
+    The second delivery's own session start, 2026-12-18, briefed every line
+    `doctor` printed that wasn't a ✓, as step 7 said to: an optional upgrade,
+    an expected duplicate-folder notice, and drift that needed no action. A
+    warning stays in when it needs action, and related ones are grouped.
+
+    The rerun of the #1207 scenario then said the paid runs were the only
+    thing waiting on the user, and held a second approval, saving the files,
+    with no question. A shorter briefing still names every decision needed
+    now, and the next test holds what else it always carries."""
     raw = _step_seven()
     step = " ".join(raw.split())
 
     assert "a few plain sentences" in step
-    for part in ("the issue", "where the work stands", "the next action and why"):
+    for part in ("the issue", "where it stands", "what's next", "every decision needed now",
+                 "your recommendation"):
         assert part in step
-    assert "every line under `Notices`" in step
-    assert "`doctor --session`" in step and "wasn't a ✓" in step
-    assert "Leave out facts in their ordinary state" in step
+    assert "wasn't a ✓" not in step
     assert not [line for line in raw.splitlines() if line.strip().startswith(("- ", "* ", "|"))]
     assert "(fill in)" not in step
 
 
-def test_step_seven_quotes_in_flight_word_for_word() -> None:
-    """C37. A request that was cut off has to reach the user as they asked it."""
+def test_step_seven_keeps_every_required_fact_whatever_the_open_question() -> None:
+    """The two paid #1207 runs at 18f6aa8e, 2026-12-19. Step 7 kept a risk,
+    limit, or dependency only when it "affects a decision or next step", and
+    left out "what needs no action". Both runs dropped the rate limit that can
+    void a paid run, and one also dropped the merged PR and the blocked check,
+    then said everything waited on the paid runs. The agent read "a decision"
+    as the open question, so a fact unrelated to it read as needing no action.
+
+    Progressive disclosure governs supporting detail and never the facts the
+    user needs, as the maintainer said on 2026-12-19. Step 7 names those facts
+    as kinds, not as the fixture's, and says they may be condensed but not
+    dropped."""
     step = " ".join(_step_seven().split())
-    assert "In Flight has entries, quote them word for word" in step
+
+    for part in ("where it stands", "what changed or merged",
+                 "each blocker, notice, obligation, and unsaved file",
+                 "any risk that could void work or add cost",
+                 "what's blocked and what isn't", "every decision needed now",
+                 "what's next", "your recommendation",
+                 "Condense, but never drop one as off-topic"):
+        assert part in step, part
+    assert "affects a decision" not in step
+    assert "needs no action" not in step
+    assert "1207" not in step and "rate limit" not in step
+
+
+def test_step_seven_summarizes_in_flight_instead_of_copying_it() -> None:
+    """C1 of the second delivery, replacing C37. On 2026-12-16 the agent copied
+    eight In Flight entries, 447 words, into one briefing, because step 7 said to
+    quote them. The summary still has to carry what the entries bind."""
+    step = " ".join(_step_seven().split())
+    assert "Summarize In Flight." in step
+    # The same 2026-12-18 start kept every limit In Flight recorded, such as a
+    # byte cap and the review panel's size, which no decision of the user's
+    # turned on. Limits now come when the user asks for more.
+    assert "keeping its decisions, limits" not in step
+    assert "word for word" not in step
+    assert "quote" not in step.lower()
+
+
+def test_an_open_question_is_asked_once_on_every_route() -> None:
+    """C3. The same question reached the user three times on 2026-12-16: quoted
+    as the first action, inside the copied entries, and as the closing question.
+    Each route that quotes a first action has to say where a question goes
+    instead, found in its own item so a rule can't drift to another route."""
+    # "each", since one question per briefing hid a second approval in the
+    # 2026-12-18 rerun.
+    assert "End on each open question, once" in " ".join(_step_seven().split())
+    for opening in ("**From the handoff**", "**Check the handoff**"):
+        assert "Quote its first action" in _item(opening)
+        assert "unless it's an open question" in _item(opening), opening
+    # Step 7 is the one place that says where the question goes. The "Before
+    # you ask" bullet said it again until the 2026-12-18 walkthrough's fix, and
+    # two copies of one rule drift apart.
+    assert "End the briefing on it" not in _item("Before you ask")
+    assert "`wfctl ask --from <file>`" in _item("Before you ask")
+
+
+def test_a_request_for_more_detail_expands_and_a_request_for_everything_gives_it_all() -> None:
+    """C14. In the 2026-12-18 walkthrough, the user asked "what's in flight?" and
+    got a shorter summary than the briefing, with both limits and a risk left
+    out. The summary is the default, so step 7 has to say what a request for
+    more gets, and that asking for everything gets the whole handoff."""
+    step = " ".join(_step_seven().split())
+    more = step[step.index("Save the rest"):]
+    more = more.split("Asked for everything")[0]
+    assert "for a request" in more
+    # A request for more isn't where limits go by category, since one that
+    # could void work or add cost belongs in the briefing (2026-12-19).
+    assert "limits" not in more and "dependencies" not in more
+    assert "Asked for everything, give the whole handoff" in step
+
+
+def test_a_request_for_detail_neither_answers_the_question_nor_repeats_it() -> None:
+    """C15. In the same walkthrough, the reply to "what's in flight?" ended on
+    the approval question again, as `asking-the-user.md` said to: give the
+    detail, "and then restate the decision in one line". A request for detail
+    is neither an answer nor a reason to ask again."""
+    asking = " ".join((_SKILL.parent / "references" / "asking-the-user.md").read_text().split())
+    assert "restate the decision" not in asking
+    assert "give it without asking the question again" in asking
+    assert "A request for detail isn't an answer" in asking
+
+
+def test_step_seven_names_routine_facts_to_leave_out() -> None:
+    """C16. In the 2026-12-18 walkthroughs, every briefing said the skills were
+    current and the repository had no records, and two used bold headings,
+    although step 7 already said to leave out facts in their ordinary state. An
+    example of an ordinary fact shows what that sentence means."""
+    step = " ".join(_step_seven().split())
+    assert "what changed" in step
+    assert "such as mechanics, current skills, or an expected `ℹ`" in step
+    assert "with no table or heading" in step
+    # doctor-repair.md told the briefing to carry the optional upgrade line,
+    # which needs nothing from the user now.
+    repair = " ".join((_SKILL.parent / "references" / "doctor-repair.md").read_text().split())
+    assert "Surface it as a one-line heads-up" not in repair
+    assert "when the user asks for more" in repair
+
+
+def test_the_rationale_gives_the_reason_for_the_detail_on_request() -> None:
+    """C17. The rationale is where a maintainer reads why step 7 says what it
+    says, so the 2026-12-18 walkthrough's two failures are recorded there."""
+    rationale = " ".join((_SKILL.parent / "references" / "rationale.md").read_text().split())
+    assert "**More detail when asked, and all of it when asked for all of it.**" in rationale
+    assert "2026-12-18" in rationale
+
+
+def test_the_rationale_gives_the_reason_for_the_summary() -> None:
+    """C4. The reference is where a maintainer reads why step 7 says what it
+    says, and it still argued for quoting In Flight word for word."""
+    rationale = " ".join((_SKILL.parent / "references" / "rationale.md").read_text().split())
+    assert "In Flight is quoted word for word" not in rationale
+    assert "**In Flight is summarized, not copied.**" in rationale
+    assert "2026-12-16" in rationale
+
+
+def test_the_record_no_longer_asks_for_in_flight_word_for_word() -> None:
+    """C5. The record is the third copy of the rule, and a skill that summarizes
+    beside a record that says quote leaves the next reader two answers."""
+    record = (_ARCH_ROOT / "session-briefing-covers-notices.md").read_text()
+    decision = record[record.index("## Decision"):record.index("## Boundary")]
+    item_two = decision[decision.index("\n2. "):decision.index("\n3. ")]
+    assert "word for word" not in item_two
+    assert "in its own words" in item_two
+    # A limit In Flight records is detail for when the user asks, as step 7
+    # says since the 2026-12-18 session start briefed a byte cap.
+    assert "keeping each decision, limit" not in item_two
+    assert "when the user asks" in item_two
+    assert "such as limits and dependencies, when" not in item_two
+    # The 2026-12-19 #1207 runs dropped facts that seemed unrelated to the
+    # open question, which "affects a decision" let them do.
+    assert "affects a decision" not in item_two
+    assert "unrelated to the question" in item_two
+    log = [line for line in record.splitlines() if line.startswith("- 20")]
+    # Accepting a record adds a line after its amendment, so look for the latest
+    # amendment rather than the last line.
+    amendments = [line for line in log if line.split()[2] == "amended"]
+    assert "item 2" in amendments[-1]
 
 
 def test_steps_seven_and_eight_are_shorter_than_they_were() -> None:

@@ -377,7 +377,7 @@ def test_session_json_adds_its_own_keys_and_keeps_every_status_key(
     assert set(session) - set(plain) == {
         "last_stop", "handoff", "commits_ahead", "commits", "uncommitted",
         "accepted_records", "applying_records", "issue_view", "parent", "change",
-        "tracker_status", "notices", "start", "scope",
+        "tracker_status", "change_state", "notices", "start", "scope", "spec_store",
     }
 
 

@@ -264,6 +264,35 @@ def test_no_parent_and_no_pr_print_none() -> None:
     assert "PR: none" in out
 
 
+@pytest.mark.parametrize(("answer", "state"), [
+    (("#712 Report · checks: failing · 2 unresolved review threads", "ok"), "open"),
+    (("merged #1243 Count review rounds per delivery", "ok"), "merged"),
+    (("merged #1243 Count review rounds per delivery · 2 commits since", "ok"), "merged"),
+    (("closed #900 An abandoned attempt", "ok"), "closed"),
+    ((None, "none"), "none"),
+    ((None, "failed"), None),
+    ((None, "timeout"), None),
+    ((None, "unsupported"), None),
+])
+def test_the_payload_says_whether_the_pr_is_open_merged_closed_or_absent(
+    answer: tuple, state: str | None,
+) -> None:
+    """The #434 runs of 2026-12-19. #1207's PR had merged, and the report said
+    `PR: none`, the same as a branch with no PR. The payload now carries the
+    PR's state as a fact, and a lookup with no answer leaves it unknown rather
+    than none."""
+    payload = _session_report.build_session_report(
+        _BASE, _readers(answers={("changes", "branch"): answer}))
+    assert payload["change_state"] == state
+
+
+def test_a_merged_pr_prints_on_the_pr_line() -> None:
+    payload = _session_report.build_session_report(_BASE, _readers(answers={
+        ("changes", "branch"): ("merged #1243 Count review rounds per delivery", "ok"),
+    }))
+    assert "PR: merged #1243 Count review rounds per delivery" in _render(payload)
+
+
 @pytest.mark.parametrize("code", ["none", "unsupported", "no-tracker", "bad-config", "failed", "timeout"])
 def test_every_reason_code_prints_on_its_line_and_none_is_left_out(code: str) -> None:
     """A branch whose PR has failing checks would otherwise look the same as a
@@ -814,7 +843,7 @@ _UNREAD = {
     (dict(stale_since=lambda: _STOP), "stale-handoff",
      f"the handoff hasn't changed since the last stop at {_STOP}"),
     (dict(handoff=lambda: _handoff("- asked: run the review?\n- waiting on a push")), "in-flight",
-     "In Flight has 2 entries from the last session, quoted in the handoff below"),
+     "In Flight has 2 entries from the last session, in the handoff below"),
     (dict(handoff=lambda: _handoff("- (fill in)")), "in-flight-unfilled",
      "the last handoff left In Flight unfilled"),
     *[(dict(answers={read: (None, "timeout")}), "tracker",
@@ -827,6 +856,12 @@ _UNREAD = {
      "untracked-commits", "2 commits don't mention #432"),
     (dict(uncommitted=lambda: [" M a.py"]), "uncommitted", "1 uncommitted change"),
     (dict(uncommitted=lambda: [" M a.py", "?? b", "?? c"]), "uncommitted", "3 uncommitted changes"),
+    (dict(spec_store=lambda: ("unstored", "uncommitted: 3 files")), "spec-store",
+     "the spec folder isn't saved to the spec store (uncommitted: 3 files)"),
+    (dict(spec_store=lambda: ("unstored", "committed, not pushed")), "spec-store",
+     "the spec folder isn't saved to the spec store (committed, not pushed)"),
+    (dict(spec_store=lambda: ("unknown", "git could not read the spec store")), "spec-store",
+     "git could not read the spec store, so whether the spec folder is saved is unknown"),
 ])
 def test_each_fact_out_of_its_ordinary_state_gives_one_notice(
     over: dict, kind: str, words: str,
@@ -876,6 +911,30 @@ def test_several_notices_print_in_the_contracts_order() -> None:
         "untracked-commits", "uncommitted",
     ]
     assert len(_notice_block(payload)) == 8
+
+
+@pytest.mark.parametrize("reading", [
+    None, ("stored", ""), ("not-applicable", "inside the code repository; not backed up"),
+])
+def test_a_saved_spec_folder_or_one_with_no_store_gives_no_notice(reading: object) -> None:
+    """A spec root the repository chose not to back up, such as the default
+    `<repo>/specs`, is that repository's ordinary state, and a session before
+    any spec folder exists has nothing to save. A notice there would repeat on
+    every session and teach the agent to skip it."""
+    payload = _session_report.build_session_report(_BASE, _readers(spec_store=lambda: reading))
+
+    assert [k for k, _ in _notices(payload)] == []
+
+
+def test_the_unsaved_spec_folder_notice_follows_the_uncommitted_one() -> None:
+    """Both are unsaved work, so they print side by side for the briefing to
+    group, the code tree's first."""
+    payload = _session_report.build_session_report(_BASE, _readers(
+        uncommitted=lambda: [" M a.py"],
+        spec_store=lambda: ("unstored", "uncommitted: 3 files"),
+    ))
+
+    assert [k for k, _ in _notices(payload)] == ["uncommitted", "spec-store"]
 
 
 @pytest.mark.parametrize("base", [_BASE, {**_BASE, "issue": "unknown", "branch": "main"}])

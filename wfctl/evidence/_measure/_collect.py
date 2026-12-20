@@ -73,7 +73,7 @@ def collect(repo_root: Path, branch: str, history: _enrollment.History | None = 
         raise ValueError(f"'{branch}' isn't a branch name git accepts")
     recovered = _enrollment.recovery_record(*recover) if recover else None
     history = history or _enrollment.label_history(repo_root, branch)
-    folder = _folder(repo_root, branch)
+    folder = measurement_folder(repo_root, branch)
     path = folder / RECORDS_FILE
     stored = _records.read_records(path)
     cutoff = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -152,7 +152,7 @@ def _projects() -> Path:
     return (Path(config) if config else Path.home() / ".claude") / "projects"
 
 
-def _folder(repo_root: Path, branch: str) -> Path:
+def measurement_folder(repo_root: Path, branch: str) -> Path:
     """The branch's spec folder, or its own subfolder of an epic's."""
     found = feature_dir(branch, repo_root)
     if is_own_spec_dir(found, branch, repo_root):

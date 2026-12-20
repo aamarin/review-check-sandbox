@@ -3,7 +3,26 @@
 Every test plan is one file, `test-plan.md`, in the folder `wfctl
 feature-paths` prints as `FEATURE_DIR`. This page gives its header, its eleven
 sections in order, and what each pipeline step does with it. It's guidance an
-agent follows and a reviewer reads. wfctl's code doesn't parse the plan.
+agent follows and a reviewer reads. wfctl reads four of its tables: `Inputs`,
+`Obligations` for `Source`, `Disposition`, and `Cases`, `Cases` for the
+walkthroughs, and `Case evidence`. Keep those
+column names and give every row the header's number of cells, since wfctl
+leaves a shorter row out.
+
+Two checks read them, and `wfctl pre-open` runs both.
+`acceptance-coverage`, which `wfctl scope check` also prints, numbers the
+criteria `AC1`, `AC2`, and so on, in the order `agreed-scope.md` lists them, and
+reports each one that no obligation covers. An obligation covers a criterion
+when its disposition is `planned` or `reused` and it lists a case, or is
+`exemption claimed` or `accepted risk`. A criterion an `escalated` obligation
+names is reported as waiting on the maintainer, even when another covers it.
+`stale-walkthrough` reports each `Case evidence` row whose `ran at <commit>` is
+older than a change to code outside `tests/`, `docs/`, and `changes/`. It also
+reports each walkthrough case that no row says `ran at`, until it runs or the
+obligations it shows are `accepted risk (<person>, <where>)` or `withdrawn
+(<reason>)`. Neither check accepts either one written another way, or marked as
+pending. A row that names
+`Decides: <who>` goes to that person, and any other is the agent's to fix.
 
 ## Header
 
@@ -58,7 +77,9 @@ scope, so fixing a typo in the issue doesn't make a reviewed plan out of date.
 A plan written before that file existed lists the live issue instead, as
 `issue #<n>`. That row still counts and is checked the way item 2 below says.
 Don't replace it or add a second row for the same issue, since either edit
-would send a reviewed plan back to review.
+would send a reviewed plan back to review. The one exception is a row whose id
+differs from `agreed-scope.md`'s. The scope changed after the plan was written,
+so the refinement replaces the row with an `agreed-scope.md` row.
 
 A file the change will edit gets no row, since the plan states what that file
 must do and isn't derived from it. Implement recomputes the rows once the code
@@ -134,7 +155,10 @@ holding the maintainer's exception, since only that record grants it.
    maintainer, as `Open clarifications` says. A source that cites one names
    its id, the person, and where they said it, such as `E1 answered
    (maintainer, issue #42 comment)`, so the reviewed part keeps who answered
-   even if the line below it is edited later.
+   even if the line below it is edited later. An obligation that delivers a
+   criterion in the agreed scope also names its number, such as `AC2`, and a
+   `withdrawn` obligation covers none. A criterion an `escalated` obligation
+   names waits on the maintainer, whether or not another obligation covers it.
 3. **Expected outcome**: what a test observes. A source states it, never the
    agent. An obligation for a private answer says only `the maintainer has the
    outcome`, as "What a security finding puts in the plan files" in the
@@ -363,7 +387,7 @@ Coverage: branch, `pytest --cov --cov-branch` on the tests below, read against t
 5. Every test row names the commit the test last passed at (`passes at`). A
    walkthrough row names the commit it ran at and what it showed (`ran at`),
    and a review row the commit it read (`read at`). A walkthrough or review
-   that wasn't run says why in its row and who decides, and the PR body's
+   that wasn't run says in its row what blocks it and `Decides: <who>`, and the PR body's
    validation section, `Validation` or `Test Details` on an older template,
    names it.
 6. A supplemental case the gap analysis adds tests code that's already

@@ -685,6 +685,14 @@ The method names no pipeline, so the review run supplies these to it:
    complexity, which lens 8 reads first.
 10. The materiality test the rubric's security BLOCKER test follows is step 2
     of `.agents/skills/resolving-engineering-findings/SKILL.md`.
+11. The coverage of the agreed criteria. Run `wfctl scope check` and read its
+    `acceptance-coverage` lines, which it prints after the scope's. A
+    `✗ acceptance-coverage` line is a BLOCKER, since the plan has no obligation
+    for a criterion the branch agreed to deliver, or names one that doesn't
+    exist. A `⚠` line that says a criterion waits on the maintainer is a finding
+    only they can decide, so report it as section 3 says for a maintainer
+    decision. A `⚠` line that says the test plan predates the agreed scope means
+    coverage wasn't counted, so run `/test-planning` and check again.
 
 ## 5. Where the review writes
 
@@ -1030,6 +1038,14 @@ undecided MAJORs in this session before handing back. This continuation is the
 second way into section 3, since the pipeline would otherwise send the plan
 straight to tasks. If the report has an open BLOCKER, hand back as usual, and
 the revise row then takes the BLOCKERs and the undecided MAJORs together.
+
+Every review-mode reply also reports the coverage of the agreed criteria, from
+`wfctl scope check`, in one or two lines: "4 of 4 agreed criteria have planned
+verification. No gaps found.", or the count and then each exception with what
+it needs next. Planned isn't delivered, so don't say a criterion is met. Name
+any criterion covered only by an accepted risk or an exemption, since nothing
+is planned to verify it. The `Obligations` table in `test-plan.md` shows which, since the
+`wfctl scope check` lines don't.
 
 Invoke `speckit-orchestrate` once the scan file section is written and any
 continuation is done, or, in the revise mode or the continuation, once its

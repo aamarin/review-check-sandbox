@@ -323,3 +323,49 @@ def test_a_store_git_cannot_use_holds_implement_instead_of_reading_skipped(
     assert (reading.state, reading.reason, reading.display) == ("in_progress", None, display)
     assert _pass(payload)["state"] == "in_progress"
     assert payload["next_command"] == "/store-specs"
+
+
+# --- the session report's notice for an unsaved spec folder (#434) ---
+
+
+def _spec_store_notices() -> list[str]:
+    result = runner.invoke(app, ["status", "--session", "--json"])
+    assert result.exit_code == 0, result.output
+    return [n["text"] for n in json.loads(result.output)["notices"] if n["kind"] == "spec-store"]
+
+
+def test_an_unsaved_spec_folder_is_a_session_notice_at_any_step(
+    finished: types.SimpleNamespace,
+) -> None:
+    """S5 of the #434 evaluation baseline. Three of four briefings over a
+    handoff naming three unsaved measurement files lost that saving them
+    waits on nothing, and one left the files out. The `store-specs` pass shows
+    them only while `implement` is current, and that session's pipeline was
+    elsewhere, so the fact reached the agent as handoff prose alone."""
+    (finished.spec_dir / "tasks.md").write_text("- [ ] T001 not yet\n")
+
+    assert _spec_store_notices() == [
+        "the spec folder isn't saved to the spec store (uncommitted: 8 files), "
+        "and `wfctl store specs` saves it",
+    ]
+
+
+def test_a_stored_spec_folder_gives_no_notice(finished: types.SimpleNamespace) -> None:
+    """The reading is the pass's own, so the notice clears exactly when the
+    store succeeds and `implement` stops holding on it."""
+    _commit_spec_dir(finished)
+    _git(finished.here, "push")
+
+    assert _spec_store_notices() == []
+
+
+def test_a_spec_folder_with_no_store_gives_no_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default `<repo>/specs` is never backed up, by the repository's
+    choice, so it is that repository's ordinary state."""
+    project = git_repo(tmp_path / "project")
+    _finished_spec_dir(project / "specs")
+    _pin(monkeypatch, tmp_path, project / "specs", project)
+
+    assert _spec_store_notices() == []

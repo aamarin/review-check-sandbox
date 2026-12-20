@@ -238,6 +238,8 @@ def test_an_unreviewed_branch_is_refused_with_its_commits_under_each_group(
         f"  money-rules  {head} add 604-x.txt\n"
         "  Run the review groups (wfctl review start <group>), or ask the user to sign off\n"
         "  and run `wfctl review sign-off` once they say to.\n"
+        "  A sign-off accepts every commit above without the reviews listed beside it.\n"
+        "  At the round cap, wfctl review start <group> says what you can do instead.\n"
     )
 
 
@@ -271,6 +273,8 @@ def test_a_pending_first_group_names_its_own_sign_off_beside_the_ordinary_one(
         f"  code      {head} add 604-x.txt\n"
         "  Run the review groups (wfctl review start <group>), or ask the user to sign off\n"
         "  and run `wfctl review sign-off` once they say to.\n"
+        "  A sign-off accepts every commit above without the reviews listed beside it.\n"
+        "  At the round cap, wfctl review start <group> says what you can do instead.\n"
         "  If rabbit can't run, ask the user to sign off on rabbit alone: "
         "wfctl review sign-off --group rabbit --head <sha>\n"
     )
@@ -295,6 +299,7 @@ def test_only_the_first_group_pending_names_only_its_own_sign_off(
         f"  rabbit  {head} add 604-x.txt\n"
         "  Run wfctl review start rabbit, or if rabbit can't run, ask the user to sign off "
         "on rabbit alone: wfctl review sign-off --group rabbit --head <sha>\n"
+        "  That sign-off accepts the commits above without rabbit's review.\n"
     )
 
 
@@ -329,6 +334,116 @@ def test_a_sign_off_allows_the_head_it_covers_and_not_a_commit_after_it(
     assert code == 2
     assert f"security  {later[:7]} add later.txt" in err
     assert "add 604-x.txt" not in err
+
+
+# --- the agent's sign-off covers nothing (#1232) -------------------------------------
+
+AGENT_NOTE = "signed off by auto-approve"
+
+
+def _agent_signed_after_the_cap(repos: Repos) -> str:
+    """Four commits both groups reviewed in the notes, then a fix commit that
+    carries the agent's note, the history an older wfctl's recount counted as
+    covering the fix. The state folder records no run, so every commit is
+    owed there."""
+    for n in range(4):
+        sha = commit(repos.feature, f"round-{n}")
+        for group in ("security", "code"):
+            git(repos.feature, "notes", "--ref=wfctl-review", "append", "-m", f"reviewed by {group}", sha)
+    tip = commit(repos.feature, "fix")
+    git(repos.feature, "notes", "--ref=wfctl-review", "append", "-m", AGENT_NOTE, tip)
+    return tip
+
+
+def _agent_sign_off_file(repos: Repos) -> Path:
+    return resolve_agent_dir(repos.feature, "604-x") / "reviews" / "agent-sign-off.json"
+
+
+@pytest.mark.parametrize("form", ["valid", "malformed", "unreadable"])
+def test_an_agent_sign_off_file_and_note_get_no_pull_request_opened(
+    repos: Repos, guard: Guard, form: str,
+) -> None:
+    """C5 (`maintainer-signs-unreviewed-commits` E2, E4). An older wfctl left the
+    file and its note on the tip, and the agent can write both, so neither may
+    stand in for the maintainer's sign-off. A malformed file and a directory at
+    the path are read the same way, rather than failing the guard."""
+    tip = _agent_signed_after_the_cap(repos)
+    path = _agent_sign_off_file(repos)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if form == "valid":
+        path.write_text(json.dumps({"sha": tip, "at": "2026-12-01T00:00:00Z", "after": None}))
+    elif form == "malformed":
+        path.write_text("{not json")
+    else:
+        path.mkdir()
+
+    code, err = guard("gh pr create --fill", repos.feature)
+
+    assert code == 2, err
+    assert tip[:7] in err
+
+
+def test_an_agent_note_alone_gets_no_pull_request_opened(repos: Repos, guard: Guard) -> None:
+    """C6 (E4). Today's guard reads the agent's note only through its file, so
+    this guards against a later reader that starts counting the note alone, and
+    the guard and the `review` check would then disagree about the same PR."""
+    tip = _agent_signed_after_the_cap(repos)
+
+    code, err = guard("gh pr create --fill", repos.feature)
+
+    assert code == 2, err
+    assert tip[:7] in err
+
+
+def test_an_old_agent_sign_off_file_is_left_alone_and_never_mentioned(
+    repos: Repos, guard: Guard, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C22 (clarification Q2). wfctl ignores the file an older release wrote
+    rather than deleting or reporting it, so a reader that starts cleaning it up
+    or warning about it changes behavior the spec settled."""
+    tip = _agent_signed_after_the_cap(repos)
+    path = _agent_sign_off_file(repos)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"sha": tip, "at": "2026-12-01T00:00:00Z", "after": None}))
+    before = path.read_bytes()
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.chdir(repos.feature)
+
+    said = [
+        CliRunner().invoke(app, ["status"]).output,
+        CliRunner().invoke(app, ["review", "start", "code"]).output,
+        guard("gh pr create --fill", repos.feature)[1],
+    ]
+
+    assert path.read_bytes() == before
+    for output in said:
+        assert "agent-sign-off" not in output
+        assert "agent's sign-off" not in output
+
+
+def test_the_maintainers_sign_off_at_the_cap_opens_the_pull_request_under_auto_approve(
+    repos: Repos, guard: Guard,
+) -> None:
+    """C8 (`maintainer-signs-unreviewed-commits` L1). The stop at the cap ends with
+    the maintainer's sign-off. Auto-approve stays on, and the guard has to pass
+    the PR it covers, or the unattended run could never finish."""
+    from wfctl import evidence
+
+    on_main(repos, json.dumps({"review": {"rounds": 1}}))
+    agent_dir = resolve_agent_dir(repos.feature, "604-x")
+    evidence.grant_auto_approve(agent_dir, True, BRANCH_ID)
+    repos.complete(repos.feature, "604-x")
+    tip = commit(repos.feature, "fix.txt")
+    assert set(_review.pending_at_head(repos.feature, "604-x", for_status=True).capped) == {
+        "security", "code",
+    }
+    assert guard("gh pr create --fill", repos.feature)[0] == 2
+
+    _review.sign_off(agent_dir, tip, BRANCH_ID)
+
+    assert _review.pending_at_head(repos.feature, "604-x").pending == {}
+    assert guard("gh pr create --fill", repos.feature) == (0, "")
+    assert evidence.auto_approve(agent_dir, BRANCH_ID)
 
 
 def test_an_ancestor_test_answering_no_is_an_answer_not_an_error(
@@ -3207,26 +3322,9 @@ def test_the_agents_accept_passes_the_guard_in_every_mode(
     assert prompted_repo.run(command, mode=mode) == (0, "")
 
 
-@pytest.mark.parametrize("mode", ["auto", "default", "acceptEdits", None])
-@pytest.mark.parametrize("command", [
-    "wfctl review agent-sign-off --head 1234567",
-    "uv run wfctl review agent-sign-off --head 1234567",
-    'git commit -m "add wfctl review agent-sign-off"',
-])
-def test_the_agents_sign_off_passes_the_guard_in_every_mode(
-    prompted_repo, command: str, mode: str | None,
-) -> None:
-    """C18. The agent's sign-off makes its own checks and no `ask` rule names
-    it, so the guard leaves it alone, as it does `arch agent-accept`. A
-    refusal in auto mode would bring back the stop the command removes (#905)."""
-    prompted_repo.auto_approve(True)
-
-    assert prompted_repo.run(command, mode=mode) == (0, "")
-
-
 def test_the_persons_sign_off_is_still_refused_in_auto_mode(prompted_repo) -> None:
-    """C18. Only the agent's command passes. The person's sign-off still
-    needs Claude Code to ask the user, which auto mode doesn't."""
+    """C18. The person's sign-off still needs Claude Code to ask the user,
+    which auto mode doesn't."""
     prompted_repo.auto_approve(True)
 
     code, _ = prompted_repo.run("wfctl review sign-off --head 1234567", mode="auto")

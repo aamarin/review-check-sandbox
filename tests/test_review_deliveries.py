@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
+from tests._cap_message import CHOOSE, instructions, without_facts
 from tests.conftest import BRANCH_ID, give_id
 from tests.test_review import SECURITY, commit, git, push_to_main, review_repo
 from tests.test_review_cli import RABBIT_FIRST
@@ -251,18 +252,12 @@ RESTORE = "Ask the user to restore it from the review-authorize events in this i
 
 
 def _refusals(repo: Path) -> dict[str, str]:
-    """What each command that counts rounds says, with auto-approve on so the
-    agent's sign-off gets as far as counting them."""
+    """What each command that counts rounds says, with auto-approve on."""
     evidence.grant_auto_approve(agent_dir(repo), True, BRANCH_ID)
-    head = git(repo, "rev-parse", "HEAD")
     start = run("review", "start", "security")
-    signed = run("review", "agent-sign-off", "--head", head)
-    assert (start.exit_code, signed.exit_code) == (1, 1), start.output + signed.output
+    assert start.exit_code == 1, start.output
     status = _review.pending_at_head(repo, BRANCH, for_status=True)
-    return {
-        "start": start.output, "agent": signed.output,
-        "status": f"{status.error}\n{status.remedy}",
-    }
+    return {"start": start.output, "status": f"{status.error}\n{status.remedy}"}
 
 
 @pytest.mark.parametrize("text", BROKEN.values(), ids=BROKEN.keys())
@@ -470,12 +465,6 @@ def test_a_malformed_round_file_never_hides_a_lost_record(repo: Path, text: str)
 # --- what the cap says --------------------------------------------------------------
 
 
-COST = (
-    "What another round is likely to cost, if `measurement.md` in the branch's spec folder "
-    "shows what earlier rounds cost. Otherwise, say the cost is unknown."
-)
-
-
 def at_the_cap(repo: Path, branch: str = BRANCH) -> list[str]:
     """What `review start` says at the cap, after checking that status gives the
     same count and the same choices."""
@@ -503,15 +492,10 @@ def test_the_cap_message_names_the_delivery_and_each_choice(repo: Path) -> None:
     start_rounds(4)
     head = git(repo, "rev-parse", "--short=7", "HEAD")
 
-    assert at_the_cap(repo) == [
+    assert without_facts(at_the_cap(repo)) == [
         "✗ security has used 4 of 4 rounds in delivery 1 of #1079, and 4 of them ran on this branch",
-        "  Before you mention this stop to the user, even beside another question, read each "
-        "commit listed below (using `git show`). Then tell them:",
-        "    1. What those commits change.",
-        "    2. What could go wrong if they accept those commits without a review, including "
-        "any problem you saw while reading.",
-        f"    3. {COST}",
-        "  Then ask which they want, and run it only once they say to:",
+        *instructions(costed=True),
+        CHOOSE,
         '  More review of this work: wfctl review authorize rounds <count> --delivery 1 --reason "<why>"',
         '  A new delivery: wfctl review authorize delivery 2 --reason "<why>"',
         f"  Accept the commits unreviewed: wfctl review sign-off --head {head}",
@@ -597,12 +581,16 @@ def test_the_cap_never_points_at_a_commit_list_it_could_not_print(
 
     lines = at_the_cap(repo)
 
-    assert lines[2:6] == [
-        "  Before you mention this stop to the user, even beside another question, tell them:",
-        "    1. That wfctl can't say which commits have no review, so accepting them could let "
-        "through a change nobody has checked.",
-        f"    2. {COST}",
-        "  Then ask which they want, and run it only once they say to:",
+    shown = without_facts(lines)
+    assert shown[2:10] == [
+        *instructions(
+            "That wfctl can't say which commits have no review, so accepting them could let "
+            "through a change nobody has checked.",
+            costed=True,
+            first="  Before you mention this stop to the user, even beside another question, "
+            "write your reply in this order, in plain words:",
+        ),
+        CHOOSE,
     ]
     assert "below" not in "\n".join(lines)
 

@@ -346,6 +346,9 @@ class Readers:
     # own reader because `tracker` strips the trailing newlines, and with them
     # the id the scope is compared by.
     scope: Callable[[], "Scope | None"] = lambda: None
+    # Whether the branch's spec folder is saved to its spec store, as the
+    # `store-specs` pass reads it, or None when the branch has no spec folder.
+    spec_store: Callable[[], tuple[str, str] | None] = lambda: None
 
 
 def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
@@ -365,6 +368,12 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         except OSError:
             return None
 
+    def spec_store() -> tuple[str, str] | None:
+        from wfctl import core
+
+        spec_dir = core.resolve_spec_dir(branch, repo_root)
+        return None if spec_dir is None else _evidence.spec_store_reading(spec_dir, repo_root)
+
     def window(on_issue: bool) -> Window:
         since = window_since(agent_dir, branch)
         scope, commits = read_window_commits(repo_root, since, on_issue=on_issue)
@@ -382,6 +391,7 @@ def default_readers(repo_root: Path, agent_dir: Path, branch: str) -> Readers:
         stale_since=lambda: stale_handoff_since(agent_dir, branch),
         window=window,
         scope=lambda: evidence.scope_state(repo_root, branch),
+        spec_store=spec_store,
     )
 
 
@@ -399,6 +409,8 @@ def build_session_report(base: dict, readers: Readers) -> dict:
     agreed scope's run at once, so a tracker that hangs holds the report for one
     15-second bound rather than four.
     """
+    from wfctl import tracker
+
     issue = base.get("issue")
     branch = base.get("branch")
     on_issue = bool(issue) and issue != "unknown"
@@ -419,6 +431,7 @@ def build_session_report(base: dict, readers: Readers) -> dict:
             scope = comparing.result()
 
     ahead, commits = readers.commits(issue if on_issue else None)
+    store = readers.spec_store()
     accepted, applying = readers.records()
     payload = dict(base)
     payload.update({
@@ -434,7 +447,9 @@ def build_session_report(base: dict, readers: Readers) -> dict:
         "applying_records": applying,
         **{key: text for key, (text, _code) in answers.items()},
         "tracker_status": {key: code for key, (_text, code) in answers.items()},
+        "change_state": tracker.change_state(*answers["change"]),
         "scope": None if scope is None else {"state": scope.state, "text_id": scope.text_id},
+        "spec_store": None if store is None else {"state": store[0], "detail": store[1]},
     })
     stale_since = readers.stale_since()
     payload["notices"] = [asdict(n) for n in notices(payload, stale_since, scope)]
@@ -586,7 +601,7 @@ def notices(
         count = "1 entry" if entries == 1 else f"{entries} entries"
         found.append(Notice(
             "in-flight",
-            f"In Flight has {count} from the last session, quoted in the handoff below",
+            f"In Flight has {count} from the last session, in the handoff below",
         ))
     holder = _HOLDER_NOTICES.get(payload.get("session_holder") or "")
     if holder:
@@ -626,6 +641,19 @@ def notices(
     elif payload["uncommitted"]:
         found.append(Notice(
             "uncommitted", _count(len(payload["uncommitted"]), "uncommitted change"),
+        ))
+    # A spec root with no store is the repository's choice, and a saved folder
+    # is ordinary, so only an unsaved folder or an unreadable store is listed.
+    store = payload.get("spec_store") or {}
+    if store.get("state") == "unstored":
+        found.append(Notice(
+            "spec-store",
+            f"the spec folder isn't saved to the spec store ({store['detail']}), "
+            "and `wfctl store specs` saves it",
+        ))
+    elif store.get("state") == "unknown":
+        found.append(Notice(
+            "spec-store", f"{store['detail']}, so whether the spec folder is saved is unknown",
         ))
     return found
 
@@ -771,7 +799,7 @@ def render_session_report(console: Console, payload: dict, trunk: str | None = N
     """Print the session sections below the pipeline block plain `status` drew.
 
     `trunk` names the branch the commits are counted from, for the console line
-    only. It isn't one of the payload's keys, since the contracts list thirteen.
+    only. It isn't one of the payload's keys, since the contracts list them.
     """
     status = payload["tracker_status"]
     issue = payload.get("issue")
